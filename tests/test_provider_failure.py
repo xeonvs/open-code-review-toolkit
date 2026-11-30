@@ -39,6 +39,20 @@ def _success_attempt(number: int) -> dict[str, Any]:
     return {"attempt": number, "outcome": "success", "status_code": 200}
 
 
+@pytest.mark.parametrize(
+    ("hint", "seconds"),
+    [(120000, 120), (1501, 2), (True, None), ("120", None), (86400001, None), (-1, None)],
+)
+def test_terminal_rate_limit_delay_is_a_bounded_number(hint, seconds):
+    attempt = _error_attempt(status=429, error_class="rate_limited", phase="http")
+    attempt["retry_after_ms"] = hint
+    projection = parse_retry_report_projection(_result([_request("failed", [attempt])]))
+    assert projection and projection.retry_after_seconds == seconds
+    line = render_provider_diagnostics(projection)
+    assert ("retry_after_seconds=" in line) == (seconds is not None)
+    assert seconds is None or f"retry_after_seconds={seconds}" in line
+
+
 def _request(outcome: str, attempts: list[dict[str, Any]]) -> dict[str, Any]:
     """Return one logical request with raw identity fields the parser must ignore."""
 
