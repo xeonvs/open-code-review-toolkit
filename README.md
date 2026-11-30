@@ -77,7 +77,7 @@ Local execution uses the same OCR, mandatory evidence MCP, validation and DLP
 pipeline as CI. It publishes every admitted finding to a fresh private Markdown
 file and the console, without GitLab acquisition, suppression, approval or a
 fabricated publication receipt. See [local review](docs/local.md) for ranges,
-failure behavior and optional private `--debug-dir` bundles.
+failure behavior and optional private `--debug-dir` bundles. If a provider interrupts a review, [retry on the same commit](docs/local.md#continue-an-interrupted-review-on-the-same-commit). After committing a fix, [run an incremental follow-up](docs/local.md#review-a-fix-after-an-earlier-review).
 Local reviews keep custom API providers as the default and can optionally use
 [OCR's native ChatGPT authentication](docs/local.md#llm-authentication).
 
