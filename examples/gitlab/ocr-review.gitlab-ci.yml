@@ -49,9 +49,10 @@ lint:
   before_script:
     - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git
     - >-
-      curl --fail --location --silent --show-error
+      curl --fail --location --no-progress-meter
       --retry 3 --retry-delay 2 --retry-connrefused
-      --connect-timeout 10 --max-time 120
+      --connect-timeout 10 --max-time 900 --retry-max-time 900
+      --speed-limit 1024 --speed-time 60
       --proto '=https' --proto-redir '=https'
       "https://github.com/alibaba/open-code-review/releases/download/${OCR_VERSION}/opencodereview-linux-amd64"
       --output /usr/local/bin/ocr
