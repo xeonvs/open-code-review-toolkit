@@ -19,4 +19,5 @@ Each new repository plan archived through the engineering-workflow lifecycle is 
 - [2026-11-16-toolkit-0-15-0-complete-evidence-net-and-numeric-dlp.md](2026-11-16-toolkit-0-15-0-complete-evidence-net-and-numeric-dlp.md)
 - [2026-11-16-toolkit-0-15-1-evidence-diagnostics-and-rejection-cleanup.md](2026-11-16-toolkit-0-15-1-evidence-diagnostics-and-rejection-cleanup.md)
 - [2026-11-28-toolkit-0-15-2-ci-outcome-dlp-ocr-qualification-analysis-and-local-telemetry.md](2026-11-28-toolkit-0-15-2-ci-outcome-dlp-ocr-qualification-analysis-and-local-telemetry.md)
+- [2026-11-30-toolkit-0-16-0-gitlab-telemetry-and-local-review-recovery.md](2026-11-30-toolkit-0-16-0-gitlab-telemetry-and-local-review-recovery.md)
 <!-- engineering-workflow:index:end -->

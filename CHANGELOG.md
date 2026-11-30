@@ -1,3 +1,31 @@
+## 0.16.0 - 2026-11-30
+
+### 🚀 Features
+
+- Explore observed GitLab review outcomes in a bilingual offline report with an account activity calendar, sortable project comparisons, process distributions and interactive daily trends. ([#335](https://github.com/xeonvs/open-code-review-toolkit/issues/335))
+- Local ChatGPT review reads the account registration under an absolute `OCR_HOME` when configured. Review configuration and generated native sessions use the toolkit's isolated runtime home. ([#336](https://github.com/xeonvs/open-code-review-toolkit/issues/336))
+- Add opt-in local continuation that reuses admitted completed files from a matching partial review and sends the outstanding files to OCR.
+
+  Temporary review files and the review lock live in each worktree's Git administrative directory. Projects can keep their own ignore rules without affecting review startup. ([#341](https://github.com/xeonvs/open-code-review-toolkit/issues/341))
+- Add opt-in local incremental re-review for qualified Python fix rounds, with exact fresh-file selection and source-checked provenance for carried findings. ([#342](https://github.com/xeonvs/open-code-review-toolkit/issues/342))
+- Show the provider's bounded retry delay for terminal HTTP 429 responses in operator diagnostics. ([#343](https://github.com/xeonvs/open-code-review-toolkit/issues/343))
+
+### 🐛 Bug Fixes
+
+- Resume an interrupted GitLab telemetry collection from completed merge requests. Transient transport errors and timeouts receive a bounded retry with a private-safe diagnostic.
+
+  Use complete GitLab system actions when calculating reviewer assignment, readiness and thread resolution times in the report. ([#335](https://github.com/xeonvs/open-code-review-toolkit/issues/335))
+- Keep literal-code lambda parameters in review excerpts while checking the call body for sensitive material. ([#337](https://github.com/xeonvs/open-code-review-toolkit/issues/337))
+- Recognize complete IPv4 literals in HTTP URLs, Markdown and indented network configuration values during publication DLP. Review comments can quote documentation-only IPv4 examples. Explicit contact details still undergo phone detection. ([#338](https://github.com/xeonvs/open-code-review-toolkit/issues/338))
+- Keep validated token counters in partial DLP publications so telemetry can account for observed usage. ([#339](https://github.com/xeonvs/open-code-review-toolkit/issues/339))
+- Allow slow OCR binary downloads on GitLab runners and show curl retry diagnostics. ([#340](https://github.com/xeonvs/open-code-review-toolkit/issues/340))
+- Keep GitLab review context available when its generated run identifier begins with a hyphen. ([#344](https://github.com/xeonvs/open-code-review-toolkit/issues/344))
+
+### 🛠 Maintenance
+
+- Target checksum-verified Open Code Review 1.14.5 after qualifying 1.14.5. ([#336](https://github.com/xeonvs/open-code-review-toolkit/issues/336))
+
+
 ## 0.15.2 - 2026-11-28
 
 ### 🚀 Features
