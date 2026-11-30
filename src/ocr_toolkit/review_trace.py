@@ -7,6 +7,7 @@ import math
 import os
 import re
 import stat
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -260,6 +261,20 @@ class NativeTraceSource:
     def capture(self, *, max_output_bytes: int = MAX_TRACE_BYTES) -> TraceCapture:
         """Read one unambiguous native session with hard input/output/record caps."""
 
+        return self._capture(max_output_bytes=max_output_bytes)
+
+    def inspect(self, observe: Callable[[dict[str, Any]], None]) -> bool:
+        """Visit bound native records without retaining their serialized content."""
+
+        return (
+            self._capture(max_output_bytes=MAX_TRACE_BYTES, observe=observe).facts["status"]
+            == "passed"
+        )
+
+    def _capture(
+        self, *, max_output_bytes: int, observe: Callable[[dict[str, Any]], None] | None = None
+    ) -> TraceCapture:
+
         if self._descriptor < 0:
             raise NativeTraceError("native trace source is closed")
         if not 1 <= max_output_bytes <= MAX_TRACE_BYTES:
@@ -291,7 +306,7 @@ class NativeTraceSource:
             with os.fdopen(descriptor, "rb") as stream:
                 before = os.fstat(stream.fileno())
                 _private(before, directory=False)
-                capture = self._project(stream, names[0][:-6], max_output_bytes)
+                capture = self._project(stream, names[0][:-6], max_output_bytes, observe)
                 after = os.fstat(stream.fileno())
                 _private(after, directory=False)
                 named = os.stat(names[0], dir_fd=parent, follow_symlinks=False)
@@ -308,7 +323,13 @@ class NativeTraceSource:
                     facts["status"] = "degraded"
                 return TraceCapture(capture.content, facts)
 
-    def _project(self, stream: BinaryIO, session_id: str, max_output_bytes: int) -> TraceCapture:
+    def _project(
+        self,
+        stream: BinaryIO,
+        session_id: str,
+        max_output_bytes: int,
+        observe: Callable[[dict[str, Any]], None] | None = None,
+    ) -> TraceCapture:
         output = bytearray()
         read_bytes = records = retained = 0
         ended = complete = truncated = False
@@ -369,6 +390,11 @@ class NativeTraceSource:
             previous = identifier
             identifiers.add(identifier)
             ended = value.get("type") == "session_end"
+            if observe is not None:
+                observe(value)
+                retained += 1
+                complete = ended
+                continue
             try:
                 projected = project_record(value)
                 if projected is None:

@@ -447,6 +447,14 @@ def inspect_ocr_result(path: Path, *, analysis_input: bool = False) -> Any:
         os.close(descriptor)
 
 
+def encode_ocr_result(result: Mapping[str, Any]) -> bytes:
+    """Serialize one result using the same byte representation as the handoff."""
+
+    return json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
+
+
 def transform_ocr_result(
     path: Path,
     transformer: Callable[[dict[str, Any]], Mapping[str, Any]],
@@ -478,12 +486,7 @@ def transform_ocr_result(
         except RecursionError as exc:
             raise OcrResultMalformed(str(exc)) from exc
 
-        def encode() -> bytes:
-            return json.dumps(
-                transformed, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-            ).encode("utf-8")
-
-        encoded = encode()
+        encoded = encode_ocr_result(transformed)
         if len(encoded) > limit:
             with_model = transformed.copy()
             receipt = transformed.get(TOOLKIT_RESULT_KEY)
@@ -498,7 +501,7 @@ def transform_ocr_result(
                 transformed[TOOLKIT_RESULT_KEY] = {
                     k: v for k, v in receipt.items() if k != "review_model"
                 }
-                encoded = encode()
+                encoded = encode_ocr_result(transformed)
         if len(encoded) > limit and optional_field is not None and optional_field in transformed:
             without_model = transformed
             transformed = with_model
@@ -508,12 +511,12 @@ def transform_ocr_result(
                 transformed[TOOLKIT_RESULT_KEY] = {
                     k: v for k, v in receipt.items() if k != "analysis_hmac_sha256"
                 }
-            encoded = encode()
+            encoded = encode_ocr_result(transformed)
             if len(encoded) > limit and "review_model" in with_model.get(TOOLKIT_RESULT_KEY, {}):
                 transformed = without_model
                 transformed.pop(optional_field, None)
                 transformed[TOOLKIT_RESULT_KEY].pop("analysis_hmac_sha256", None)
-                encoded = encode()
+                encoded = encode_ocr_result(transformed)
         if len(encoded) > limit:
             raise OcrResultTooLarge(
                 f"transformed OCR result JSON exceeds OCR_MAX_RESULT_BYTES={limit}"

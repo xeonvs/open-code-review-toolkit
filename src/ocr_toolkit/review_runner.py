@@ -29,6 +29,7 @@ from ocr_toolkit import (
     configure,
     local_chatgpt,
     local_continuation,
+    local_incremental,
     mcp_config,
     preflight,
     review_analysis,
@@ -138,6 +139,8 @@ from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError
 from ocr_toolkit.federation import start_gateway
 from ocr_toolkit.federation.contracts import Registry
+from ocr_toolkit.local_incremental_state import CACHE_NAME as INCREMENTAL_CACHE_NAME
+from ocr_toolkit.local_incremental_state import IncrementalError
 from ocr_toolkit.native_capabilities import require_native_inference_url, supports_native_capability
 from ocr_toolkit.ocr_result import (
     MAX_TOOLKIT_MCP_USAGE_COUNT,
@@ -207,6 +210,7 @@ from ocr_toolkit.providers.local import (
 )
 from ocr_toolkit.providers.local_config import validate_local_context
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
+from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
 from ocr_toolkit.reporting.model import (
     ExecutionFacts,
@@ -374,6 +378,7 @@ class BackgroundQualification:
     advisory: OcrToolkitAdvisory | None = None
     operator_notices: tuple[str, ...] = ()
     selected_diff: tuple[RawDiffEntry, ...] = ()
+    preview_stdout: bytes = b""
 
 
 class BackgroundQualificationRejected(ReviewRunnerError):
@@ -502,6 +507,8 @@ class ReviewRunState:
     rate_limited: bool = False
     continue_local: bool = False
     continuation: local_continuation.Continuation | None = None
+    incremental: bool = False
+    incremental_session: local_incremental.IncrementalSession | None = None
 
     def enter(self, stage: FailureStage) -> None:
         """Enter a real execution phase and notify the optional progress observer."""
@@ -1903,6 +1910,7 @@ def _finalize_ocr_result(
             TOOLKIT_ADVISORY_KEY,
             TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
             TOOLKIT_GITLINK_SELECTION_KEY,
+            INCREMENTAL_RESULT_KEY,
         ):
             if reserved in payload:
                 raise OcrResultMalformed(f"OCR result contains reserved field {reserved!r}")
@@ -1924,6 +1932,12 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR did not prove the local continuation coverage"
                 ) from exc
+        incremental = state.incremental_session if state is not None else None
+        if incremental is not None:
+            try:
+                incremental.verify_native(payload, evidence_actions=evidence_action_counts)
+            except IncrementalError as exc:
+                raise ReviewRunnerError(str(exc)) from exc
         if projection is not None:
             try:
                 qualify_gitlink_manifest(projection, selected_diff, payload)
@@ -2099,6 +2113,13 @@ def _finalize_ocr_result(
                 )
             except OcrResultContractError as exc:
                 raise ReviewRunnerError("admitted review report is inconsistent") from exc
+            if incremental is not None:
+                try:
+                    finalized, report = incremental.admit(finalized, report, forbidden=forbidden)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    raise ReviewRunnerError(
+                        "carried findings could not be safely revalidated"
+                    ) from exc
         return finalized
 
     try:
@@ -2381,6 +2402,8 @@ def _qualify_review_background(
     ocr_binary: str,
     session_home: Path,
     projection: GitlinkProjection | None = None,
+    retain_preview: bool = False,
+    child_environment: dict[str, str] | None = None,
 ) -> BackgroundQualification:
     """Ask the installed qualified OCR to classify the exact production background."""
 
@@ -2405,7 +2428,9 @@ def _qualify_review_background(
                     stdout=stdout_file,
                     stderr=stderr_file,
                     env=_ocr_child_environment(
-                        projection.child_environment() if projection is not None else None
+                        projection.child_environment()
+                        if projection is not None
+                        else child_environment
                     ),
                 )
         except OSError as exc:
@@ -2417,6 +2442,8 @@ def _qualify_review_background(
             stderr_path, limit=BACKGROUND_PREVIEW_STDERR_BYTES, label="background preview stderr"
         )
         qualification = _parse_background_preview(returncode=completed.returncode, stderr=stderr)
+        if retain_preview:
+            qualification = replace(qualification, preview_stdout=stdout)
         if projection is not None:
             try:
                 selected = qualify_gitlink_preview(projection, stdout)
@@ -2455,6 +2482,7 @@ def _run_background_qualified_review(
     """Run the model review only after installed OCR accepts its background."""
 
     status_review = _status_review(identity)
+    incremental = state.incremental_session if state is not None else None
     if gitlink_detected:
         if state is not None:
             state.gitlink_unqualified = True
@@ -2484,6 +2512,11 @@ def _run_background_qualified_review(
             ocr_binary=ocr_binary,
             session_home=session_home,
             **({"projection": projection} if projection is not None else {}),
+            **(
+                {"retain_preview": True, "child_environment": incremental.child_environment}
+                if incremental is not None
+                else {}
+            ),
         )
     except BackgroundQualificationRejected as exc:
         if state is not None:
@@ -2538,6 +2571,23 @@ def _run_background_qualified_review(
             file=sys.stderr,
         )
         return 2, BackgroundQualification()
+    if incremental is not None:
+        narrowed_args = incremental.select(qualification.preview_stdout)
+        if narrowed_args is not None:
+            try:
+                narrowed = _qualify_review_background(
+                    narrowed_args,
+                    ocr_binary=ocr_binary,
+                    session_home=session_home,
+                    retain_preview=True,
+                    child_environment=incremental.child_environment,
+                )
+            except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
+                incremental.reason = "The narrowed native preview did not accept the inputs."
+            else:
+                if incremental.confirm(narrowed.preview_stdout):
+                    production_args = narrowed_args
+                    qualification = narrowed
     if qualification.advisory is not None:
         print(
             "OCR core advisory: "
@@ -2601,9 +2651,11 @@ def _run_background_qualified_review(
             *production_args,
             *(state.analysis.native_args() if state is not None else ()),
         ]
-        child_options = (
-            {"child_environment": projection.child_environment()} if projection is not None else {}
-        )
+        child_options = {}
+        if projection is not None:
+            child_options["child_environment"] = projection.child_environment()
+        elif incremental is not None:
+            child_options["child_environment"] = incremental.child_environment
         if session_id is not None and continuation is not None:
             code = run_review(
                 result_path,
@@ -3398,12 +3450,17 @@ def run_evidence_review(
     report_path: Path | None = None,
     debug_dir: Path | None = None,
     continue_local: bool = False,
+    incremental: bool = False,
 ) -> int:
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
     if continue_local and not local:
         raise ReviewRunnerError("--continue-local requires --local")
-    state = ReviewRunState(local=local, continue_local=continue_local)
+    if incremental and not local:
+        raise ReviewRunnerError("--incremental requires --local")
+    if continue_local and incremental:
+        raise ReviewRunnerError("local continuation and incremental review are separate modes")
+    state = ReviewRunState(local=local, continue_local=continue_local, incremental=incremental)
     report_destination: Path | None = None
     local_input_error: ReviewRunnerError | None = None
     review_lock = ExitStack()
@@ -3437,13 +3494,25 @@ def run_evidence_review(
                 ocr_args = _local_review_options(ocr_args)
                 destination = report_path or Path(str(result_path) + ".md")
                 try:
-                    state_directory = Path.home().resolve() / local_continuation.STATE_DIRECTORY
+                    state_directory = (
+                        Path.home().resolve() / local_continuation.STATE_DIRECTORY.parent
+                    )
+                    incremental_cache = artifacts.directory / INCREMENTAL_CACHE_NAME
                     outputs = (result_path, stderr_path, destination, debug_dir)
                     if any(
                         path is not None and path.resolve().is_relative_to(state_directory)
                         for path in outputs
                     ):
-                        raise ReviewRunnerError("local outputs must be outside continuation state")
+                        raise ReviewRunnerError(
+                            "local outputs must be outside private review state"
+                        )
+                    if any(
+                        path is not None and path.resolve().is_relative_to(incremental_cache)
+                        for path in outputs
+                    ):
+                        raise ReviewRunnerError(
+                            "local outputs must be separate from incremental state"
+                        )
                     prepare_local_report_path(destination, other_outputs=(result_path, stderr_path))
                 except (OSError, ValueError, RuntimeError) as exc:
                     raise ReviewRunnerError(
@@ -3512,6 +3581,12 @@ def run_evidence_review(
             raise ReviewRunnerError(str(exc)) from exc
         if state.analysis.enabled and continue_local:
             raise ReviewRunnerError("--continue-local is unavailable with --analysis")
+        if state.analysis.enabled and incremental:
+            print(
+                "Behavior/Impact Analysis uses a full review. Eligible primary review work "
+                "can seed a later incremental review.",
+                file=sys.stderr,
+            )
         execution_result, execution_stderr = result_path, stderr_path
         if state.analysis.enabled:
             formats = _review_format_values(ocr_args)
@@ -3599,6 +3674,8 @@ def run_evidence_review(
                 raise ReviewRunnerError("local report output failed") from exc
             state.observe("reporting", "passed", facts={"report_artifact": True, "console": True})
             saved = state.continuation.save() if state.continuation is not None else False
+            if state.incremental_session is not None:
+                state.incremental_session.save()
             if state.rate_limited:
                 if saved:
                     print(
@@ -3606,7 +3683,11 @@ def run_evidence_review(
                         "--continue-local ...` with the same inputs and a fresh report path.",
                         file=sys.stderr,
                     )
-                elif not state.continue_local and not state.analysis.enabled:
+                elif (
+                    not state.continue_local
+                    and not state.analysis.enabled
+                    and not state.incremental
+                ):
                     print(
                         "Use `ocr-ci review --local --continue-local ...` to enable "
                         "checkpoints for an eligible local review.",
@@ -3718,7 +3799,7 @@ def _run_evidence_review(
         chatgpt = local_chatgpt.auth_mode(os.environ, local=state.local) == "chatgpt"
         if chatgpt:
             local_chatgpt.provider_entry(os.environ)
-        if chatgpt or state.analysis.enabled or state.continue_local:
+        if chatgpt or state.analysis.enabled or state.continue_local or state.incremental:
             native_binary = _resolve_ocr_binary()
             native_version = preflight.validate_ocr_binary(executable=native_binary, announce=False)
         if chatgpt and native_version is not None:
@@ -3766,7 +3847,7 @@ def _run_evidence_review(
     _prepare_review_output_artifacts(result_path, stderr_path)
     print("OCR evidence preflight: collecting immutable review refs", file=sys.stderr)
     previous_home = os.environ.get("HOME")
-    operator_home = Path.home() if state.continue_local else None
+    operator_home = Path.home() if state.continue_local or state.incremental else None
     session_home = Path(tempfile.mkdtemp(prefix="ocr-toolkit-session-"))
     session_home.chmod(0o700)
     previous_ocr_home = os.environ.pop("OCR_HOME", None)
@@ -4022,6 +4103,34 @@ def _run_evidence_review(
                         "Local continuation could not bind the inputs. Starting a full review.",
                         file=sys.stderr,
                     )
+        if state.incremental:
+            try:
+                auth_scope = local_continuation.operator_auth_scope(native_store)
+            except (OSError, ValueError):
+                print(
+                    "OCR incremental review could not bind the native registration. "
+                    "Starting a full review.",
+                    file=sys.stderr,
+                )
+            else:
+                assert operator_home is not None
+                state.incremental_session = local_incremental.prepare(
+                    artifacts,
+                    effective_range,
+                    args=production_args,
+                    native_version=native_version,
+                    operator_home=operator_home,
+                    bootstrap=bootstrap,
+                    external_tools=bool(servers) or gitlink_detected or projection is not None,
+                    diagram=diagram_requested(state.diagram_mode, local=True),
+                    dlp_enabled=dlp_enabled,
+                    store=store,
+                    auth_scope=auth_scope,
+                    allow_reuse=not state.analysis.enabled,
+                    forbidden=tuple(
+                        ForbiddenValue(v, "operator_secret") for v in composition.secret_values
+                    ),
+                )
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,
@@ -4043,6 +4152,10 @@ def _run_evidence_review(
         previous_mask = _block_termination_signals()
         try:
             try:
+                if state.incremental_session is not None:
+                    state.incremental_session.observe_rule_inputs()
+                    if exit_code == 0:
+                        state.incremental_session.observe_native_dependencies(session_home)
                 if gateway is not None:
                     try:
                         federation_forbidden = gateway.forbidden_publication
@@ -4254,6 +4367,7 @@ def _failed_review_result_is_partial(
                 TOOLKIT_ADVISORY_KEY,
                 TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
                 TOOLKIT_GITLINK_SELECTION_KEY,
+                INCREMENTAL_RESULT_KEY,
                 review_analysis.PRIVATE_RESULT_KEY,
             )
         )

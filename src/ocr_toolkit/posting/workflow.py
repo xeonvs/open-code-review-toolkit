@@ -158,6 +158,7 @@ from ocr_toolkit.providers.gitlab import (
     GitLabProviderError,
     parse_merge_request_lifecycle,
 )
+from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
 from ocr_toolkit.repository_coverage import (
     RepositoryCoverage,
     RepositoryCoverageError,
@@ -1070,6 +1071,8 @@ def post_results(
 
 
 def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analysis: bool) -> int:
+    if INCREMENTAL_RESULT_KEY in result:
+        return invalid_ocr_schema_exit(config, "incremental local review is private")
     try:
         post_diagram_mode = parse_diagram_mode(
             os.environ.get("OCR_REVIEW_DIAGRAM_MODE"), local=False
@@ -2000,6 +2003,8 @@ def post_ocr_failure(
             result = load_ocr_result(result_path)
         except (OcrResultMalformed, OcrResultMissing, OcrResultTooLarge):
             pass
+    if isinstance(result, dict) and INCREMENTAL_RESULT_KEY in result:
+        return invalid_ocr_schema_exit(config, "incremental local review is private")
     if exit_code == 1 and _admitted_operational_partial(result):
         # Posting still enforces live MR freshness, partial cleanup and approval policy.
         # Keep the operational failure visible to the CI job even if posting succeeds.

@@ -26,6 +26,17 @@ def supports_native_capability(version: str | None, capability: NativeCapability
     return isinstance(version, str) and capability in _QUALIFIED_HANDOFFS.get(version, ())
 
 
+def supports_incremental_selection(version: str | None) -> bool:
+    """Use the qualified preview and immutable selected-manifest boundary.
+
+    The gitlink handoff qualifies fresh ordinary selected file records against
+    preview and immutable endpoints. Incremental reuse additionally proves its
+    exact exclusion partition in both previews and the actual result each run.
+    """
+
+    return supports_native_capability(version, "gitlink_projection")
+
+
 def require_native_inference_url(version: str, url: str) -> None:
     """Reject a valid URL when the exact native client cannot preserve its query."""
 

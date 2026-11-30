@@ -136,7 +136,9 @@ how many completed during the retry.
 The feature is qualified for OCR 1.14.5 with DLP enabled. It requires identical
 immutable refs, selected input, effective rules, toolkit background, provider
 and model configuration, and toolkit version. A changed input or unusable
-checkpoint starts a full review. Behavior/Impact Analysis uses its own mode.
+checkpoint starts a full review. Behavior/Impact Analysis requires the complete
+change and cannot be combined with `--continue-local`. Start a separate Analysis
+run when the provider quota permits it.
 Diagram requests, external MCP tools and changed gitlinks use the ordinary
 review path. A completed run clears its checkpoint.
 
@@ -414,6 +416,44 @@ directory fails before review. Later diagnostic write failures do not replace th
 review outcome or suppress cleanup: unavailable captures are marked in the journal,
 and a journal write failure emits a bounded stderr warning. An earlier incomplete
 snapshot can remain when the final journal cannot be written.
+
+## Incremental re-review after a fix
+
+Use `--local --incremental` on the first review and on the follow-up. Keep the
+same immutable base and choose a new head descended from the recorded review.
+Give each run fresh private output paths and keep the main review options
+identical. This example requests Behavior/Impact Analysis on the first review.
+
+```sh
+ocr-ci review --local --incremental --analysis --result "$review_dir/first.json" \
+  --stderr "$review_dir/first.stderr" --report "$review_dir/first.md" \
+  -- --from "$base" --to "$first_head"
+ocr-ci review --local --incremental --result "$review_dir/second.json" \
+  --stderr "$review_dir/second.stderr" --report "$review_dir/second.md" \
+  -- --from "$base" --to "$second_head"
+```
+
+The toolkit keeps one bounded, owner-only `.review-context/incremental.json`
+per worktree. A fully admitted and delivered run can update this file with
+file identities and admitted findings. The current result's native manifest
+records fresh work and the separate `toolkit_incremental.reused` entries
+identify carried files, their original review, and findings that passed current
+source and disclosure checks. The Markdown report lists the same origins and
+marks each carried finding. GitLab posting rejects an incremental result.
+
+Reuse is limited to edits with a qualified Python function-body structure within
+the prior selected files.
+The toolkit checks the unchanged module declarations and imports, includes
+recognizable dependants in fresh review, and requires a previous run with
+accounted evidence-summary calls and no additional source reads. A changed
+base, selection, rule, runtime setting, or shared evidence, an unqualified
+dependency or native selection, or unavailable prior state triggers a full
+review. Behavior/Impact Analysis requests a full main review and can seed the
+next ordinary incremental run with primary file findings only. Analysis stays
+with its original report. External MCP, diagrams and unqualified rules require
+full review without saving an incremental baseline for that run.
+Runtime dependencies may extend beyond static Python references. Run an ordinary
+full local review without `--incremental` for pre-push acceptance.
 
 ## Configured external qualification
 

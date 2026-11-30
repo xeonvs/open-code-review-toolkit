@@ -64,6 +64,29 @@ def local_summary(report: ReviewReport) -> str:
             ]
         )
     lines.extend(report_sections(report.comments, report.diagnostics, report.warnings))
+    if report.incremental is not None:
+        reuse = report.incremental
+        lines.extend(
+            ["", "### Incremental review", "", f"Toolkit coverage: reused {len(reuse.files)}."]
+        )
+        if reuse.full_reason:
+            lines.append(f"Full review. {reuse.full_reason}")
+        if reuse.baseline_qualified_files is not None:
+            lines.append(
+                "Files with verified dependencies for the next incremental review "
+                f"{reuse.baseline_qualified_files}."
+            )
+        if reuse.dropped_findings:
+            lines.append(
+                f"Prior findings dropped during current validation: {reuse.dropped_findings}."
+            )
+        if reuse.files:
+            lines.append("")
+        for file in reuse.files:
+            lines.append(
+                f"- {inline_code(file.path, escape_controls=True)} from commit "
+                f"{inline_code(file.source_head)} and OCR run {inline_code(file.source_run)}."
+            )
     diagram, section, diagram_failed = prepare_diagram_section(report.diagram)
     if diagram_failed:
         diagram_warning()
@@ -74,7 +97,8 @@ def local_summary(report: ReviewReport) -> str:
     if diagram is not None:
         lines.append(diagram_status(diagram))
     if report.outcome.coverage_summary:
-        lines.append(f"- {report.outcome.coverage_summary}")
+        scope = "Native " if report.incremental is not None else ""
+        lines.append(f"- {scope}{report.outcome.coverage_summary}")
     for detail in (
         report.mcp_usage_summary,
         report.tool_calls_summary,
@@ -91,8 +115,10 @@ def local_report_parts(report: ReviewReport) -> Iterator[str]:
     """Yield every admitted finding without posting limits or executable markup."""
 
     yield local_summary(report)
+    reused = {file.path: file for file in report.incremental.files} if report.incremental else {}
     for ordinal, comment in enumerate(report.comments, 1):
-        location = clean_text(comment.get("path")) or "unknown"
+        path = clean_text(comment.get("path"))
+        location = path or "unknown"
         line = comment_line(comment)
         if line:
             location += f":L{line}"
@@ -100,6 +126,8 @@ def local_report_parts(report: ReviewReport) -> Iterator[str]:
         header = f"### Finding {ordinal}: {inline_code(location, escape_controls=True)}"
         if tags:
             header += f" — {inline_code(tags)}"
+        if path in reused:
+            header += f" — Reused from {inline_code(reused[path].source_head)}"
         body = clean_text(comment.get("content")) or "Open Code Review reported an issue here."
         if not report.prepared_prose:
             body = markdown_code_block("", body)

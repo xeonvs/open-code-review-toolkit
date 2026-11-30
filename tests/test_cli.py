@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from ocr_toolkit import __version__, cli
 from tests.support import patched_attr
 
@@ -157,3 +159,54 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("analysis_args", [("--analysis",), ()])
+@pytest.mark.parametrize("mode", ["--continue-local", "--incremental"])
+def test_analysis_reuse_mode_dispatch(
+    tmp_path, monkeypatch, capsys, isolated_review_workspace, analysis_args, mode
+):
+    if analysis_args:
+        monkeypatch.delenv("OCR_ANALYSIS", raising=False)
+    else:
+        monkeypatch.setenv("OCR_ANALYSIS", "true")
+
+    calls = 0
+
+    def capture_run(_result, _stderr, ocr_args, *, state, dlp_enabled):
+        nonlocal calls
+        calls += 1
+        assert "--analysis" not in ocr_args
+        assert state.analysis.native_args() == ["--analysis", "--analysis-max-tokens-budget", "0"]
+        assert state.incremental and state.incremental_session is None
+        assert dlp_enabled
+        return 2
+
+    monkeypatch.setattr(cli.review_runner, "_run_evidence_review", capture_run)
+    assert (
+        cli.main(
+            [
+                "review",
+                "--local",
+                mode,
+                *analysis_args,
+                "--result",
+                str(tmp_path / "review.json"),
+                "--stderr",
+                str(tmp_path / "review.stderr"),
+                "--",
+                "--from",
+                "base",
+                "--to",
+                "head",
+            ]
+        )
+        == 2
+    )
+    diagnostic = capsys.readouterr().err
+    if mode == "--incremental":
+        assert calls == 1
+        assert "Behavior/Impact Analysis uses a full review" in diagnostic
+    else:
+        assert calls == 0
+        assert "--continue-local is unavailable with --analysis" in diagnostic
