@@ -146,10 +146,11 @@ flowchart TD
     selected -- No --> continuation{Opted-in local continuation<br/>with a matching checkpoint?}
     continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
     reconstruct -- Accepted --> review[Run OCR against exact from/to refs<br/>with internal MCP plus fixed relay;<br/>guide summary and direct MR intent read,<br/>then relevant allowlisted tools when useful]
-    continuation -- No --> incremental{Opted-in local incremental review<br/>with independently reusable files?}
+    continuation -- No --> incremental{Opted-in local incremental review<br/>with independently reusable files<br/>and no full-range diagram or Analysis?}
     incremental -- Yes --> incremental_preview[Qualify a second preview with exact exclusions;<br/>use original selection if qualification fails]
     incremental_preview --> review
     incremental -- No --> review
+    review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     reconstruct -- Native input mismatch --> review
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
     analysis -. returns with main review .-> exit
