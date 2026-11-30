@@ -2,9 +2,10 @@
 
 STYLE = """
 nav{position:sticky;top:0;z-index:2;background:#f2f6fa;padding:.7rem 0}
-section{scroll-margin-top:4rem}.trend svg{width:100%;height:9rem;overflow:visible;
+section[id],h3[id]{scroll-margin-top:var(--nav-height,4rem)}.trend svg{width:100%;height:9rem;overflow:visible;
 background:repeating-linear-gradient(to top,#dde6ec 0 1px,transparent 1px 25%)}
 .series{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.series.s1{stroke-dasharray:8 4}.series.s2{stroke-dasharray:2 6}.series.s3{stroke-dasharray:6 3 2 3}
 .s0{color:#195d94}.s1{color:#b45517}.s2{color:#307353}.s3{color:#794890}
 .limits{display:flex;gap:1rem;justify-content:space-between}.legend{font-size:.9rem}
 output{display:block;background:#edf4fa;padding:.4rem}output[hidden]{display:none}
@@ -13,6 +14,10 @@ th[aria-sort=ascending] button::after{content:" ↑"}th[aria-sort=descending] bu
 """
 
 SCRIPT = """
+const nav = document.querySelector('nav');
+if (nav) new ResizeObserver(() => document.documentElement.style.setProperty(
+  '--nav-height', (nav.offsetHeight + 8) + 'px'
+)).observe(nav);
 for (const chart of document.querySelectorAll('.trend')) {
   const svg = chart.querySelector('svg'), out = chart.querySelector('output');
   const [dates, series] = JSON.parse(chart.dataset.points);
@@ -20,10 +25,10 @@ for (const chart of document.querySelectorAll('.trend')) {
   let index = 0;
   function show(i) {
     index = Math.max(0, Math.min(dates.length - 1, i));
+    out.hidden = false;
     out.textContent = [dates[index], ...series.map((s,k) => labels[k] + ' ' +
       (s[index] == null ? '—' : s[index].toLocaleString(document.documentElement.lang,
         {maximumSignificantDigits: 8})))].join(' · ');
-    out.hidden = false;
   }
   svg.addEventListener('pointermove', e => {
     const point = new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
@@ -67,6 +72,7 @@ for (const table of document.querySelectorAll('table')) {
 STYLE += """
 .distribution{display:grid;grid-template-columns:minmax(8rem,1fr) 2fr auto;align-items:center;gap:1rem;margin:.45rem 0}
 .distribution svg{width:100%;height:.7rem;background:#eef3f6}.distribution rect{fill:#286895}
+.distribution>:first-child{min-width:0;overflow-wrap:anywhere}
 .report-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem}
 section h3{margin-top:1.7rem}.legend span{font-weight:600}
 """

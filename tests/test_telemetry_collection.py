@@ -155,6 +155,7 @@ def _responses(
     )
     for project_id in project_ids:
         project = f"projects/{project_id}"
+        responses[f"{project}/ci/lint"] = {"valid": True, "jobs": [{"name": "review"}]}
         endpoint = f"{project}/merge_requests/1"
         path = "example/service" if project_id == 5 else "example/second"
         mr = {
@@ -464,7 +465,14 @@ def test_collect_binds_scoped_sources_and_leaves_only_normalized_data(forge, cap
     assert mr["process"]["ocr_repeated_publications"] == 1
     assert mr["reactions"]["author_reactions"] == 1
     serialized = json.dumps(snapshot)
-    for private in (BASE, HEAD, "unretained-branch", "private-emoji", "private MR prose", "unrelated"):
+    for private in (
+        BASE,
+        HEAD,
+        "unretained-branch",
+        "private-emoji",
+        "private MR prose",
+        "unrelated",
+    ):
         assert private not in serialized
 
 
@@ -963,7 +971,7 @@ def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, caps
 
 
 def test_bot_activity_counts_distinct_profile_events_in_utc(forge):
-    from datetime import date
+    from datetime import UTC, date, datetime
 
     from ocr_toolkit.telemetry.activity import collect_activity
 
@@ -982,6 +990,13 @@ def test_bot_activity_counts_distinct_profile_events_in_utc(forge):
         "2026-10-31": {"approvals": 1, "comments": 1},
         "2026-11-01": {"other": 1},
     }
+    assert collect_activity(
+        client,
+        7,
+        date(2026, 10, 31),
+        date(2026, 11, 1),
+        through=datetime(2026, 11, 1, 10, tzinfo=UTC),
+    ) == {"2026-10-31": {"approvals": 1, "comments": 1}}
     responses["users/7/events"] = {"failure": 403}
     _write(config, responses)
     assert collect_activity(client, 7, date(2026, 10, 31), date(2026, 11, 1)) is None

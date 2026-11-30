@@ -12,7 +12,7 @@ from ..rates import cost_token_counts, publication_model
 from .attempts import TERMINAL_JOB_STATES
 from .facts import instant, timestamp
 from .merge_request import collect_mr, read_mr
-from .scope import current_project_model, resolve_bot, selected_projects
+from .scope import configured_job, current_project_model, resolve_bot, selected_projects
 from .transport import CollectionError, GitLabClient, RequestError
 from .updates import (
     MAX_RECORDS,
@@ -245,7 +245,9 @@ def collect(
     from ..activity import collect_activity
 
     return {
-        "account_activity": collect_activity(client, bot_id, start_day, end_day),
+        "account_activity": collect_activity(
+            client, bot_id, start_day, end_day, through=instant(started)
+        ),
         "scope": {
             "start": start,
             "end": end,

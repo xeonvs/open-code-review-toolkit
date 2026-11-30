@@ -14,20 +14,23 @@ async function inspect(browser, directory, width) {
   try {
     await page.goto(pathToFileURL(path.join(directory, "report.html")).href);
     await page.locator('nav [href="#process"]').click();
-    assert(await page.locator("#history").count());
+    assert.equal(new URL(page.url()).hash, "#process");
     await page.locator('nav [href="#technical"]').click();
     const day = page.locator(".activity-grid rect.level4").first();
     const out = page.locator(".activity-readout");
     await day.hover();
-    assert((await out.innerText()).includes("2026-11-01"));
+    assert(await out.isVisible());
+    assert((await out.innerText()).includes("2020-11-01"));
     await day.focus();
     await page.keyboard.press("ArrowDown");
-    assert((await out.innerText()).includes("2026-11-02"));
+    assert(await out.isVisible());
+    assert((await out.innerText()).includes("2020-11-02"));
     await page.keyboard.press("Escape");
     assert(await out.isHidden());
     const trend = page.locator("#technical figure.trend").first();
     await trend.locator("svg").focus();
     await page.keyboard.press("End");
+    assert(await trend.locator("output").isVisible());
     assert((await trend.locator("output").innerText()).includes(report.trends.daily.at(-1).date));
     if (!report.scope.anonymized) {
       const details = page.locator("#technical details").filter({has: page.locator('a[rel="noreferrer"]')}).first();

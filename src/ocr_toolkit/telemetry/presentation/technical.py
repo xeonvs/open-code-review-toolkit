@@ -35,6 +35,7 @@ def _details(self: ReportMarkup, rows: list[dict[str, Any]]) -> str:
                         "latest_outcome",
                         "open_bot_discussion",
                         "inactivity_since",
+                        "inactive_days",
                     )
                 ],
             ]
@@ -54,6 +55,7 @@ def _details(self: ReportMarkup, rows: list[dict[str, Any]]) -> str:
                 "latest_outcome",
                 "open_bot_discussion",
                 "inactivity_since",
+                "inactive_days",
             )
         ],
     ]
@@ -85,6 +87,26 @@ def technical_section(
     if costs:
         ops += trend(ui, "cost_chart", weekly, ["estimated_usd"])
     ops += "</div>" + activity_calendar(ui, report)
+    comparison = report["trends"]["four_week_comparison"]
+    if comparison is not None:
+        fields = [
+            "start",
+            "end",
+            "attempts",
+            "successful_attempts",
+            "model_results",
+            "results_with_tokens",
+            "tokens",
+        ]
+        if costs:
+            fields.extend(("priced_results", "estimated_usd"))
+        ops += f"<h3>{ui.label('four_week_comparison')}</h3>" + ui.table(
+            [ui.label(key) for key in ("chart_period", *fields)],
+            [
+                [ui.label(period), *[ui.scalar(stats[field]) for field in fields]]
+                for period, stats in comparison.items()
+            ],
+        )
     ops += ui.breakdown(
         "delivery",
         {

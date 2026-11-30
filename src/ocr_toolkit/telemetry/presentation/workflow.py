@@ -24,7 +24,24 @@ def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
                 ],
             ]
             for name, values in durations.items()
+            if name not in process["stage_timing"]["stages"]
         ],
+    )
+    workflow += (
+        f"<h3>{ui.label('stage_timing')}</h3>"
+        + ui.note("stage_observed" if process["stage_timing"]["ready"] else "stage_low_coverage")
+        + ui.table(
+            [ui.label(key) for key in ("stage", "coverage", "mean", "p90")],
+            [
+                [
+                    ui.label(stage),
+                    ui.value(stats["coverage"]),
+                    ui.elapsed(stats["mean_seconds"]) if process["stage_timing"]["ready"] else "—",
+                    ui.elapsed(stats["p90_seconds"]) if process["stage_timing"]["ready"] else "—",
+                ]
+                for stage, stats in process["stage_timing"]["stages"].items()
+            ],
+        )
     )
     workflow += (
         '<div class="report-grid">'
@@ -37,6 +54,7 @@ def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
         "revision_flow",
         "change_size",
         "process_counts",
+        "process_field_coverage",
     ):
         workflow += ui.breakdown(key, process[key])
     workflow += (
@@ -49,7 +67,40 @@ def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
         for row in report["trends"]["rolling_14_days"]
         for rate in (row.get("merge_completion_rate", {}).get("value"),)
     ]
-    workflow += trend(ui, "completion_rate_chart", rolling, ["completion_percent"])
+    workflow += trend(ui, "completion_rate_chart", rolling, ["completion_percent"], ceiling=100)
+    workflow += ui.table(
+        [ui.label(key) for key in ("by_delivery", "merged_within_14_days", "awaiting_window")],
+        [
+            [
+                ui.label(key),
+                ui.value(group["merged_within_14_days"]),
+                ui.scalar(group["awaiting_window"]),
+            ]
+            for key, group in process["by_delivery"].items()
+        ],
+    )
+    scenarios = process["interaction_scenarios"]
+    workflow += f"<h3>{ui.label('interaction_scenarios')}</h3>" + ui.cards(scenarios)
+    workflow += ui.table(
+        [ui.label(key) for key in ("project", *scenarios)],
+        [
+            [
+                ui.scalar(project["project"], field="project"),
+                *[ui.value(project["process"]["interaction_scenarios"][key]) for key in scenarios],
+            ]
+            for project in report["projects"]
+        ],
+    )
+    workflow += ui.folded(
+        ui.label("rolling_14_days"),
+        ui.table(
+            [ui.label("date"), ui.label("merge_completion_rate")],
+            [
+                [ui.scalar(row["date"]), ui.value(row.get("merge_completion_rate"))]
+                for row in report["trends"]["rolling_14_days"]
+            ],
+        ),
+    )
     workflow += trend(
         ui,
         "duration_chart",
@@ -64,12 +115,19 @@ def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
     )
     workflow += f'<h3 id="history">{ui.label("adoption")}</h3>' + ui.note("adoption_note")
     if adoption["projects"]:
-        workflow += ui.cards({key: effect[key] for key in ("before", "after", "pooled_delta")})
+        workflow += ui.cards(
+            {key: effect[key] for key in ("before", "after", "pooled_delta", "project_equal_delta")}
+        )
         workflow += ui.table(
-            [ui.label(key) for key in ("project", "before", "after")],
+            [
+                ui.label(key)
+                for key in ("project", "adoption_at", "sample_per_period", "before", "after")
+            ],
             [
                 [
                     ui.scalar(row["project"], field="project"),
+                    ui.scalar(row["adoption_at"][:10]),
+                    ui.scalar(row["sample_per_period"]),
                     ui.value(row["before"]["merged_within_14_days"]),
                     ui.value(row["after"]["merged_within_14_days"]),
                 ]

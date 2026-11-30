@@ -1,7 +1,7 @@
 """Daily visible GitLab account events, independent of the selected MR population."""
 
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from .collection.facts import identity, instant
@@ -25,8 +25,10 @@ FIELDS = (*ACTIONS.values(), "other")
 
 
 def collect_activity(
-    client: GitLabClient, bot_id: int, first: date, last: date
+    client: GitLabClient, bot_id: int, first: date, last: date, *, through: datetime | None = None
 ) -> dict[str, Any] | None:
+    if through is not None:
+        last = min(last, through.date())
     counts: dict[str, Counter[str]] = defaultdict(Counter)
     window = first
     width = 30
@@ -50,7 +52,9 @@ def collect_activity(
         except (RequestBudgetExceeded, RequestTimeout, ResponseError):
             return None
         except RequestError as exc:
-            if exc.status in {403, 404}:
+            if exc.status in {None, 403, 404, 408, 429} or (
+                exc.status is not None and exc.status >= 500
+            ):
                 return None
             raise
         seen = {}
@@ -58,8 +62,7 @@ def collect_activity(
             moment, event_id = instant(event.get("created_at")), identity(event.get("id"))
             if moment is None or event_id is None:
                 return None
-            if not window <= moment.date() <= end:
-
+            if not window <= moment.date() <= end or (through is not None and moment > through):
                 continue
             day = moment.date().isoformat()
             action = ACTIONS.get(str(event.get("action_name")).casefold(), "other")

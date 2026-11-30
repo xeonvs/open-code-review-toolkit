@@ -23,6 +23,7 @@ from .common import (
     terminal,
     timestamp,
 )
+from .stages import self_service, stage_timing
 
 _PROCESS_COUNTS = (
     "assigned_reviewer_count",
@@ -110,8 +111,61 @@ def revision_flow(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     return dict(counts)
 
 
+def interaction_scenarios(records: list[dict[str, Any]]) -> dict[str, Any]:
+    checked = [row for row in records if rows(row.get("checkpoints"))]
+    flow = revision_flow(checked)
+    changed = flow.get("mrs_with_post_review_changes", 0)
+    outputs = actions = unknown = 0
+    for record in records:
+        if data(record.get("completeness")).get("discussions") != "complete":
+            continue
+        threads = rows(record.get("discussions"))
+        if not any((count(t.get("bot_note_count")) or 0) > 0 for t in threads):
+            continue
+        author_reactions = count(data(record.get("reactions")).get("author_reactions"))
+        positive = (
+            any(
+                t.get("has_author_reply") is True or t.get("resolved_by_author") is True
+                for t in threads
+            )
+            or (author_reactions or 0) > 0
+        )
+        if positive or (
+            author_reactions is not None
+            and data(record.get("completeness")).get("reactions") == "complete"
+        ):
+            outputs += 1
+            actions += positive
+        else:
+            unknown += 1
+    return {
+        "changed_after_check": ratio(changed, len(checked)),
+        "followup_after_change": ratio(flow.get("mrs_with_followup_review", 0), changed),
+        "author_action_with_output": ratio(actions, outputs),
+        "unknown_author_action": unknown,
+        "mrs_with_no_observed_change": flow.get("mrs_with_no_observed_change", 0),
+        "mrs_with_unknown_change": flow.get("mrs_with_unknown_change", 0),
+    }
+
+
 def _band(value: int, limits: tuple[int, ...], labels: tuple[str, ...]) -> str:
     return labels[sum(value >= limit for limit in limits)]
+
+
+def inactive_days(record: dict[str, Any], captured_at: datetime | None) -> int | None:
+    sources = data(record.get("completeness"))
+    activity = timestamp(data(record.get("process")).get("latest_meaningful_activity_at"))
+    if (
+        record.get("state") not in ("opened", "open")
+        or activity is None
+        or captured_at is None
+        or activity > captured_at
+        or sources.get("discussions") != "complete"
+        or sources.get("approvals") != "complete"
+        or sources.get("versions") != "complete"
+    ):
+        return None
+    return (captured_at - activity).days
 
 
 def process_summary(
@@ -187,25 +241,30 @@ def process_summary(
                 )
             ] += 1
         if row.get("state") in {"opened", "open"}:
-            activity = timestamp(row.get("latest_meaningful_activity_at"))
-            if (
-                activity is None
-                or captured_at is None
-                or activity > captured_at
-                or sources.get("discussions") != "complete"
-                or sources.get("versions") != "complete"
-            ):
+            days = inactive_days(record, captured_at)
+            if days is None:
                 inactivity["unknown"] += 1
             else:
                 inactivity[
                     _band(
-                        (captured_at - activity).days,
+                        days,
                         (8, 15),
                         ("days_0_7", "days_8_14", "days_15_plus"),
                     )
                 ] += 1
     return {
         "merge_requests": len(records),
+        "stage_timing": stage_timing(records),
+        "interaction_scenarios": interaction_scenarios(records),
+        "awaiting_window": sum(
+            (opened := timestamp(record.get("created_at"))) is not None
+            and opened <= horizon < opened + WINDOW
+            and (
+                record.get("state") in {"open", "opened"}
+                or ((ended := timestamp(terminal(record))) is not None and ended > horizon)
+            )
+            for record in records
+        ),
         "merged_within_14_days": ratio(sum(attempts), len(attempts)),
         "calendar_durations": {
             name: distribution(duration(row.get(first), row.get(last)) for row in observed)
@@ -317,18 +376,12 @@ def adoption_comparison(
         )
         for record in ordered:
             opened, finished = timestamp(record.get("created_at")), timestamp(terminal(record))
-            process = data(record.get("process"))
             if opened is None or opened > horizon:
                 continue
             cutoff = adopted if opened < adopted else horizon
-            sources = data(record.get("completeness"))
             if opened < adopted and (finished is None or finished >= adopted):
                 excluded["transitional"] += 1
-            elif (
-                process.get("terminal_actor_is_author") is True
-                and count(process.get("involved_reviewer_count")) == 0
-                and sources.get("discussions") == sources.get("approvals") == "complete"
-            ):
+            elif self_service(record):
                 excluded["self_service"] += 1
             elif cutoff - opened < WINDOW or completion(record, cutoff) is None:
                 excluded["unobserved_completion_window"] += 1
@@ -367,7 +420,9 @@ def adoption_comparison(
                 a, b = matched
                 matches = [
                     [value for record in items if (value := completion(record, end)) is not None]
-                    for items, end in zip((a[-matched_size:], b[:matched_size]), horizons, strict=True)
+                    for items, end in zip(
+                        (a[-matched_size:], b[:matched_size]), horizons, strict=True
+                    )
                 ]
                 size_metrics[band][project_id] = (matches[0], matches[1])
         cohorts.append(

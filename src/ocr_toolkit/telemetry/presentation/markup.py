@@ -51,7 +51,7 @@ class ReportMarkup:
             if index.isascii() and index.isdecimal():
                 return html.escape(self.labels[f"anonymous_{field}"].format(id=index))
         if (
-            field in {"state", "access", "discovery", "role", "latest_outcome"}
+            field in {"state", "access", "discovery", "role", "latest_outcome", "population"}
             and isinstance(value, str)
             and value in self.labels
         ):
@@ -87,7 +87,10 @@ class ReportMarkup:
             if set(value) == {"numerator", "denominator", "value"}:
                 if value["value"] is None:
                     return "—"
-                return f"{value['value']:.1%} ({self.scalar(value['numerator'])}/{self.scalar(value['denominator'])})"
+                return (
+                    f'<span data-sort="{value["value"]}">{value["value"]:.1%} '
+                    f"({self.scalar(value['numerator'])}/{self.scalar(value['denominator'])})</span>"
+                )
             return self.mapping(value)
         if isinstance(value, list):
             if not value:

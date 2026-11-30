@@ -7,6 +7,7 @@ from ..collection.facts import identity
 from ..collection.scope import BOT
 from ..snapshot import TelemetryError
 from .common import count, data, distribution, duration, ratio, rows
+from .stages import self_service
 
 
 def mr_signals(record: dict[str, Any]) -> tuple[bool, bool]:
@@ -41,10 +42,13 @@ def delivery_diagnostics(records: list[dict[str, Any]]) -> dict[str, Any]:
             if checked
             else ("output_without_checkpoint" if output else "without_check_or_output")
         )
-        if not output and data(record.get("completeness")).get("discussions") != "complete":
+        sources = data(record.get("completeness"))
+        if sources.get("discussions") != "complete" or (
+            not checked and sources.get("pipelines") != "complete"
+        ):
             cell = "unknown"
         matrix[cell] += 1
-        n = len(rows(record.get("revisions")))
+        n = len(rows(record.get("checkpoints")))
         maximum = max(maximum, n)
         if n:
             depth[str(n) if n <= 2 else "3-5" if n <= 5 else "6-10" if n <= 10 else "11+"] += 1
@@ -62,17 +66,18 @@ def delivery_diagnostics(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def participants(records: list[dict[str, Any]], *, anonymous: bool) -> list[dict[str, Any]]:
+def participants(
+    records: list[dict[str, Any]], *, display_names: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
     samples: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     names: dict[int, str] = {}
     for record in records:
         process = data(record.get("process"))
+        sources = data(record.get("completeness"))
         if (
-            record.get("state") in {"merged", "closed"}
-            and process.get("terminal_actor_is_author") is True
-            and count(process.get("involved_reviewer_count")) == 0
-            and data(record.get("completeness")).get("discussions") == "complete"
-            and data(record.get("completeness")).get("approvals") == "complete"
+            self_service(record)
+            or sources.get("discussions") != "complete"
+            or sources.get("approvals") != "complete"
         ):
             continue
         for role, members in data(process.get("participants")).items():
@@ -90,6 +95,8 @@ def participants(records: list[dict[str, Any]], *, anonymous: bool) -> list[dict
                     names[user] = name
     ids = sorted({user for (_, user), group in samples.items() if len(group) >= 5})
     labels = {user: f"Participant {index:02d}" for index, user in enumerate(ids, 1)}
+    if display_names is not None:
+        display_names.update((labels[user], names[user]) for user in ids if user in names)
     result = []
     for (role, user), group in sorted(samples.items()):
         if len(group) < 5:
@@ -101,7 +108,7 @@ def participants(records: list[dict[str, Any]], *, anonymous: bool) -> list[dict
         result.append(
             {
                 "role": role,
-                "person": labels[user] if anonymous else names.get(user, labels[user]),
+                "person": labels[user],
                 "merge_requests": len(group),
                 "merged": len(merged),
                 "p50_seconds": elapsed["p50_seconds"],

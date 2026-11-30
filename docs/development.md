@@ -220,6 +220,15 @@ Use periodic polling only when no completion notification or persistent waiter e
 <!-- ew:invariant id="development.boundary-validation" -->
 ## Local validation
 
+To check the offline telemetry report in Chrome, build the synthetic reports with the installed-package test. Run these commands from the repository with Chrome, Node.js and npm available. Dependencies and generated reports stay in a temporary directory.
+
+```sh
+report_check=$(mktemp -d)
+uv run pytest -q tests/test_installed_policy_e2e.py::test_installed_telemetry_cli --basetemp="$report_check/run"
+npm install --prefix "$report_check/browser" playwright-core
+NODE_PATH="$report_check/browser/node_modules" node tests/providers/telemetry_browser.cjs "$report_check/run/test_installed_telemetry_cli0/wheel/telemetry-state"
+```
+
 ### Qualification stages
 
 Before implementation, define the changed contract and its uncertainty boundary:

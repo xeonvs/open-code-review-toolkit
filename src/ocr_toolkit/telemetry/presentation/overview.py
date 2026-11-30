@@ -8,6 +8,7 @@ from .markup import ReportMarkup
 def _projects(ui: ReportMarkup, rows: list[dict[str, Any]]) -> str:
     keys = (
         "project",
+        "configured_job",
         "merge_requests",
         "mrs_with_attempts",
         "mrs_with_delivered_review",
@@ -21,6 +22,7 @@ def _projects(ui: ReportMarkup, rows: list[dict[str, Any]]) -> str:
             + (" · " + ui.label("archive_label") if row["archived"] else "")
             + " · "
             + ui.label(row["access"]),
+            ui.scalar(row["configured_job"]),
             ui.scalar(row["merge_requests"]),
             ui.scalar(row["delivery"]["mrs_with_attempts"]),
             ui.scalar(row["delivery"]["mrs_with_delivered_review"]),
@@ -31,6 +33,23 @@ def _projects(ui: ReportMarkup, rows: list[dict[str, Any]]) -> str:
         for row in rows
     ]
     return ui.table([ui.label(key) for key in keys], values)
+
+
+def _project_coverage(ui: ReportMarkup, projects: list[dict[str, Any]]) -> str:
+    entries = []
+    for row in projects:
+        total = row["merge_requests"]
+        delivered = row["delivery"]["mrs_with_delivered_review"]
+        width = 100 * delivered / total if total else 0
+        entries.append(
+            '<div class="distribution"><span>'
+            + ui.scalar(row["project"], field="project")
+            + (" · " + ui.label(row["access"]) if row["access"] != "complete" else "")
+            + '</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">'
+            + f'<rect width="{width:.3f}" height="10" rx="1"/></svg>'
+            + f"<b>{ui.scalar(delivered)} / {ui.scalar(total)}</b></div>"
+        )
+    return f"<figure><figcaption>{ui.label('project_coverage_chart')}</figcaption>{''.join(entries)}</figure>"
 
 
 def overview_section(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -> str:
@@ -51,7 +70,10 @@ def overview_section(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -
     )
     overview += f'<p><a href="#project-results">{ui.label("projects")}</a> · <a href="#history">{ui.label("adoption")}</a></p>'
     overview += f'<h3 id="project-results">{ui.label("projects")}</h3>'
+    overview += _project_coverage(ui, report["projects"])
     overview += _projects(ui, report["projects"])
+    overview += f"<h3>{ui.label('attention')}</h3>" + ui.note("attention_population")
+    overview += ui.value(report["attention"])
     if adoption["projects"]:
         overview += ui.note(adoption["conclusion"])
         overview += f"<h3>{ui.label('adoption')}</h3>" + ui.cards(
@@ -71,10 +93,8 @@ def overview_section(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -
                 "estimated_cost_per_100_priced_successful_results": technical["cost"][
                     "estimated_cost_per_100_priced_successful_results"
                 ],
-                **{
-                    key: row["estimated_usd"] for key, row in technical["cost"]["by_source"].items()
-                },
             }
         )
+        overview += ui.breakdown("by_source", technical["cost"]["by_source"])
 
     return overview

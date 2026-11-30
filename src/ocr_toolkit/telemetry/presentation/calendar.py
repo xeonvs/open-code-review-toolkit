@@ -24,6 +24,9 @@ def activity_calendar(ui: ReportMarkup, report: dict[str, Any]) -> str:
         day = first + timedelta(days=index)
         week, weekday = divmod(index + first.weekday(), 7)
         x, y = 32 + week * 17, 21 + weekday * 17
+        if day.day == 1 and months and x - last_caption_x < 34:
+            months.pop()
+            last_caption_x = -100
         if (day.day == 1 or index == 0) and x - last_caption_x >= 34:
             months.append(f'<text x="{x}" y="14">{day:%m.%y}</text>')
             last_caption_x = x

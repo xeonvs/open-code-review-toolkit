@@ -219,9 +219,7 @@ def _execute(
                                 continue
                             buffer, maximum = key.data
                             if len(buffer) + len(data) > maximum:
-                                raise ResponseLimit(
-                                    "GitLab API response exceeded its byte limit."
-                                )
+                                raise ResponseLimit("GitLab API response exceeded its byte limit.")
                             buffer.extend(data)
                 process.wait(timeout=max(0.001, deadline - time.monotonic()))
             finally:

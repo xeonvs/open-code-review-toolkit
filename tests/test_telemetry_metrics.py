@@ -409,7 +409,9 @@ def test_inactivity_uses_snapshot_time_and_reactions_require_current_coverage():
     first, second = source["records"]
     first.update(state="opened")
     for row in (first, second):
-        row["completeness"].update(discussions="complete", versions="complete")
+        row["completeness"].update(
+            discussions="complete", versions="complete", approvals="complete"
+        )
     first["process"].update(
         latest_meaningful_activity_at="2026-04-04T12:00:00Z",
         human_reactions_comparable=True,
@@ -892,9 +894,9 @@ def test_reference_review_matrix_and_open_threads_reconcile_for_both_populations
             "revisions": [{}] * depth,
             "discussions": [{"bot_note_count": 1, "resolvable_count": 1, "resolved_count": 0}]
             * output,
-            "completeness": {"discussions": "complete"},
+            "completeness": {"discussions": "complete", "pipelines": "complete"},
         }
-        for check, output, depth in [(1, 1, 2), (1, 0, 1), (0, 1, 0), (0, 0, 0)]
+        for check, output, depth in [(2, 1, 1), (1, 0, 0), (0, 1, 0), (0, 0, 0)]
     ]
     for selection, expected in ((corpus, [1, 1, 1, 1]), (corpus[:2], [1, 1, 0, 0])):
         result = delivery_diagnostics(selection)
@@ -931,3 +933,76 @@ def test_packaged_report_catalogs_translate_the_same_fields_and_templates():
             expected = [field for _, field, _, _ in Formatter().parse(pattern) if field]
             actual = [field for _, field, _, _ in Formatter().parse(translated[key]) if field]
             assert sorted(actual) == sorted(expected), key
+
+
+@pytest.mark.parametrize(("observed", "ready"), [(6, False), (7, True)])
+def test_stage_timing_requires_both_intervals_for_seventy_percent(observed, ready):
+    from ocr_toolkit.telemetry.metrics.stages import stage_timing
+
+    merged = {
+        "state": "merged",
+        "created_at": "2026-02-01T00:00:00Z",
+        "merged_at": "2026-02-03T00:00:00Z",
+        "completeness": {"discussions": "complete", "approvals": "complete"},
+    }
+    acted = {**merged, "process": {"first_assigned_reviewer_action_at": "2026-02-02T00:00:00Z"}}
+    author_only = {
+        **merged,
+        "process": {"terminal_actor_is_author": True, "involved_reviewer_count": 0},
+        "completeness": {"discussions": "complete", "approvals": "complete"},
+    }
+    result = stage_timing([acted] * observed + [merged] * (10 - observed) + [author_only])
+    assert result["population"] == 10 and result["ready"] is ready
+    for stage in result["stages"].values():
+        assert stage["coverage"] == ratio(observed, 10)
+        assert stage["p50_seconds"] == 86400
+
+
+def test_inactive_days_requires_observed_sources_and_elapsed_full_days():
+    from ocr_toolkit.telemetry.metrics.process import inactive_days
+
+    activity = datetime(2026, 4, 1, 12, tzinfo=UTC)
+    row = {
+        "state": "opened",
+        "process": {"latest_meaningful_activity_at": activity.isoformat()},
+        "completeness": {
+            "discussions": "complete",
+            "versions": "complete",
+            "approvals": "complete",
+        },
+    }
+    for days in (14, 15, 90):
+        assert inactive_days(row, activity + timedelta(days=days, hours=23)) == days
+    assert inactive_days({**row, "completeness": {}}, activity + timedelta(days=90)) is None
+
+
+def test_participant_names_stay_in_named_html_and_require_five_comparable_records():
+    source = _snapshot()
+    example = source["records"][0]
+    source["records"] = [
+        {
+            **example,
+            "iid": i,
+            "process": {"participants": {"author": [{"id": 42, "username": "sample-reviewer"}]}},
+            "completeness": {"discussions": "complete", "approvals": "complete"},
+        }
+        for i in range(1, 6)
+    ]
+    named, report = build_report(source, anonymize=False, costs=False, lang="en")
+    assert "sample-reviewer" in named
+    assert "sample-reviewer" not in json.dumps(report)
+    assert report["process"]["participants"][0]["merge_requests"] == 5
+    source["records"][0]["completeness"]["approvals"] = "unavailable"
+    named, report = build_report(source, anonymize=False, costs=False, lang="en")
+    assert "sample-reviewer" not in named and not report["process"]["participants"]
+
+
+def test_merge_after_the_reporting_cutoff_counts_as_awaiting_at_that_cutoff():
+    source = _snapshot()
+    record = source["records"][0]
+    record.update(created_at="2026-02-27T09:00:00Z", merged_at="2026-03-04T10:00:00Z")
+    source["records"] = [record]
+    source["scope"]["updated_at"] = "2026-03-05T09:00:00Z"
+    _, report = build_report(source, anonymize=True, costs=False, lang="en")
+    assert report["process"]["awaiting_window"] == 1
+    assert report["process"]["merged_within_14_days"]["numerator"] == 0

@@ -28,9 +28,25 @@ ocr-ci telemetry report --lang ru --anonymize
 
 Each command prints a fresh local directory containing `report.html` and `report.json`. Open the HTML locally. The command can run with an empty network environment, without the OCR executable, a model key or `glab`. `--lang` overrides `OCR_REVIEW_LANGUAGE`; English is the default. The JSON uses stable English field names in both languages.
 
-Use the overview to compare coverage and merge time across projects. Select a table heading to sort. Focus a time-series chart and press the arrow keys to inspect daily observations, or point at a date. Home and End select the first and last observation. Escape closes the readout. The activity calendar shows one square per UTC day of visible GitLab account events. Colour intensity is relative to the busiest day. Inspect a square for comments, approvals, opens, closes and other events. Left and right move by week, up and down by day. Restricted or uncollected profile events show as unavailable. Account activity covers the visible account across projects and has a separate population from MR coverage.
+## Read the report
 
-The process section covers participation, observed discussion and revision activity, elapsed time and project history. Before/after comparisons require at least ten comparable MRs on each side per project. The technical section reports signals observed in Toolkit publications and data completeness. A successful job and a successfully published review are separate observations. A reply, resolved discussion or later commit alone cannot establish that a defect was corrected. Use the revision/output matrix to see whether a checked revision has visible bot output. The MR details table links completed MRs with open bot discussions to their current thread list. Participant rows require five comparable MRs in a role. Older snapshots gain participant and account observations when refreshed. Read each fraction with its stated denominator. A short observation window or restricted endpoint can leave a metric unavailable.
+### Which projects and MRs need attention?
+
+Start in **Overview**. Compare the number of MRs opened in each project with the number that received a review. The project table also shows whether the default branch currently defines one of the selected CI jobs. A dash means GitLab could not confirm the configuration. Historical attempts come from the jobs observed during collection.
+
+The inactivity table groups open MRs after 15 full days without an observed human action or revision. It separates ready MRs, drafts and archived projects, and highlights MR counts at 90 days. Open the MR details in the named report to follow a link to the MR. Missing discussion or revision history leaves inactivity unknown.
+
+### What happens after a review?
+
+In **Merge request process**, read the fraction next to each outcome. The share of checked MRs with confirmed code changes is a lower bound when some revision histories are missing. Repeat checks are counted among MRs with observed changes. For MRs with visible bot output, the report shows how often the author replied, reacted or resolved a thread. MRs with an unknown response have their own count. A later commit alone cannot establish what prompted a change.
+
+For merged MRs, compare time to the first assigned reviewer's action with time from that action to merge. Each interval shows how many comparable MRs supplied its timestamps. The timing comparison appears at 70% coverage for both intervals and excludes confirmed author-only completions. Participant rows require five comparable MRs in a role. A project's before/after comparison requires ten comparable MRs on each side.
+
+### Did the job deliver a review?
+
+In **Technical details**, compare the job outcome, publication status and available usage. A successful CI job can publish a partial review. Look at the revision/output matrix to find checked MRs with no visible bot output. The calendar counts the bot account's visible GitLab actions across projects. Each square is one UTC day. Its shade shows activity relative to the busiest day.
+
+Select a table heading to sort. Hover over a chart or focus it and use the arrow keys to inspect observations. In the calendar, left and right move by week, up and down by day. On a time series, Home and End select the endpoints. Escape closes the readout.
 
 | Data in GitLab | What the report can observe |
 | --- | --- |
@@ -56,4 +72,4 @@ Reading a project variable can require more access than reading MRs. If the vari
 
 The default directory is `$XDG_STATE_HOME/ocr-toolkit/telemetry` or `~/.local/state/ocr-toolkit/telemetry`. Supply the same `--state-dir` after `collect` or `report` to use another physical directory outside Git worktrees. A snapshot contains private project and MR data required for updates. Keep it, every HTML/JSON output and their directories out of repositories and CI artifacts. Directories require mode `0700` and files `0600`. For offline use, copy `snapshot.json` through an approved private channel, preserving permissions, to a private state directory on the recipient's machine.
 
-An ordinary HTML report can contain project labels and MR links. `--anonymize` removes links and substitutes report-local labels. Both forms remain private. Note bodies, code, diffs, credentials and provider error responses do not belong in the resulting files or collection diagnostics.
+An ordinary HTML report can contain project labels, participant usernames and MR links. The aggregate JSON uses report-local participant labels. `--anonymize` also replaces names in the HTML and removes MR links. Both forms remain private. Note bodies, code, diffs, credentials and provider error responses do not belong in the resulting files or collection diagnostics.

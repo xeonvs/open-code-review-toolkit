@@ -21,9 +21,9 @@ PROJECT_PATH = "telemetry-fixture/isolated-project"
 PROJECT_URL = f"https://{HOST}/{PROJECT_PATH}"
 MR_URL = f"{PROJECT_URL}/-/merge_requests/{IID}"
 SHA = "fc" * 20
-CREATED = "2026-11-03T09:00:00Z"
-PUBLISHED = "2026-11-03T10:00:00Z"
-MERGED = "2026-11-04T10:00:00Z"
+CREATED = "2020-11-03T09:00:00Z"
+PUBLISHED = "2020-11-03T10:00:00Z"
+MERGED = "2020-11-04T10:00:00Z"
 PRIVATE_TEXT = "synthetic-fixture-private-conversation"
 PROJECT_MODEL = "openai/synthetic-model"
 RUN_MODEL = "openai/synthetic-run-model"
@@ -177,10 +177,12 @@ def fixture_responses(updated: bool) -> dict[str, Any]:
         "user": {"id": 12895, "username": "operator", "web_url": f"https://{HOST}/operator"},
         "users": [BOT],
         f"users/{BOT['id']}/events": [
-            {"id": 1, "created_at": "2026-11-01T09:00:00Z", "action_name": "approved"}
+            {"id": i + 1, "created_at": "2020-11-01T09:00:00Z", "action_name": "approved"}
+            for i in range(2 if updated else 1)
         ],
         project_api: {"id": PROJECT, "path_with_namespace": PROJECT_PATH, "archived": False},
         f"{project_api}/merge_requests": mrs,
+        f"{project_api}/ci/lint": {"valid": True, "jobs": [{"name": "open_code_review"}]},
         f"{project_api}/pipelines": pipelines,
     }
     for index, body in enumerate(publications):
@@ -304,6 +306,15 @@ def fake_glab(args: list[str]) -> None:
     url = urlsplit(args[-1])
     endpoint = url.path
     assert args[3:-1] in ([], ["--paginate"]), args
+    if url.path.endswith("/ci/lint"):
+        assert not args[3:-1] and parse_qs(url.query) == {"include_jobs": ["true"]}
+    if url.path.endswith("/events"):
+        query = parse_qs(url.query)
+        assert (
+            "--paginate" in args
+            and query["after"] == ["2020-10-31"]
+            and query["before"] == ["2020-11-21"]
+        )
     if endpoint == f"projects/{PROJECT}/variables/OCR_LLM_MODEL":
         assert args[3:-1] == [] and parse_qs(url.query) == {"filter[environment_scope]": ["*"]}
         with Path("project-variable-reads").open("a") as requests:
@@ -393,10 +404,11 @@ def main(cli: Path) -> None:
             invoke("collect", "--update")
         else:
             invoke(
-                "collect", "--from", "2026-11-01", "--to", "2026-11-20", "--project", str(PROJECT)
+                "collect", "--from", "2020-11-01", "--to", "2020-11-20", "--project", str(PROJECT)
             )
         snapshot = json.loads((state / "snapshot.json").read_text(encoding="utf-8"))
         assert snapshot["prices"] is None and snapshot["costs_enabled"] is False
+        assert snapshot["account_activity"] == {"2020-11-01": {"approvals": 2 if updated else 1}}
         record, partial, failed, no_note = sorted(snapshot["records"], key=lambda r: r["iid"])
         assert record["state"] == ("merged" if updated else "opened")
         assert len(record["runs"]) == 2
@@ -432,9 +444,9 @@ def main(cli: Path) -> None:
         invoke(
             "collect",
             "--from",
-            "2026-11-01",
+            "2020-11-01",
             "--to",
-            "2026-11-20",
+            "2020-11-20",
             "--project",
             str(PROJECT),
             costs=True,
@@ -561,6 +573,8 @@ def check_aggregates(reports: list[dict[str, Any]]) -> None:
             "failed": 1,
             "waived": 0,
         }
+        assert report["account_activity"] == {"2020-11-01": {"approvals": 2}}
+        assert report["projects"][0]["configured_job"] is True
         assert report["delivery"]["attempts"] == 5
         assert report["delivery"]["successful_attempts"] == 3
         assert report["delivery"]["mrs_with_delivered_review"] == 2
