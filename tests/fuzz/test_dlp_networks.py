@@ -273,7 +273,16 @@ def test_invalid_port_cannot_create_an_ipv4_exception(port):
     assert not checked.admitted and checked.reason == "pii"
 
 
-@pytest.mark.parametrize("value", ("0.192.0.2.100", "192.0.2.100.1", "192.0.2.100/32.1"))
+@pytest.mark.parametrize(
+    "value",
+    (
+        "0.192.0.2.100",
+        "192.0.2.100.1",
+        "192.0.2.100/32.1",
+        "192.168.1.10.example",
+        "192.168.1.10..example",
+    ),
+)
 def test_an_invalid_address_cannot_inherit_an_exception_from_its_valid_ipv4_fragment(value):
     checked = check_text("IP " + value, budgets=BUDGETS, publication=True)
     assert not checked.admitted and checked.reason == "pii"

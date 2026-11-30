@@ -56,6 +56,22 @@ _NETWORK_TOKEN_CHARS = frozenset("0123456789abcdefABCDEF:./")
 _NETWORK_LABEL_RE = re.compile(
     r"(?i)(?<![\w:])(?:ip(?:v[46])?|cidr|subnet|address|host|listen|allow|network|prefix):$"
 )
+_IP_CONTEXT = re.compile(
+    r"(?i)(?:\b|_)(?:ipv4|ip|cidr|subnet|address|host|loginhost|listen|allow|network)\b[ \t:=\x22\x27]*\Z"
+)
+_BARE_TECHNICAL_NETWORKS = tuple(
+    ipaddress.IPv4Network(cidr)
+    # Private, loopback and documentation-only IPv4 ranges.
+    for cidr in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "127.0.0.0/8",
+        "192.0.2.0/24",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+    )
+)
 
 
 _TECHNICAL_SEPARATOR = r"(?:[ \t]+|[ \t]*(?:[<>]=?|[=!]=|=|[≤≥≠])[ \t]*)"
@@ -63,11 +79,6 @@ _TECHNICAL_SEPARATOR = r"(?:[ \t]+|[ \t]*(?:[<>]=?|[=!]=|=|[≤≥≠])[ \t]*)"
 
 VERSION_CONTEXT_RE = re.compile(
     rf"(?i)\b(?:version|release|build|pin){_TECHNICAL_SEPARATOR}(?:v)?$"
-)
-
-
-IP_CONTEXT_RE = re.compile(
-    r"(?i)(?:\b|_)(?:ipv4|ip|cidr|subnet|address|host|loginhost|listen|allow|network)\b"
 )
 
 
@@ -238,16 +249,46 @@ def _technical_number(value: str, match: re.Match[str]) -> bool:
         return False
     if _decimal_partition(value, *match.span()):
         return True
-    if before.endswith((".", "/", "-")) or re.match(r"(?:[./-]\d)", after):
-        return False
     try:
-        if isinstance(ipaddress.ip_address(candidate), ipaddress.IPv4Address):
-            if after.startswith(":"):
-                port = re.match(r":(\d{1,5})\b", after)
-                return bool(port and 1 <= int(port[1]) <= 65535)
-            return bool(IP_CONTEXT_RE.search(before[-96:]))
+        address = ipaddress.IPv4Address(candidate)
     except ValueError:
         pass
+    else:
+        authority = before.lower().endswith(("http://", "https://"))
+        labeled = _IP_CONTEXT.search(before[-96:]) is not None
+        if not labeled and before.endswith("`") and after.startswith("`"):
+            # One matched inline-code span immediately after the network label.
+            labeled = (
+                not before.endswith("``")
+                and not after.startswith("``")
+                and bool(_IP_CONTEXT.search(before[-96:-1]))
+            )
+        if not labeled:
+            # A simple YAML binding may put its scalar on the next indented line.
+            key_line, newline, indent = before.rpartition("\n")
+            if newline and indent and not indent.strip(" "):
+                line = key_line.rsplit("\n", 1)[-1].removesuffix("\r")
+                key = line.lstrip(" ")
+                labeled = len(indent) > len(line) - len(key) and bool(
+                    _NETWORK_LABEL_RE.fullmatch(key.rstrip(" "))
+                )
+        if after.startswith("/") and not (authority or labeled):
+            return False
+        if before.endswith((".", "/", "-")) and not authority:
+            return False
+        if before.endswith(":") and not _NETWORK_LABEL_RE.search(before):
+            return False
+        if re.match(r"(?:\.[.\w-]|[/-]\d)", after):
+            return False
+        if after.startswith(":"):
+            # Accept URL delimiters or a prose ending after the complete port.
+            port = re.match(r""":([0-9]{1,5})(?=[/#?]|[.,;!]?(?:$|[\s*"'<>\x60)\]}]))""", after)
+            return bool(port and 1 <= int(port[1]) <= 65535)
+        return (
+            authority or labeled or any(address in network for network in _BARE_TECHNICAL_NETWORKS)
+        )
+    if before.endswith((".", "/", "-")) or re.match(r"(?:[./-]\d)", after):
+        return False
     # Only the bounded technical prefix is decoded/normalized: other representations and
     # the complete unit still pass all secret, contact and laundering checks.
     technical_prefix = unicodedata.normalize("NFKC", _technical_decode(before[-64:]))
