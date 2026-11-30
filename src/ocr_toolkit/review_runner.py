@@ -25,9 +25,16 @@ from io import BufferedWriter
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ocr_toolkit import configure, local_chatgpt, mcp_config, preflight, review_analysis
+from ocr_toolkit import (
+    configure,
+    local_chatgpt,
+    local_continuation,
+    mcp_config,
+    preflight,
+    review_analysis,
+)
 from ocr_toolkit.common.redaction import redact_sensitive
-from ocr_toolkit.config_writer import OCRConfigError, update_ocr_config
+from ocr_toolkit.config_writer import OCRConfigError, read_ocr_config, update_ocr_config
 from ocr_toolkit.context.broker import (
     ContextOrigin,
     prepare_discussion_records,
@@ -492,6 +499,9 @@ class ReviewRunState:
     )
     result_admitted: bool = False
     provider_failure: ProviderFailureReason | None = None
+    rate_limited: bool = False
+    continue_local: bool = False
+    continuation: local_continuation.Continuation | None = None
 
     def enter(self, stage: FailureStage) -> None:
         """Enter a real execution phase and notify the optional progress observer."""
@@ -1907,6 +1917,13 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR native manifest did not prove the review range"
                 ) from exc
+        if state is not None and state.continuation is not None:
+            try:
+                state.continuation.verify_native(payload)
+            except ValueError as exc:
+                raise ReviewRunnerError(
+                    "OCR did not prove the local continuation coverage"
+                ) from exc
         if projection is not None:
             try:
                 qualify_gitlink_manifest(projection, selected_diff, payload)
@@ -2085,7 +2102,7 @@ def _finalize_ocr_result(
         return finalized
 
     try:
-        transform_ocr_result(
+        finalized_result = transform_ocr_result(
             result_path,
             finalize,
             **(
@@ -2112,6 +2129,8 @@ def _finalize_ocr_result(
         state.observe("result-validation", "passed")
     if report_consumer is not None and report is not None:
         report_consumer(report)
+    if state is not None and state.continuation is not None and not filtered:
+        state.continuation.admit(finalized_result, forbidden=forbidden)
     return usage, filtered, publication
 
 
@@ -2565,20 +2584,43 @@ def _run_background_qualified_review(
             raise ReviewRunnerError("OCR gitlink inputs drifted before model execution") from exc
     if state is not None:
         state.enter("subprocess")
+    continuation = state.continuation if state is not None else None
+    session_id = None
+    if continuation is not None:
+        try:
+            session_id = continuation.native_session(session_home)
+        except (OSError, ValueError):
+            continuation.prior = None
+            print(
+                "Local continuation could not prepare native input. Starting a full review.",
+                file=sys.stderr,
+            )
+    code = 2
     try:
-        code = run_review(
-            result_path,
-            stderr_path,
-            [*production_args, *state.analysis.native_args()]
-            if state is not None
-            else production_args,
-            ocr_binary=ocr_binary,
-            **(
-                {"child_environment": projection.child_environment()}
-                if projection is not None
-                else {}
-            ),
+        native_args = [
+            *production_args,
+            *(state.analysis.native_args() if state is not None else ()),
+        ]
+        child_options = (
+            {"child_environment": projection.child_environment()} if projection is not None else {}
         )
+        if session_id is not None and continuation is not None:
+            code = run_review(
+                result_path,
+                stderr_path,
+                [*native_args, "--resume", session_id],
+                ocr_binary=ocr_binary,
+                **child_options,
+            )
+            # Empty stdout and the closed native refusal prove no model work began.
+            if code != 0 and _native_resume_refused(result_path, stderr_path):
+                continuation.prior = None
+                print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
+                session_id = None
+        if session_id is None:
+            code = run_review(
+                result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
+            )
     finally:
         if state is not None and state.debug is not None and not state.analysis.enabled:
             state.debug.capture("raw-result.json", result_path)
@@ -2586,6 +2628,21 @@ def _run_background_qualified_review(
     if state is not None:
         state.observe("subprocess", "passed" if code == 0 else "failed", facts={"exit_code": code})
     return code, qualification
+
+
+def _native_resume_refused(result_path: Path, stderr_path: Path) -> bool:
+    """Identify an exact qualified pre-dispatch native resume refusal."""
+
+    try:
+        output = _read_bounded_artifact(result_path, limit=1, label="native continuation output")
+        diagnostic = _read_bounded_artifact(
+            stderr_path, limit=BACKGROUND_PREVIEW_STDERR_BYTES, label="native continuation refusal"
+        )
+    except (OSError, ReviewRunnerError):
+        return False
+    return not output and any(
+        line.startswith(local_continuation.NATIVE_REFUSAL) for line in diagnostic.splitlines()
+    )
 
 
 def _prepare_review_output_artifacts(result_path: Path, stderr_path: Path) -> None:
@@ -3340,10 +3397,13 @@ def run_evidence_review(
     local: bool = False,
     report_path: Path | None = None,
     debug_dir: Path | None = None,
+    continue_local: bool = False,
 ) -> int:
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
-    state = ReviewRunState(local=local)
+    if continue_local and not local:
+        raise ReviewRunnerError("--continue-local requires --local")
+    state = ReviewRunState(local=local, continue_local=continue_local)
     report_destination: Path | None = None
     local_input_error: ReviewRunnerError | None = None
     review_lock = ExitStack()
@@ -3377,6 +3437,13 @@ def run_evidence_review(
                 ocr_args = _local_review_options(ocr_args)
                 destination = report_path or Path(str(result_path) + ".md")
                 try:
+                    state_directory = Path.home().resolve() / local_continuation.STATE_DIRECTORY
+                    outputs = (result_path, stderr_path, destination, debug_dir)
+                    if any(
+                        path is not None and path.resolve().is_relative_to(state_directory)
+                        for path in outputs
+                    ):
+                        raise ReviewRunnerError("local outputs must be outside continuation state")
                     prepare_local_report_path(destination, other_outputs=(result_path, stderr_path))
                 except (OSError, ValueError, RuntimeError) as exc:
                     raise ReviewRunnerError(
@@ -3443,6 +3510,8 @@ def run_evidence_review(
             ocr_args, state.analysis = review_analysis.extract_options(ocr_args, os.environ)
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
+        if state.analysis.enabled and continue_local:
+            raise ReviewRunnerError("--continue-local is unavailable with --analysis")
         execution_result, execution_stderr = result_path, stderr_path
         if state.analysis.enabled:
             formats = _review_format_values(ocr_args)
@@ -3529,6 +3598,20 @@ def run_evidence_review(
             except (OSError, ValueError) as exc:
                 raise ReviewRunnerError("local report output failed") from exc
             state.observe("reporting", "passed", facts={"report_artifact": True, "console": True})
+            saved = state.continuation.save() if state.continuation is not None else False
+            if state.rate_limited:
+                if saved:
+                    print(
+                        "After the provider limit clears, rerun `ocr-ci review --local "
+                        "--continue-local ...` with the same inputs and a fresh report path.",
+                        file=sys.stderr,
+                    )
+                elif not state.continue_local and not state.analysis.enabled:
+                    print(
+                        "Use `ocr-ci review --local --continue-local ...` to enable "
+                        "checkpoints for an eligible local review.",
+                        file=sys.stderr,
+                    )
         return code
     except Exception as exc:
         budget = exc.__cause__
@@ -3635,7 +3718,7 @@ def _run_evidence_review(
         chatgpt = local_chatgpt.auth_mode(os.environ, local=state.local) == "chatgpt"
         if chatgpt:
             local_chatgpt.provider_entry(os.environ)
-        if chatgpt or state.analysis.enabled:
+        if chatgpt or state.analysis.enabled or state.continue_local:
             native_binary = _resolve_ocr_binary()
             native_version = preflight.validate_ocr_binary(executable=native_binary, announce=False)
         if chatgpt and native_version is not None:
@@ -3683,6 +3766,7 @@ def _run_evidence_review(
     _prepare_review_output_artifacts(result_path, stderr_path)
     print("OCR evidence preflight: collecting immutable review refs", file=sys.stderr)
     previous_home = os.environ.get("HOME")
+    operator_home = Path.home() if state.continue_local else None
     session_home = Path(tempfile.mkdtemp(prefix="ocr-toolkit-session-"))
     session_home.chmod(0o700)
     previous_ocr_home = os.environ.pop("OCR_HOME", None)
@@ -3907,6 +3991,37 @@ def _run_evidence_review(
                 "qualified subset; model review did not run",
                 file=sys.stderr,
             )
+        if state.continue_local:
+            if (
+                not dlp_enabled
+                or native_version != local_continuation.NATIVE_VERSION
+                or servers
+                or diagram_requested(state.diagram_mode, local=True)
+                or gitlink_detected
+                or projection is not None
+            ):
+                print(
+                    "Local continuation is unavailable for these inputs. Starting a full review.",
+                    file=sys.stderr,
+                )
+            else:
+                try:
+                    assert operator_home is not None
+                    state.continuation = local_continuation.Continuation.prepare(
+                        home=operator_home,
+                        checkout=reader.root,
+                        review_range=effective_range,
+                        args=production_args,
+                        bootstrap=bootstrap,
+                        runtime=read_ocr_config(),
+                        auth_scope=local_continuation.operator_auth_scope(native_store),
+                        child_environment=_ocr_child_environment(),
+                    )
+                except (OCRConfigError, OSError, ValueError, RuntimeError):
+                    print(
+                        "Local continuation could not bind the inputs. Starting a full review.",
+                        file=sys.stderr,
+                    )
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,
@@ -4144,13 +4259,18 @@ def _failed_review_result_is_partial(
         )
         and (analysis_requested or not review_analysis.has_native_analysis_fields(raw))
     ):
+        projection = provider_failure_projection(raw)
+        if state is not None and state.local:
+            state.rate_limited = (
+                projection is not None
+                and projection.reason == ProviderFailureReason.RATE_OR_SPENDING_LIMIT
+            )
         if exit_code == 1:
             try:
                 if parse_result_outcome(raw).operational_partial:
                     return True
             except OcrResultContractError:
                 pass
-        projection = provider_failure_projection(raw)
         if projection is not None:
             if not analysis_requested:
                 return False

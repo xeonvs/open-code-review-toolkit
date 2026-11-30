@@ -143,7 +143,11 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> review[Run OCR against exact from/to refs<br/>with internal MCP plus fixed relay;<br/>guide summary and direct MR intent read,<br/>then relevant allowlisted tools when useful]
+    selected -- No --> continuation{Opted-in local continuation<br/>with a matching checkpoint?}
+    continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
+    reconstruct -- Accepted --> review[Run OCR against exact from/to refs<br/>with internal MCP plus fixed relay;<br/>guide summary and direct MR intent read,<br/>then relevant allowlisted tools when useful]
+    continuation -- No --> review
+    reconstruct -- Native input mismatch --> review
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
     analysis -. returns with main review .-> exit
     review --> exit{Review exit code}
@@ -177,7 +181,8 @@ flowchart TD
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
-    local_delivery -- Yes --> local_done[Local delivery complete;<br/>no platform actions]
+    local_delivery -- Yes --> checkpoint[Update the opted-in private checkpoint from admitted coverage]
+    checkpoint --> local_done[Local delivery complete;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure

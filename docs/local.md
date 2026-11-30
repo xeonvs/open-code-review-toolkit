@@ -91,7 +91,7 @@ owns the required distinction between those claims.
 
 For a range, replace `--commit HEAD` with `--from BASE --to HEAD`. Both ends are
 resolved to immutable commits before execution. Working-tree snapshots, repository
-scans, resumed sessions and competing repository/background inputs are unsupported.
+scans, native `--resume` arguments and competing repository/background inputs are unsupported.
 The toolkit owns JSON output and agent audience; contradictory `--format` or
 `--audience` options fail before execution.
 
@@ -114,6 +114,31 @@ not select a forge provider, acquire change-request data or authorize publicatio
 Set `OCR_REVIEW_CONTEXT_MODE` to `off` or leave it unset; other context modes and
 legacy adapter configuration are rejected before input acquisition.
 Local mode has no discussion, command, suppression or approval channel.
+
+### Continue a partial review
+
+Add `--continue-local` to the first run and to each retry. When the provider
+rate or spending limit clears, run the same command with fresh output paths.
+
+```console
+ocr-ci review --local --continue-local --result review-retry.json \
+  --stderr review-retry.stderr -- --from "$base" --to "$head"
+```
+
+The checkpoint retains completed work only after the toolkit admits the result
+and publishes the local report. It is specific to the operator and checkout
+and lives under `~/.ocr-toolkit-state/continuation/` with owner-only permissions.
+The toolkit stores normalized findings and input fingerprints. Each run uses a
+disposable native home and goes through ordinary evidence, source and DLP
+admission. The report's coverage counts show how many files were reused and
+how many completed during the retry.
+
+The feature is qualified for OCR 1.14.5 with DLP enabled. It requires identical
+immutable refs, selected input, effective rules, toolkit background, provider
+and model configuration, and toolkit version. A changed input or unusable
+checkpoint starts a full review. Behavior/Impact Analysis uses its own mode.
+Diagram requests, external MCP tools and changed gitlinks use the ordinary
+review path. A completed run clears its checkpoint.
 
 ## LLM authentication
 
