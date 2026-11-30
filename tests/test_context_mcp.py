@@ -261,8 +261,10 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
     _store().write(artifact_dir / "evidence.json")
     context_path = artifact_dir / "context.json"
     now = int(time.time())
+    run_id = "-synthetic_run_0001"
     context_store = commit(
         context_path,
+        run_id=run_id,
         created_at=now,
         expiry=now + 100,
         records=[pending(expiry=now + 100)],
@@ -273,7 +275,7 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
         replace=True,
         context=mcp_config.MCPContextConfig(
             store_path=str(context_path.resolve()),
-            run_id=RUN_ID,
+            run_id=run_id,
             policy_digest=POLICY_DIGEST,
         ),
     )
