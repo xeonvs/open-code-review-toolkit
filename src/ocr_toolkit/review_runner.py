@@ -200,6 +200,7 @@ from ocr_toolkit.providers.local import (
 )
 from ocr_toolkit.providers.local_config import validate_local_context
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
+from ocr_toolkit.reporting.metadata import format_token_usage_summary
 from ocr_toolkit.reporting.model import (
     ExecutionFacts,
     FailureStage,
@@ -1745,6 +1746,22 @@ def _publication_projection(
         }
         if outcome.budget_exceeded:
             projected["summary"] = {"budget_exceeded": True}
+        usage = normalize_token_usage(sanitized)
+        if (
+            usage
+            and usage == normalize_token_usage(payload)
+            and max(usage.values()) <= 2**63 - 1
+            and check_text(
+                format_token_usage_summary(sanitized),
+                budgets=budgets,
+                publication=True,
+                forbidden_matcher=matcher,
+                enabled=True,
+            ).admitted
+        ):
+            projected["usage"] = {
+                f"{key}_tokens": value for key, value in usage.items() if key != "other"
+            }
     else:
         reasons = sink_reasons + private_reasons
         if not reasons:

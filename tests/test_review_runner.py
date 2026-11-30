@@ -2036,6 +2036,7 @@ def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() 
     excerpt_payload: dict[str, object] = {
         "status": "success",
         "comments": [{"content": "abcdefghijklmnopqrstuvwx"}],
+        "summary": {"usage": {"prompt_tokens": 8, "completion_tokens": 2, "cached_tokens": 3}},
     }
     projected, publication, blocked = review_runner._publication_projection(
         excerpt_payload,
@@ -2043,8 +2044,26 @@ def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() 
         allowed_tools=frozenset(),
     )
     assert projected["comments"] == []
+    assert projected["usage"] == {
+        "input_tokens": 8,
+        "output_tokens": 2,
+        "cached_tokens": 3,
+        "total_tokens": 10,
+    }
     assert publication["state"] == "publication-filtered"
     assert blocked is True
+
+    from ocr_toolkit.reporting.metadata import format_token_usage_summary
+    from ocr_toolkit.telemetry.publications.usage import parse_ocr_token_usage
+
+    rendered = format_token_usage_summary(projected)
+    assert parse_ocr_token_usage(rendered) == {"input": 8, "output": 2, "cached": 3, "total": 10}
+    without_usage, _, _ = review_runner._publication_projection(
+        excerpt_payload,
+        forbidden=("prefix abcdefghijklmnopqrstuvwx suffix", rendered),
+        allowed_tools=frozenset(),
+    )
+    assert "usage" not in without_usage
 
     for text in (
         "Copied private context sentence.",
