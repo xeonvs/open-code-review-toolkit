@@ -457,6 +457,8 @@ def test_repository_without_python_files_crosses_real_git_proof_and_audit(tmp_pa
     sources = {
         "main.c": "#include <stdint.h>\nint main(void) {\n  int bytes = 1024*1024;\n}\n",
         "main.js": "function bytes() {\n  const size = 1024*1024;\n}\n",
+        "review.cs": "token => FetchAsync(id, token),\n",
+        "health.txt": "http://127.0.0.1:5080/health\n",
         "settings.json": '{"password":"syntheticShortCredential"}\n',
     }
     for name, text in sources.items():
@@ -487,7 +489,8 @@ def test_repository_without_python_files_crosses_real_git_proof_and_audit(tmp_pa
             assert result["complete"]
             assert not any(
                 hit["role"] == "existing_code"
-                and hit["slot"] in {slots["main.c"], slots["main.js"]}
+                and hit["slot"]
+                in {slots[name] for name in ("main.c", "main.js", "review.cs", "health.txt")}
                 for hit in result["hits"]
             )
             assert any(
