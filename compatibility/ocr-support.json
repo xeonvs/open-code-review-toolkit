@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.4",
-  "recommended_version": "1.14.4",
+  "monitoring_floor": "1.14.5",
+  "recommended_version": "1.14.5",
   "releases": [
     {
       "assets": [
@@ -3575,6 +3575,59 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.4",
       "status": "tested",
       "version": "1.14.4"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "fac75bc04b9debeae2995f7e05c28e774c7de400226f62e038eddcd4cb1cc101",
+          "size": 64287904
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "191ed975393ae3ff54580cd67ff516f08d5745b0b4f0c2a62a0d20daff0f9b60",
+          "size": 61012546
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "4bfb9142dda07c38e120c83ceeaed3e86697aa401e57d683df063a5b7c5d64d4",
+          "size": 62431394
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "a4120ac9ca8d22e8729e4c9f775b94ba6fa27a5ee7b3b63cbb6bef4fcb5d80d4",
+          "size": 58785954
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "f40ba274bd2f2b0d20015b0cf4389174bee1e8cdcf0dee90eeb96a461adf5ae2",
+          "size": 63982592
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "97cb4f22a348e992cd14db5a20f459bc194b3716a90b05d5c43a6841509cf1c9",
+          "size": 59558912
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "10f47ccc97ec18566b110c0092afe044008c495bd044821ebc66e002e95730fa",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.5.json",
+      "evidence_sha256": "c7babf6d412e1e0378c59a5e8e7ed8e5c7a1a7c12b4c67efa95062a97238c59d",
+      "human_conclusion": "Compatible. Linux and Darwin consumer probes passed. OCR_HOME selects native storage. OpenCode delegation and upstream publication templates are separate integrations. ChatGPT session affinity is native.",
+      "published_at": "2026-11-30T13:43:53Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.5",
+      "status": "tested",
+      "version": "1.14.5"
     }
   ],
   "runtime_support": {

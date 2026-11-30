@@ -28,5 +28,11 @@
     "chatgpt_auth",
     "diagram_output",
     "gitlink_projection"
+  ],
+  "1.14.5": [
+    "analysis",
+    "chatgpt_auth",
+    "diagram_output",
+    "gitlink_projection"
   ]
 }

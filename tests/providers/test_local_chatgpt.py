@@ -473,3 +473,13 @@ raise SystemExit(2)
             item.name for item in directory.rglob("*")
         }
         assert all(not item.is_symlink() for item in directory.iterdir())
+
+
+def test_native_store_override_uses_selected_registration(native_home: Path, tmp_path: Path):
+    root = native_home / ".opencodereview"
+    assert (
+        local_chatgpt.native_store({"HOME": str(tmp_path), "OCR_HOME": str(root)})
+        == root / "auth/chatgpt"
+    )
+    with pytest.raises(local_chatgpt.LocalChatGPTError):
+        local_chatgpt.native_store({"HOME": str(native_home), "OCR_HOME": str(tmp_path / "absent")})

@@ -3623,6 +3623,8 @@ def _run_evidence_review(
             native_version = preflight.validate_ocr_binary(executable=native_binary, announce=False)
         if chatgpt and native_version is not None:
             local_chatgpt.require_supported_version(native_version)
+            if os.environ.get("OCR_HOME") and native_binary is not None:
+                local_chatgpt.verify_storage_override(native_binary)
             native_store = local_chatgpt.native_store(os.environ)
         if state.analysis.enabled and not supports_native_capability(native_version, "analysis"):
             raise ReviewRunnerError("installed OCR lacks qualified Behavior/Impact Analysis")
@@ -3666,6 +3668,7 @@ def _run_evidence_review(
     previous_home = os.environ.get("HOME")
     session_home = Path(tempfile.mkdtemp(prefix="ocr-toolkit-session-"))
     session_home.chmod(0o700)
+    previous_ocr_home = os.environ.pop("OCR_HOME", None)
     os.environ["HOME"] = str(session_home)
     cleanup_error: OSError | None = None
     exit_code = 2
@@ -3948,6 +3951,8 @@ def _run_evidence_review(
                             cleanup_error = cleanup_error or exc
                     state.observe("cleanup", "failed" if cleanup_error is not None else "passed")
                 finally:
+                    if previous_ocr_home is not None:
+                        os.environ["OCR_HOME"] = previous_ocr_home
                     if previous_home is None:
                         os.environ.pop("HOME", None)
                     else:

@@ -21,6 +21,7 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 
 | Variable | Source / owner | Required | Exact default | Behavior |
 | --- | --- | --- | --- | --- |
+| `OCR_HOME` | Operator / local ChatGPT authentication | No | Unset | Absolute directory for the native OCR registration. The review session uses a private temporary home. |
 | `OCR_LLM_AUTH_MODE` | Operator / configure, preflight and review | No | `api-key` | Closed selector: `api-key` preserves custom API providers in local and GitLab execution; `chatgpt` selects native OCR authentication only with explicit local execution. Only absence selects the default; an explicitly blank value is invalid. |
 | **`OCR_LLM_URL`** | Operator / configure and preflight | Yes for API review | None | Absolute credential-free HTTPS API root or matching terminal endpoint; shared normalization. Review requires qualified native query support, currently a query-free URL. Rejected in ChatGPT mode. |
 | **`OCR_LLM_TOKEN`** | Operator secret / `ocr-ci configure` | Yes for API review | None | LLM credential; never written into generated context or receipts. Rejected in ChatGPT mode. |

@@ -24,6 +24,7 @@ from ocr_toolkit.local_chatgpt import (
     native_store,
     provider_entry,
     require_supported_version,
+    verify_storage_override,
 )
 from ocr_toolkit.native_capabilities import require_native_inference_url
 from ocr_toolkit.provider_config import (
@@ -49,13 +50,14 @@ DEFAULT_REQUEST_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "open-code-review-ci-preflight/1.0",
 }
-RECOMMENDED_OCR_VERSION = "1.14.4"
+RECOMMENDED_OCR_VERSION = "1.14.5"
 SUPPORTED_OCR_VERSIONS = (
     "1.14.0",
     "1.14.1",
     "1.14.2",
     "1.14.3",
     "1.14.4",
+    "1.14.5",
 )
 DEPRECATED_OCR_VERSIONS = ()
 # Retain the public constant as the recommended pin, not as the runtime acceptance policy.
@@ -442,6 +444,11 @@ def main(*, local: bool = False) -> int:
                 raise PreflightError(str(exc)) from exc
         if mode == "chatgpt":
             require_supported_version(version)
+            if os.environ.get("OCR_HOME"):
+                binary = shutil.which("ocr")
+                if not binary:
+                    raise PreflightError("Cannot locate OCR for native storage validation.")
+                verify_storage_override(binary)
             native_store(os.environ)
             print(
                 "Local ChatGPT preflight: native auth store metadata validated; "

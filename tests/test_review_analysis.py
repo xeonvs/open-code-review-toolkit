@@ -159,6 +159,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             review_runner, "_failed_review_result_is_partial", unexpected_probe_failure
         )
     previous_home = os.environ.get("HOME")
+    monkeypatch.setenv("OCR_HOME", str(tmp_path / "persistent-native-store"))
     if markdown == "process cancellation during cleanup":
         import io
         import signal
@@ -249,7 +250,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         f"with open({str(calls_path)!r}, 'a', encoding='utf-8') as calls:\n"
         "    print(json.dumps({'args': args, 'home': str(home), 'leaked_env': "
         "any(key in os.environ for key in ('OCR_ANALYSIS', 'OCR_ANALYSIS_MAX_TOKENS_BUDGET', "
-        "'OCR_RAW_LOGGING'))}), file=calls)\n"
+        "'OCR_RAW_LOGGING', 'OCR_HOME'))}), file=calls)\n"
         "if '--preview' in args:\n"
         "    print('{\"files\": []}')\n"
         "else:\n"
@@ -306,6 +307,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         == expected_exit
     )
     assert os.environ.get("HOME") == previous_home
+    assert os.environ["OCR_HOME"] == str(tmp_path / "persistent-native-store")
     preview, review = (json.loads(line) for line in calls_path.read_text().splitlines())
     assert preview["args"][-1] == "--preview"
     assert review["args"] == [

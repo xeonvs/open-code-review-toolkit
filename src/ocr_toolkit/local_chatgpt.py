@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -85,6 +87,36 @@ def require_supported_version(version: str) -> None:
         )
 
 
+def verify_storage_override(binary: str) -> None:
+    """Prove that this binary honors OCR_HOME without touching operator files."""
+    with tempfile.TemporaryDirectory(prefix="ocr-home-probe-") as temporary:
+        destination = Path(temporary) / "storage"
+        destination.mkdir(mode=0o700)
+        try:
+            probe = subprocess.run(  # nosec B603 - same qualified executable as the review
+                [binary, "config", "set", "provider", "chatgpt"],
+                cwd=temporary,
+                env={
+                    "HOME": temporary,
+                    "OCR_HOME": str(destination),
+                    "OCR_TELEMETRY_ENABLED": "false",
+                },
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise LocalChatGPTError(
+                "Cannot verify OCR_HOME support in the installed OCR."
+            ) from None
+        if probe.returncode or not (destination / "config.json").is_file():
+            raise LocalChatGPTError(
+                "This OCR does not honor OCR_HOME. Upgrade OCR or unset OCR_HOME."
+            )
+
+
 def _directory(path: Path, *, private: bool = False, owned: bool = False) -> None:
     """Check a directory without following symlinks or trusting writable ancestors."""
 
@@ -129,7 +161,8 @@ def native_store(environment: Mapping[str, str]) -> Path:
 
     if not hasattr(os, "getuid"):
         raise LocalChatGPTError("local ChatGPT authentication requires POSIX ownership checks")
-    raw_home = environment.get("HOME", "")
+    override = environment.get("OCR_HOME")
+    raw_home = override or environment.get("HOME", "")
     home = Path(raw_home)
     if (
         not raw_home
@@ -139,12 +172,13 @@ def native_store(environment: Mapping[str, str]) -> Path:
         or any(ord(character) < 32 for character in raw_home)
     ):
         raise LocalChatGPTError("native ChatGPT HOME must be an absolute lexical path")
-    store = home / ".opencodereview" / "auth" / "chatgpt"
+    root = home if override else home / ".opencodereview"
+    store = root / "auth" / "chatgpt"
     try:
         for ancestor in (*reversed(home.parents), home):
             _directory(ancestor, owned=ancestor == home)
-        _directory(home / ".opencodereview", owned=True)
-        _directory(home / ".opencodereview" / "auth", owned=True)
+        _directory(root, owned=True)
+        _directory(root / "auth", owned=True)
         _directory(store, private=True, owned=True)
         _native_file(store / "accounts.json", limit=1_000_000)
         _native_file(store / "host.json", limit=16_384)
@@ -159,7 +193,7 @@ def native_store(environment: Mapping[str, str]) -> Path:
 def link_native_store(store: Path, session_home: Path) -> None:
     """Share the native directory so OCR retains one lock and refresh/host lifecycle."""
 
-    checked = native_store({"HOME": str(store.parents[2])})
+    checked = native_store({"OCR_HOME": str(store.parents[1])})
     if checked != store:
         raise LocalChatGPTError("native ChatGPT auth store binding changed")
     try:

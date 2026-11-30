@@ -177,7 +177,7 @@ silently substitute another model or effort after a provider rejection.
 ### What connects and what persists
 
 Ordinary preflight and review never start login. OCR reuses its persistent
-`~/.opencodereview/auth/chatgpt` account/host store and owns refresh and locking.
+`~/.opencodereview/auth/chatgpt` account/host store (or `$OCR_HOME/auth/chatgpt` when configured) and owns refresh and locking.
 The active native OCR registration selects the account; manage account switching
 and sign-out through OCR, rather than editing or copying its authentication files.
 The toolkit links only that validated private directory into its temporary
