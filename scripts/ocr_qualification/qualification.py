@@ -108,7 +108,9 @@ def qualify_release(
         downloaded = core._qualification_stage(
             "artifact", "artifact-verification-failed", artifacts
         )
-        executable = next(asset for asset in assets if asset.name == "opencodereview-linux-amd64")
+        executable = next(
+            asset for asset in assets if asset.name == settings.HOSTED_EXECUTABLE_ASSET
+        )
         try:
             contracts = core._qualification_stage(
                 "contracts",

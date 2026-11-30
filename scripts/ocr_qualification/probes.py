@@ -209,17 +209,8 @@ def run_contracts(
             raise core.QualificationContractMismatch(
                 "toolkit posting consumer exposed private thinking", reason="publication-contract"
             )
-    with core.probe("native-handoffs"):
-        demonstrated = handoffs.consumer_handoffs(binary, version, directory, executable)
-        reuse_proofs = handoffs.local_review_handoffs(
-            binary, version, directory, executable, flags=flags
-        )
-        demonstrated.extend(reuse_proofs)
-    handoff_proofs: dict[str, object] = {
-        "diagram_output": {"consumer": "toolkit-local", "rendered": True},
-        "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
-        **reuse_proofs,
-    }
+    demonstrated: list[str] = []
+    handoff_proofs: dict[str, object] = {}
     with core.probe("authentication"):
         if handoffs.chatgpt_auth_handoff(binary, repo, base, head, directory):
             demonstrated.append("chatgpt_auth")
@@ -291,6 +282,19 @@ def run_contracts(
                     "advertised Analysis did not complete the controlled report exchange",
                     reason="analysis-contract",
                 )
+    with core.probe("native-handoffs"):
+        demonstrated.extend(handoffs.consumer_handoffs(binary, version, directory, executable))
+        reuse_proofs, unsupported_reuse = handoffs.local_review_handoffs(
+            binary, version, directory, executable, flags=flags
+        )
+        demonstrated.extend(reuse_proofs)
+        handoff_proofs.update(
+            {
+                "diagram_output": {"consumer": "toolkit-local", "rendered": True},
+                "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
+                **reuse_proofs,
+            }
+        )
     with core.probe("budget"):
         budget = numeric._budget_result_probe(binary, directory)
     with core.probe("numeric-controls"):
@@ -324,6 +328,12 @@ def run_contracts(
         "observations": {
             "comparison_sides": sides,
             "native_handoffs": handoff_proofs,
+            "local_review_executable": {
+                "name": executable.name,
+                "size": executable.size,
+                "sha256": executable.sha256,
+            },
+            "local_review_unsupported": unsupported_reuse,
             "builtin_selection": builtin,
             "budget": budget,
             "numeric_cli": numeric_cli,

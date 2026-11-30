@@ -365,7 +365,7 @@ def checkpoint_path(home: Path, checkout: Path) -> Path:
         raise ContinuationError("continuation home must be operator-owned and outside the checkout")
     checkout_stat = checkout.stat()
     key = _hash([str(checkout), checkout_stat.st_dev, checkout_stat.st_ino])
-    path = home / STATE_DIRECTORY / f"{key}.json"
+    path = home / STATE_DIRECTORY / key / "checkpoint.json"
     if any(os.path.lexists(parent / ".git") for parent in path.parents):
         raise ContinuationError("continuation home must be outside Git worktrees")
     return path

@@ -28,6 +28,7 @@ LOCAL_REVIEW_HANDOFFS = {
         "native_source_dependencies_requalify": True,
     },
 }
+UNSUPPORTED_LOCAL_HANDOFF = "unsupported toolkit native handoff: "
 NATIVE_HANDOFFS = frozenset(
     {"analysis", "chatgpt_auth", "diagram_output", "gitlink_projection"}
     | LOCAL_REVIEW_HANDOFFS.keys()
@@ -316,6 +317,8 @@ REQUIRED_ASSETS = {
     "opencodereview-windows-arm64.exe",
     "sha256sum.txt",
 }
+NATIVE_EXECUTABLE_ASSETS = REQUIRED_ASSETS - {"sha256sum.txt"}
+HOSTED_EXECUTABLE_ASSET = "opencodereview-linux-amd64"
 
 
 KNOWN_OPTIONAL_CAPABILITIES = {

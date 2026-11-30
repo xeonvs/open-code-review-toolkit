@@ -5,7 +5,9 @@ import http.server
 import io
 import json
 import os
+import shutil
 import threading
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
@@ -177,12 +179,86 @@ def test_local_continuation_rejects_an_operator_home_inside_checkout(tmp_path):
         _prepare(tmp_path, home=home)
 
 
+def test_checkpoint_isolates_git_worktrees_and_clears_only_its_owner(tmp_path):
+    compat = load_script()
+    home = tmp_path / "operator-home"
+    environment = compat.execution._isolated_probe_environment(home)
+    checkout, base, head = compat.execution._synthetic_repo(tmp_path, environment)
+    parallel = tmp_path / "parallel"
+    compat.execution._run(
+        ["git", "worktree", "add", "--detach", str(parallel), head],
+        cwd=checkout,
+        env=environment,
+    )
+    arguments = {"home": home, "review_range": ReviewRange(base, head)}
+    active = _prepare(tmp_path, checkout=checkout, **arguments)
+    active.admit(_payload(), forbidden=())
+    assert active.save()
+
+    other = _prepare(tmp_path, checkout=parallel, **arguments)
+    assert other.path.parent != active.path.parent
+    assert other.prior is None
+    other.admit(_payload(), forbidden=())
+    assert other.save()
+
+    # A different branch name at the exact same endpoints shares this worktree's checkpoint.
+    compat.execution._run(["git", "switch", "-c", "another"], cwd=checkout, env=environment)
+    assert _prepare(tmp_path, checkout=checkout, **arguments).prior is not None
+    changed = _prepare(tmp_path, checkout=checkout, home=home, review_range=ReviewRange(base, base))
+    assert changed.path == active.path and changed.prior is None
+    changed.admit(_payload(status="complete"), forbidden=())
+    assert not changed.save() and not active.path.exists()
+    assert _prepare(tmp_path, checkout=parallel, **arguments).prior is not None
+
+    active.admit(_payload(), forbidden=())
+    assert active.save()
+    shutil.rmtree(active.path.parent)
+    assert not active.path.parent.exists()
+    assert _prepare(tmp_path, checkout=parallel, **arguments).prior is not None
+
+
+@pytest.mark.parametrize("legacy", (False, True))
+def test_rejected_private_debug_destination_is_not_created(
+    tmp_path, monkeypatch, capsys, isolated_review_workspace, legacy
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    if legacy:
+        debug = Path.cwd() / ".review-context" / "incremental.json" / "debug"
+    else:
+        debug = home / ".ocr-toolkit-state" / "continuation" / "debug"
+    assert (
+        cli.main(
+            [
+                "review",
+                "--local",
+                "--result",
+                str(tmp_path / "result.json"),
+                "--stderr",
+                str(tmp_path / "stderr"),
+                "--debug-dir",
+                str(debug),
+                "--",
+                "--from",
+                "base",
+                "--to",
+                "head",
+            ]
+        )
+        == 2
+    )
+    assert "local outputs must be" in capsys.readouterr().err
+    assert not debug.exists()
+
+
 @pytest.mark.parametrize("change_rules", [False, True])
 def test_native_local_continuation_reuses_three_and_requests_fourteen(
     tmp_path, monkeypatch, capsys, qualified_native_ocr, change_rules
 ):
     """The selected provider peer sees the actual native per-item requests."""
 
+    qualifying_candidate = bool(os.environ.get("OCR_QUALIFY_CANDIDATE"))
     binary, _version = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_continuation"
     )
@@ -191,7 +267,9 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
     environment = compat.execution._isolated_probe_environment(home)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "ocr").symlink_to(binary)
+    installed = bin_dir / "ocr"
+    shutil.copyfile(binary, installed)
+    installed.chmod(0o700)
     environment["PATH"] = f"{bin_dir}{os.pathsep}{environment['PATH']}"
     for name in tuple(os.environ):
         if name.startswith(("OCR_", "GIT_", "CI_")):
@@ -327,7 +405,10 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
         assert "selected 17; completed 3; reused 0; failed 14" in report.read_text()
         assert "--continue-local" in initial.err and "http-rate-limited" in initial.err
         assert Peer.seen == paths
-        [checkpoint] = list((home / ".ocr-toolkit-state" / "continuation").glob("*.json"))
+        [checkpoint] = list(
+            (home / ".ocr-toolkit-state" / "continuation").glob("*/checkpoint.json")
+        )
+        assert f"Local continuation checkpoint directory: {str(checkpoint.parent)!a}" in initial.err
         document = json.loads(checkpoint.read_text())["checkpoint"]
         assert {value["path"] for value in document["completed"]} == succeeds
         assert {value["path"] for value in document["findings"]} == succeeds
@@ -339,10 +420,36 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
             rules = repo / ".opencodereview" / "rule.json"
             rules.parent.mkdir()
             rules.write_text('{"exclude":["unused-example.py"]}')
-        code, result, report = run("retry")
+        observed_executables = []
+        preview = cli.review_runner._qualify_review_background
+
+        def replace_installed_after_preview(*args, **kwargs):
+            qualified = preview(*args, **kwargs)
+            observed_executables.append(Path(kwargs["ocr_binary"]))
+            replacement = bin_dir / "replacement"
+            replacement.write_text("#!/bin/sh\nexit 97\n")
+            replacement.chmod(0o700)
+            replacement.replace(installed)
+            return qualified
+
+        with monkeypatch.context() as patch:
+            if not change_rules:
+                patch.setattr(
+                    cli.review_runner, "_qualify_review_background", replace_installed_after_preview
+                )
+            code, result, report = run("retry")
         retried = capsys.readouterr()
         assert code == 0, retried.err
         expected = set() if change_rules else succeeds
+        payload = json.loads(result.read_text())
+        actual_reused = {item["path"] for item in payload["manifest"]["coverage"]["reused"]}
+        if (
+            qualifying_candidate
+            and payload["status"] == "complete"
+            and actual_reused == (succeeds if change_rules else set())
+            and Peer.seen == paths - actual_reused
+        ):
+            pytest.xfail(compat.settings.UNSUPPORTED_LOCAL_HANDOFF + "local_review_continuation")
         assert (
             f"selected 17; completed {17 - len(expected)}; reused {len(expected)}; failed 0"
             in report.read_text()
@@ -350,9 +457,13 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
         assert Peer.seen == paths - expected
         if change_rules:
             assert "Local continuation inputs changed. Starting a full review." in retried.err
-        payload = json.loads(result.read_text())
         assert {finding["path"] for finding in payload["comments"]} == paths
-        assert {item["path"] for item in payload["manifest"]["coverage"]["reused"]} == expected
+        assert actual_reused == expected
+        if not change_rules:
+            [staged] = observed_executables
+            assert staged != installed
+            assert not staged.exists()
+            assert installed.read_text() == "#!/bin/sh\nexit 97\n"
         assert not checkpoint.exists()
         assert not (home / ".opencodereview").exists()
     finally:

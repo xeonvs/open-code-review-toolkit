@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from importlib.resources import files
-from typing import Literal
+from typing import Literal, TypedDict
 from urllib.parse import urlsplit
 
 NativeCapability = Literal[
@@ -17,12 +17,39 @@ NativeCapability = Literal[
     "local_review_incremental",
 ]
 
+
 # Generated during promotion from checksum-verified consumer evidence.
+class _LocalAsset(TypedDict):
+    name: str
+    size: int
+    sha256: str
+    capabilities: list[str]
+
+
+class _BoundHandoffs(TypedDict):
+    capabilities: list[str]
+    local_review_assets: list[_LocalAsset]
+
+
+_HandoffRecord = list[str] | _BoundHandoffs
+_INVENTORY: dict[str, _HandoffRecord] = json.loads(
+    files("ocr_toolkit").joinpath("_qualified_handoffs.json").read_bytes()
+)
 _QUALIFIED_HANDOFFS: dict[str, frozenset[str]] = {
-    version: frozenset(capabilities)
-    for version, capabilities in json.loads(
-        files("ocr_toolkit").joinpath("_qualified_handoffs.json").read_bytes()
-    ).items()
+    version: frozenset(record if isinstance(record, list) else record["capabilities"])
+    for version, record in _INVENTORY.items()
+}
+_QUALIFIED_LOCAL_ASSETS: dict[str, dict[str, frozenset[tuple[int, str]]]] = {
+    version: {
+        name: frozenset(
+            (asset["size"], asset["sha256"])
+            for asset in record["local_review_assets"]
+            if name in asset["capabilities"]
+        )
+        for name in ("local_review_continuation", "local_review_incremental")
+    }
+    for version, record in _INVENTORY.items()
+    if isinstance(record, dict)
 }
 
 
@@ -33,9 +60,19 @@ def supports_native_capability(version: str | None, capability: NativeCapability
 
 
 def supports_incremental_selection(version: str | None) -> bool:
-    """Require the exact changed-head review consumer handoff."""
+    """Check the version's incremental eligibility after executable qualification."""
 
     return supports_native_capability(version, "local_review_incremental")
+
+
+def qualified_local_review_assets(
+    version: str | None, capability: NativeCapability
+) -> frozenset[tuple[int, str]]:
+    """Return exact size and digest pairs qualified for this local consumer."""
+
+    if not isinstance(version, str):
+        return frozenset()
+    return _QUALIFIED_LOCAL_ASSETS.get(version, {}).get(capability, frozenset())
 
 
 def require_native_inference_url(version: str, url: str) -> None:

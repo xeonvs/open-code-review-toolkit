@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -103,7 +104,7 @@ def local_review_handoffs(
     executable: core.Asset,
     *,
     flags: set[str],
-) -> dict[str, object]:
+) -> tuple[dict[str, object], list[str]]:
     """Qualify the reuse handoffs independently through toolkit-owned native routes."""
 
     cases = {
@@ -119,10 +120,12 @@ def local_review_handoffs(
         ),
     }
     observed: dict[str, object] = {}
+    unsupported = []
     for capability, (required, test, expected) in cases.items():
         if not required <= flags:
+            unsupported.append(capability)
             continue
-        _consumer_cases(
+        compatible = _consumer_cases(
             binary,
             version,
             directory,
@@ -131,9 +134,13 @@ def local_review_handoffs(
             "OCR_FEDERATION_QUALIFY_BINARY",
             (test,),
             expected=expected,
+            unsupported_reason=settings.UNSUPPORTED_LOCAL_HANDOFF + capability,
         )
-        observed[capability] = settings.LOCAL_REVIEW_HANDOFFS[capability]
-    return observed
+        if compatible:
+            observed[capability] = settings.LOCAL_REVIEW_HANDOFFS[capability]
+        else:
+            unsupported.append(capability)
+    return observed, sorted(unsupported)
 
 
 def local_review_receipt(
@@ -149,20 +156,29 @@ def local_review_receipt(
     assets, version = release.get("assets"), release.get("version")
     if not isinstance(assets, list) or not isinstance(version, str):
         core._fail("local-review evidence requires a validated release")
-    matches = [asset for asset in assets if (asset["size"], asset["sha256"]) == (size, digest)]
+    matches = [
+        asset
+        for asset in assets
+        if asset["name"] in settings.NATIVE_EXECUTABLE_ASSETS
+        and (asset["size"], asset["sha256"]) == (size, digest)
+    ]
     if len(matches) != 1:
         core._fail("local-review executable does not match a recorded release asset")
     identity = matches[0]
     executable = core.Asset(identity["name"], size, digest, "")
     executable.verify_file(binary)
+    staged = directory / executable.name
+    shutil.copyfile(binary, staged)
+    executable.verify_file(staged)
+    staged.chmod(0o700)
     # Native capabilities remain opt-in until actual pytest consumers pass.
     from .probes import review_flags
 
     env = execution._isolated_probe_environment(directory / "local-review-help-home")
     env["OCR_TELEMETRY_ENABLED"] = "false"
-    help_output = execution._run([str(binary), "review", "--help"], cwd=directory, env=env)
-    observations = local_review_handoffs(
-        binary, version, directory, executable, flags=review_flags(help_output)
+    help_output = execution._run([str(staged), "review", "--help"], cwd=directory, env=env)
+    observations, _unsupported = local_review_handoffs(
+        staged, version, directory, executable, flags=review_flags(help_output)
     )
     if not observations:
         core._fail("local-review executable exposes no supported local review handoffs")
@@ -183,7 +199,8 @@ def _consumer_cases(
     cases: tuple[str, ...],
     *,
     expected: int,
-) -> None:
+    unsupported_reason: str | None = None,
+) -> bool:
     """Verify official asset identity and count completed live consumer exchanges."""
 
     executable.verify_file(binary)
@@ -219,6 +236,20 @@ def _consumer_cases(
     if (
         suite is None
         or suite.get("tests") != str(expected)
-        or any(suite.get(key) != "0" for key in ("skipped", "errors", "failures"))
+        or any(suite.get(key) != "0" for key in ("errors", "failures"))
     ):
         core._fail(f"native consumer tests did not complete {suite_name}")
+    skipped = suite.findall("testcase/skipped")
+    if not skipped and suite.get("skipped") == "0":
+        return True
+    if (
+        unsupported_reason is not None
+        and skipped
+        and suite.get("skipped") == str(len(skipped))
+        and all(
+            result.get("type") == "pytest.xfail" and result.get("message") == unsupported_reason
+            for result in skipped
+        )
+    ):
+        return False
+    core._fail(f"native consumer tests did not complete {suite_name}")

@@ -89,6 +89,12 @@ def test_reuse_handoffs_need_their_own_new_consumer_observations():
     with pytest.raises(module.core.CompatibilityError, match="missing native handoff observations"):
         module.contracts._validate_evidence_contracts(evidence["version"], evidence)
     checked.update(deepcopy(module.settings.LOCAL_REVIEW_HANDOFFS))
+    with pytest.raises(module.core.CompatibilityError, match="verified executable asset"):
+        module.contracts._validate_evidence_contracts(evidence["version"], evidence)
+    contracts["observations"]["local_review_executable"] = next(
+        asset for asset in evidence["assets"] if asset["name"] == "opencodereview-linux-amd64"
+    )
+    contracts["observations"]["local_review_unsupported"] = []
     module.contracts._validate_evidence_contracts(evidence["version"], evidence)
     checked["local_review_continuation"]["requested"] = 15
     with pytest.raises(
@@ -98,10 +104,126 @@ def test_reuse_handoffs_need_their_own_new_consumer_observations():
         module.contracts._validate_evidence_contracts(evidence["version"], evidence)
 
 
+def test_hosted_reuse_receipt_cannot_qualify_other_platforms():
+    module = load_script()
+    evidence = module.core.load_json(
+        module.settings.ROOT / "compatibility/evidence/ocr-1.14.5.json"
+    )
+    observations = evidence["contracts"]["observations"]
+    observations["local_review_executable"] = next(
+        asset for asset in evidence["assets"] if asset["name"] == "opencodereview-darwin-arm64"
+    )
+    observations["local_review_unsupported"] = sorted(module.settings.LOCAL_REVIEW_HANDOFFS)
+    with pytest.raises(module.core.CompatibilityError, match="Linux amd64 asset"):
+        module.contracts._validate_evidence_contracts(evidence["version"], evidence)
+
+
+@pytest.mark.parametrize("supplemental_platform", ("linux-amd64", "darwin-arm64"))
+def test_fresh_unsupported_reuse_conflicts_only_with_the_same_platform(
+    tmp_path, supplemental_platform
+):
+    module = load_script()
+    manifest = module.core.load_json(module.settings.DEFAULT_MANIFEST)
+    root = module.settings.ROOT
+    version = manifest["recommended_version"]
+    entry = next(item for item in manifest["releases"] if item["version"] == version)
+    evidence = module.core.load_json(root / entry["evidence"])
+    observations = evidence["contracts"]["observations"]
+    observations["local_review_executable"] = next(
+        asset for asset in entry["assets"] if asset["name"] == "opencodereview-linux-amd64"
+    )
+    observations["local_review_unsupported"] = sorted(module.settings.LOCAL_REVIEW_HANDOFFS)
+    module.contracts._validate_evidence_contracts(version, evidence)
+
+    link = entry["local_review_evidence"]
+    supplement = module.core.load_json(root / link["evidence"])
+    supplement["runs"] = [
+        run
+        for run in supplement["runs"]
+        if run["executable"]["name"].endswith(supplemental_platform)
+    ]
+    path = tmp_path / link["evidence"]
+    path.parent.mkdir(parents=True)
+    payload = module.core.canonical_json(supplement)
+    path.write_bytes(payload)
+    link["evidence_sha256"] = hashlib.sha256(payload).hexdigest()
+    if supplemental_platform == "linux-amd64":
+        with pytest.raises(module.core.CompatibilityError, match="contradict existing proof"):
+            module.contracts.effective_native_handoffs(entry, evidence, tmp_path)
+    else:
+        current = module.contracts.effective_native_handoffs(entry, evidence, tmp_path)
+        assert [asset["name"] for asset in current["local_review_assets"]] == [
+            "opencodereview-darwin-arm64"
+        ]
+
+
+def test_analysis_contract_failure_is_seen_before_reuse_probes(tmp_path, monkeypatch):
+    module = load_script()
+    binary = tmp_path / "candidate"
+    binary.write_bytes(b"synthetic binary")
+    real_run = module.execution._run
+
+    def candidate(command, **kwargs):
+        if command[0] != str(binary):
+            return real_run(command, **kwargs)
+        if "--version" in command:
+            return "Open Code Review v1.14.5"
+        if "--help" in command:
+            flags = module.settings.REQUIRED_REVIEW_FLAGS | {"--analysis", "--exclude"}
+            return "\n".join(f"    {flag}  description" for flag in flags)
+        if "--preview" in command:
+            return json.dumps(
+                {"files": [{"path": "example.py", "will_review": "--rule" not in command}]}
+            )
+        base, head = command[command.index("--from") + 1], command[command.index("--to") + 1]
+        result = manifest_result("complete", selected=["a"], completed=["a"])
+        result["manifest"]["input"] = {
+            "mode": "range",
+            "requested_from": base,
+            "requested_head": head,
+            "resolved_base": base,
+            "resolved_head": head,
+            "exact_range": f"{base}..{head}",
+        }
+        result["comments"] = [
+            {
+                "path": "example.py",
+                "start_line": 2,
+                "end_line": 2,
+                "content": "Synthetic compatibility finding.",
+            }
+        ]
+        result["summary"].update(input_tokens=2, output_tokens=1, total_tokens=3)
+        result["tool_calls"] = {"total": 1, "by_tool": {"file_read": 1}}
+        return json.dumps(result)
+
+    monkeypatch.setattr(module.execution, "_run", candidate)
+    monkeypatch.setattr(
+        module.peer, "_stub_gateway", lambda **_args: nullcontext("http://127.0.0.1")
+    )
+    monkeypatch.setattr(module.handoffs, "chatgpt_auth_handoff", lambda *_args: False)
+    monkeypatch.setattr(
+        module.handoffs,
+        "local_review_handoffs",
+        lambda *_a, **_kw: pytest.fail("reuse obscured the established Analysis failure"),
+    )
+    monkeypatch.setattr(
+        module.handoffs,
+        "consumer_handoffs",
+        lambda *_a, **_kw: ["diagram_output", "gitlink_projection"],
+    )
+    with pytest.raises(
+        module.core.QualificationContractMismatch, match="did not emit report metadata"
+    ) as failure:
+        module.probes.run_contracts(binary, "1.14.5", tmp_path)
+    assert failure.value.reason == "analysis-contract"
+
+
 @pytest.mark.parametrize(
     "mutation,match",
     [
-        ("asset", "unique verified platform asset"),
+        ("asset", "verified executable asset"),
+        ("checksum", "verified executable asset"),
         ("duplicate", "unique verified platform asset"),
         ("observation", "invalid local-review handoff observation"),
         ("digest", "evidence hash mismatch"),
@@ -129,11 +251,19 @@ def test_review_reuse_supplement_requires_exact_asset_and_proof(tmp_path, mutati
         "evidence": artifact,
         "evidence_sha256": hashlib.sha256(payload).hexdigest(),
     }
-    assert set(module.contracts.effective_native_handoffs(entry, evidence, tmp_path)) == (
+    inventory = module.contracts.effective_native_handoffs(entry, evidence, tmp_path)
+    assert set(inventory["capabilities"]) == (
         set(evidence["contracts"]["native_handoffs"]) | module.settings.LOCAL_REVIEW_HANDOFFS.keys()
     )
+    assert inventory["local_review_assets"] == [
+        {**run["executable"], "capabilities": sorted(module.settings.LOCAL_REVIEW_HANDOFFS)}
+    ]
     if mutation == "asset":
         run["executable"]["sha256"] = "0" * 64
+    elif mutation == "checksum":
+        run["executable"] = next(
+            asset for asset in entry["assets"] if asset["name"] == "sha256sum.txt"
+        )
     elif mutation == "duplicate":
         receipt["runs"].append(deepcopy(run))
     elif mutation == "observation":
@@ -146,6 +276,43 @@ def test_review_reuse_supplement_requires_exact_asset_and_proof(tmp_path, mutati
         entry["local_review_evidence"]["evidence_sha256"] = hashlib.sha256(replacement).hexdigest()
     with pytest.raises(module.core.CompatibilityError, match=match):
         module.contracts.effective_native_handoffs(entry, evidence, tmp_path)
+
+
+@pytest.mark.parametrize("outcome", ["passed", "unsupported", "unexpected-skip"])
+def test_optional_handoff_accepts_only_explicit_unsupported_exchange(
+    tmp_path, monkeypatch, outcome
+):
+    module = load_script()
+    binary = tmp_path / "verified"
+    binary.write_bytes(b"synthetic")
+    executable = module.core.Asset(
+        binary.name, binary.stat().st_size, hashlib.sha256(binary.read_bytes()).hexdigest(), ""
+    )
+    reason = module.settings.UNSUPPORTED_LOCAL_HANDOFF + "local_review_incremental"
+    results = {
+        "passed": "<testcase/>",
+        "unsupported": f'<testcase><skipped type="pytest.xfail" message="{reason}"/></testcase>',
+        "unexpected-skip": '<testcase><skipped type="pytest.skip" message="fixture unavailable"/></testcase>',
+    }
+
+    def launch(command, **_kwargs):
+        junit = Path(command[command.index("--junitxml") + 1])
+        skipped = 0 if outcome == "passed" else 1
+        junit.write_text(
+            f'<testsuites><testsuite tests="1" skipped="{skipped}" errors="0" failures="0">'
+            f"{results[outcome]}</testsuite></testsuites>"
+        )
+        return ""
+
+    monkeypatch.setattr(module.execution, "_run", launch)
+    args = (binary, "1.14.5", tmp_path, executable, "reuse", "OCR_TEST_BINARY", ("test",))
+    if outcome == "unexpected-skip":
+        with pytest.raises(module.core.CompatibilityError, match="did not complete reuse"):
+            module.handoffs._consumer_cases(*args, expected=1, unsupported_reason=reason)
+    else:
+        assert module.handoffs._consumer_cases(*args, expected=1, unsupported_reason=reason) is (
+            outcome == "passed"
+        )
 
 
 @pytest.mark.parametrize("code", [-9, 1, 0])

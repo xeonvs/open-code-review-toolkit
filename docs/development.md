@@ -110,7 +110,9 @@ For a tested release recorded before these consumers were added,
 `probe-local --local-review-handoffs --binary PATH --version VERSION --output PATH`
 collects the same observations for a manifest-matched platform asset. A linked
 supplement retains those observations alongside the frozen release evidence.
-Future candidate receipts carry the observations directly.
+Future candidate receipts record supported and unsupported reuse handoffs
+against the hosted Linux amd64 executable. A refresh rejects a fresh
+unsupported outcome that contradicts a retained proof for the same executable.
 
 Keep observations about upstream defaults, language coverage and rule selection
 separate from blocking consumer checks. A new extension, a reordered group,

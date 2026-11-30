@@ -3490,29 +3490,26 @@ def run_evidence_review(
             report_destination = None
             raise ReviewRunnerNoHandoff("OCR private pre-execution state is unsafe") from exc
         if local:
+            destination = report_path or Path(str(result_path) + ".md")
+            try:
+                state_directory = Path.home().resolve() / local_continuation.STATE_DIRECTORY.parent
+                incremental_cache = artifacts.directory / INCREMENTAL_CACHE_NAME
+                outputs = [
+                    path.resolve()
+                    for path in (result_path, stderr_path, destination, debug_dir)
+                    if path is not None
+                ]
+                if any(path.is_relative_to(state_directory) for path in outputs):
+                    raise ReviewRunnerError("local outputs must be outside private review state")
+                if any(path.is_relative_to(incremental_cache) for path in outputs):
+                    raise ReviewRunnerError("local outputs must be separate from incremental state")
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise ReviewRunnerError(
+                    "local output destination is unavailable or unsafe"
+                ) from exc
             try:
                 ocr_args = _local_review_options(ocr_args)
-                destination = report_path or Path(str(result_path) + ".md")
                 try:
-                    state_directory = (
-                        Path.home().resolve() / local_continuation.STATE_DIRECTORY.parent
-                    )
-                    incremental_cache = artifacts.directory / INCREMENTAL_CACHE_NAME
-                    outputs = (result_path, stderr_path, destination, debug_dir)
-                    if any(
-                        path is not None and path.resolve().is_relative_to(state_directory)
-                        for path in outputs
-                    ):
-                        raise ReviewRunnerError(
-                            "local outputs must be outside private review state"
-                        )
-                    if any(
-                        path is not None and path.resolve().is_relative_to(incremental_cache)
-                        for path in outputs
-                    ):
-                        raise ReviewRunnerError(
-                            "local outputs must be separate from incremental state"
-                        )
                     prepare_local_report_path(destination, other_outputs=(result_path, stderr_path))
                 except (OSError, ValueError, RuntimeError) as exc:
                     raise ReviewRunnerError(
@@ -3674,6 +3671,11 @@ def run_evidence_review(
                 raise ReviewRunnerError("local report output failed") from exc
             state.observe("reporting", "passed", facts={"report_artifact": True, "console": True})
             saved = state.continuation.save() if state.continuation is not None else False
+            if saved and state.continuation is not None:
+                print(
+                    f"Local continuation checkpoint directory: {str(state.continuation.path.parent)!a}",
+                    file=sys.stderr,
+                )
             if state.incremental_session is not None:
                 state.incremental_session.save()
             if state.rate_limited:
@@ -4072,16 +4074,23 @@ def _run_evidence_review(
                 "qualified subset; model review did not run",
                 file=sys.stderr,
             )
+        reuse_binary = None
+        if (
+            (state.continue_local or state.incremental)
+            and dlp_enabled
+            and not servers
+            and not diagram_requested(state.diagram_mode, local=True)
+            and not gitlink_detected
+            and projection is None
+        ):
+            reuse_binary = preflight.stage_local_review_executable(
+                ocr_binary,
+                native_version,
+                "local_review_continuation" if state.continue_local else "local_review_incremental",
+                session_home,
+            )
         if state.continue_local:
-            if (
-                not dlp_enabled
-                or native_version is None
-                or not supports_native_capability(native_version, "local_review_continuation")
-                or servers
-                or diagram_requested(state.diagram_mode, local=True)
-                or gitlink_detected
-                or projection is not None
-            ):
+            if reuse_binary is None or native_version is None:
                 print(
                     "Local continuation is unavailable for these inputs. Starting a full review.",
                     file=sys.stderr,
@@ -4105,7 +4114,12 @@ def _run_evidence_review(
                         "Local continuation could not bind the inputs. Starting a full review.",
                         file=sys.stderr,
                     )
-        if state.incremental:
+        if state.incremental and reuse_binary is None:
+            print(
+                "Local incremental review is unavailable for these inputs. Starting a full review.",
+                file=sys.stderr,
+            )
+        elif state.incremental:
             try:
                 auth_scope = local_continuation.operator_auth_scope(native_store)
             except (OSError, ValueError):
@@ -4123,8 +4137,8 @@ def _run_evidence_review(
                     native_version=native_version,
                     operator_home=operator_home,
                     bootstrap=bootstrap,
-                    external_tools=bool(servers) or gitlink_detected or projection is not None,
-                    diagram=diagram_requested(state.diagram_mode, local=True),
+                    external_tools=False,
+                    diagram=False,
                     dlp_enabled=dlp_enabled,
                     store=store,
                     auth_scope=auth_scope,
@@ -4133,6 +4147,9 @@ def _run_evidence_review(
                         ForbiddenValue(v, "operator_secret") for v in composition.secret_values
                     ),
                 )
+        if state.continuation is not None or state.incremental_session is not None:
+            assert reuse_binary is not None
+            ocr_binary = reuse_binary
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,

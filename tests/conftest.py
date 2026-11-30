@@ -102,6 +102,12 @@ def qualified_native_ocr(
             if handoff is not None:
                 assert handoff in {"local_review_continuation", "local_review_incremental"}
                 capabilities.add(handoff)
+                identity = json.loads(os.environ["OCR_QUALIFY_CANDIDATE"])
+                monkeypatch.setitem(
+                    native_capabilities._QUALIFIED_LOCAL_ASSETS,
+                    version,
+                    {handoff: frozenset({(identity["size"], identity["sha256"])})},
+                )
                 if handoff == "local_review_incremental":
                     capabilities.add("analysis")
             monkeypatch.setitem(
@@ -109,6 +115,10 @@ def qualified_native_ocr(
                 version,
                 frozenset(capabilities),
             )
+        elif handoff is not None and not preflight.local_review_executable_qualified(
+            str(Path(binary).resolve(strict=True)), version, handoff
+        ):
+            pytest.skip(f"the selected OCR asset is unqualified for {handoff}")
         return binary, version
 
     return select

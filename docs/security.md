@@ -133,6 +133,11 @@ operator variables can remain in the inherited environment. Trust the installed
 OCR process with that environment. Native ChatGPT deliberately shares its
 validated persistent auth directory for refresh and locking.
 
+Opted-in local review reuse verifies and stages the executable in the private
+session home. Preview and review use the same verified copy. A concurrent
+update to the installed OCR path cannot change the executable used by that
+review.
+
 HTTP controls belong to each client. Preflight, snapshot, discussion and CI
 acquisition reads reject redirects. Posting permits only same-origin HTTPS
 GET/HEAD redirects; mutations reject redirects and are attempted once.
