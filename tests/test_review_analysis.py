@@ -17,6 +17,22 @@ REPORT_TEXT = "The example returns a different value."
 FORBIDDEN_REPORT = "provider credential synthetic-model-access-token"
 
 
+def test_skipped_git_view_keeps_only_the_operator_explanation():
+    payload = _combined()
+    payload["analysis_meta"].update(
+        execution_status="skipped",
+        submission_accepted=False,
+        errors=[
+            "analysis cannot reproduce the active Git view: GIT_CONFIG_COUNT is set",
+            RAW_MARKER,
+        ],
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and admitted["reason"] == "git_view"
+    assert "Git environment overrides" in review_analysis.describe(admitted)
+    assert RAW_MARKER not in json.dumps(admitted) and "GIT_CONFIG_COUNT" not in json.dumps(admitted)
+
+
 def _combined(markdown: str = REPORT_TEXT) -> dict:
     return {
         "schema_version": review_analysis.COMBINED_SCHEMA,
