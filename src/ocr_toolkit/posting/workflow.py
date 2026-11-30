@@ -1978,23 +1978,22 @@ def post_ocr_failure(
     try:
         status_path = repository_artifacts().pre_execution_status
     except (OSError, RuntimeError):
-        status_path = None
+        return post_no_handoff_failure()
     status = None
-    if status_path is not None:
-        try:
-            status = read_pre_execution_status(
-                status_path,
-                expected_diff_base_sha=diff_base_sha,
-                expected_source_sha=source_sha,
+    try:
+        status = read_pre_execution_status(
+            status_path,
+            expected_diff_base_sha=diff_base_sha,
+            expected_source_sha=source_sha,
+        )
+    except (OSError, PreExecutionStatusError):
+        if os.path.lexists(status_path):
+            print(
+                "Private pre-execution status could not be authenticated; no "
+                "merge-request note was written. Previous review preserved.",
+                file=sys.stderr,
             )
-        except (OSError, PreExecutionStatusError):
-            if os.path.lexists(status_path):
-                print(
-                    "Private pre-execution status could not be authenticated; no "
-                    "merge-request note was written. Previous review preserved.",
-                    file=sys.stderr,
-                )
-                return 1
+            return 1
     if status is not None:
         return post_pre_execution_status(config, status)
     result = None

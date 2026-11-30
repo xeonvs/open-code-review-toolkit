@@ -85,6 +85,7 @@ from ocr_toolkit.diagrams.persistence import diagram_payload
 from ocr_toolkit.diagrams.sources import DiagramSourceReader
 from ocr_toolkit.evidence.actions import read_action_receipt
 from ocr_toolkit.evidence.artifacts import (
+    LEGACY_ARTIFACT_DIRECTORY,
     EvidenceArtifacts,
     ReviewRunBusy,
     locked_review_run,
@@ -3479,6 +3480,24 @@ def run_evidence_review(
                 raise ReviewRunnerError(str(exc)) from exc
         try:
             artifacts = repository_artifacts()
+        except (OSError, RuntimeError) as exc:
+            raise ReviewRunnerNoHandoff("OCR private pre-execution state is unsafe") from exc
+        destination = (report_path or Path(str(result_path) + ".md")) if local else None
+        output_paths = tuple(
+            path
+            for path in (result_path, stderr_path, destination, debug_dir if local else None)
+            if path is not None
+        )
+        try:
+            outputs = [path.resolve() for path in output_paths]
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ReviewRunnerNoHandoff("OCR output destination is unavailable or unsafe") from exc
+        if any(
+            path.is_relative_to(artifacts.private_root)
+            for path in (*outputs, *(Path(os.path.abspath(path)) for path in output_paths))
+        ):
+            raise ReviewRunnerNoHandoff("OCR outputs must be outside private working artifacts")
+        try:
             review_lock.enter_context(locked_review_run(artifacts))
             remove_private_artifact(artifacts.pre_execution_status)
         except ReviewRunBusy as exc:
@@ -3490,15 +3509,12 @@ def run_evidence_review(
             report_destination = None
             raise ReviewRunnerNoHandoff("OCR private pre-execution state is unsafe") from exc
         if local:
-            destination = report_path or Path(str(result_path) + ".md")
+            assert destination is not None
             try:
                 state_directory = Path.home().resolve() / local_continuation.STATE_DIRECTORY.parent
-                incremental_cache = artifacts.directory / INCREMENTAL_CACHE_NAME
-                outputs = [
-                    path.resolve()
-                    for path in (result_path, stderr_path, destination, debug_dir)
-                    if path is not None
-                ]
+                incremental_cache = (
+                    artifacts.root / LEGACY_ARTIFACT_DIRECTORY / INCREMENTAL_CACHE_NAME
+                )
                 if any(path.is_relative_to(state_directory) for path in outputs):
                     raise ReviewRunnerError("local outputs must be outside private review state")
                 if any(path.is_relative_to(incremental_cache) for path in outputs):
@@ -3599,6 +3615,7 @@ def run_evidence_review(
                 execution_result,
                 execution_stderr,
                 ocr_args,
+                artifacts=artifacts,
                 state=state,
                 dlp_enabled=dlp_enabled,
             )
@@ -3791,6 +3808,7 @@ def _run_evidence_review(
     stderr_path: Path,
     ocr_args: list[str],
     *,
+    artifacts: EvidenceArtifacts,
     state: ReviewRunState,
     dlp_enabled: bool,
 ) -> int:
@@ -3815,7 +3833,6 @@ def _run_evidence_review(
             raise ReviewRunnerError("installed OCR lacks qualified Behavior/Impact Analysis")
     except (local_chatgpt.LocalChatGPTError, preflight.PreflightError) as exc:
         raise ReviewRunnerError(str(exc)) from exc
-    artifacts = repository_artifacts()
     try:
         prepare_artifact_directory(artifacts)
         _remove_ephemeral_review_artifacts(artifacts)

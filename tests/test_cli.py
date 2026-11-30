@@ -14,7 +14,52 @@ from pathlib import Path
 import pytest
 
 from ocr_toolkit import __version__, cli
+from ocr_toolkit.evidence.artifacts import repository_artifacts
 from tests.support import patched_attr
+
+
+@pytest.mark.parametrize(
+    ("local", "option"),
+    (
+        (False, "--result"),
+        (False, "--stderr"),
+        (True, "--result"),
+        (True, "--stderr"),
+        (True, "--report"),
+        (True, "--debug-dir"),
+    ),
+)
+@pytest.mark.parametrize("boundary", ("root", "descendant", "alias"))
+def test_review_outputs_cannot_use_private_artifact_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    local: bool,
+    option: str,
+    boundary: str,
+) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OCR_REVIEW_CONTEXT_MODE", "off")
+    private = repository_artifacts().directory
+    output = private if boundary == "root" else private / "nested" / "output"
+    if boundary == "alias":
+        alias = tmp_path / "output-alias"
+        alias.symlink_to(private, target_is_directory=True)
+        output = alias / "output"
+    defaults = {"--result": tmp_path / "result.json", "--stderr": tmp_path / "stderr"}
+    arguments = ["review", *(["--local"] if local else [])]
+    for flag, path in {**defaults, option: output}.items():
+        arguments.extend((flag, str(path)))
+    previous_result = defaults["--result"]
+    previous_result.write_text("previous output", encoding="utf-8")
+
+    assert cli.main(arguments) == os.EX_TEMPFAIL
+    assert "outside private working artifacts" in capsys.readouterr().err
+    assert not private.exists()
+    assert not defaults["--stderr"].exists()
+    assert not (tmp_path / "result.json.md").exists()
+    assert previous_result.read_text(encoding="utf-8") == "previous output"
 
 
 class CliTests(unittest.TestCase):
@@ -173,13 +218,14 @@ def test_analysis_reuse_mode_dispatch(
 
     calls = 0
 
-    def capture_run(_result, _stderr, ocr_args, *, state, dlp_enabled):
+    def capture_run(_result, _stderr, ocr_args, *, artifacts, state, dlp_enabled):
         nonlocal calls
         calls += 1
         assert "--analysis" not in ocr_args
         assert state.analysis.native_args() == ["--analysis", "--analysis-max-tokens-budget", "0"]
         assert state.incremental and state.incremental_session is None
         assert dlp_enabled
+        assert artifacts.review_run_lock.is_file()
         return 2
 
     monkeypatch.setattr(cli.review_runner, "_run_evidence_review", capture_run)

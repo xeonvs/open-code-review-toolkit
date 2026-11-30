@@ -18,7 +18,10 @@ def main() -> int:
     parser.add_argument("--dlp-enabled", choices=("true", "false"), default="true")
     parser.add_argument("--diagram-run-id", default="")
     arguments = parser.parse_args()
-    artifacts = repository_artifacts()
+    try:
+        artifacts = repository_artifacts()
+    except (OSError, RuntimeError):
+        parser.error("private review paths are unavailable")
     with dlp_mode(arguments.dlp_enabled == "true"):
         return serve(
             artifacts.store,

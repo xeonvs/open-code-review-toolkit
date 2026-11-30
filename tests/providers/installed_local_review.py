@@ -497,10 +497,9 @@ def main(root: Path, cli: Path) -> int:
             }
             assert debug_directory.stat().st_mode & 0o777 == 0o700
             assert all(item.stat().st_mode & 0o777 == 0o600 for item in debug_directory.iterdir())
-        assert not (repository / ".review-context" / "evidence.json").exists()
-        assert not (repository / ".review-context" / "evidence-actions.json").exists()
-        assert not (repository / ".review-context" / "context.json").exists()
-        assert not (repository / ".review-context" / "policy-rules.json").exists()
+        artifact_directory = repository / ".git" / "ocr-toolkit"
+        assert {file.name for file in artifact_directory.iterdir()} == {".review-run.lock"}
+        assert not (repository / ".review-context").exists()
         print(f"installed-local-review: complete {scenario}", file=sys.stderr, flush=True)
     print(
         json.dumps(

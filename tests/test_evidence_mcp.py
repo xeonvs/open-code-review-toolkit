@@ -23,6 +23,7 @@ from ocr_toolkit.evidence import (
 )
 from ocr_toolkit.evidence import mcp as evidence_mcp
 from ocr_toolkit.evidence.actions import read_action_receipt, record_action
+from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.mcp import (
     COVERAGE_TOOL_NAME,
     MAX_REQUEST_BYTES,
@@ -1136,13 +1137,20 @@ def test_stdio_stops_reading_an_oversized_request_at_the_boundary() -> None:
     assert json.loads(stdout.getvalue())["error"]["code"] == -32700
 
 
-def test_composed_server_launches_without_path_lookup() -> None:
+@pytest.mark.parametrize("gitfile", (False, True))
+def test_composed_server_launches_without_path_lookup(gitfile: bool) -> None:
     """Prove OCR can start the installed server with a restricted PATH."""
 
     with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
-        store_path = root / ".review-context" / "evidence.json"
-        _store().write(store_path)
+        workspace = Path(directory).resolve(strict=True)
+        root = workspace / "checkout"
+        root.mkdir()
+        if gitfile:
+            from tests.test_evidence_repository import git
+
+            git(root, "init", "--separate-git-dir", str(workspace / "administration"))
+        artifacts = repository_artifacts(root)
+        _store().write(artifacts.store)
         shadow_package = root / "ocr_toolkit"
         shadow_package.mkdir()
         (shadow_package / "__init__.py").write_text(
@@ -1151,11 +1159,18 @@ def test_composed_server_launches_without_path_lookup() -> None:
         )
         composition = mcp_config.compose_mcp_servers([], replace=True)
         builtin = composition.payload[mcp_config.BUILTIN_EVIDENCE_SERVER]
-        request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+        request = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": TOOL_NAME, "arguments": {"action": "summary"}},
+            }
+        )
         completed = subprocess.run(
             [str(builtin["command"]), *map(str, builtin["args"])],
             cwd=root,
-            env={"PATH": ""},
+            env={"PATH": "", "HOME": str(workspace / "isolated-home")},
             input=request + "\n",
             text=True,
             capture_output=True,
@@ -1163,9 +1178,12 @@ def test_composed_server_launches_without_path_lookup() -> None:
             timeout=10,
         )
 
-    assert completed.returncode == 0, completed.stderr
-    assert completed.stderr == ""
-    assert json.loads(completed.stdout)["result"] == {}
+        assert completed.returncode == 0, completed.stderr
+        assert completed.stderr == ""
+        result = json.loads(completed.stdout)["result"]
+        assert result.get("isError") is not True
+        assert json.loads(result["content"][0]["text"])["records"] == 3
+        assert read_action_receipt(artifacts.action_receipt)["completed"]["summary"] == 1
 
 
 def test_summary_describes_schema_v3_target_policy_without_authority() -> None:

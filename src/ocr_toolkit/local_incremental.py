@@ -982,7 +982,7 @@ def prepare(
         return None
     reason = "active checkout identity"
     try:
-        root = artifacts.directory.parent
+        root = artifacts.root
         checkout_scope = GitRepositoryReader(root).checkout_scope(review_range.head)
         if checkout_scope is None:
             raise IncrementalError("incremental review requires the active checkout HEAD")

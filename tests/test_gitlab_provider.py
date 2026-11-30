@@ -1547,6 +1547,11 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
 
     assert exit_code == 0
     artifacts = repository_artifacts(checkout)
+    assert (
+        artifacts.directory
+        == Path(_git(checkout, "rev-parse", "--absolute-git-dir")) / "ocr-toolkit"
+    )
+    assert not (checkout / ".review-context").exists()
     assert _git(checkout, "for-each-ref", "--format=%(refname) %(objectname)") == refs_before
     assert _git(checkout, "cat-file", "-t", policy) == "commit"
     assert _git(checkout, "status", "--short") == ""

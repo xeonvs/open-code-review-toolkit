@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.categorize import categorize_paths
 from ocr_toolkit.evidence.collect import collect_repository_evidence
 from ocr_toolkit.evidence.collectors.registry import manifest_collector
@@ -484,7 +485,7 @@ def test_real_git_central_link_framework_delta_readback_and_mcp(dotnet_repo: Pat
     assert found is not None and not found["result"].get("isError")
     assert json.loads(found["result"]["content"][0]["text"])["total_matches"] == 1
     # Exercise the actual stdio process against the same persisted production store.
-    store.write(dotnet_repo / ".review-context" / "evidence.json")
+    store.write(repository_artifacts(dotnet_repo).store)
     request = {
         "jsonrpc": "2.0",
         "id": 1,

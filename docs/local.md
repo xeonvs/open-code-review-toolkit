@@ -101,10 +101,9 @@ review groups; OCR defaults to eight. This bounds parallel groups and does not
 shorten a serial chain within one group. Inline group hunks already reach OCR;
 the model can read missing full-source, dependency and cross-group context.
 
-Only one review may use a checkout's private `.review-context/` artifacts at a
-time. The toolkit holds a private nonblocking lock for the entire review; a
-second run in that checkout fails without clearing the first run's artifacts.
-Use separate worktrees when concurrent local reviews are needed.
+Run the review from the worktree root. The toolkit holds a private nonblocking
+lock for the entire review. Each linked worktree has its own lock and can run
+independently.
 The second run exits with code `75` and does not claim the first run's report path.
 
 ## Inputs and isolation
@@ -334,7 +333,12 @@ The Markdown report, result JSON and stderr file at the paths you chose are your
 
 The toolkit cleans up its temporary OCR session when the command exits normally. A full review without recovery options creates no recovery checkpoint. An incremental review or a review started with `--continue-local` can retain state for the next run. Leave an active review's files in place until it exits.
 
-The temporary `.review-context/` directory has its own Git ignore rule, including while the review is running. Ordinary `git add -A` skips its untracked contents even when the project has no `.gitignore`. Git continues to track files that were already added to its index. Use `git ls-files -- .review-context/` to check an older checkout before reviewing private changes. An empty result means none of those files are tracked.
+The toolkit keeps working artifacts in `ocr-toolkit/` under the worktree's Git
+administrative directory. Use `git rev-parse --absolute-git-dir` to see that
+directory. Ordinary `git add -A` leaves those artifacts outside the index.
+Choose result, stderr, report and debug paths outside `ocr-toolkit/`.
+For older checkouts, use `git ls-files -- .review-context/` to check whether
+any files from the older location are tracked.
 
 Before retiring a worktree, remove its saved incremental file or abandoned continuation directory if you no longer need it. Use the exact path printed when the toolkit saved it. These paths live outside the checkout, so `git worktree remove` leaves them in place. If you already removed the worktree, the same printed paths still identify its saved state.
 

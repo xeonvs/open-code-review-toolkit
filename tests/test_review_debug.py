@@ -420,8 +420,9 @@ def test_early_budget_failure_retains_closed_facts_without_a_safe_result(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OCR_LLM_AUTH_MODE", "api-key")
 
-    def refuse_collection(_result, _stderr, _args, *, state, dlp_enabled):
+    def refuse_collection(_result, _stderr, _args, *, artifacts, state, dlp_enabled):
         """Expose the real collection error type to the outer diagnostic owner."""
+        assert artifacts.review_run_lock.is_file()
         state.enter("evidence")
         raise review_runner.ReviewRunnerError(
             "synthetic collection refusal"
