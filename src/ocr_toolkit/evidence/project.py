@@ -15,9 +15,14 @@ from ocr_toolkit.evidence.store import EvidenceStore
 class CapabilityView(Protocol):
     """Expose only MCP capability fields that are safe for the bootstrap."""
 
-    server: str
-    tools: tuple[str, ...]
-    builtin: bool
+    @property
+    def server(self) -> str: ...
+
+    @property
+    def tools(self) -> tuple[str, ...]: ...
+
+    @property
+    def builtin(self) -> bool: ...
 
 
 DEFAULT_BOOTSTRAP_MAX_CHARS = 3_000
@@ -33,6 +38,36 @@ MANDATORY_EVIDENCE_INSTRUCTION = (
     "Prior/filter-surviving findings remain unverified; re-check against current "
     "code/tests/trusted evidence.\n\n"
 )
+
+
+_DIAGRAM_CAPABILITY_DESCRIPTION = "read-only evidence/context; optional private diagram output"
+_EVIDENCE_CAPABILITY_DESCRIPTION = "fixed read-only tools"
+_DIAGRAM_GUIDANCE = (
+    "\n## Requested change diagram\n\n"
+    "Even without findings, the group containing the case-sensitive lexically first "
+    "non-deleted full path in <review_files> + <other_changed_files> owns output "
+    "(include dotfiles). Read needed cross-group file_read_diff; cover the whole change. "
+    "If summary.diagram_output.state is pending/retryable-invalid, submit before task_done to "
+    f"`{DIAGRAM_TOOL_NAME}`: state=generated, base_sha/head_sha from refs above, diagram like "
+    '`{"kind":"flowchart","nodes":[{"id":"n","kind":"step","label":"Change",'
+    '"references":[{"path":"reviewed/file","start_line":1,"end_line":1}]}],"edges":[]}`. '
+    "Use verified head references. not-applicable omits diagram. "
+    "Retry invalid while allowed. Other groups/received output skip; "
+    "unavailable context/tool permits omission.\n"
+)
+
+
+def equivalent_file_review_bootstrap(augmented: str, file_only: str) -> bool:
+    """Prove that diagram instructions did not displace any file-review content."""
+
+    return augmented.endswith(_DIAGRAM_GUIDANCE) and (
+        augmented.removesuffix(_DIAGRAM_GUIDANCE).replace(
+            f"- `ocr_toolkit_evidence` (built-in): {_DIAGRAM_CAPABILITY_DESCRIPTION}\n",
+            f"- `ocr_toolkit_evidence` (built-in): {_EVIDENCE_CAPABILITY_DESCRIPTION}\n",
+            1,
+        )
+        == file_only
+    )
 
 
 def _clip(
@@ -185,19 +220,7 @@ def render_bootstrap(
         )
     required_suffix = ""
     if diagram_available and store.base is not None and store.head is not None:
-        required_suffix = (
-            "\n## Requested change diagram\n\n"
-            "Even without findings, the group containing the case-sensitive lexically first "
-            "non-deleted full path in <review_files> + <other_changed_files> owns output "
-            "(include dotfiles). Read needed cross-group file_read_diff; cover the whole change. "
-            "If summary.diagram_output.state is pending/retryable-invalid, submit before task_done to "
-            f"`{DIAGRAM_TOOL_NAME}`: state=generated, base_sha/head_sha from refs above, diagram like "
-            '`{"kind":"flowchart","nodes":[{"id":"n","kind":"step","label":"Change",'
-            '"references":[{"path":"reviewed/file","start_line":1,"end_line":1}]}],"edges":[]}`. '
-            "Use verified head references. not-applicable omits diagram. "
-            "Retry invalid while allowed. Other groups/received output skip; "
-            "unavailable context/tool permits omission.\n"
-        )
+        required_suffix = _DIAGRAM_GUIDANCE
     required_prefix = MANDATORY_EVIDENCE_INSTRUCTION + _immutable_review_refs(store)
     if unprotected_target:
         required_prefix += (
@@ -239,9 +262,9 @@ def render_bootstrap(
             marker = " (built-in)" if capability.builtin else ""
             if capability.builtin and capability.server == "ocr_toolkit_evidence":
                 description = (
-                    "read-only evidence/context; optional private diagram output"
+                    _DIAGRAM_CAPABILITY_DESCRIPTION
                     if diagram_available
-                    else "fixed read-only tools"
+                    else _EVIDENCE_CAPABILITY_DESCRIPTION
                 )
                 details.append(f"- {inline_code(capability.server)}{marker}: {description}")
                 continue

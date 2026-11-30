@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from subprocess import TimeoutExpired
@@ -20,13 +20,17 @@ from ocr_toolkit.config_writer import OCRConfigError, ocr_config_path, read_ocr_
 from ocr_toolkit.context.code_text import TextSink
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
+from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceRecord
 from ocr_toolkit.evidence.opaque_code import code_source_request, prove_opaque_code
+from ocr_toolkit.evidence.project import equivalent_file_review_bootstrap
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryObject
 from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.store import EvidenceStore
+from ocr_toolkit.evidence.text_contracts import MAX_TOTAL_SOURCE_BYTES, SOURCE_SECONDS
 from ocr_toolkit.local_incremental_dependencies import NativeDependencies, dependency_path
+from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
 from ocr_toolkit.local_incremental_state import (
     MAX_FILES,
     MAX_FINDING_TEXT,
@@ -48,6 +52,7 @@ from ocr_toolkit.local_incremental_state import (
     unique_json,
     write_cache,
 )
+from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
 from ocr_toolkit.native_capabilities import supports_incremental_selection
 from ocr_toolkit.ocr_result import encode_ocr_result, max_result_bytes
 from ocr_toolkit.posting.suggestions import bounded_source_range
@@ -80,6 +85,7 @@ _ISOLATED_GIT_SETTINGS = frozenset(
         "GIT_COMMITTER_DATE",
     }
 )
+_SAFE_GIT_RESTRICTIONS = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
 _HTTP_ROUTING_SETTINGS = frozenset(
     {
         "http_proxy",
@@ -206,6 +212,31 @@ def _digest(value: object) -> str:
     return hashlib.sha256(canonical_json(value)).hexdigest()
 
 
+def _file_review_runtime(config: dict[str, Any], run_id: str) -> dict[str, Any] | None:
+    servers = config.get("mcp_servers")
+    if not isinstance(servers, dict) or set(servers) != {BUILTIN_EVIDENCE_SERVER}:
+        return None
+    builtin = servers[BUILTIN_EVIDENCE_SERVER]
+    if not isinstance(builtin, dict):
+        return None
+    args, tools = builtin.get("args"), builtin.get("tools")
+    if (
+        not isinstance(args, list)
+        or args[-2:] != ["--diagram-run-id", run_id]
+        or args.count("--diagram-run-id") != 1
+        or not isinstance(tools, list)
+        or tools[-1:] != [DIAGRAM_TOOL_NAME]
+        or tools.count(DIAGRAM_TOOL_NAME) != 1
+    ):
+        return None
+    return {
+        **config,
+        "mcp_servers": {
+            BUILTIN_EVIDENCE_SERVER: {**builtin, "args": args[:-2], "tools": tools[:-1]}
+        },
+    }
+
+
 def _bounded_incremental_result(
     native: dict[str, object], incremental: IncrementalReport
 ) -> dict[str, object]:
@@ -213,7 +244,7 @@ def _bounded_incremental_result(
     full = {**native, RESULT_KEY: incremental.payload()}
     if len(encode_ocr_result(full)) <= limit:
         return full
-    if not incremental.files:
+    if not incremental.files and not incremental.incomplete:
         # This run reviewed the full selection; its optional baseline metadata
         # can remain in the Markdown without replacing native result data.
         return native
@@ -222,15 +253,28 @@ def _bounded_incremental_result(
     candidate = {**native, **report_only}
     if len(encode_ocr_result(candidate)) <= limit:
         return candidate
-    # Keep a narrowed result unmistakably local even when its native payload
-    # exhausts the result cap. The admitted Markdown still has every finding
-    # and exact provenance. Preserve the unchanged native manifest when it fits.
-    for related_fields in (("manifest", "status"), ("comments",), ("warnings",)):
-        retained = report_only.copy()
-        retained.update((name, native[name]) for name in related_fields if name in native)
-        if len(encode_ocr_result(retained)) <= limit:
-            report_only = retained
-    return report_only if len(encode_ocr_result(report_only)) <= limit else {RESULT_KEY: True}
+    # A native success shape is valid only with all its admitted findings.
+    identity_and_findings: dict[str, object] = {
+        name: native[name]
+        for name in ("manifest", "status", "comments", "summary")
+        if name in native
+    }
+    retained = {**report_only, **identity_and_findings}
+    if len(encode_ocr_result(retained)) <= limit:
+        report_only = retained
+        if "warnings" in native:
+            with_warnings = {**report_only, "warnings": native["warnings"]}
+            if len(encode_ocr_result(with_warnings)) <= limit:
+                report_only = with_warnings
+    elif isinstance(comments := native.get("comments"), list) and comments:
+        report_only[RESULT_KEY] = incremental.compact_payload(native_findings_omitted=len(comments))
+    if len(encode_ocr_result(report_only)) <= limit:
+        return report_only
+    return (
+        {RESULT_KEY: "incomplete"}
+        if incremental.incomplete or native.get("comments")
+        else {RESULT_KEY: True}
+    )
 
 
 def _preview_digest(preview: dict[str, PreviewFile]) -> str:
@@ -305,6 +349,8 @@ class _PythonModule:
     declared: frozenset[str]
     referenced: frozenset[str]
     has_function: bool
+    static_imports: tuple[StaticImport, ...]
+    dynamic_imports: bool
 
 
 def _python_module(text: str) -> _PythonModule:
@@ -312,15 +358,27 @@ def _python_module(text: str) -> _PythonModule:
 
     tree = ast.parse(text)
     imports, declared, referenced = [], set(), set()
+    static_imports = []
+    dynamic_imports = False
     for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            static_imports.extend(StaticImport(alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            static_imports.append(
+                StaticImport(
+                    node.module or "", node.level, tuple(alias.name for alias in node.names)
+                )
+            )
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)):
             imports.append(ast.dump(node))
             for match in _IDENTIFIER.finditer(ast.unparse(node)):
                 referenced.add(match.group().casefold())
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             referenced.add(node.id.casefold())
+            dynamic_imports |= node.id in {"__import__", "exec", "eval"}
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
             referenced.add(node.attr.casefold())
+            dynamic_imports |= node.attr in {"__import__", "import_module", "exec", "eval"}
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             referenced.update(
                 match.group().casefold() for match in _IDENTIFIER.finditer(node.value)
@@ -339,11 +397,19 @@ def _python_module(text: str) -> _PythonModule:
         frozenset(declared),
         frozenset(referenced),
         has_function,
+        tuple(static_imports),
+        dynamic_imports,
     )
 
 
 def _independent_paths(
-    reader: GitRepositoryReader, old_head: str, head: str, selected: set[str], changed: set[str]
+    reader: GitRepositoryReader,
+    old_head: str,
+    head: str,
+    selected: set[str],
+    changed: set[str],
+    *,
+    tree_paths: Collection[str] | None = None,
 ) -> set[str]:
     """Keep direct path/identifier dependants and their transitive neighbours fresh."""
 
@@ -363,8 +429,38 @@ def _independent_paths(
         ):
             raise IncrementalError("a changed module has new shared declarations")
         previous_references[path] = previous.referenced
-    changes = set(changed)
-    active = set(changed)
+    dependency_inputs = {
+        path: (module.static_imports, module.dynamic_imports) for path, module in modules.items()
+    }
+    if any(imports or dynamic for imports, dynamic in dependency_inputs.values()):
+        remaining = MAX_TOTAL_SOURCE_BYTES
+        deadline = monotonic() + SOURCE_SECONDS
+
+        def load_imports(path: str) -> tuple[tuple[StaticImport, ...], bool]:
+            nonlocal remaining
+            if remaining <= 0 or monotonic() >= deadline:
+                raise IncrementalError("local import dependency budget exhausted")
+            text = _read_text(reader, head, path)
+            remaining -= len(text.encode())
+            if remaining < 0:
+                raise IncrementalError("local import dependency budget exhausted")
+            module = _python_module(text)
+            return module.static_imports, module.dynamic_imports
+
+        dependencies = import_dependencies(
+            tree_paths
+            if tree_paths is not None
+            else {item.path for item in reader.list_objects(head)},
+            dependency_inputs,
+            load_imports,
+        )
+        unconfirmed = dependencies.dependants(dependencies.unknown)
+        changes = dependencies.dependants(changed) & selected
+    else:
+        dependencies = None
+        unconfirmed = set()
+        changes = set(changed)
+    active = set(changes)
     while active:
         identifiers = set().union(*(bindings[path] for path in active))
         referenced = set().union(
@@ -378,8 +474,10 @@ def _independent_paths(
             for path in selected - changes
             if modules[path].referenced & identifiers or bindings[path] & referenced
         }
+        if dependencies is not None:
+            active = (dependencies.dependants(active) & selected) - changes
         changes.update(active)
-    return selected - changes
+    return selected - changes - unconfirmed
 
 
 def _manifest_paths(coverage: dict[str, Any], key: str) -> dict[str, tuple[str, str]]:
@@ -456,6 +554,9 @@ class IncrementalSession:
     rule_inputs_stable: bool = False
     complete: bool = False
     observed_dependencies: NativeDependencies | None = None
+    diagram_observed: bool = False
+    file_summary: dict[str, object] | None = None
+    file_review_inputs_equivalent: bool = True
     fresh_scopes: dict[str, DependencyScope] = field(default_factory=dict)
     pending: ReviewCache | None = None
 
@@ -525,7 +626,12 @@ class IncrementalSession:
                 self.reason = "Prior file identities could not be verified."
                 return None
             candidates = _independent_paths(
-                reader, prior_range.head, self.review_range.head, selected, changes
+                reader,
+                prior_range.head,
+                self.review_range.head,
+                selected,
+                changes,
+                tree_paths=self.current.keys(),
             )
             if not candidates:
                 self.reason = "No previously reviewed files are independent of the edits."
@@ -578,9 +684,12 @@ class IncrementalSession:
             self.rule_inputs_stable = False
 
     def observe_native_dependencies(self, session_home: Path) -> None:
-        if self.full is not None:
+        if self.full is not None and self.file_review_inputs_equivalent:
             self.observed_dependencies = NativeDependencies.inspect(
-                session_home, self.root, self.review_range
+                session_home,
+                self.root,
+                self.review_range,
+                diagram=self.diagram_observed,
             )
 
     def verify_native(self, payload: dict[str, object], *, evidence_actions: object = None) -> bool:
@@ -637,12 +746,26 @@ class IncrementalSession:
             self.native_run, self.native_rules = run, rules
             self.complete = outcome.status == "complete" and completed == selected
             if self.complete and self.observed_dependencies is not None:
+                diagram_owner = (
+                    min(
+                        (
+                            path
+                            for path, item in self.full.items()
+                            if item.status not in {"deleted", "binary"}
+                        ),
+                        default=None,
+                    )
+                    if self.diagram_observed
+                    else None
+                )
                 self.fresh_scopes = self.observed_dependencies.scopes(
                     self.root,
                     payload,
                     expected,
                     evidence_actions,
                     path_admitted=lambda path: _path_admitted(path, self.matcher),
+                    diagram_owner=diagram_owner,
+                    file_summary=self.file_summary,
                 )
             return self.complete
         except (ValueError, RecursionError) as exc:
@@ -662,7 +785,17 @@ class IncrementalSession:
         carried = self.carried or {}
         matcher = ForbiddenMatcher.compile(forbidden)
         files, dropped = _revalidate(self.root, self.review_range.head, carried, matcher)
-        incremental = IncrementalReport(files, dropped, self.reason)
+        unconfirmed: set[str] = set()
+        for file in files:
+            prior = carried[file.path]
+            if len(file.findings) < len(prior.findings):
+                unconfirmed.update(prior.scope.members if prior.scope is not None else (file.path,))
+        incremental = IncrementalReport(
+            tuple(file for file in files if file.path not in unconfirmed),
+            dropped,
+            self.reason,
+            unconfirmed_files=tuple(file for file in files if file.path in unconfirmed),
+        )
         combined = (*report.comments, *(comment for item in files for comment in item.findings))
         if (
             self.complete
@@ -672,14 +805,20 @@ class IncrementalSession:
             and report.publication is not None
             and report.publication.get("state") in {"passed", "private-sanitized"}
         ):
-            self._stage(report.comments, files)
+            self._stage(report.comments, files, unconfirmed=unconfirmed)
             if self.pending is not None:
                 qualified = sum(item.scope is not None for item in self.pending.files.values())
                 incremental = replace(incremental, baseline_qualified_files=qualified)
         result = _bounded_incremental_result(projected, incremental)
         return result, replace(report, comments=combined, incremental=incremental)
 
-    def _stage(self, comments: tuple[dict[str, Any], ...], files: tuple[ReusedFile, ...]) -> None:
+    def _stage(
+        self,
+        comments: tuple[dict[str, Any], ...],
+        files: tuple[ReusedFile, ...],
+        *,
+        unconfirmed: frozenset[str] | set[str] = frozenset(),
+    ) -> None:
         assert self.full is not None and self.current is not None
         if len(comments) > MAX_FINDINGS:
             return
@@ -691,12 +830,6 @@ class IncrementalSession:
             by_path.setdefault(path, []).append(closed)
         reuse = {file.path: file for file in files}
         previous = self.carried or {}
-        omitted_groups = {
-            member
-            for path, carried in previous.items()
-            if carried.scope is not None and len(reuse[path].findings) < len(carried.findings)
-            for member in carried.scope.members
-        }
         snapshot = {}
         for path, item in self.full.items():
             if not item.selected:
@@ -709,7 +842,7 @@ class IncrementalSession:
                 from_prior.source_head if from_prior is not None else self.review_range.head,
                 from_prior.source_run if from_prior is not None else self.native_run,
                 from_prior.findings if from_prior is not None else tuple(by_path.get(path, ())),
-                (None if path in omitted_groups else previous[path].scope)
+                (None if path in unconfirmed else previous[path].scope)
                 if path in previous
                 else self.fresh_scopes.get(path),
             )
@@ -830,35 +963,51 @@ def prepare(
     forbidden: tuple[str | ForbiddenValue, ...] = (),
     auth_scope: object = None,
     allow_reuse: bool = True,
+    diagram_run_id: str | None = None,
+    file_only_bootstrap: str | None = None,
+    file_summary: dict[str, object] | None = None,
 ) -> IncrementalSession | None:
     """Capture the locally reproducible review inputs before native preview."""
 
-    if (
-        external_tools
-        or diagram
-        or not dlp_enabled
-        or not supports_incremental_selection(native_version)
-    ):
+    if external_tools or not dlp_enabled or not supports_incremental_selection(native_version):
         print(
             "OCR incremental review unavailable for these inputs; running a full review",
             file=sys.stderr,
         )
         return None
+    reason = "active checkout identity"
     try:
         root = artifacts.directory.parent
         checkout_scope = GitRepositoryReader(root).checkout_scope(review_range.head)
         if checkout_scope is None:
             raise IncrementalError("incremental review requires the active checkout HEAD")
         child_environment = isolated_git_environment()
+        reason = "inherited Git settings"
         if any(
-            name.startswith("GIT_") and name not in _ISOLATED_GIT_SETTINGS
-            for name in child_environment
+            name.startswith("GIT_")
+            and name not in _ISOLATED_GIT_SETTINGS
+            and _SAFE_GIT_RESTRICTIONS.get(name) != value
+            for name, value in child_environment.items()
         ):
             raise IncrementalError("incremental Git environment is unsupported")
+        reason = "private baseline directory or identity key"
         cache_path = cache_path_for(operator_home, root)
         signing_key = identity_key(cache_path)
+        reason = "native configuration and rules"
         raw_config = read_ocr_config()
-        raw_config.pop("mcp_servers", None)
+        equivalent = True
+        if diagram_run_id is not None:
+            file_runtime = _file_review_runtime(raw_config, diagram_run_id)
+            equivalent = (
+                file_runtime is not None
+                and file_only_bootstrap is not None
+                and file_summary is not None
+                and equivalent_file_review_bootstrap(bootstrap, file_only_bootstrap)
+            )
+            if equivalent:
+                assert file_runtime is not None and file_only_bootstrap is not None
+                raw_config = file_runtime
+                bootstrap = file_only_bootstrap
         home = Path.home()
         native_directory = home.resolve(strict=True) / ocr_config_path().parent.relative_to(home)
         rule_paths = [
@@ -878,6 +1027,9 @@ def prepare(
         )
         if normalized_bootstrap == bootstrap:
             raise IncrementalError("incremental background lacks its immutable head marker")
+        shared_summary = dict(file_summary) if file_summary is not None else None
+        if shared_summary is not None and shared_summary.get("head") == review_range.head:
+            shared_summary["head"] = "<review head>"
         digest = hmac.digest(
             signing_key,
             canonical_json(
@@ -896,6 +1048,7 @@ def prepare(
                         if name.lower() in _HTTP_ROUTING_SETTINGS
                     },
                     "shared_evidence": _shared_evidence(store),
+                    "evidence_summary": shared_summary,
                 }
             ),
             "sha256",
@@ -917,13 +1070,23 @@ def prepare(
             native_version=native_version or "",
             checkout_scope=checkout_scope,
             child_environment=child_environment,
-            allow_reuse=allow_reuse,
+            allow_reuse=allow_reuse and not diagram,
+            diagram_observed=diagram_run_id is not None,
+            file_summary=file_summary,
+            file_review_inputs_equivalent=equivalent,
         )
-        if not allow_reuse:
+        if diagram:
+            session.reason = "A change diagram requires a full review."
+            if not equivalent:
+                session.reason += (
+                    " File-review inputs could not be separated from diagram guidance."
+                )
+        elif not allow_reuse:
             session.reason = "Behavior/Impact Analysis requires a full review."
         return session
     except (ValueError, OSError, OCRConfigError, TimeoutExpired, RecursionError):
         print(
-            "OCR incremental inputs could not be qualified; running a full review", file=sys.stderr
+            f"OCR incremental review could not qualify {reason}. Running a full review.",
+            file=sys.stderr,
         )
         return None

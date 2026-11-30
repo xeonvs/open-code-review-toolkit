@@ -170,6 +170,10 @@ ocr-ci review --local --incremental \
 
 In `after-fix.md`, **Incremental review** shows the reused file count and identifies the earlier commit for each carried finding. The native coverage summary describes work performed in the new run. For example, if two files need fresh review and fifteen can be reused, those counts appear separately. The toolkit rechecks carried findings against the current source and disclosure rules.
 
+If the toolkit cannot revalidate a carried finding, the result is incomplete.
+The report names the groups that require fresh review and the command exits
+with status 1 after writing the available findings.
+
 The second run can review the whole range. Reuse currently covers identifiable independent edits inside Python functions. Changes to the selected files, shared context, rules or model can require fresh work. If the model searched across the repository, the toolkit may need to review that group again. A direct source read can qualify when the toolkit can verify the exact file it supplied and establish that the input is unchanged. The report explains why a full review was selected. You can also request fresh Analysis on the second run by adding `--analysis`; the toolkit will review the full range again. If you enabled Analysis via `OCR_ANALYSIS`, unset it for a file-only follow-up.
 
 The terminal prints the private baseline path after each successful save. Each
@@ -186,11 +190,18 @@ baseline. An earlier development build put its cache at
 `.review-context/incremental.json`. Inspect and remove that older toolkit
 cache before staging changes if it is still present.
 
-A local diagram or external MCP tools require a full review and currently
-prevent that run from establishing a reuse baseline. For pre-push acceptance
-run the full local review with the requested diagram and Analysis. Incremental
-reports are for local use. The Markdown retains the complete findings and
-provenance when a tight result-size limit requires compact JSON.
+To generate a diagram on the first run, set `OCR_REVIEW_DIAGRAM_MODE=local`
+for that invocation. With `--incremental`, the full run can save its primary
+file-review baseline even when it also runs Analysis. A later file-only review
+can reuse groups when the file-review instructions, evidence and dependencies
+match. The group responsible for the full-change diagram requires fresh review.
+External MCP tools prevent reuse and baseline creation. An ordinary full review
+without `--incremental` does not save an incremental baseline.
+
+For pre-push acceptance, run a full local review with the intended diagram and
+Analysis. Incremental reports are for local use. When the result-size limit
+requires compact JSON, Markdown still contains all admitted findings and their
+provenance.
 
 ## LLM authentication
 
@@ -322,6 +333,8 @@ transports; their trust boundaries are described in
 The Markdown report, result JSON and stderr file at the paths you chose are yours to keep or delete. The same applies to a debug bundle you explicitly requested. Once the command exits, you can delete those outputs without affecting a later incremental review or a retry. If you used the examples above, the outputs for that session are together in `$review_dir`. Check the directory contents before removing it.
 
 The toolkit cleans up its temporary OCR session when the command exits normally. A full review without recovery options creates no recovery checkpoint. An incremental review or a review started with `--continue-local` can retain state for the next run. Leave an active review's files in place until it exits.
+
+The temporary `.review-context/` directory has its own Git ignore rule, including while the review is running. Ordinary `git add -A` skips its untracked contents even when the project has no `.gitignore`. Git continues to track files that were already added to its index. Use `git ls-files -- .review-context/` to check an older checkout before reviewing private changes. An empty result means none of those files are tracked.
 
 Before retiring a worktree, remove its saved incremental file or abandoned continuation directory if you no longer need it. Use the exact path printed when the toolkit saved it. These paths live outside the checkout, so `git worktree remove` leaves them in place. If you already removed the worktree, the same printed paths still identify its saved state.
 

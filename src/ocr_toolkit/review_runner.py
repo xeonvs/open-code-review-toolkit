@@ -3678,6 +3678,8 @@ def run_evidence_review(
                 )
             if state.incremental_session is not None:
                 state.incremental_session.save()
+            if code == 0 and report.incremental is not None and report.incremental.incomplete:
+                code = 1
             if state.rate_limited:
                 if saved:
                     print(
@@ -4075,11 +4077,12 @@ def _run_evidence_review(
                 file=sys.stderr,
             )
         reuse_binary = None
+        local_diagram = diagram_requested(state.diagram_mode, local=True)
         if (
             (state.continue_local or state.incremental)
             and dlp_enabled
             and not servers
-            and not diagram_requested(state.diagram_mode, local=True)
+            and (not state.continue_local or not local_diagram)
             and not gitlink_detected
             and projection is None
         ):
@@ -4130,6 +4133,30 @@ def _run_evidence_review(
                 )
             else:
                 assert operator_home is not None
+                diagram_run_id = (
+                    diagram_execution.collector.run_id
+                    if diagram_execution is not None
+                    and diagram_execution.collector is not None
+                    and any(DIAGRAM_TOOL_NAME in cap.tools for cap in composition.capabilities)
+                    else None
+                )
+                file_only_bootstrap = None
+                if diagram_run_id is not None:
+                    file_only_bootstrap = render_bootstrap(
+                        store,
+                        capabilities=tuple(
+                            replace(
+                                cap,
+                                tools=tuple(
+                                    tool for tool in cap.tools if tool != DIAGRAM_TOOL_NAME
+                                ),
+                            )
+                            for cap in composition.capabilities
+                        ),
+                        context_hints=enrichment.bootstrap_hints
+                        if enrichment is not None
+                        else None,
+                    )
                 state.incremental_session = local_incremental.prepare(
                     artifacts,
                     effective_range,
@@ -4138,11 +4165,14 @@ def _run_evidence_review(
                     operator_home=operator_home,
                     bootstrap=bootstrap,
                     external_tools=False,
-                    diagram=False,
+                    diagram=local_diagram,
                     dlp_enabled=dlp_enabled,
                     store=store,
                     auth_scope=auth_scope,
                     allow_reuse=not state.analysis.enabled,
+                    diagram_run_id=diagram_run_id,
+                    file_only_bootstrap=file_only_bootstrap,
+                    file_summary=summary,
                     forbidden=tuple(
                         ForbiddenValue(v, "operator_secret") for v in composition.secret_values
                     ),

@@ -12,6 +12,7 @@ from subprocess import TimeoutExpired
 from time import monotonic
 from typing import Any
 
+from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.actions import validate_action_counts
 from ocr_toolkit.evidence.mcp import TOOL_NAME
 from ocr_toolkit.evidence.repository import GitRepositoryReader
@@ -34,6 +35,13 @@ from ocr_toolkit.review_trace import NativeTraceSource
 
 _READ_RANGE = re.compile(r"LINE_RANGE: ([0-9]{1,10})-([0-9]{1,10})\Z")
 _GROUP_TASKS = {"main_task", "plan_task", "review_filter_task", "memory_compression_task"}
+_DIAGRAM_SUMMARY_STATES = {
+    "pending",
+    "received",
+    "retryable-invalid",
+    "omitted-invalid",
+    "unavailable",
+}
 _EVENTS = {
     "session_start",
     "session_end",
@@ -169,6 +177,8 @@ class _GroupObservation:
     main_request: bool = False
     unknown: bool = False
     summaries: int = 0
+    summary_digests: set[bytes] = field(default_factory=set)
+    diagram_called: bool = False
     comment_paths: set[str] = field(default_factory=set)
     reads: set[_ReadObservation] = field(default_factory=set)
 
@@ -178,6 +188,7 @@ class NativeDependencies:
     """Keep only identities, counts and read digests while inspecting the native stream."""
 
     review_range: ReviewRange
+    diagram: bool = False
     session_id: str = ""
     manifest_digest: bytes | None = None
     tools: Counter[str] = field(default_factory=Counter)
@@ -185,12 +196,12 @@ class NativeDependencies:
 
     @classmethod
     def inspect(
-        cls, home: Path, root: Path, review_range: ReviewRange
+        cls, home: Path, root: Path, review_range: ReviewRange, *, diagram: bool = False
     ) -> NativeDependencies | None:
         source = None
         try:
             source = NativeTraceSource(home, root, review_range)
-            dependencies = cls(review_range)
+            dependencies = cls(review_range, diagram=diagram)
             return dependencies if source.inspect(dependencies.observe) else None
         except (OSError, ValueError, RecursionError):
             return None
@@ -243,6 +254,10 @@ class NativeDependencies:
         if not isinstance(tool, str):
             raise IncrementalError("native dependency tool identity is unavailable")
         self.tools[tool] += 1
+        if tool == DIAGRAM_TOOL_NAME:
+            group.diagram_called = True
+            group.unknown = True
+            return
         if record.get("ok") is not True:
             group.unknown = True
             return
@@ -259,6 +274,21 @@ class NativeDependencies:
                 if args != {"action": "summary"}:
                     raise IncrementalError("unqualified evidence arguments")
                 group.summaries += 1
+                if self.diagram:
+                    response = record.get("result")
+                    if not isinstance(response, str) or not isinstance(
+                        summary := unique_json(response.encode()), dict
+                    ):
+                        raise IncrementalError("diagram evidence summary is unavailable")
+                    status = summary.pop("diagram_output", None)
+                    if status is not None and (
+                        not isinstance(status, dict)
+                        or status.keys() != {"state"}
+                        or not isinstance(status["state"], str)
+                        or status["state"] not in _DIAGRAM_SUMMARY_STATES
+                    ):
+                        raise IncrementalError("diagram evidence summary is ambiguous")
+                    group.summary_digests.add(_digest(summary))
             elif tool == "file_read":
                 if not isinstance(response := record.get("result"), str):
                     raise IncrementalError("native read response is unavailable")
@@ -286,6 +316,8 @@ class NativeDependencies:
         evidence_actions: object,
         *,
         path_admitted: Callable[[str], bool],
+        diagram_owner: str | None = None,
+        file_summary: dict[str, object] | None = None,
     ) -> dict[str, DependencyScope]:
         """Join exact native groups to validated reads, leaving uncertain groups unknown."""
 
@@ -306,6 +338,15 @@ class NativeDependencies:
             groups = _groups(payload.get("groups"), selected)
             if groups.keys() != self.groups.keys():
                 return {}
+            if self.diagram and (
+                diagram_owner not in selected
+                or file_summary is None
+                or any(
+                    group.diagram_called and diagram_owner not in groups[key]
+                    for key, group in self.groups.items()
+                )
+            ):
+                return {}
             for key, group in self.groups.items():
                 if not group.comment_paths <= set(groups[key]):
                     return {}
@@ -321,12 +362,20 @@ class NativeDependencies:
                 group.summaries for group in self.groups.values()
             ):
                 return {}
+            expected_summaries = {_digest(file_summary)} if self.diagram else set()
             candidates = {
                 key: group
                 for key, group in self.groups.items()
                 if group.main_request
                 and group.summaries
                 and not group.unknown
+                and (
+                    not self.diagram
+                    or (
+                        diagram_owner not in groups[key]
+                        and group.summary_digests == expected_summaries
+                    )
+                )
                 and all(path_admitted(item.path) for item in group.reads)
             }
             reads = {item for group in candidates.values() for item in group.reads}

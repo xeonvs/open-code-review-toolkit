@@ -26,6 +26,8 @@ from ocr_toolkit.repository_coverage import repository_coverage_summary
 
 
 def local_summary(report: ReviewReport) -> str:
+    incomplete = report.incremental is not None and report.incremental.incomplete
+    unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
     """Render common facts, with neither forge publication claims nor remote badges."""
 
     lines = [
@@ -35,13 +37,17 @@ def local_summary(report: ReviewReport) -> str:
             findings=FindingVisibility(count=len(report.comments)),
             warning_count=len(report.warnings),
             outcome_status=(
-                "admission-filtered"
+                "partial"
+                if incomplete and report.outcome.kind in {"clean", "warning"}
+                else "admission-filtered"
                 if admission_dlp_state(report.publication) == "publication-filtered"
                 and report.outcome.kind in {"clean", "warning"}
                 else report.outcome.status
             ),
             outcome_message=report.outcome_message,
-            unreviewed_file_count=report.diagnostics.file_count,
+            unreviewed_file_count=(report.diagnostics.file_count or 0) + unconfirmed
+            if unconfirmed
+            else report.diagnostics.file_count,
         ),
     ]
     if report.failure_stage is not None:
@@ -80,13 +86,15 @@ def local_summary(report: ReviewReport) -> str:
             lines.append(
                 f"Prior findings dropped during current validation: {reuse.dropped_findings}."
             )
-        if reuse.files:
+        if reuse.files or reuse.unconfirmed_files:
             lines.append("")
         for file in reuse.files:
             lines.append(
                 f"- {inline_code(file.path, escape_controls=True)} from commit "
                 f"{inline_code(file.source_head)} and OCR run {inline_code(file.source_run)}."
             )
+        for file in reuse.unconfirmed_files:
+            lines.append(f"- {inline_code(file.path, escape_controls=True)} requires fresh review.")
     diagram, section, diagram_failed = prepare_diagram_section(report.diagram)
     if diagram_failed:
         diagram_warning()
@@ -116,6 +124,11 @@ def local_report_parts(report: ReviewReport) -> Iterator[str]:
 
     yield local_summary(report)
     reused = {file.path: file for file in report.incremental.files} if report.incremental else {}
+    unconfirmed = (
+        {file.path: file for file in report.incremental.unconfirmed_files}
+        if report.incremental
+        else {}
+    )
     for ordinal, comment in enumerate(report.comments, 1):
         path = clean_text(comment.get("path"))
         location = path or "unknown"
@@ -128,6 +141,8 @@ def local_report_parts(report: ReviewReport) -> Iterator[str]:
             header += f" — {inline_code(tags)}"
         if path in reused:
             header += f" — Reused from {inline_code(reused[path].source_head)}"
+        if path in unconfirmed:
+            header += f" — Prior finding from {inline_code(unconfirmed[path].source_head)}"
         body = clean_text(comment.get("content")) or "Open Code Review reported an issue here."
         if not report.prepared_prose:
             body = markdown_code_block("", body)

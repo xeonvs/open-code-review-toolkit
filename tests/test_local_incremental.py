@@ -15,6 +15,7 @@ import pytest
 from ocr_toolkit import cli, local_incremental, provider_config
 from ocr_toolkit.config_writer import write_ocr_config
 from ocr_toolkit.context.dlp import ForbiddenMatcher
+from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_dependencies import dependency_path
@@ -33,6 +34,7 @@ from ocr_toolkit.reporting.incremental import RESULT_KEY, IncrementalReport, Reu
 from ocr_toolkit.reporting.model import failed_report
 from ocr_toolkit.result_contract import ReviewOutcome
 from ocr_toolkit.review_range import ReviewRange
+from tests.diagrams.support import references
 from tests.test_ocr_compat import load_script
 
 _RUN = "11111111-1111-1111-1111-111111111111"
@@ -188,6 +190,26 @@ def test_native_handoff_at_limit_keeps_local_marker_when_narrowed(tmp_path, monk
         assert finalized == native
 
 
+def test_compact_native_handoff_cannot_claim_success_without_fresh_findings(tmp_path, monkeypatch):
+    path = tmp_path / "result.json"
+    native = {
+        "status": "complete",
+        "manifest": {"run_id": _RUN},
+        "comments": [{"content": "synthetic " * 120}],
+    }
+    raw = encode_ocr_result(native)
+    path.write_bytes(raw)
+    monkeypatch.setenv("OCR_MAX_RESULT_BYTES", str(len(raw)))
+    incremental = IncrementalReport((ReusedFile("module.py", "b" * 40, _RUN, ()),), 0)
+    result = transform_ocr_result(
+        path, lambda value: local_incremental._bounded_incremental_result(value, incremental)
+    )
+    assert set(result) == {RESULT_KEY}
+    assert result[RESULT_KEY]["native_findings_omitted"] == 1
+    assert result[RESULT_KEY]["status"] == "incomplete"
+    assert json.loads(path.read_text()) == result
+
+
 def test_unknown_dependency_scope_is_saved_and_forces_full_recheck(tmp_path, capsys):
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
@@ -314,6 +336,41 @@ def test_a_removed_reference_keeps_the_old_callee_fresh(tmp_path):
     assert local_incremental._independent_paths(
         GitRepositoryReader(root), previous, head, set(paths), {caller}
     ) == set(unrelated)
+
+
+def test_reexport_through_unchanged_modules_and_unresolved_local_import_are_fresh(tmp_path):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    implementation = "src/project/implementation.py"
+    caller = "consumer.py"
+    unresolved = "opaque.py"
+    unrelated = "plain.py"
+    root, base, _ = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path=implementation,
+        baseline="def implementation():\n    return 1\n",
+        changed="def implementation():\n    return 2\n",
+        context_files={
+            "src/project/__init__.py": "from .facade import renamed\n",
+            "src/project/facade.py": "from .implementation import implementation as renamed\n",
+            caller: "from project import renamed\ndef check():\n    return renamed() + 1\n",
+            unresolved: "from project.missing import item\ndef other():\n    return item + 1\n",
+            unrelated: "def untouched():\n    return 1\n",
+        },
+    )
+    members = {implementation, caller, unresolved, unrelated}
+    before = {
+        path: (root / path).read_text().replace(" + 1", " + 2").replace("return 1", "return 2")
+        for path in members - {implementation}
+    }
+    prior = _edit(root, environment, before)
+    head = _edit(root, environment, {implementation: "def implementation():\n    return 3\n"})
+    reader = GitRepositoryReader(root)
+    assert set(reader.changed_paths(base, head)) == members
+    assert local_incremental._independent_paths(reader, prior, head, members, {implementation}) == {
+        unrelated
+    }
 
 
 def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
@@ -451,6 +508,38 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
     analysis_input,
     source_reads,
 ):
+    _native_incremental_case(
+        tmp_path, monkeypatch, qualified_native_ocr, capsys, analysis_input, source_reads
+    )
+
+
+def test_native_diagram_and_analysis_seed_independent_file_groups(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, diagram=True
+    )
+
+
+def test_native_incomplete_carried_finding_returns_partial_after_delivery(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, drop=True
+    )
+
+
+def _native_incremental_case(
+    tmp_path,
+    monkeypatch,
+    qualified_native_ocr,
+    capsys,
+    analysis_input,
+    source_reads,
+    *,
+    diagram=False,
+    drop=False,
+):
     qualifying_candidate = bool(os.environ.get("OCR_QUALIFY_CANDIDATE"))
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
@@ -466,6 +555,8 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
             monkeypatch.delenv(name)
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "")
+    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "1")
 
     root, base, first, paths, previous_text = _fixture(tmp_path, environment)
     monkeypatch.chdir(root)
@@ -475,6 +566,9 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
     direct_targets = {direct_affected: paths[0], direct_unchanged: paths[5]}
     confirmed_reads: set[str] = set()
     confirmed_negative_search: set[str] = set()
+    diagram_on = False
+    diagram_owner = paths[0]
+    confirmed_diagram: set[str] = set()
 
     def tool_script(request):
         messages = request["messages"]
@@ -496,6 +590,47 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
             with lock:
                 seen.update(reviewed)
             name, arguments = "ocr_toolkit_evidence", {"action": "summary"}
+        elif diagram_on and path == diagram_owner and len(names) == 1:
+            assert any(tool["function"]["name"] == DIAGRAM_TOOL_NAME for tool in request["tools"])
+            name, arguments = "file_read_diff", {"path_array": paths[1:]}
+        elif diagram_on and path == diagram_owner and len(names) == 2:
+            assert any(
+                f"==== FILE: {paths[-1]} ====" in (message.get("content") or "")
+                for message in messages
+            )
+            name, arguments = (
+                DIAGRAM_TOOL_NAME,
+                {
+                    "state": "generated",
+                    "base_sha": base,
+                    "head_sha": first,
+                    "diagram": {
+                        "kind": "flowchart",
+                        "nodes": [
+                            {
+                                "id": "start",
+                                "kind": "step",
+                                "label": "Start change",
+                                "references": references(paths[0], 2, 2),
+                            },
+                            {
+                                "id": "finish",
+                                "kind": "step",
+                                "label": "Finish change",
+                                "references": references(paths[-1], 2, 2),
+                            },
+                        ],
+                        "edges": [
+                            {
+                                "source": "start",
+                                "target": "finish",
+                                "condition": "Next step",
+                                "references": references(paths[-1], 2, 2),
+                            }
+                        ],
+                    },
+                },
+            )
         elif source_reads and len(names) == 1 and path in direct_targets:
             name, arguments = (
                 "file_read",
@@ -512,6 +647,11 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
             rendered = [
                 message.get("content", "") for message in messages if message.get("role") == "tool"
             ]
+            if DIAGRAM_TOOL_NAME in names and any(
+                '"received"' in response for response in rendered
+            ):
+                with lock:
+                    confirmed_diagram.add(path)
             if "file_read" in names and any(
                 f"File: {direct_targets[path]} (Total lines:" in response for response in rendered
             ):
@@ -563,7 +703,7 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
         }.items():
             monkeypatch.setenv(key, value)
 
-        def run(label, head, *, incremental=True, analysis=False):
+        def run(label, head, *, incremental=True, analysis=False, expected_exit=0):
             result, diagnostic, report = (
                 tmp_path / f"{label}.{part}" for part in ("json", "stderr", "md")
             )
@@ -574,6 +714,8 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
                 if analysis_input == "flag":
                     switches.append("--analysis")
             with monkeypatch.context() as invocation:
+                if diagram_on:
+                    invocation.setenv("OCR_REVIEW_DIAGRAM_MODE", "local")
                 if analysis and analysis_input == "env":
                     invocation.setenv("OCR_ANALYSIS", "true")
                 code = cli.main(
@@ -598,22 +740,38 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
                     ]
                 )
             captured = capsys.readouterr()
-            assert code == 0, (captured.err, diagnostic.read_text() if diagnostic.exists() else "")
+            assert code == expected_exit, (
+                captured.err,
+                diagnostic.read_text() if diagnostic.exists() else "",
+                captured.out,
+            )
             assert report.stat().st_mode & 0o077 == 0
             payload = json.loads(result.read_text())
             if incremental:
                 assert "toolkit_incremental" in payload, captured.err
             return payload, report.read_text()
 
+        diagram_on = diagram
         baseline, baseline_report = run("baseline", first, analysis=True)
+        diagram_on = False
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert baseline["toolkit_incremental"]["reused_count"] == 0
-        assert "Behavior/Impact Analysis requires a full review." in baseline_report
+        assert (
+            "A change diagram requires a full review."
+            if diagram
+            else "Behavior/Impact Analysis requires a full review."
+        ) in baseline_report
         assert "toolkit_analysis" in baseline
         baseline_path = cache_path_for(Path(environment["HOME"]), root)
         cache = read_cache(baseline_path)
         assert cache is not None and cache.review_range.head == first
         assert not (root / ".review-context" / "incremental.json").exists()
+        if diagram:
+            assert confirmed_diagram == {diagram_owner}
+            assert baseline["tool_calls"]["by_tool"][DIAGRAM_TOOL_NAME] == 1
+            assert "```mermaid" in baseline_report
+            assert cache.files[diagram_owner].scope is None
+            assert all(cache.files[path].scope is not None for path in paths[1:])
         if source_reads:
             assert confirmed_reads == set(direct_targets)
             assert confirmed_negative_search == {broad}
@@ -624,7 +782,14 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
                 scope = cache.files[source].scope
                 assert scope is not None and scope.head_paths == (dependency_path(target),)
         old_run = baseline["manifest"]["run_id"]
-        changed_now.update(paths[:2])
+        changed_now.update(paths[1:3] if diagram else paths[:2])
+        corrupted_path = paths[-1]
+        if drop:
+            corrupted_file = cache.files[corrupted_path]
+            cache.files[corrupted_path] = replace(
+                corrupted_file, findings=({**corrupted_file.findings[0], "end_line": 9_999},)
+            )
+            write_cache(baseline_path, cache)
         edits = dict.fromkeys(changed_now, previous_text.replace("return 2 +", "return 3 +"))
         if source_reads:
             edits[paths[0]] = edits[paths[0]].replace(
@@ -639,8 +804,10 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
         # the toolkit-owned Git view, even when the caller points Git elsewhere.
         with monkeypatch.context() as override:
             override.setenv("GIT_DIR", str(alternate))
-            narrowed, markdown = run("narrowed", second)
+            narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
         expected_fresh = changed_now | ({direct_affected, broad} if source_reads else set())
+        if diagram:
+            expected_fresh.add(diagram_owner)
         if (
             qualifying_candidate
             and narrowed["status"] == "complete"
@@ -656,6 +823,13 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
         } == expected_fresh
         carry = narrowed["toolkit_incremental"]
         assert "toolkit_analysis" not in narrowed
+        if drop:
+            assert carry["status"] == "incomplete" and carry["dropped_findings"] == 1
+            assert carry["unconfirmed"][0]["path"] == corrupted_path
+            assert "Review incomplete" in markdown and "requires fresh review" in markdown
+            updated_cache = read_cache(baseline_path)
+            assert updated_cache is not None and updated_cache.files[corrupted_path].scope is None
+            return
         assert carry["reused_count"] == len(paths) - len(expected_fresh)
         assert carry["dropped_findings"] == 0
         assert {item["path"] for item in carry["reused"]} == set(paths) - expected_fresh
@@ -671,6 +845,9 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
             f"Native Coverage: selected {len(expected_fresh)}; completed {len(expected_fresh)}; reused 0"
             in markdown
         )
+        if diagram:
+            assert "```mermaid" not in markdown
+            return
 
         # The project layer comes from the working directory and need not change the Git diff.
         rule = root / ".opencodereview" / "rule.json"
