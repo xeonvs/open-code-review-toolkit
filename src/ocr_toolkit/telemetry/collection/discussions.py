@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
@@ -15,6 +16,18 @@ from .transport import CollectionError, GitLabClient, RequestError
 MAX_NOTE_BYTES = 256 * 1024
 MAX_NOTES = 2_000
 MAX_AWARD_READS = 600
+
+# GitLab renders reviewer changes as lists of account references in system notes.
+_MENTION = r"@[a-z0-9_.-]+"
+_MENTIONS = rf"{_MENTION}(?:(?:, |,? and ){_MENTION})*"
+_REVIEW_REQUEST = re.compile(
+    rf"requested review from {_MENTIONS}(?: and removed review request for {_MENTIONS})?"
+)
+_READY_NOTES = {
+    "marked this merge request as **ready**",
+    "marked this merge request as ready",
+    "marked as ready",
+}
 
 
 def _notes(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -246,12 +259,12 @@ def read_discussions(
             if system and created and isinstance(body, str) and len(body) <= 1024:
                 message = body.strip().casefold()
                 approved = message == "approved this merge request"
-                if "requested review from" in message:
+                if _REVIEW_REQUEST.fullmatch(message):
                     assignment_events.append(created)
-                if "marked this merge request as ready" in message or "marked as ready" in message:
+                if message in _READY_NOTES:
                     ready_events.append(created)
                 if account not in {None, author, bot_id} and (
-                    approved or "resolved all threads" in message
+                    approved or message == "resolved all threads"
                 ):
                     if approved:
                         approval_events.append(created)

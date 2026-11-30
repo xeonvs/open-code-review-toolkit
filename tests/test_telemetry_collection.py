@@ -599,6 +599,46 @@ def test_incomplete_human_sources_retry_with_no_new_mr_or_bot_activity(forge):
     assert mr["reactions"]["author_reactions_to_assigned_review"] == 1
 
 
+def test_only_complete_gitlab_system_actions_set_process_times(forge):
+    config, log = forge
+    endpoint = "projects/5/merge_requests/1/discussions"
+    responses = _responses()
+    reviewer = "a" * 140
+    messages = [
+        ('changed title to "requested review from @alice"', True, CREATED),
+        ('changed title to "marked as ready"', True, CREATED),
+        ('changed title to "resolved all threads"', True, CREATED),
+        ("requested review from @alice", False, CREATED),
+        (
+            f"requested review from @{reviewer}, @bob and @eve and removed review request for @sam",
+            True,
+            PUBLISHED,
+        ),
+        ("marked this merge request as **ready**", True, PUBLISHED),
+        ("resolved all threads", True, PUBLISHED),
+    ]
+    responses[endpoint] = [
+        {"notes": [_note(i, text, author=41 if system else 7, system=system, created_at=when)]}
+        for i, (text, system, when) in enumerate(messages, 100)
+    ]
+    _write(config, responses)
+    snapshot = _collect()
+    fields = ("first_reviewer_assignment_at", "ready_at", "first_assigned_reviewer_action_at")
+    process = snapshot["records"][0]["process"]
+    assert all(process[field] == timestamp(PUBLISHED) for field in fields)
+
+    # Published snapshots before participant collection can contain earlier misclassified notes.
+    del process["participants"]
+    process.update(dict.fromkeys(fields, timestamp(CREATED)))
+    responses["projects/5/merge_requests"] = []
+    responses["projects/5/pipelines"] = []
+    _write(config, responses)
+    log.write_text("")
+    current = _collect(snapshot)["records"][0]["process"]
+    assert endpoint in log.read_text()
+    assert all(current[field] == timestamp(PUBLISHED) for field in fields)
+
+
 def test_assigned_review_reactions_refresh_with_complete_sources_and_empty_feeds(forge):
     """A reaction on a human thread may change without advancing either incremental feed."""
 
