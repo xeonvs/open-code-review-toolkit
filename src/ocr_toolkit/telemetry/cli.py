@@ -70,12 +70,12 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def _language(explicit: str | None) -> str:
-    label = resolve_review_language(explicit).lower().split("-")[0]
-    if label in {"ru", "russian"}:
-        return "ru"
-    if label not in {"en", "english", "english (uk)", "english (us)"}:
+    from .presentation.labels import DEFAULT_LANGUAGE, language_code
+
+    code = language_code(resolve_review_language(explicit))
+    if code is None:
         print("Telemetry report language unavailable; using English.", file=sys.stderr)
-    return "en"
+    return code or DEFAULT_LANGUAGE
 
 
 def _collect(directory: int, args: argparse.Namespace) -> None:

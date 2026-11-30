@@ -915,3 +915,19 @@ def test_reference_review_matrix_and_open_threads_reconcile_for_both_populations
         assert result["completed_with_open_discussion"] == ratio(
             len(selection) // 2, len(selection)
         )
+
+
+def test_packaged_report_catalogs_translate_the_same_fields_and_templates():
+    from string import Formatter
+
+    from ocr_toolkit.telemetry.presentation.labels import DEFAULT_LANGUAGE, LANGUAGES, catalog
+
+    reference = catalog(DEFAULT_LANGUAGE)
+    for language in LANGUAGES:
+        translated = catalog(language)
+        assert translated.keys() == reference.keys()
+        for key, pattern in reference.items():
+            assert translated[key].strip()
+            expected = [field for _, field, _, _ in Formatter().parse(pattern) if field]
+            actual = [field for _, field, _, _ in Formatter().parse(translated[key]) if field]
+            assert sorted(actual) == sorted(expected), key

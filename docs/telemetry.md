@@ -17,6 +17,8 @@ The first collection defaults to November 1, 2026 through today in UTC, inclusiv
 
 The period selects MRs by creation date. Cohort totals include observations of those MRs available at collection, which may include a review published after the period. Calendar charts count publications and other events by their own dates inside the period. The fourteen-day completion comparison uses the earlier of the period end and collection time.
 
+Collection retries a timed-out or transient API read once, including a failed `glab` read without an HTTP status. On interruption, repeat the same command with the same GitLab account and state directory. Completed MR observations are saved privately between reads. Continuation checks the original host, account, bot, projects, options and dates. An interrupted rolling collection keeps its original end date. The last complete snapshot remains usable until the update commits.
+
 ## Generate the report
 
 ```sh
@@ -26,7 +28,9 @@ ocr-ci telemetry report --lang ru --anonymize
 
 Each command prints a fresh local directory containing `report.html` and `report.json`. Open the HTML locally. The command can run with an empty network environment, without the OCR executable, a model key or `glab`. `--lang` overrides `OCR_REVIEW_LANGUAGE`; English is the default. The JSON uses stable English field names in both languages.
 
-The overview shows delivery, review attempts, outcomes, changes over time and usage. The process section covers participation, observed discussion and revision activity, elapsed time and project history. Before/after comparisons require at least ten comparable MRs on each side per project. The technical section reports signals observed in Toolkit publications and data completeness. A successful job and a successfully published review are separate observations. A reply, resolved discussion or later commit alone cannot establish that a defect was corrected. Read each fraction with its stated denominator. A short observation window or restricted endpoint can leave a metric unavailable.
+Use the overview to compare coverage and merge time across projects. Select a table heading to sort. Focus a time-series chart and press the arrow keys to inspect daily observations, or point at a date. Home and End select the first and last observation. Escape closes the readout. The activity calendar shows one square per UTC day of visible GitLab account events. Colour intensity is relative to the busiest day. Inspect a square for comments, approvals, opens, closes and other events. Left and right move by week, up and down by day. Restricted or uncollected profile events show as unavailable. Account activity covers the visible account across projects and has a separate population from MR coverage.
+
+The process section covers participation, observed discussion and revision activity, elapsed time and project history. Before/after comparisons require at least ten comparable MRs on each side per project. The technical section reports signals observed in Toolkit publications and data completeness. A successful job and a successfully published review are separate observations. A reply, resolved discussion or later commit alone cannot establish that a defect was corrected. Use the revision/output matrix to see whether a checked revision has visible bot output. The MR details table links completed MRs with open bot discussions to their current thread list. Participant rows require five comparable MRs in a role. Older snapshots gain participant and account observations when refreshed. Read each fraction with its stated denominator. A short observation window or restricted endpoint can leave a metric unavailable.
 
 | Data in GitLab | What the report can observe |
 | --- | --- |

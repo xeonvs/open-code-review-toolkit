@@ -176,6 +176,9 @@ def fixture_responses(updated: bool) -> dict[str, Any]:
     responses: dict[str, Any] = {
         "user": {"id": 12895, "username": "operator", "web_url": f"https://{HOST}/operator"},
         "users": [BOT],
+        f"users/{BOT['id']}/events": [
+            {"id": 1, "created_at": "2026-11-01T09:00:00Z", "action_name": "approved"}
+        ],
         project_api: {"id": PROJECT, "path_with_namespace": PROJECT_PATH, "archived": False},
         f"{project_api}/merge_requests": mrs,
         f"{project_api}/pipelines": pipelines,
