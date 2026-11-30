@@ -6,13 +6,20 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..checkpoint import Checkpoint
 from ..publications.grammar import model_publication
 from ..rates import cost_token_counts, publication_model
+from .attempts import TERMINAL_JOB_STATES
 from .facts import instant, timestamp
 from .merge_request import collect_mr, read_mr
 from .scope import current_project_model, resolve_bot, selected_projects
 from .transport import CollectionError, GitLabClient, RequestError
-from .updates import MAX_RECORDS, observation_work, unavailable_sources
+from .updates import (
+    MAX_RECORDS,
+    changed_checkpoint_pipelines,
+    observation_work,
+    unavailable_sources,
+)
 
 
 def collect(
@@ -24,6 +31,8 @@ def collect(
     start: str,
     end: str,
     collect_model: bool = True,
+    checkpoint: Checkpoint | None = None,
+    rolling: bool = False,
 ) -> dict[str, Any]:
     """Collect a period or refresh a previously admitted observation on its exact host."""
 
@@ -65,7 +74,16 @@ def collect(
             or last
         )
     started = timestamp(datetime.now(UTC).isoformat())
+    assert started is not None
     client = GitLabClient()
+    if checkpoint and checkpoint.header:
+        saved_identity = checkpoint.header["identity"]
+        if (client.host, client.base_path, client.user_id) != (
+            saved_identity.get("host"),
+            saved_identity.get("base_path"),
+            saved_identity.get("user"),
+        ):
+            raise CollectionError("The unfinished collection belongs to another account or host.")
     if old_scope and (client.host, client.base_path) != (
         old_scope["host"],
         old_scope.get("base_path"),
@@ -74,7 +92,32 @@ def collect(
     bot_id = resolve_bot(client, bot)
     if old_scope and bot_id != old_scope.get("bot_id"):
         raise CollectionError("The selected GitLab bot no longer matches the saved observation.")
-    selected, discovery = selected_projects(client, projects, bot_id, previous)
+    selectors = projects
+    if checkpoint and checkpoint.header and previous is None and not projects:
+        selectors = [str(pid) for pid in checkpoint.header["identity"]["projects"]]
+    selected, discovery = selected_projects(client, selectors, bot_id, previous)
+    if not projects and previous is None:
+        discovery = "bot_contributions"
+    if checkpoint is not None:
+        started = checkpoint.bind(
+            {
+                "host": client.host,
+                "base_path": client.base_path,
+                "user": client.user_id,
+                "bot": bot,
+                "bot_id": bot_id,
+                "jobs": jobs,
+                "start": start,
+                "end": end,
+                "rolling": rolling,
+                "project_arguments": sorted(set(projects)),
+                "projects": sorted(item["id"] for item in selected),
+                "discovery": discovery,
+                "previous": old_scope["updated_at"] if old_scope else None,
+                "models": collect_model,
+            },
+            started,
+        )
     print(
         f"GitLab telemetry period {start} to {end} inclusive across {len(selected)} project(s).",
         file=sys.stderr,
@@ -114,18 +157,43 @@ def collect(
             if record.get("web_url") != url:
                 existing[key] = {**record, "web_url": url}
     total = len(work)
+    changed_since_checkpoint = (
+        changed_checkpoint_pipelines(client, selected, checkpoint.records, started)
+        if checkpoint and checkpoint.records
+        else set()
+    )
+    if checkpoint and checkpoint.records:
+        work.sort(key=lambda item: (item[0]["id"], item[1]) in checkpoint.records)
     print(f"Collecting {total} GitLab merge request(s).", file=sys.stderr, flush=True)
     for index, (project, iid, refresh_attempts) in enumerate(work, 1):
         key = (project["id"], iid)
+        cached = checkpoint.records.get(key) if checkpoint else None
+        if cached is not None:
+            refresh_attempts = key in changed_since_checkpoint
         try:
             mr = read_mr(client, project["id"], iid)
         except RequestError as exc:
-            if exc.status not in {403, 404} or previous is None:
+            if exc.status not in {403, 404} or (previous is None and cached is None):
                 raise
             project["access"] = "partial"
+            if cached is not None:
+                existing[key] = cached
             if key in existing:
                 existing[key] = unavailable_sources(existing[key])
         else:
+            if cached is not None and cached["updated_at"] != timestamp(mr["updated_at"]):
+                refresh_attempts = True
+            if (
+                cached is not None
+                and cached["updated_at"] == timestamp(mr["updated_at"])
+                and not refresh_attempts
+                and checkpoint is not None
+                and key in checkpoint.refreshed
+                and all(job.get("status") in TERMINAL_JOB_STATES for job in cached["runs"])
+            ):
+                relative = f"{project['path']}/-/merge_requests/{iid}"
+                existing[key] = {**cached, "web_url": client.web_url(mr.get("web_url"), relative)}
+                continue
             lifecycle_observed_at = timestamp(datetime.now(UTC).isoformat())
             assert lifecycle_observed_at is not None
             created_at = timestamp(mr["created_at"])
@@ -136,10 +204,12 @@ def collect(
                     mr,
                     bot_id,
                     frozenset(jobs),
-                    existing.get(key),
+                    cached or existing.get(key),
                     refresh_attempts=refresh_attempts,
                     lifecycle_observed_at=lifecycle_observed_at,
                 )
+                if checkpoint:
+                    checkpoint.save(existing[key], refreshed=cached is not None)
         if index == total or index % 50 == 0:
             print(
                 f"Collected {index}/{total} GitLab merge request(s).", file=sys.stderr, flush=True
@@ -166,7 +236,16 @@ def collect(
             if project["access"] == "complete" and project["id"] in eligible
             else (None, None)
         )
+    for project in selected:
+        project["configured_job"] = (
+            configured_job(client, project["id"], set(jobs))
+            if project["access"] == "complete"
+            else None
+        )
+    from ..activity import collect_activity
+
     return {
+        "account_activity": collect_activity(client, bot_id, start_day, end_day),
         "scope": {
             "start": start,
             "end": end,

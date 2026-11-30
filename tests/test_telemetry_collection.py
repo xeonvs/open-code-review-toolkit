@@ -142,6 +142,7 @@ def _responses(
     responses: dict[str, Any] = {
         "user": {"id": 11, "username": "operator", "web_url": f"https://{HOST}/operator"},
         "users": [{"id": 7, "username": BOT}],
+        "users/7/events": [],
         "users/7/contributed_projects": [{"id": project_id} for project_id in project_ids],
     }
     summary = build_marked_note_body(
@@ -172,6 +173,7 @@ def _responses(
             "id": 55,
             "sha": BASE,
             "created_at": "2026-11-02T23:50:00Z",
+            "updated_at": "2026-11-02T23:58:00Z",
             "ref": "refs/merge-requests/1/head",
             "source": "merge_request_event",
         }
@@ -387,7 +389,7 @@ def test_project_model_equal_to_configured_secret_is_omitted(forge, monkeypatch)
     assert current_project_model(GitLabClient(), 5) == (None, None)
 
 
-def test_project_model_timeout_is_optional_but_global_request_limit_is_fatal(
+def test_optional_model_lookup_preserves_remaining_snapshot_at_request_limit(
     forge, monkeypatch, capsys
 ):
     """A request-local timeout leaves model unknown without suppressing the client budget."""
@@ -399,10 +401,14 @@ def test_project_model_timeout_is_optional_but_global_request_limit_is_fatal(
     client = GitLabClient()
     monkeypatch.setattr(transport, "REQUEST_SECONDS", 0.2)
     assert current_project_model(client, 5) == (None, None)
-    assert capsys.readouterr().err == ""
+    assert (
+        capsys.readouterr().err
+        == "GitLab API request timed out. Retrying GitLab read (attempt 2/2).\n"
+    )
     client.calls = transport.MAX_CALLS
+    assert current_project_model(client, 5) == (None, None)
     with pytest.raises(CollectionError, match="request limit was exceeded"):
-        current_project_model(client, 5)
+        client.get("user")
 
 
 def test_update_drops_stale_project_default_when_project_is_no_longer_visible(forge):
@@ -458,7 +464,7 @@ def test_collect_binds_scoped_sources_and_leaves_only_normalized_data(forge, cap
     assert mr["process"]["ocr_repeated_publications"] == 1
     assert mr["reactions"]["author_reactions"] == 1
     serialized = json.dumps(snapshot)
-    for private in (BASE, HEAD, "unretained", "private-emoji", "private MR prose", "unrelated"):
+    for private in (BASE, HEAD, "unretained-branch", "private-emoji", "private MR prose", "unrelated"):
         assert private not in serialized
 
 
@@ -909,3 +915,73 @@ def test_edited_terminal_publication_uses_only_current_payload_time():
     )
     assert [run["terminal_pre_model"] for run in attempts] == [False, True]
     assert [sha for _, sha in checkpoints] == [BASE]
+
+
+def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, capsys):
+    from ocr_toolkit.telemetry.checkpoint import Checkpoint
+    from ocr_toolkit.telemetry.state import TelemetryError, private_directory
+
+    config, log = forge
+    responses = _responses((5, 6))
+    endpoint = "projects/5/merge_requests/1"
+    first_endpoint = "projects/6/merge_requests/1"
+    healthy = responses[endpoint]
+    responses[endpoint] = {"network_failure": True}
+    _write(config, responses)
+    with private_directory(tmp_path.resolve() / "progress", create=True) as fd:
+
+        def resume():
+            return collect(
+                previous=None,
+                projects=[],
+                bot=BOT,
+                job_names=["review"],
+                start=START,
+                end=END,
+                checkpoint=Checkpoint(fd),
+            )
+
+        with pytest.raises(CollectionError, match="no HTTP status"):
+            resume()
+        assert "arbitrary private" not in capsys.readouterr().err
+        assert Checkpoint(fd).completed == 1
+        requests = [json.loads(line)[1] for line in log.read_text().splitlines()]
+        assert requests.count(endpoint) == 2
+        responses[endpoint] = healthy
+        responses["user"]["id"] += 1
+        _write(config, responses)
+        with pytest.raises(TelemetryError, match="another account"):
+            resume()
+        responses["user"]["id"] -= 1
+        _write(config, responses)
+        snapshot = resume()
+        assert len(snapshot["records"]) == 2
+        requests = [json.loads(line)[1] for line in log.read_text().splitlines()]
+        assert requests.count(first_endpoint) == 2
+        assert requests.count(first_endpoint + "/discussions") == 2
+        assert Checkpoint(fd).completed == 2
+
+
+def test_bot_activity_counts_distinct_profile_events_in_utc(forge):
+    from datetime import date
+
+    from ocr_toolkit.telemetry.activity import collect_activity
+
+    config, _ = forge
+    responses = _responses()
+    event = {"id": 5, "created_at": "2026-11-01T01:00:00+02:00", "action_name": "approved"}
+    responses["users/7/events"] = [
+        event,
+        event,
+        {**event, "id": 6, "action_name": "commented on"},
+        {**event, "id": 7, "created_at": "2026-11-01T11:00:00Z", "action_name": "updated"},
+    ]
+    _write(config, responses)
+    client = GitLabClient()
+    assert collect_activity(client, 7, date(2026, 10, 31), date(2026, 11, 1)) == {
+        "2026-10-31": {"approvals": 1, "comments": 1},
+        "2026-11-01": {"other": 1},
+    }
+    responses["users/7/events"] = {"failure": 403}
+    _write(config, responses)
+    assert collect_activity(client, 7, date(2026, 10, 31), date(2026, 11, 1)) is None

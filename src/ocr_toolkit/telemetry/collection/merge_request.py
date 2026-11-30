@@ -150,7 +150,7 @@ def collect_mr(
             ),
             default=None,
         )
-        if discussion_state == version_state == "complete"
+        if discussion_state == version_state == approval_state == "complete"
         else None
     )
     changes_count = mr.get("changes_count")
