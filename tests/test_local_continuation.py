@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import threading
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -221,6 +222,7 @@ def test_checkpoint_isolates_git_worktrees_and_clears_only_its_owner(tmp_path):
 def test_rejected_private_debug_destination_is_not_created(
     tmp_path, monkeypatch, capsys, isolated_review_workspace, legacy
 ):
+    subprocess.run(["git", "init", "-q"], check=True)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
