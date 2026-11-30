@@ -3,7 +3,7 @@
 import html
 from typing import Any
 
-from .labels import ENGLISH, RUSSIAN
+from .labels import catalog
 
 REPORT_CSS = """
 :root{color-scheme:light;--ink:#202a38;--muted:#506070;--line:#d9e3ed;--fill:#edf4fa;--accent:#185d90}
@@ -28,7 +28,7 @@ thead th{background:var(--fill)}td,th{overflow-wrap:anywhere}td{font-variant-num
 class ReportMarkup:
     def __init__(self, lang: str, *, anonymize: bool) -> None:
         self.lang = lang
-        self.labels = ENGLISH | RUSSIAN if lang == "ru" else ENGLISH
+        self.labels = catalog(lang)
         self.anonymous = anonymize
 
     def label(self, key: str) -> str:
@@ -41,25 +41,36 @@ class ReportMarkup:
         if value is None:
             return "—"
         if type(value) is bool:
-            if self.lang == "ru":
-                return "Да" if value else "Нет"
-            return "Yes" if value else "No"
+            return self.label("yes" if value else "no")
         if type(value) is int:
             return f"{value:,}".replace(",", "\u202f")
         if type(value) is float:
             return f"{value:.6g}"
-        if self.lang == "ru" and self.anonymous and isinstance(value, str):
-            if field == "project" and value.startswith("Project "):
-                return "Проект " + html.escape(value.removeprefix("Project "))
-            if field == "model" and value.startswith("Model "):
-                return "Модель " + html.escape(value.removeprefix("Model "))
+        if self.anonymous and field in {"project", "person", "model"} and isinstance(value, str):
+            _, _, index = value.rpartition(" ")
+            if index.isascii() and index.isdecimal():
+                return html.escape(self.labels[f"anonymous_{field}"].format(id=index))
         if (
-            field in {"state", "access", "discovery"}
+            field in {"state", "access", "discovery", "role", "latest_outcome", "population"}
             and isinstance(value, str)
             and value in self.labels
         ):
             return self.label(value)
         return html.escape(str(value))
+
+    def elapsed(self, seconds: int | float | None) -> str:
+        if seconds is None:
+            return "—"
+        value, unit = (
+            (seconds / 86400, "unit_days")
+            if seconds >= 86400
+            else (
+                (seconds / 3600, "unit_hours")
+                if seconds >= 3600
+                else (seconds / 60, "unit_minutes")
+            )
+        )
+        return f'<span data-sort="{seconds}">{value:.1f} {self.label(unit)}</span>'
 
     def folded(self, title: str, body: str) -> str:
         return f"<details><summary>{title}</summary>{body}</details>"
@@ -76,7 +87,10 @@ class ReportMarkup:
             if set(value) == {"numerator", "denominator", "value"}:
                 if value["value"] is None:
                     return "—"
-                return f"{value['value']:.1%} ({self.scalar(value['numerator'])}/{self.scalar(value['denominator'])})"
+                return (
+                    f'<span data-sort="{value["value"]}">{value["value"]:.1%} '
+                    f"({self.scalar(value['numerator'])}/{self.scalar(value['denominator'])})</span>"
+                )
             return self.mapping(value)
         if isinstance(value, list):
             if not value:
@@ -125,31 +139,7 @@ class ReportMarkup:
         )
         return f'<dl class="num-grid">{cards}</dl>'
 
-    def chart(
-        self, title: str, field: str, periods: list[dict[str, Any]], *, proportion: bool = False
-    ) -> str:
-        recent = [
-            (period.get("week_start") or period["date"], period.get(field))
-            for period in periods[-12:]
-        ]
-        known = [value for _, value in recent if isinstance(value, (int, float))]
-        if not known:
-            profile = self.note("no_data_in_chart" if recent else "no_data")
-        else:
-            ceiling = 1 if proportion else max(max(known), 1e-12)
-            profile = "".join(
-                f'<div class="bar"><time>{html.escape(day)}</time>'
-                + (
-                    f'<meter min="0" max="{ceiling}" value="{value}" aria-label="{self.label(field)}"></meter>'
-                    if value is not None
-                    else '<span aria-hidden="true"></span>'
-                )
-                + f"<span>{f'{value:.1%}' if proportion and value is not None else self.scalar(value)}</span></div>"
-                for day, value in recent
-            )
-        date_range = (
-            f'<p class="muted">{self.label("chart_period")} {self.scalar(recent[0][0])} \u2013 {self.scalar(recent[-1][0])}</p>'
-            if recent
-            else ""
+    def breakdown(self, key: str, values: dict[str, Any]) -> str:
+        return f"<h3>{self.label(key)}</h3>" + (
+            self.mapping(values) if values else self.note("no_data")
         )
-        return f"<figure><figcaption>{self.label(title)}</figcaption>{date_range}{profile}</figure>"

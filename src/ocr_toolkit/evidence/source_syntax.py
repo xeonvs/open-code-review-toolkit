@@ -18,6 +18,29 @@ from ocr_toolkit.evidence.text_contracts import MAX_SYNTAX_CHARS as MAX_SYNTAX_C
 MAX_SYNTAX_NODES = 30_000
 MAX_KEY_SPANS = 4096
 
+_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]{0,127}"
+_MEMBER = rf"{_IDENTIFIER}(?:\.{_IDENTIFIER}){{0,7}}"
+_ARGUMENTS = rf"{_MEMBER}(?:[ \t]*,[ \t]*{_MEMBER}){{0,15}}"
+_NESTED_CALL = rf"\(\)[ \t]*=>[ \t]*{_MEMBER}\((?:{_ARGUMENTS})?\)"
+_ARGUMENT = rf"(?:{_NESTED_CALL}|{_MEMBER})"
+_FORWARDING_CALL = re.compile(
+    rf"(?P<binder>{_IDENTIFIER})[ \t]*=>[ \t]*{_MEMBER}\("
+    rf"{_ARGUMENT}(?:[ \t]*,[ \t]*{_ARGUMENT}){{0,15}}\),?"
+)
+
+
+def forwarding_call_context(value: str) -> CodeTextContext | None:
+    """Recognize a source-bound forwarding call containing only symbolic arguments."""
+
+    value = value.strip()
+    match = _FORWARDING_CALL.fullmatch(value)
+    if not match:
+        return None
+    binder = match["binder"]
+    if not re.search(rf"(?:\(|,)[ \t]*{re.escape(binder)}[ \t]*(?:,|\))", value):
+        return None
+    return CodeTextContext(hashlib.sha256(value.encode()).hexdigest(), (match.span("binder"),))
+
 
 def _merged_ranges(spans: list[tuple[int, int]]) -> tuple[tuple[int, int], ...]:
     merged: list[tuple[int, int]] = []

@@ -2036,6 +2036,7 @@ def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() 
     excerpt_payload: dict[str, object] = {
         "status": "success",
         "comments": [{"content": "abcdefghijklmnopqrstuvwx"}],
+        "summary": {"usage": {"prompt_tokens": 8, "completion_tokens": 2, "cached_tokens": 3}},
     }
     projected, publication, blocked = review_runner._publication_projection(
         excerpt_payload,
@@ -2043,8 +2044,26 @@ def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() 
         allowed_tools=frozenset(),
     )
     assert projected["comments"] == []
+    assert projected["usage"] == {
+        "input_tokens": 8,
+        "output_tokens": 2,
+        "cached_tokens": 3,
+        "total_tokens": 10,
+    }
     assert publication["state"] == "publication-filtered"
     assert blocked is True
+
+    from ocr_toolkit.reporting.metadata import format_token_usage_summary
+    from ocr_toolkit.telemetry.publications.usage import parse_ocr_token_usage
+
+    rendered = format_token_usage_summary(projected)
+    assert parse_ocr_token_usage(rendered) == {"input": 8, "output": 2, "cached": 3, "total": 10}
+    without_usage, _, _ = review_runner._publication_projection(
+        excerpt_payload,
+        forbidden=("prefix abcdefghijklmnopqrstuvwx suffix", rendered),
+        allowed_tools=frozenset(),
+    )
+    assert "usage" not in without_usage
 
     for text in (
         "Copied private context sentence.",
@@ -4939,6 +4958,19 @@ def test_evidence_review_prepares_internal_context_before_ocr(
         assert "ocr-usage" not in events
     assert not artifacts.store.exists()
     assert not artifacts.bootstrap.exists()
+
+
+def test_git_add_all_ignores_active_review_state_without_repository_ignore_rules(
+    tmp_path: Path,
+) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    artifacts = repository_artifacts(tmp_path)
+    with review_runner.locked_review_run(artifacts):
+        artifacts.store.write_text("synthetic private evidence")
+        (tmp_path / "source.txt").write_text("ordinary edit")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+        index = subprocess.check_output(["git", "ls-files", "-z"], cwd=tmp_path)
+        assert index == b"source.txt\0"
 
 
 def test_ordinary_cleanup_removes_all_ephemeral_inputs_but_keeps_static_status(

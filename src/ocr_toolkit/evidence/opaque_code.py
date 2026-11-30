@@ -11,9 +11,11 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ocr_toolkit.context.code_text import CodeTextContext
+from ocr_toolkit.evidence.forwarding import inside_callback_arguments
 from ocr_toolkit.evidence.source_syntax import (
     SourceSyntax,
     analyze_python_source,
+    forwarding_call_context,
 )
 from ocr_toolkit.evidence.text_contracts import (
     MAX_SYNTAX_CHARS,
@@ -201,6 +203,13 @@ def prove_opaque_code(
         if syntax is not None:
             context = syntax.context(start, end, existing)
         syntax_reason = "qualified" if context is not None else "not-qualified"
+    if context is None and source is not None:
+        forwarding = forwarding_call_context(existing)
+        if forwarding is not None and (
+            source.strip() == existing.strip() or inside_callback_arguments(cached.lines, start)
+        ):
+            context = forwarding
+            syntax_reason = "qualified"
     proof = OpaqueCodeProof(
         existing_verified=True,
         existing_context=context,

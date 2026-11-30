@@ -13,6 +13,7 @@ from ocr_toolkit.telemetry.publications.grammar import (
 
 from .common import (
     closed,
+    count,
     data,
     distribution,
     duration,
@@ -95,6 +96,19 @@ def _reviewed_revisions(record: dict[str, Any]) -> int:
     )
 
 
+def latest_publication(record: dict[str, Any]) -> dict[str, Any]:
+    return max(
+        review_rows(record),
+        key=lambda item: (
+            timestamp(item.get("updated_at"))
+            or timestamp(item.get("created_at"))
+            or _NO_PUBLICATION_TIME,
+            count(item.get("source_note_id")) or 0,
+        ),
+        default={},
+    )
+
+
 def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     attempts = [run for record in records for run in rows(record.get("runs"))]
     statuses = Counter(job_status(run) for run in attempts)
@@ -106,18 +120,7 @@ def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     successful = [run for run in attempts if adjusted_status(run) == "success"]
     failures = [run for run in attempts if job_status(run) in _FAILURES]
     distinct_counts = [_reviewed_revisions(record) for record in records]
-    latest = [
-        max(
-            review_rows(row),
-            key=lambda item: (
-                timestamp(item.get("updated_at"))
-                or timestamp(item.get("created_at"))
-                or _NO_PUBLICATION_TIME
-            ),
-            default={},
-        )
-        for row in records
-    ]
+    latest = [latest_publication(row) for row in records]
     d_count, r_count = Counter(), Counter()
     reaction_snapshots = 0
     for row in records:

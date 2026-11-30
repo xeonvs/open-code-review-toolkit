@@ -1,12 +1,14 @@
 """Register bounded, reproducible property-test profiles for the shared suite."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
 import platform
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import pytest
 from hypothesis import settings
@@ -81,10 +83,10 @@ def native_candidate_inventory() -> Callable[[str], tuple[str, str] | None]:
 def qualified_native_ocr(
     native_candidate_inventory: Callable[[str], tuple[str, str] | None],
     monkeypatch: pytest.MonkeyPatch,
-) -> Callable[[str], tuple[str, str]]:
+) -> NativeProbe:
     """Admit a verified candidate only inside opt-in tests, before public promotion."""
 
-    def select(variable: str) -> tuple[str, str]:
+    def select(variable: str, *, handoff: str | None = None) -> tuple[str, str]:
         candidate = native_candidate_inventory(variable)
         if candidate is None:
             pytest.skip(f"set {variable} to an official checksum-verified OCR executable")
@@ -96,11 +98,31 @@ def qualified_native_ocr(
             "native executable version differs from receipt"
         )
         if os.environ.get("OCR_QUALIFY_CANDIDATE"):
+            capabilities = {"diagram_output", "gitlink_projection"}
+            if handoff is not None:
+                assert handoff in {"local_review_continuation", "local_review_incremental"}
+                capabilities.add(handoff)
+                identity = json.loads(os.environ["OCR_QUALIFY_CANDIDATE"])
+                monkeypatch.setitem(
+                    native_capabilities._QUALIFIED_LOCAL_ASSETS,
+                    version,
+                    {handoff: frozenset({(identity["size"], identity["sha256"])})},
+                )
+                if handoff == "local_review_incremental":
+                    capabilities.add("analysis")
             monkeypatch.setitem(
                 native_capabilities._QUALIFIED_HANDOFFS,
                 version,
-                frozenset({"diagram_output", "gitlink_projection"}),
+                frozenset(capabilities),
             )
+        elif handoff is not None and not preflight.local_review_executable_qualified(
+            str(Path(binary).resolve(strict=True)), version, handoff
+        ):
+            pytest.skip(f"the selected OCR asset is unqualified for {handoff}")
         return binary, version
 
     return select
+
+
+class NativeProbe(Protocol):
+    def __call__(self, variable: str, *, handoff: str | None = None) -> tuple[str, str]: ...

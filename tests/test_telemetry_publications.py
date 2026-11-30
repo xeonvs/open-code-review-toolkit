@@ -713,6 +713,8 @@ def test_current_summary_rejects_malformed_or_ambiguous_model_lines(technical, r
             Decimal(0),
         ),
         ({"input_tokens": 80, "total_tokens": 80}, {"input": 80, "total": 80}, None),
+        ({"total_tokens": 2**63 - 1}, {"total": 2**63 - 1}, None),
+        ({"total_tokens": 2**63}, {}, None),
         ({}, {}, None),
     ],
 )

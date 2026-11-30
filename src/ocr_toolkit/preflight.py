@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from pathlib import Path
+from typing import Any, BinaryIO
 
 from ocr_toolkit.common.provider_http import (
     resolve_forge_api_user_agent,
@@ -24,8 +28,13 @@ from ocr_toolkit.local_chatgpt import (
     native_store,
     provider_entry,
     require_supported_version,
+    verify_storage_override,
 )
-from ocr_toolkit.native_capabilities import require_native_inference_url
+from ocr_toolkit.native_capabilities import (
+    NativeCapability,
+    qualified_local_review_assets,
+    require_native_inference_url,
+)
 from ocr_toolkit.provider_config import (
     HEADER_NAME_RE,
     ProviderConfig,
@@ -49,13 +58,14 @@ DEFAULT_REQUEST_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "open-code-review-ci-preflight/1.0",
 }
-RECOMMENDED_OCR_VERSION = "1.14.4"
+RECOMMENDED_OCR_VERSION = "1.14.5"
 SUPPORTED_OCR_VERSIONS = (
     "1.14.0",
     "1.14.1",
     "1.14.2",
     "1.14.3",
     "1.14.4",
+    "1.14.5",
 )
 DEPRECATED_OCR_VERSIONS = ()
 # Retain the public constant as the recommended pin, not as the runtime acceptance policy.
@@ -285,6 +295,88 @@ def validate_ocr_binary(*, executable: str | None = None, announce: bool = True)
     return version
 
 
+def local_review_executable_qualified(
+    executable: str, version: str | None, capability: NativeCapability
+) -> bool:
+    """Match the resolved executable's complete bytes to a qualified consumer."""
+
+    return _check_local_review_asset(executable, qualified_local_review_assets(version, capability))
+
+
+def stage_local_review_executable(
+    executable: str, version: str | None, capability: NativeCapability, session_home: Path
+) -> str | None:
+    """Stage the verified bytes under the private home used for the whole review."""
+
+    assets = qualified_local_review_assets(version, capability)
+    if not assets:
+        return None
+    staged = None
+    ready = False
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w+b", prefix="qualified-ocr-", dir=session_home, delete=False
+        ) as output:
+            staged = Path(output.name)
+            if not _check_local_review_asset(executable, assets, output):
+                return None
+            output.flush()
+            os.fchmod(output.fileno(), 0o500)
+        if not os.access(staged, os.X_OK):
+            return None
+        ready = True
+        return str(staged)
+    except OSError:
+        return None
+    finally:
+        if staged is not None and not ready:
+            # The review still owns teardown of the enclosing private home.
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _check_local_review_asset(
+    executable: str, assets: frozenset[tuple[int, str]], copy_to: BinaryIO | None = None
+) -> bool:
+    if not assets:
+        return False
+    descriptor = -1
+    try:
+        descriptor = os.open(executable, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        before = os.fstat(descriptor)
+        expected = {sha256 for size, sha256 in assets if size == before.st_size}
+        if not expected or not stat.S_ISREG(before.st_mode):
+            return False
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            digest = hashlib.sha256()
+            remaining = before.st_size
+            while remaining:
+                block = stream.read(min(64 * 1024, remaining))
+                if not block:
+                    return False
+                digest.update(block)
+                if copy_to is not None:
+                    copy_to.write(block)
+                remaining -= len(block)
+            if stream.read(1):
+                return False
+            after = os.fstat(stream.fileno())
+            named = os.stat(executable, follow_symlinks=False)
+            return (
+                os.path.samestat(after, named)
+                and (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                == (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                and digest.hexdigest() in expected
+            )
+    except OSError:
+        return False
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 def _models_url() -> str:
     try:
         return provider_config_from_environment().require_models_url()
@@ -434,7 +526,18 @@ def main(*, local: bool = False) -> int:
         if mode == "chatgpt":
             provider_entry(os.environ)
         provider = validate_llm_configuration() if mode == "api-key" else None
-        version = validate_ocr_binary()
+        binary = None
+        if mode == "chatgpt" and os.environ.get("OCR_HOME"):
+            candidate = shutil.which("ocr")
+            if candidate is None:
+                raise PreflightError("Cannot locate OCR for native storage validation.")
+            try:
+                binary = str(Path(candidate).resolve(strict=True))
+            except (OSError, RuntimeError):
+                raise PreflightError("Cannot resolve OCR for native storage validation.") from None
+        version = (
+            validate_ocr_binary(executable=binary) if binary is not None else validate_ocr_binary()
+        )
         if provider is not None:
             try:
                 require_native_inference_url(version, provider.require_inference_url())
@@ -442,6 +545,8 @@ def main(*, local: bool = False) -> int:
                 raise PreflightError(str(exc)) from exc
         if mode == "chatgpt":
             require_supported_version(version)
+            if binary is not None:
+                verify_storage_override(binary)
             native_store(os.environ)
             print(
                 "Local ChatGPT preflight: native auth store metadata validated; "

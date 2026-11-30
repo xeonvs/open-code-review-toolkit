@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import assets, core, delivery, probes, promotion, qualification, refresh, settings
+from . import assets, core, delivery, handoffs, probes, promotion, qualification, refresh, settings
 from . import contracts as contract_rules
 
 
@@ -81,6 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     probe_local.add_argument("--binary", type=Path, required=True)
     probe_local.add_argument("--version", required=True)
     probe_local.add_argument("--output", type=Path, required=True)
+    probe_local.add_argument(
+        "--local-review-handoffs",
+        action="store_true",
+        help="Probe only local review reuse against a checksum-verified tested asset.",
+    )
     upsert_issue = subparsers.add_parser("upsert-issue")
     upsert_input = upsert_issue.add_mutually_exclusive_group(required=True)
     upsert_input.add_argument("--evidence", type=Path)
@@ -240,8 +245,21 @@ def main(argv: list[str] | None = None) -> int:
             if not binary.is_file():
                 core._fail("local OCR binary must be a regular file")
             with tempfile.TemporaryDirectory(prefix="ocr-local-probe-") as temp_value:
-                contracts = probes.run_contracts(binary, version, Path(temp_value))
-            receipt = {"contracts": contracts, "result": "compatible", "version": version}
+                if args.local_review_handoffs:
+                    release = next(
+                        (
+                            entry
+                            for entry in manifest["releases"]
+                            if entry["version"] == version and entry["status"] == "tested"
+                        ),
+                        None,
+                    )
+                    if release is None:
+                        core._fail("local-review handoffs require a tested version")
+                    receipt = handoffs.local_review_receipt(binary, release, Path(temp_value))
+                else:
+                    contracts = probes.run_contracts(binary, version, Path(temp_value))
+                    receipt = {"contracts": contracts, "result": "compatible", "version": version}
             args.output.write_bytes(core.canonical_json(receipt))
             print(f"local OCR {version} contract probes passed")
             return 0

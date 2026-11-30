@@ -8,12 +8,10 @@ requires its own qualification before installation.
 
 ## Upgrading the toolkit and OCR
 
-Replace the 0.15.1 wheel and OCR 1.13.x binary together. For 0.15.2 the
-target pair is toolkit 0.15.2 and OCR 1.14.4. Run the following inside the toolkit virtual environment and check that it prints
-`ocr-ci 0.15.2`:
+Upgrade the wheel in the toolkit virtual environment and check its installed version.
 
 ```sh
-python -m pip install --upgrade --only-binary=:all: 'open-code-review-toolkit==0.15.2'
+python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
@@ -26,8 +24,8 @@ download in a private directory before installing the executable:
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.4/opencodereview-linux-amd64
-  echo '1dc6b1ea37611a2c10d61cb755ab03f07dc3c1a88872963669443937211e7f3a  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.5/opencodereview-linux-amd64
+  echo '4bfb9142dda07c38e120c83ceeaed3e86697aa401e57d683df063a5b7c5d64d4  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -38,9 +36,9 @@ the wheel, check `ocr --version` and run `ocr-ci preflight --local` in the
 configured local environment or `ocr-ci preflight` in GitLab CI. Preflight
 rejects the former 1.13.x binary. The GitLab example verifies both downloads;
 use the example from the tag matching the installed toolkit.
-[OCR 1.14.4 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.4)
+[OCR 1.14.5 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.5)
 
-## Changes in OCR 1.13.11 through 1.14.4
+## Changes in OCR 1.13.11 through 1.14.5
 
 | OCR | Effect on toolkit users | Other upstream changes |
 | --- | --- | --- |
@@ -52,6 +50,7 @@ use the example from the tag matching the installed toolkit.
 | [1.14.2](https://github.com/alibaba/open-code-review/releases/tag/v1.14.2) | A byte-order mark is accepted when detecting Objective-C source, improving native rule selection. | Turkish documentation and editor localization and Go standard-library refactoring add no toolkit configuration. |
 | [1.14.3](https://github.com/alibaba/open-code-review/releases/tag/v1.14.3) | Native `code_search` gives the model a recovery hint for an invalid Perl regular expression. The model can correct it or retry with literal matching. | OCR updates its embedded OpenTelemetry dependency. Upstream documents the extension override for rule includes and its own GitHub Actions trigger, and adds a French README. |
 | [1.14.4](https://github.com/alibaba/open-code-review/releases/tag/v1.14.4) | Default selection excludes common C and C++ test and benchmark paths, including `src/parser_test.cpp` and headers under `tests/`. Native code search preserves binary matches. OCR trims and validates the configured LLM URL. | Retry reports are stored in the private native session. The upstream GitHub review skill and Vietnamese translation do not change toolkit commands. |
+| [1.14.5](https://github.com/alibaba/open-code-review/releases/tag/v1.14.5) | Native OCR supports an absolute `OCR_HOME` for persistent storage. Local ChatGPT preflight checks the selected auth store. ChatGPT requests gain session affinity for cache routing. | Delegated execution belongs to the OpenCode plugin. Upstream CI reports include file coverage. Toolkit publishes its own MR summary. |
 
 ## Qualification lanes
 
@@ -62,6 +61,11 @@ extensions using the release and source comparison. A demonstrated
 incompatibility carries a closed phase and reason code. New qualifications use
 schema 5 with immutable comparison-side checks and observations for each
 recorded native handoff. Archived schema-4 receipts remain readable. [Qualification maintenance](development.md#maintaining-ocr-qualification)
+
+Same-head continuation and changed-head incremental review each require their
+own native handoff. Supported OCR versions without the corresponding handoff
+start a full review. The support manifest links separate observations from
+loopback runs with the official 1.14.5 Darwin arm64 and Linux amd64 assets.
 
 The **OCR compatibility** workflow checks stable upstream releases every Monday
 at 07:15 UTC and qualifies candidates newer than the manifest monitoring floor.

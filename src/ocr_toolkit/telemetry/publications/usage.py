@@ -31,7 +31,7 @@ def parse_ocr_token_usage(body: str) -> dict[str, int]:
     if len(matches) != 1:
         return {}
     line = matches[0].strip()
-    total_match = re.match(r"([0-9]{1,12})\s+total(?:\s*\(([^)]*)\))?$", line, re.IGNORECASE)
+    total_match = re.match(r"([0-9]{1,19})\s+total(?:\s*\(([^)]*)\))?$", line, re.IGNORECASE)
     if total_match:
         total = int(total_match.group(1))
         details = total_match.group(2) or ""
@@ -42,7 +42,7 @@ def parse_ocr_token_usage(body: str) -> dict[str, int]:
     raw: dict[str, int] = {}
     for part in pairs:
         counter = re.fullmatch(
-            r"(prompt|completion|input|output|cached|reasoning|other):\s*([0-9]{1,12})",
+            r"(prompt|completion|input|output|cached|reasoning|other):\s*([0-9]{1,19})",
             part,
             re.IGNORECASE,
         )
@@ -94,7 +94,7 @@ def parse_ocr_token_usage(body: str) -> dict[str, int]:
         other = total - input_tokens - output_tokens
         if other:
             normalized["other"] = other
-    return normalized
+    return normalized if all(value < 2**63 for value in normalized.values()) else {}
 
 
 def named_counts(value: str | None, allowed: Set[str]) -> tuple[int, dict[str, int]]:

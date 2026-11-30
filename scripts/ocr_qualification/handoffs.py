@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -79,10 +81,132 @@ def consumer_handoffs(
 ) -> list[str]:
     """Exercise the verified executable through toolkit gitlink and diagram routes."""
 
-    env = execution._isolated_probe_environment(directory / "consumer-home")
+    _consumer_cases(
+        binary,
+        version,
+        directory,
+        executable,
+        "native-core",
+        "OCR_GITLINK_QUALIFY_BINARY",
+        (
+            "tests/test_gitlinks.py::test_installed_ocr_toolkit_local_gitlink_route[updated]",
+            "tests/diagrams/test_native.py::test_qualified_native_diagram_handoff_preserves_review_and_checkout[flow]",
+        ),
+        expected=2,
+    )
+    return ["diagram_output", "gitlink_projection"]
+
+
+def local_review_handoffs(
+    binary: Path,
+    version: str,
+    directory: Path,
+    executable: core.Asset,
+    *,
+    flags: set[str],
+) -> tuple[dict[str, object], list[str]]:
+    """Qualify the reuse handoffs independently through toolkit-owned native routes."""
+
+    cases = {
+        "local_review_continuation": (
+            {"--resume"},
+            "tests/test_local_continuation.py::test_native_local_continuation_reuses_three_and_requests_fourteen",
+            2,
+        ),
+        "local_review_incremental": (
+            {"--analysis", "--exclude"},
+            "tests/test_local_incremental.py::test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rules",
+            3,
+        ),
+    }
+    observed: dict[str, object] = {}
+    unsupported = []
+    for capability, (required, test, expected) in cases.items():
+        if not required <= flags:
+            unsupported.append(capability)
+            continue
+        compatible = _consumer_cases(
+            binary,
+            version,
+            directory,
+            executable,
+            capability,
+            "OCR_FEDERATION_QUALIFY_BINARY",
+            (test,),
+            expected=expected,
+            unsupported_reason=settings.UNSUPPORTED_LOCAL_HANDOFF + capability,
+        )
+        if compatible:
+            observed[capability] = settings.LOCAL_REVIEW_HANDOFFS[capability]
+        else:
+            unsupported.append(capability)
+    return observed, sorted(unsupported)
+
+
+def local_review_receipt(
+    binary: Path, release: dict[str, object], directory: Path
+) -> dict[str, object]:
+    """Generate supplementary handoff evidence for an already verified release asset."""
+
+    with binary.open("rb") as reader:
+        size = os.fstat(reader.fileno()).st_size
+        if not 0 < size <= settings.MAX_ASSET_BYTES:
+            core._fail("local-review executable size is outside the verified bounds")
+        digest = hashlib.file_digest(reader, "sha256").hexdigest()
+    assets, version = release.get("assets"), release.get("version")
+    if not isinstance(assets, list) or not isinstance(version, str):
+        core._fail("local-review evidence requires a validated release")
+    matches = [
+        asset
+        for asset in assets
+        if asset["name"] in settings.NATIVE_EXECUTABLE_ASSETS
+        and (asset["size"], asset["sha256"]) == (size, digest)
+    ]
+    if len(matches) != 1:
+        core._fail("local-review executable does not match a recorded release asset")
+    identity = matches[0]
+    executable = core.Asset(identity["name"], size, digest, "")
     executable.verify_file(binary)
+    staged = directory / executable.name
+    shutil.copyfile(binary, staged)
+    executable.verify_file(staged)
+    staged.chmod(0o700)
+    # Native capabilities remain opt-in until actual pytest consumers pass.
+    from .probes import review_flags
+
+    env = execution._isolated_probe_environment(directory / "local-review-help-home")
+    env["OCR_TELEMETRY_ENABLED"] = "false"
+    help_output = execution._run([str(staged), "review", "--help"], cwd=directory, env=env)
+    observations, _unsupported = local_review_handoffs(
+        staged, version, directory, executable, flags=review_flags(help_output)
+    )
+    if not observations:
+        core._fail("local-review executable exposes no supported local review handoffs")
+    return {
+        "schema_version": 1,
+        "version": version,
+        "runs": [{"executable": identity, "native_handoffs": observations}],
+    }
+
+
+def _consumer_cases(
+    binary: Path,
+    version: str,
+    directory: Path,
+    executable: core.Asset,
+    suite_name: str,
+    binary_environment: str,
+    cases: tuple[str, ...],
+    *,
+    expected: int,
+    unsupported_reason: str | None = None,
+) -> bool:
+    """Verify official asset identity and count completed live consumer exchanges."""
+
+    executable.verify_file(binary)
+    env = execution._isolated_probe_environment(directory / f"{suite_name}-home")
     env.update(
-        OCR_GITLINK_QUALIFY_BINARY=str(binary),
+        {binary_environment: str(binary)},
         OCR_QUALIFY_CANDIDATE=json.dumps(
             {"version": version, "sha256": executable.sha256, "size": executable.size}
         ),
@@ -91,7 +215,7 @@ def consumer_handoffs(
         GIT_AUTHOR_EMAIL="reviewer@example.com",
         GIT_COMMITTER_EMAIL="reviewer@example.com",
     )
-    junit = directory / "handoffs.xml"
+    junit = directory / f"{suite_name}.xml"
     execution._run(
         [
             sys.executable,
@@ -102,17 +226,30 @@ def consumer_handoffs(
             "addopts=",
             "--junitxml",
             str(junit),
-            "tests/test_gitlinks.py::test_installed_ocr_toolkit_local_gitlink_route[updated]",
-            "tests/diagrams/test_native.py::test_qualified_native_diagram_handoff_preserves_review_and_checkout[flow]",
+            *cases,
         ],
         cwd=settings.ROOT,
         env=env,
+        timeout=180,
     )
     suite = ElementTree.parse(junit).getroot().find("testsuite")  # nosec B314
     if (
         suite is None
-        or suite.get("tests") != "2"
-        or any(suite.get(key) != "0" for key in ("skipped", "errors", "failures"))
+        or suite.get("tests") != str(expected)
+        or any(suite.get(key) != "0" for key in ("errors", "failures"))
     ):
-        core._fail("native consumer tests did not complete both exchanges")
-    return ["diagram_output", "gitlink_projection"]
+        core._fail(f"native consumer tests did not complete {suite_name}")
+    skipped = suite.findall("testcase/skipped")
+    if not skipped and suite.get("skipped") == "0":
+        return True
+    if (
+        unsupported_reason is not None
+        and skipped
+        and suite.get("skipped") == str(len(skipped))
+        and all(
+            result.get("type") == "pytest.xfail" and result.get("message") == unsupported_reason
+            for result in skipped
+        )
+    ):
+        return False
+    core._fail(f"native consumer tests did not complete {suite_name}")

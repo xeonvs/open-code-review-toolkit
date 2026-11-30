@@ -6,6 +6,7 @@ from itertools import repeat
 from typing import Any
 
 from ocr_toolkit.ocr_result import PUBLIC_REVIEW_TOOL_CALL_NAMES
+from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDING_SEVERITY_ORDER
 from ocr_toolkit.telemetry.publications.grammar import (
     OCR_FAILURE_STATUS_TYPES,
     OCR_FEDERATION_COUNTERS,
@@ -23,17 +24,8 @@ from .cost import COST_SOURCES, observe_cost
 from .delivery import OUTCOMES, PARTIAL_OUTCOMES, SUCCESS_OUTCOMES
 
 _GROUPS = {
-    "severity": ("critical", "high", "medium", "low"),
-    "categories": (
-        "bug",
-        "security",
-        "performance",
-        "maintainability",
-        "test",
-        "documentation",
-        "style",
-        "other",
-    ),
+    "severity": OCR_FINDING_SEVERITY_ORDER,
+    "categories": OCR_FINDING_CATEGORY_ORDER,
     "posting": (
         "inline",
         "general",
@@ -97,6 +89,8 @@ def technical_summary(
     groups: dict[str, Counter[str]] = defaultdict(Counter)
     dlp: dict[str, Counter[str]] = defaultdict(Counter)
     by_model: dict[str, Counter[str]] = defaultdict(Counter)
+    priced_successful = 0
+    successful_cost = Decimal(0)
     model_costs: dict[str, Decimal] = defaultdict(Decimal)
     by_cost_source: dict[str, Counter[str]] = defaultdict(Counter)
     source_costs: dict[str, Decimal] = defaultdict(Decimal)
@@ -248,6 +242,9 @@ def technical_summary(
             source_counts["model_results"] += 1
             source_counts["usage_available"] += observation.usage_available
             if observation.estimate is not None:
+                if closed(row.get("outcome"), SUCCESS_OUTCOMES) in SUCCESS_OUTCOMES:
+                    priced_successful += 1
+                    successful_cost += observation.estimate
                 source_counts["priced_results"] += 1
                 source_costs[observation.source] += observation.estimate
                 if observation.source == "publication_model":
@@ -317,6 +314,12 @@ def technical_summary(
         priced = sum(values["priced_results"] for values in by_cost_source.values())
         with_usage = sum(values["usage_available"] for values in by_cost_source.values())
         result["cost"] = {
+            "priced_successful_results": priced_successful,
+            "estimated_cost_per_100_priced_successful_results": float(
+                successful_cost * 100 / priced_successful
+            )
+            if priced_successful
+            else None,
             "estimated_usd": float(sum(source_costs.values())) if priced else None,
             "pricing_coverage": ratio(priced, len(model_rows)),
             "usage_coverage": ratio(with_usage, len(model_rows)),

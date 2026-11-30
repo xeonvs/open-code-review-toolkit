@@ -138,8 +138,7 @@ def compose_mcp_servers(
             [
                 "--context-store",
                 context.store_path,
-                "--context-run-id",
-                context.run_id,
+                f"--context-run-id={context.run_id}",
                 "--context-policy-digest",
                 context.policy_digest,
                 "--dlp-enabled",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -22,6 +23,8 @@ from ocr_toolkit.evidence import (
 )
 from ocr_toolkit.evidence import repository as evidence_repository
 from ocr_toolkit.evidence.artifacts import (
+    ReviewRunBusy,
+    locked_review_run,
     prepare_artifact_directory,
     repository_artifacts,
     write_private_text,
@@ -547,6 +550,82 @@ def test_internal_artifacts_are_private_regular_files(tmp_path: Path) -> None:
     assert stat.S_IMODE(artifacts.directory.stat().st_mode) == 0o700
     assert stat.S_IMODE(artifacts.bootstrap.stat().st_mode) == 0o600
     assert artifacts.bootstrap.read_text(encoding="utf-8") == "synthetic bootstrap"
+
+
+@pytest.mark.parametrize("layout", ("standard", "linked", "separate"))
+def test_git_checkout_private_artifacts_stay_out_of_staging(tmp_path: Path, layout: str) -> None:
+    if layout == "separate":
+        root = tmp_path / "checkout"
+        root.mkdir()
+        git(root, "init", "--separate-git-dir", str(tmp_path / "administration"))
+    else:
+        root, _base, head = synthetic_repository(tmp_path)
+        if layout == "linked":
+            primary = root
+            root = tmp_path / "linked"
+            git(primary, "worktree", "add", "--detach", str(root), head)
+            assert repository_artifacts(primary).directory != repository_artifacts(root).directory
+    expected_admin = Path(git(root, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
+    artifacts = repository_artifacts(root)
+    assert artifacts.root == root.resolve(strict=True)
+    assert artifacts.private_root == expected_admin / "ocr-toolkit"
+    if layout == "separate":
+        assert artifacts.directory.parent == artifacts.private_root
+    else:
+        assert artifacts.directory == artifacts.private_root
+    with locked_review_run(artifacts):
+        write_private_text(artifacts.bootstrap, "synthetic private bootstrap")
+        git(root, "add", "-A")
+        assert git(root, "diff", "--cached", "--name-only") == ""
+        assert stat.S_IMODE(artifacts.directory.stat().st_mode) == 0o700
+        assert stat.S_IMODE(artifacts.review_run_lock.stat().st_mode) == 0o600
+        with pytest.raises(ReviewRunBusy):
+            with locked_review_run(repository_artifacts(root)):
+                pytest.fail("another review claimed this worktree lock")
+        if layout == "linked":
+            with locked_review_run(repository_artifacts(primary)):
+                assert artifacts.review_run_lock.is_file()
+    assert not (root / ".review-context").exists()
+    assert not (artifacts.directory / ".gitignore").exists()
+
+
+def test_linked_worktree_uses_its_registered_gitfile(tmp_path: Path) -> None:
+    primary, _base, head = synthetic_repository(tmp_path)
+    linked = tmp_path / "linked"
+    git(primary, "worktree", "add", "--detach", str(linked), head)
+    copied = shutil.copytree(linked, tmp_path / "copied")
+    artifacts = repository_artifacts(linked)
+    with pytest.raises(OSError, match="backlink belongs to another checkout"):
+        repository_artifacts(copied)
+    assert not artifacts.private_root.exists()
+
+
+def test_separate_gitdir_copies_have_distinct_review_locks_and_handoffs(tmp_path: Path) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    git(root, "init", "--separate-git-dir", str(tmp_path / "administration"))
+    copied = shutil.copytree(root, tmp_path / "copied")
+    assert git(root, "rev-parse", "--absolute-git-dir") == git(
+        copied, "rev-parse", "--absolute-git-dir"
+    )
+    first, second = repository_artifacts(root), repository_artifacts(copied)
+    assert first.private_root == second.private_root
+    assert first.directory != second.directory
+    with locked_review_run(first), locked_review_run(second):
+        write_private_text(first.store, "first evidence")
+        write_private_text(first.pre_execution_status, "first handoff")
+        assert not second.store.exists()
+        assert not second.pre_execution_status.exists()
+        assert stat.S_IMODE(first.private_root.stat().st_mode) == 0o700
+
+
+def test_artifact_discovery_rejects_worktree_subdirectory(tmp_path: Path) -> None:
+    root, _base, _head = synthetic_repository(tmp_path)
+    nested = root / "nested-checkout-path"
+    nested.mkdir()
+    with pytest.raises(OSError, match="require the Git worktree root"):
+        repository_artifacts(nested)
+    assert list(nested.iterdir()) == []
 
 
 def test_private_text_writer_does_not_reclose_transferred_descriptor(

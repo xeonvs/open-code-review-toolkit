@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
@@ -9,11 +10,24 @@ from ocr_toolkit.posting.markers import fingerprint_from_marker, note_starts_wit
 
 from ..publications import parse_publication
 from .facts import actor, identity, timestamp
+from .scope import BOT
 from .transport import CollectionError, GitLabClient, RequestError
 
 MAX_NOTE_BYTES = 256 * 1024
 MAX_NOTES = 2_000
 MAX_AWARD_READS = 600
+
+# GitLab renders reviewer changes as lists of account references in system notes.
+_MENTION = r"@[a-z0-9_.-]+"
+_MENTIONS = rf"{_MENTION}(?:(?:, |,? and ){_MENTION})*"
+_REVIEW_REQUEST = re.compile(
+    rf"requested review from {_MENTIONS}(?: and removed review request for {_MENTIONS})?"
+)
+_READY_NOTES = {
+    "marked this merge request as **ready**",
+    "marked this merge request as ready",
+    "marked as ready",
+}
 
 
 def _notes(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -175,6 +189,20 @@ def read_discussions(
         if isinstance(reviewers, list)
         else set()
     )
+    profiles: dict[int, dict[str, Any]] = {}
+
+    def remember(profile: object) -> None:
+        user = actor(profile)
+        if user is None or user == bot_id or not isinstance(profile, dict):
+            return
+        name = profile.get("username")
+        person = profiles.setdefault(user, {"id": user, "username": None})
+        if isinstance(name, str) and BOT.fullmatch(name):
+            person["username"] = name
+
+    remember(mr.get("author"))
+    for reviewer in reviewers if isinstance(reviewers, list) else []:
+        remember(reviewer)
     observed: set[int] = set()
     involved: set[int] = set()
     activity: list[str] = []
@@ -199,6 +227,7 @@ def read_discussions(
         process_counts["code_discussions"] += int(code_thread)
         process_counts["assigned_review_threads"] += int(assigned_thread)
         author_reply = author_resolved = False
+        remember(first.get("resolved_by"))
         resolver = actor(first.get("resolved_by"))
         resolved_at = timestamp(first.get("resolved_at"))
         if first.get("resolved") is True and resolver not in {None, bot_id}:
@@ -222,6 +251,7 @@ def read_discussions(
         bot_notes = resolvable = resolved = inline = 0
         other_reply = False
         for index, note in enumerate(notes):
+            remember(note.get("author"))
             account = actor(note.get("author"))
             created = timestamp(note.get("created_at"))
             system = note.get("system") is True
@@ -229,12 +259,12 @@ def read_discussions(
             if system and created and isinstance(body, str) and len(body) <= 1024:
                 message = body.strip().casefold()
                 approved = message == "approved this merge request"
-                if "requested review from" in message:
+                if _REVIEW_REQUEST.fullmatch(message):
                     assignment_events.append(created)
-                if "marked this merge request as ready" in message or "marked as ready" in message:
+                if message in _READY_NOTES:
                     ready_events.append(created)
                 if account not in {None, author, bot_id} and (
-                    approved or "resolved all threads" in message
+                    approved or message == "resolved all threads"
                 ):
                     if approved:
                         approval_events.append(created)
@@ -320,6 +350,7 @@ def read_discussions(
             bot_id,
         }:
             continue
+        remember(approval.get("user"))
         approvers.add(account)
         involved.add(account)
         observed.add(account)
@@ -351,6 +382,10 @@ def read_discussions(
             0,
         ),
         **process_counts,
+        "participants": {
+            "author": [profiles[author]] if author in profiles else [],
+            "reviewer": [profiles[user] for user in sorted(involved) if user in profiles],
+        },
         "assigned_reviewer_count": len(assigned) if isinstance(reviewers, list) else None,
         "involved_reviewer_count": len(involved),
         "assigned_involved_reviewer_count": len(assigned & involved)

@@ -1,10 +1,13 @@
 """Runtime support alone cannot authorize an unqualified native handoff."""
 
+import hashlib
+import os
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from ocr_toolkit import native_capabilities
+from ocr_toolkit import native_capabilities, preflight
 from ocr_toolkit.diagrams.lifecycle import DiagramExecution
 from ocr_toolkit.native_capabilities import supports_native_capability
 from tests.diagrams.support import REVIEW_RANGE
@@ -79,3 +82,62 @@ def test_query_admission_follows_explicit_qualification_not_url_syntax(monkeypat
     native_capabilities.require_native_inference_url(
         "unqualified", "https://gateway.example.invalid/v1"
     )
+
+
+def test_review_reuse_requires_its_own_exact_handoff(monkeypatch):
+    monkeypatch.setattr(
+        native_capabilities,
+        "_QUALIFIED_HANDOFFS",
+        {
+            "1.14.5": frozenset({"gitlink_projection"}),
+            "1.14.6": frozenset({"local_review_continuation"}),
+            "1.14.7": frozenset({"local_review_incremental"}),
+        },
+    )
+    assert not supports_native_capability("1.14.5", "local_review_continuation")
+    assert not native_capabilities.supports_incremental_selection("1.14.5")
+    assert supports_native_capability("1.14.6", "local_review_continuation")
+    assert not native_capabilities.supports_incremental_selection("1.14.6")
+    assert not supports_native_capability("1.14.7", "local_review_continuation")
+    assert native_capabilities.supports_incremental_selection("1.14.7")
+    assert not native_capabilities.supports_incremental_selection("1.14.8")
+
+
+def test_reuse_requires_the_exact_verified_executable_bytes(tmp_path, monkeypatch):
+    version, capability = "1.14.9", "local_review_continuation"
+    binary = tmp_path / "ocr"
+    original = b"release asset"
+    binary.write_bytes(original)
+    identity = (len(original), hashlib.sha256(original).hexdigest())
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS, version, {capability: frozenset({identity})}
+    )
+    assert preflight.local_review_executable_qualified(str(binary), version, capability)
+    assert not preflight.local_review_executable_qualified(
+        str(binary), version, "local_review_incremental"
+    )
+    binary.write_bytes(b"rebuilt asset")
+    assert binary.stat().st_size == len(original)
+    assert not preflight.local_review_executable_qualified(str(binary), version, capability)
+
+
+def test_qualification_closes_descriptor_if_fdopen_fails(tmp_path, monkeypatch):
+    binary = tmp_path / "ocr"
+    binary.write_bytes(b"verified bytes")
+    capability = "local_review_continuation"
+    identity = (binary.stat().st_size, hashlib.sha256(binary.read_bytes()).hexdigest())
+    version = "1.14.9"
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS, version, {capability: frozenset({identity})}
+    )
+    opened = []
+
+    def unavailable(descriptor, *_args, **_kwargs):
+        opened.append(descriptor)
+        raise OSError("synthetic fdopen failure")
+
+    monkeypatch.setattr(preflight.os, "fdopen", unavailable)
+    assert not preflight.local_review_executable_qualified(str(binary), version, capability)
+    assert len(opened) == 1
+    with pytest.raises(OSError):
+        os.fstat(opened[0])

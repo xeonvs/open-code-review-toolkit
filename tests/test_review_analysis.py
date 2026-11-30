@@ -17,6 +17,22 @@ REPORT_TEXT = "The example returns a different value."
 FORBIDDEN_REPORT = "provider credential synthetic-model-access-token"
 
 
+def test_skipped_git_view_keeps_only_the_operator_explanation():
+    payload = _combined()
+    payload["analysis_meta"].update(
+        execution_status="skipped",
+        submission_accepted=False,
+        errors=[
+            "analysis cannot reproduce the active Git view: GIT_CONFIG_COUNT is set",
+            RAW_MARKER,
+        ],
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and admitted["reason"] == "git_view"
+    assert "Git environment overrides" in review_analysis.describe(admitted)
+    assert RAW_MARKER not in json.dumps(admitted) and "GIT_CONFIG_COUNT" not in json.dumps(admitted)
+
+
 def _combined(markdown: str = REPORT_TEXT) -> dict:
     return {
         "schema_version": review_analysis.COMBINED_SCHEMA,
@@ -159,6 +175,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             review_runner, "_failed_review_result_is_partial", unexpected_probe_failure
         )
     previous_home = os.environ.get("HOME")
+    monkeypatch.setenv("OCR_HOME", str(tmp_path / "persistent-native-store"))
     if markdown == "process cancellation during cleanup":
         import io
         import signal
@@ -249,7 +266,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         f"with open({str(calls_path)!r}, 'a', encoding='utf-8') as calls:\n"
         "    print(json.dumps({'args': args, 'home': str(home), 'leaked_env': "
         "any(key in os.environ for key in ('OCR_ANALYSIS', 'OCR_ANALYSIS_MAX_TOKENS_BUDGET', "
-        "'OCR_RAW_LOGGING'))}), file=calls)\n"
+        "'OCR_RAW_LOGGING', 'OCR_HOME'))}), file=calls)\n"
         "if '--preview' in args:\n"
         "    print('{\"files\": []}')\n"
         "else:\n"
@@ -306,6 +323,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         == expected_exit
     )
     assert os.environ.get("HOME") == previous_home
+    assert os.environ["OCR_HOME"] == str(tmp_path / "persistent-native-store")
     preview, review = (json.loads(line) for line in calls_path.read_text().splitlines())
     assert preview["args"][-1] == "--preview"
     assert review["args"] == [

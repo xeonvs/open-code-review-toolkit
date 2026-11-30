@@ -356,6 +356,20 @@ class GitRepositoryReader:
             raise RepositoryEvidenceError(f"Git commit is unavailable locally: {ref}")
         return sha
 
+    def checkout_scope(self, head: str) -> str | None:
+        """Name the active branch or detached scope only for this checkout's HEAD."""
+
+        if self.resolve_commit("HEAD") != head:
+            return None
+        result = self._run(["symbolic-ref", "--quiet", "HEAD"])
+        assert isinstance(result.stdout, str)
+        if result.returncode == 1 and not result.stdout:
+            return "detached"
+        ref = result.stdout.removesuffix("\n")
+        if result.returncode == 0 and ref.startswith("refs/heads/") and "\n" not in ref:
+            return ref
+        return None
+
     def list_objects(
         self, ref: str, *, max_entries: int = MAX_TREE_ENTRIES
     ) -> tuple[RepositoryObject, ...]:

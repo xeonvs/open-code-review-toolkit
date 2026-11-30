@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common.language import resolve_review_language
+from ocr_toolkit.telemetry.checkpoint import Checkpoint
 from ocr_toolkit.telemetry.prices import capture_prices
 from ocr_toolkit.telemetry.state import (
     SNAPSHOT,
@@ -69,12 +70,12 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def _language(explicit: str | None) -> str:
-    label = resolve_review_language(explicit).lower().split("-")[0]
-    if label in {"ru", "russian"}:
-        return "ru"
-    if label not in {"en", "english", "english (uk)", "english (us)"}:
+    from .presentation.labels import DEFAULT_LANGUAGE, language_code
+
+    code = language_code(resolve_review_language(explicit))
+    if code is None:
         print("Telemetry report language unavailable; using English.", file=sys.stderr)
-    return "en"
+    return code or DEFAULT_LANGUAGE
 
 
 def _collect(directory: int, args: argparse.Namespace) -> None:
@@ -83,10 +84,16 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
     if not args.update and SNAPSHOT in os.listdir(directory):
         raise TelemetryError("A snapshot already exists. Use --update or a fresh --state-dir.")
     previous = read_snapshot(directory) if args.update else None
+    checkpoint = Checkpoint(directory)
+    if previous and checkpoint.header.get("started") == previous["scope"]["updated_at"]:
+        checkpoint.finish()
+        checkpoint = Checkpoint(directory)
     scope = previous["scope"] if previous else {}
     start = args.start or date.fromisoformat(scope.get("start", "2026-11-01"))
     rolling = args.end is None and (previous is None or previous.get("rolling_end", False))
     end = args.end or (datetime.now(UTC).date() if rolling else date.fromisoformat(scope["end"]))
+    if rolling and checkpoint.header:
+        end = date.fromisoformat(checkpoint.header["identity"]["end"])
     if start > end:
         raise TelemetryError("The start date must be on or before the end date.")
     if (end - start).days >= 10_000:
@@ -97,15 +104,24 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
         )
     if previous and end < date.fromisoformat(scope["end"]):
         raise TelemetryError("An update cannot shorten the snapshot period.")
-    snapshot = collect(
-        previous=previous,
-        projects=args.project or [],
-        bot=args.bot or scope.get("bot", "mr.bot"),
-        job_names=args.job_name or scope.get("job_names", ["open_code_review"]),
-        collect_model=not args.no_costs,
-        start=start.isoformat(),
-        end=end.isoformat(),
-    )
+    try:
+        snapshot = collect(
+            previous=previous,
+            checkpoint=checkpoint,
+            rolling=rolling,
+            projects=args.project or [],
+            bot=args.bot or scope.get("bot", "mr.bot"),
+            job_names=args.job_name or scope.get("job_names", ["open_code_review"]),
+            collect_model=not args.no_costs,
+            start=start.isoformat(),
+            end=end.isoformat(),
+        )
+    except TelemetryError:
+        if checkpoint.header:
+            print(
+                f"Completed merge requests in checkpoint: {checkpoint.completed}.", file=sys.stderr
+            )
+        raise
     snapshot["rolling_end"] = rolling
     snapshot["costs_enabled"] = not args.no_costs
     models = {
@@ -130,6 +146,8 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
     selected_prices = {model: prices[model] for model in models if prices and model in prices}
     snapshot.update(prices=selected_prices or None, prices_at=captured if selected_prices else None)
     save_snapshot(directory, snapshot)
+    if checkpoint.header:
+        checkpoint.finish()
     print(
         f"Snapshot saved. Projects: {len(snapshot['projects'])}. Merge requests: {len(snapshot['records'])}."
     )
@@ -170,6 +188,8 @@ def run(args: argparse.Namespace) -> int:
         return 2
     except TelemetryError as exc:
         print(str(exc), file=sys.stderr)
+        for note in getattr(exc, "__notes__", ()):
+            print(note, file=sys.stderr)
         return 2
     except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
         print(

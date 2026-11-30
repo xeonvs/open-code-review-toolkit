@@ -18,6 +18,7 @@ from typing import Any
 
 from ocr_toolkit import ocr_result
 from ocr_toolkit.common.git import isolated_git_environment, read_only_git_prefix
+from ocr_toolkit.evidence.artifacts import prepare_artifact_directory, repository_artifacts
 from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.text_contracts import (
     RepositoryTextExcerpt,
@@ -1912,7 +1913,7 @@ class PostingWorkflowTests(unittest.TestCase):
                 patched_attr(
                     workflow,
                     "repository_artifacts",
-                    lambda: (_ for _ in ()).throw(RuntimeError("unavailable")),
+                    lambda: repository_artifacts(Path(tmp)),
                 ),
                 patched_attr(workflow, "post_review_note_bounded", capture),
                 patched_attr(workflow, "finalize_posting", lambda *_args: True),
@@ -2739,6 +2740,8 @@ class PostingWorkflowTests(unittest.TestCase):
     def test_pre_execution_status_uses_effective_detached_pipeline_sha(self) -> None:
         """Use the same strict SHA fallback for setup and background statuses."""
 
+        from tests.test_evidence_repository import git
+
         for reason, actual, limit, unit, expected_text in (
             (PROTECTED_TARGET_RULE_PATH_PENDING, None, None, None, "did not run"),
             (
@@ -2755,9 +2758,10 @@ class PostingWorkflowTests(unittest.TestCase):
                     tempfile.TemporaryDirectory() as tmp,
                 ):
                     root = Path(tmp)
-                    directory = root / ".review-context"
-                    directory.mkdir(mode=0o700)
-                    status_path = directory / "pre-execution-status.json"
+                    git(root, "init", "-q")
+                    artifacts = repository_artifacts(root)
+                    prepare_artifact_directory(artifacts)
+                    status_path = artifacts.pre_execution_status
                     write_pre_execution_status(
                         status_path,
                         PreExecutionStatus(

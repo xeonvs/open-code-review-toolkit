@@ -75,6 +75,17 @@ def build_parser() -> argparse.ArgumentParser:
     review_parser.add_argument(
         "--debug-dir", help="Fresh private diagnostic bundle directory (requires --local)."
     )
+    local_reuse = review_parser.add_mutually_exclusive_group()
+    local_reuse.add_argument(
+        "--continue-local",
+        action="store_true",
+        help="Reuse completed work from the last matching partial local review.",
+    )
+    local_reuse.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Opt in to reusing qualified work from an earlier local review.",
+    )
     review_parser.add_argument(
         "ocr_args", nargs=argparse.REMAINDER, help="OCR review arguments after --."
     )
@@ -141,6 +152,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 **({"local": True} if args.local else {}),
                 **({"report_path": Path(args.report)} if args.report is not None else {}),
                 **({"debug_dir": Path(args.debug_dir)} if args.debug_dir is not None else {}),
+                **({"continue_local": True} if args.continue_local else {}),
+                **({"incremental": True} if args.incremental else {}),
             )
         except review_runner.ReviewRunnerNoHandoff as exc:
             print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)

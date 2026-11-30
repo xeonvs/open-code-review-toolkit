@@ -3,7 +3,8 @@
 import re
 from typing import Any
 
-from .grammar import SEVERITIES
+from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
+
 from .metrics import finding_counts, operational_signals, posting_counts, presentation_signals
 from .signals import parse_ocr_federation, parse_ocr_publication_dlp_signal
 from .status import (

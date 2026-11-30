@@ -1,0 +1,1097 @@
+"""Opt-in changed-head reuse with native selection and current finding admission."""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import hmac
+import re
+import sys
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path, PurePosixPath
+from subprocess import TimeoutExpired
+from time import monotonic
+from typing import Any
+
+from ocr_toolkit import __version__
+from ocr_toolkit.common.git import isolated_git_environment
+from ocr_toolkit.config_writer import OCRConfigError, ocr_config_path, read_ocr_config
+from ocr_toolkit.context.code_text import TextSink
+from ocr_toolkit.context.contracts import TextBudgets
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
+from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
+from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
+from ocr_toolkit.evidence.model import CoverageRecord, EvidenceRecord
+from ocr_toolkit.evidence.opaque_code import code_source_request, prove_opaque_code
+from ocr_toolkit.evidence.project import equivalent_file_review_bootstrap
+from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryObject
+from ocr_toolkit.evidence.source_reader import SourceReadSession
+from ocr_toolkit.evidence.store import EvidenceStore
+from ocr_toolkit.evidence.text_contracts import MAX_TOTAL_SOURCE_BYTES, SOURCE_SECONDS
+from ocr_toolkit.local_incremental_dependencies import NativeDependencies, dependency_path
+from ocr_toolkit.local_incremental_imports import (
+    StaticImport,
+    import_dependencies,
+    imports_dynamic_loader,
+)
+from ocr_toolkit.local_incremental_state import (
+    MAX_FILES,
+    MAX_FINDING_TEXT,
+    MAX_FINDINGS,
+    MAX_STATE_BYTES,
+    RUN_ID,
+    SHA_256,
+    CachedFile,
+    DependencyScope,
+    IncrementalError,
+    ReviewCache,
+    cache_path_for,
+    canonical_json,
+    closed_finding,
+    identity_key,
+    literal_path,
+    read_cache,
+    read_input,
+    unique_json,
+    write_cache,
+)
+from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
+from ocr_toolkit.native_capabilities import supports_incremental_selection
+from ocr_toolkit.ocr_result import encode_ocr_result, max_result_bytes
+from ocr_toolkit.posting.suggestions import bounded_source_range
+from ocr_toolkit.reporting.incremental import RESULT_KEY, IncrementalReport, ReusedFile
+from ocr_toolkit.reporting.model import ReviewReport
+from ocr_toolkit.result_contract import parse_result_outcome
+from ocr_toolkit.review_range import ReviewRange, admit_native_range
+
+_MAX_ARGUMENT_BYTES = 32_000
+_MAX_DEPENDENCY_BYTES = 64_000
+_PATH_BUDGETS = TextBudgets(max_chars=512, max_bytes=2048, max_lines=1)
+_FINDING_BUDGETS = TextBudgets(MAX_FINDING_TEXT, MAX_FINDING_TEXT * 4, 4000)
+_REGULAR = {"100644", "100755"}
+_IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*")
+_DYNAMIC_BINDINGS = {"__builtins__", "__import__", "exec", "eval"}
+_RULE_FILE_SUFFIXES = {"md", "txt", "markdown"}
+_ISOLATED_GIT_SETTINGS = frozenset(
+    {
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_OPTIONAL_LOCKS",
+        "GIT_PAGER",
+        "GIT_TERMINAL_PROMPT",
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_AUTHOR_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "GIT_COMMITTER_DATE",
+    }
+)
+_SAFE_GIT_RESTRICTIONS = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+_HTTP_ROUTING_SETTINGS = frozenset(
+    {
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+        "ssl_cert_file",
+        "ssl_cert_dir",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewFile:
+    status: str
+    insertions: int
+    deletions: int
+    selected: bool
+    reason: str
+
+
+def _preview(raw: bytes) -> dict[str, PreviewFile]:
+    if len(raw) > MAX_STATE_BYTES:
+        raise IncrementalError("incremental preview is too large")
+    parsed = unique_json(raw)
+    keys = {
+        "files",
+        "total_files",
+        "reviewable_count",
+        "excluded_count",
+        "total_insertions",
+        "total_deletions",
+    }
+    if not isinstance(parsed, dict) or keys != parsed.keys():
+        raise IncrementalError("incremental preview has unsupported shape")
+    files = parsed["files"]
+    if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
+        raise IncrementalError("incremental preview file count is unsupported")
+    result: dict[str, PreviewFile] = {}
+    for file in files:
+        if not isinstance(file, dict):
+            raise IncrementalError("incremental preview file has unsupported shape")
+        path, status = file.get("path"), file.get("status")
+        selected, reason = file.get("will_review"), file.get("exclude_reason", "")
+        ins, delete = file.get("insertions"), file.get("deletions")
+        if (
+            not literal_path(path)
+            or path in result
+            or status not in ("added", "modified", "deleted", "renamed", "binary")
+            or not isinstance(reason, str)
+            or len(reason) > 64
+            or type(selected) is not bool
+            or selected == bool(reason)
+            or type(ins) is not int
+            or not 0 <= ins <= 1_000_000_000
+            or type(delete) is not int
+            or not 0 <= delete <= 1_000_000_000
+            or not file.keys()
+            <= {"path", "status", "will_review", "exclude_reason", "insertions", "deletions"}
+        ):
+            raise IncrementalError("incremental preview file is invalid")
+        result[path] = PreviewFile(status, ins, delete, selected, reason)
+    count = sum(item.selected for item in result.values())
+    for name, expected in (
+        ("total_files", len(result)),
+        ("reviewable_count", count),
+        ("excluded_count", len(result) - count),
+        ("total_insertions", sum(item.insertions for item in result.values())),
+        ("total_deletions", sum(item.deletions for item in result.values())),
+    ):
+        if type(parsed[name]) is not int or parsed[name] != expected:
+            raise IncrementalError("incremental preview totals disagree")
+    return result
+
+
+def _option(args: Sequence[str], name: str) -> tuple[list[str], str | None]:
+    retained = []
+    value = None
+    iterator = iter(args)
+    for token in iterator:
+        if token != name and not token.startswith(name + "="):
+            retained.append(token)
+            continue
+        found = token.partition("=")[2] if token != name else next(iterator, None)
+        if found is None or value is not None:
+            raise IncrementalError("incremental inputs have ambiguous native options")
+        value = found
+    return retained, value
+
+
+def _rule_layer(path: Path) -> str | None:
+    raw = read_input(path)
+    if raw is None:
+        return None
+    data = unique_json(raw)
+    if (
+        not isinstance(data, dict)
+        or not data.keys() <= {"rules", "include", "exclude"}
+        or not isinstance(entries := data.get("rules", []), list)
+    ):
+        raise IncrementalError("incremental rules have unsupported shape")
+    for entry in entries:
+        if (
+            not isinstance(entry, dict)
+            or not entry.keys() <= {"path", "rule", "merge_system_rule"}
+            or not isinstance(rule := entry.get("rule"), str)
+        ):
+            raise IncrementalError("incremental rule entry is unsupported")
+        # Native recognizes .md, .txt and .markdown in the final path
+        # component, including a lone leading-dot basename such as .md.
+        _, dot, suffix = PurePosixPath(rule).name.rpartition(".")
+        if (
+            rule.strip()
+            and " " not in rule
+            and "\n" not in rule
+            and dot
+            and suffix.lower() in _RULE_FILE_SUFFIXES
+        ):
+            raise IncrementalError("incremental reuse requires inline rules")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+def _file_review_runtime(config: dict[str, Any], run_id: str) -> dict[str, Any] | None:
+    servers = config.get("mcp_servers")
+    if not isinstance(servers, dict) or set(servers) != {BUILTIN_EVIDENCE_SERVER}:
+        return None
+    builtin = servers[BUILTIN_EVIDENCE_SERVER]
+    if not isinstance(builtin, dict):
+        return None
+    args, tools = builtin.get("args"), builtin.get("tools")
+    if (
+        not isinstance(args, list)
+        or args[-2:] != ["--diagram-run-id", run_id]
+        or args.count("--diagram-run-id") != 1
+        or not isinstance(tools, list)
+        or tools[-1:] != [DIAGRAM_TOOL_NAME]
+        or tools.count(DIAGRAM_TOOL_NAME) != 1
+    ):
+        return None
+    return {
+        **config,
+        "mcp_servers": {
+            BUILTIN_EVIDENCE_SERVER: {**builtin, "args": args[:-2], "tools": tools[:-1]}
+        },
+    }
+
+
+def _bounded_incremental_result(
+    native: dict[str, object], incremental: IncrementalReport
+) -> dict[str, object]:
+    limit = max_result_bytes()
+    full = {**native, RESULT_KEY: incremental.payload()}
+    if len(encode_ocr_result(full)) <= limit:
+        return full
+    if not incremental.files and not incremental.incomplete:
+        # This run reviewed the full selection; its optional baseline metadata
+        # can remain in the Markdown without replacing native result data.
+        return native
+    compact = incremental.compact_payload()
+    report_only: dict[str, object] = {RESULT_KEY: compact}
+    candidate = {**native, **report_only}
+    if len(encode_ocr_result(candidate)) <= limit:
+        return candidate
+    # A native success shape is valid only with all its admitted findings.
+    identity_and_findings: dict[str, object] = {
+        name: native[name]
+        for name in ("manifest", "status", "comments", "summary")
+        if name in native
+    }
+    retained = {**report_only, **identity_and_findings}
+    if len(encode_ocr_result(retained)) <= limit:
+        report_only = retained
+        if "warnings" in native:
+            with_warnings = {**report_only, "warnings": native["warnings"]}
+            if len(encode_ocr_result(with_warnings)) <= limit:
+                report_only = with_warnings
+    elif isinstance(comments := native.get("comments"), list) and comments:
+        report_only[RESULT_KEY] = incremental.compact_payload(native_findings_omitted=len(comments))
+    if len(encode_ocr_result(report_only)) <= limit:
+        return report_only
+    return (
+        {RESULT_KEY: "incomplete"}
+        if incremental.incomplete or native.get("comments")
+        else {RESULT_KEY: True}
+    )
+
+
+def _preview_digest(preview: dict[str, PreviewFile]) -> str:
+    return _digest(
+        {
+            path: (item.status, item.insertions, item.deletions, item.selected, item.reason)
+            for path, item in preview.items()
+        }
+    )
+
+
+def _scoped_candidates(prior: ReviewCache, candidates: set[str], changes: set[str]) -> set[str]:
+    changed_paths = {dependency_path(path) for path in changes}
+    return {
+        path
+        for path in candidates
+        if (scope := prior.files[path].scope) is not None
+        and candidates.issuperset(scope.members)
+        and changed_paths.isdisjoint(scope.head_paths)
+    }
+
+
+def _shared_evidence(store: EvidenceStore | None) -> str:
+    if store is None:
+        return ""
+    fingerprints = []
+    records: tuple[EvidenceRecord | CoverageRecord, ...] = (*store.records, *store.coverage)
+    for record in records:
+        if record.kind == "repository.file":
+            continue
+        data = record.to_dict()
+        data.pop("id", None)
+        data.pop("commit_sha", None)
+        fingerprints.append(_digest(data))
+    return _digest(sorted(fingerprints))
+
+
+def _path_admitted(path: str, matcher: ForbiddenMatcher) -> bool:
+    return check_text(
+        path, budgets=_PATH_BUDGETS, publication=True, forbidden_matcher=matcher, enabled=True
+    ).admitted
+
+
+def _changed_paths(
+    previous: dict[str, RepositoryObject], current: dict[str, RepositoryObject]
+) -> set[str]:
+    return {
+        path for path in previous.keys() | current.keys() if previous.get(path) != current.get(path)
+    }
+
+
+def _regular(entry: RepositoryObject) -> bool:
+    return entry.mode in _REGULAR and entry.object_type == "blob"
+
+
+def _binding_tokens(path: str) -> set[str]:
+    name = PurePosixPath(path)
+    return {path, name.stem, name.name, path.replace("/", "."), name.stem.replace("-", "_")}
+
+
+def _read_text(reader: GitRepositoryReader, ref: str, path: str) -> str:
+    raw = reader.read_blob(ref, path)
+    if raw is None or b"\0" in raw:
+        raise IncrementalError("dependency input is not bounded source text")
+    return raw.decode("utf-8")
+
+
+@dataclass(frozen=True, slots=True)
+class _PythonModule:
+    shared_shape: str
+    imports: tuple[str, ...]
+    declared: frozenset[str]
+    referenced: frozenset[str]
+    has_function: bool
+    static_imports: tuple[StaticImport, ...]
+    dynamic_imports: bool
+
+
+def _python_module(text: str) -> _PythonModule:
+    """Describe Python module bindings without evaluating source or imports."""
+
+    tree = ast.parse(text)
+    imports, declared, referenced = [], set(), set()
+    static_imports = []
+    dynamic_imports = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            static_imports.extend(StaticImport(alias.name) for alias in node.names)
+            dynamic_imports |= any(imports_dynamic_loader(alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            members = tuple(alias.name for alias in node.names)
+            static_imports.append(StaticImport(module, node.level, members))
+            dynamic_imports |= node.level == 0 and imports_dynamic_loader(module, members)
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)):
+            imports.append(ast.dump(node))
+            for match in _IDENTIFIER.finditer(ast.unparse(node)):
+                referenced.add(match.group().casefold())
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            referenced.add(node.id.casefold())
+            dynamic_imports |= node.id in _DYNAMIC_BINDINGS
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            referenced.add(node.attr.casefold())
+            dynamic_imports |= node.attr in _DYNAMIC_BINDINGS or node.attr == "import_module"
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            referenced.update(
+                match.group().casefold() for match in _IDENTIFIER.finditer(node.value)
+            )
+    has_function = False
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            has_function = True
+            declared.add(node.name.casefold())
+            node.body = [ast.Pass()]
+        elif isinstance(node, ast.ClassDef):
+            declared.add(node.name.casefold())
+    return _PythonModule(
+        ast.dump(tree),
+        tuple(sorted(imports)),
+        frozenset(declared),
+        frozenset(referenced),
+        has_function,
+        tuple(static_imports),
+        dynamic_imports,
+    )
+
+
+def _independent_paths(
+    reader: GitRepositoryReader,
+    old_head: str,
+    head: str,
+    selected: set[str],
+    changed: set[str],
+    *,
+    tree_paths: Collection[str] | None = None,
+) -> set[str]:
+    """Keep direct path/identifier dependants and their transitive neighbours fresh."""
+
+    modules = {path: _python_module(_read_text(reader, head, path)) for path in sorted(selected)}
+    bindings = {
+        path: {name.casefold() for name in _binding_tokens(path) if _IDENTIFIER.fullmatch(name)}
+        | set(module.declared)
+        for path, module in modules.items()
+    }
+    previous_references = {}
+    for path in changed:
+        previous = _python_module(_read_text(reader, old_head, path))
+        current = modules[path]
+        if not current.has_function or (previous.shared_shape, previous.imports) != (
+            current.shared_shape,
+            current.imports,
+        ):
+            raise IncrementalError("a changed module has new shared declarations")
+        previous_references[path] = previous.referenced
+    dependency_inputs = {
+        path: (module.static_imports, module.dynamic_imports) for path, module in modules.items()
+    }
+    if any(imports or dynamic for imports, dynamic in dependency_inputs.values()):
+        remaining = MAX_TOTAL_SOURCE_BYTES
+        deadline = monotonic() + SOURCE_SECONDS
+
+        def load_imports(path: str) -> tuple[tuple[StaticImport, ...], bool]:
+            nonlocal remaining
+            if remaining <= 0 or monotonic() >= deadline:
+                raise IncrementalError("local import dependency budget exhausted")
+            text = _read_text(reader, head, path)
+            remaining -= len(text.encode())
+            if remaining < 0:
+                raise IncrementalError("local import dependency budget exhausted")
+            module = _python_module(text)
+            return module.static_imports, module.dynamic_imports
+
+        dependencies = import_dependencies(
+            tree_paths
+            if tree_paths is not None
+            else {item.path for item in reader.list_objects(head)},
+            dependency_inputs,
+            load_imports,
+        )
+        unconfirmed = dependencies.dependants(dependencies.unknown)
+        changes = dependencies.dependants(changed) & selected
+    else:
+        dependencies = None
+        unconfirmed = set()
+        changes = set(changed)
+    active = set(changes)
+    while active:
+        identifiers = set().union(*(bindings[path] for path in active))
+        referenced = set().union(
+            *(
+                modules[path].referenced | previous_references.get(path, frozenset())
+                for path in active
+            )
+        )
+        active = {
+            path
+            for path in selected - changes
+            if modules[path].referenced & identifiers or bindings[path] & referenced
+        }
+        if dependencies is not None:
+            active = (dependencies.dependants(active) & selected) - changes
+        changes.update(active)
+    return selected - changes - unconfirmed
+
+
+def _manifest_paths(coverage: dict[str, Any], key: str) -> dict[str, tuple[str, str]]:
+    records = coverage.get(key)
+    if not isinstance(records, list) or len(records) > MAX_FILES:
+        raise IncrementalError("incremental native coverage has unsupported shape")
+    result = {}
+    for item in records:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(path := item.get("path"), str)
+            or not literal_path(path)
+            or path in result
+        ):
+            raise IncrementalError("incremental native coverage has an invalid path")
+        item_id, fingerprint = item.get("item_id"), item.get("fingerprint")
+        if (
+            not isinstance(item_id, str)
+            or not SHA_256.fullmatch(item_id)
+            or not isinstance(fingerprint, str)
+            or not SHA_256.fullmatch(fingerprint)
+            or item.get("old_path") not in (None, "", path)
+        ):
+            raise IncrementalError("incremental native coverage has an invalid item identity")
+        result[path] = (item_id, fingerprint)
+    return result
+
+
+def _verify_origins(
+    reader: GitRepositoryReader, prior: ReviewCache, previous: dict[str, RepositoryObject]
+) -> bool:
+    origins = {prior.review_range.head}
+    for path, record in prior.files.items():
+        entry = previous.get(path)
+        if entry is None or (entry.mode, entry.object_sha) != (record.mode, record.blob):
+            return False
+        if record.source_head == prior.review_range.head:
+            continue
+        if record.source_head not in origins:
+            if not reader.is_ancestor(record.source_head, prior.review_range.head):
+                return False
+            origins.add(record.source_head)
+        origin = reader.object_at(record.source_head, path)
+        if origin != entry:
+            return False
+    return True
+
+
+@dataclass(slots=True)
+class IncrementalSession:
+    """Plan an exclusion-only fresh run and retain separate local carry provenance."""
+
+    root: Path
+    cache_path: Path
+    review_range: ReviewRange
+    args: list[str]
+    digest: str
+    rule_paths: tuple[Path, ...]
+    rules: tuple[str | None, ...]
+    matcher: ForbiddenMatcher
+    prior: ReviewCache | None
+    native_version: str = ""
+    checkout_scope: str | None = None
+    child_environment: dict[str, str] = field(default_factory=dict, repr=False)
+    allow_reuse: bool = True
+    reason: str = "No compatible prior review is available."
+    full: dict[str, PreviewFile] | None = None
+    current: dict[str, RepositoryObject] | None = None
+    proposed: dict[str, CachedFile] | None = None
+    carried: dict[str, CachedFile] | None = None
+    fresh: set[str] | None = None
+    native_run: str = ""
+    native_rules: str = ""
+    rule_inputs_stable: bool = False
+    complete: bool = False
+    observed_dependencies: NativeDependencies | None = None
+    diagram_observed: bool = False
+    file_summary: dict[str, object] | None = None
+    file_review_inputs_equivalent: bool = True
+    fresh_scopes: dict[str, DependencyScope] = field(default_factory=dict)
+    pending: ReviewCache | None = None
+
+    def select(self, preview_stdout: bytes) -> list[str] | None:
+        """Qualify immutable selected paths, then propose literal native exclusions."""
+
+        try:
+            self.full = _preview(preview_stdout)
+            reader = GitRepositoryReader(
+                self.root,
+                max_file_bytes=_MAX_DEPENDENCY_BYTES,
+                command_timeout=5,
+                deadline=monotonic() + 24,
+            )
+            self.current = {item.path: item for item in reader.list_objects(self.review_range.head)}
+            selected = {path for path, item in self.full.items() if item.selected}
+            if not selected or any(
+                self.full[path].status not in {"added", "modified"}
+                or path not in self.current
+                or not _regular(self.current[path])
+                or not _path_admitted(path, self.matcher)
+                for path in selected
+            ):
+                self.full = None
+                self.reason = "The selected paths could not be qualified for incremental reuse."
+                return None
+            if not self.allow_reuse or self.prior is None:
+                return None
+            prior_range = self.prior.review_range
+            if (
+                prior_range.base != self.review_range.base
+                or self.prior.inputs_digest != self.digest
+                or self.prior.files.keys() != selected
+            ):
+                self.reason = (
+                    "The base, selected paths, rules, runtime settings or shared evidence changed."
+                )
+                return None
+            if not any(file.scope is not None for file in self.prior.files.values()):
+                self.reason = "The previous baseline was saved with unverified group dependencies."
+                return None
+            if self.prior.preview_digest != _preview_digest(self.full):
+                self.reason = "The shared native diff preview changed."
+                return None
+            if prior_range.head == self.review_range.head or not reader.is_ancestor(
+                prior_range.head, self.review_range.head
+            ):
+                self.reason = (
+                    "Incremental reuse requires a new head descended from the prior review."
+                )
+                return None
+            previous = {item.path: item for item in reader.list_objects(prior_range.head)}
+            changes = _changed_paths(previous, self.current)
+            if (
+                not changes
+                or not changes <= selected
+                or any(
+                    path not in previous
+                    or not _regular(previous[path])
+                    or previous[path].mode != self.current[path].mode
+                    for path in changes
+                )
+            ):
+                self.reason = "A shared or unselected input changed between review heads."
+                return None
+            if not _verify_origins(reader, self.prior, previous):
+                self.reason = "Prior file identities could not be verified."
+                return None
+            candidates = _independent_paths(
+                reader,
+                prior_range.head,
+                self.review_range.head,
+                selected,
+                changes,
+                tree_paths=self.current.keys(),
+            )
+            if not candidates:
+                self.reason = "No previously reviewed files are independent of the edits."
+                return None
+            candidates = _scoped_candidates(self.prior, candidates, changes)
+            if not candidates:
+                self.reason = "No prior group has verified dependencies unaffected by the edits."
+                return None
+            args, excluded = _option(self.args, "--exclude")
+            patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
+            if len(patterns) > _MAX_ARGUMENT_BYTES:
+                self.reason = "The native exclusion argument exceeded its limit."
+                return None
+            self.proposed = {path: self.prior.files[path] for path in sorted(candidates)}
+            return [*args, "--exclude", patterns]
+        except (ValueError, OSError, SyntaxError, TimeoutExpired, RecursionError):
+            self.reason = "The current selection or dependency inputs could not be qualified."
+            return None
+
+    def confirm(self, preview_stdout: bytes) -> bool:
+        """Require identical preview rows except the intended user exclusions."""
+
+        assert self.full is not None and self.proposed is not None
+        try:
+            expected = {
+                path: replace(item, selected=False, reason="user_exclude")
+                if path in self.proposed
+                else item
+                for path, item in self.full.items()
+            }
+            if (
+                _preview(preview_stdout) == expected
+                and tuple(map(_rule_layer, self.rule_paths)) == self.rules
+            ):
+                self.carried = self.proposed
+                self.fresh = {path for path, item in expected.items() if item.selected}
+                self.reason = ""
+                return True
+        except (ValueError, OSError, RecursionError):
+            pass
+        self.reason = "The narrowed native preview could not prove the intended file selection."
+        return False
+
+    def observe_rule_inputs(self) -> None:
+        """Check current rule inputs after subprocess exit and before private cleanup."""
+
+        try:
+            self.rule_inputs_stable = tuple(map(_rule_layer, self.rule_paths)) == self.rules
+        except (ValueError, OSError, RecursionError):
+            self.rule_inputs_stable = False
+
+    def observe_native_dependencies(self, session_home: Path) -> None:
+        if self.full is not None and self.file_review_inputs_equivalent:
+            self.observed_dependencies = NativeDependencies.inspect(
+                session_home,
+                self.root,
+                self.review_range,
+                diagram=self.diagram_observed,
+            )
+
+    def verify_native(self, payload: dict[str, object], *, evidence_actions: object = None) -> bool:
+        """Bind fresh native work to the actual preview without writing native state."""
+
+        if self.full is None:
+            return False
+        try:
+            if not self.rule_inputs_stable:
+                raise IncrementalError("rule inputs changed during native review")
+            manifest = payload.get("manifest")
+            if (
+                not isinstance(manifest, dict)
+                or admit_native_range(payload, self.review_range) is None
+            ):
+                raise IncrementalError("incremental preview lacks a matching native manifest")
+            outcome = parse_result_outcome(payload)
+            coverage, execution = manifest.get("coverage"), manifest.get("execution")
+            run = manifest.get("run_id")
+            if (
+                not isinstance(coverage, dict)
+                or not isinstance(execution, dict)
+                or execution.get("ocr_version") != "v" + self.native_version
+                or not isinstance(run, str)
+                or not RUN_ID.fullmatch(run)
+                or manifest.get("parent_run_id")
+                or coverage.get("reused") != []
+                or not isinstance(rules := execution.get("rule_config_sha256"), str)
+                or not SHA_256.fullmatch(rules)
+            ):
+                raise IncrementalError("incremental review lacks fresh qualified native work")
+            selected = _manifest_paths(coverage, "selected")
+            completed = _manifest_paths(coverage, "completed")
+            expected = (
+                self.fresh
+                if self.fresh is not None
+                else {path for path, item in self.full.items() if item.selected}
+            )
+            comments = payload.get("comments")
+            if (
+                selected.keys() != expected
+                or any(selected.get(path) != item for path, item in completed.items())
+                or not isinstance(comments, list)
+                or any(
+                    not isinstance(comment, dict)
+                    or not isinstance(comment.get("path"), str)
+                    or comment["path"] not in completed
+                    for comment in comments
+                )
+            ):
+                raise IncrementalError(
+                    "incremental native result disagrees with qualified selection"
+                )
+            self.native_run, self.native_rules = run, rules
+            self.complete = outcome.status == "complete" and completed == selected
+            if self.complete and self.observed_dependencies is not None:
+                diagram_owner = (
+                    min(
+                        (
+                            path
+                            for path, item in self.full.items()
+                            if item.status not in {"deleted", "binary"}
+                        ),
+                        default=None,
+                    )
+                    if self.diagram_observed
+                    else None
+                )
+                self.fresh_scopes = self.observed_dependencies.scopes(
+                    self.root,
+                    payload,
+                    expected,
+                    evidence_actions,
+                    path_admitted=lambda path: _path_admitted(path, self.matcher),
+                    diagram_owner=diagram_owner,
+                    file_summary=self.file_summary,
+                )
+            return self.complete
+        except (ValueError, RecursionError) as exc:
+            if self.carried is not None:
+                raise IncrementalError("OCR did not prove the narrowed incremental review") from exc
+            return False
+
+    def admit(
+        self,
+        projected: dict[str, object],
+        report: ReviewReport,
+        *,
+        forbidden: tuple[str | ForbiddenValue, ...],
+    ) -> tuple[dict[str, object], ReviewReport]:
+        """Read current immutable anchors and reapply DLP to every carry finding."""
+
+        carried = self.carried or {}
+        matcher = ForbiddenMatcher.compile(forbidden)
+        files, dropped = _revalidate(self.root, self.review_range.head, carried, matcher)
+        unconfirmed: set[str] = set()
+        for file in files:
+            prior = carried[file.path]
+            if len(file.findings) < len(prior.findings):
+                unconfirmed.update(prior.scope.members if prior.scope is not None else (file.path,))
+        incremental = IncrementalReport(
+            tuple(file for file in files if file.path not in unconfirmed),
+            dropped,
+            self.reason,
+            unconfirmed_files=tuple(file for file in files if file.path in unconfirmed),
+        )
+        combined = (*report.comments, *(comment for item in files for comment in item.findings))
+        if (
+            self.complete
+            and self.current is not None
+            and self.full is not None
+            and report.outcome.status == "complete"
+            and report.publication is not None
+            and report.publication.get("state") in {"passed", "private-sanitized"}
+        ):
+            self._stage(report.comments, files, unconfirmed=unconfirmed)
+            if self.pending is not None:
+                qualified = sum(item.scope is not None for item in self.pending.files.values())
+                incremental = replace(incremental, baseline_qualified_files=qualified)
+        result = _bounded_incremental_result(projected, incremental)
+        return result, replace(report, comments=combined, incremental=incremental)
+
+    def _stage(
+        self,
+        comments: tuple[dict[str, Any], ...],
+        files: tuple[ReusedFile, ...],
+        *,
+        unconfirmed: frozenset[str] | set[str] = frozenset(),
+    ) -> None:
+        assert self.full is not None and self.current is not None
+        if len(comments) > MAX_FINDINGS:
+            return
+        by_path: dict[str, list[dict[str, Any]]] = {}
+        for comment in comments:
+            path = comment.get("path")
+            if not isinstance(path, str) or (closed := closed_finding(comment, path)) is None:
+                return
+            by_path.setdefault(path, []).append(closed)
+        reuse = {file.path: file for file in files}
+        previous = self.carried or {}
+        snapshot = {}
+        for path, item in self.full.items():
+            if not item.selected:
+                continue
+            entry = self.current[path]
+            from_prior = reuse.get(path)
+            snapshot[path] = CachedFile(
+                entry.mode,
+                entry.object_sha,
+                from_prior.source_head if from_prior is not None else self.review_range.head,
+                from_prior.source_run if from_prior is not None else self.native_run,
+                from_prior.findings if from_prior is not None else tuple(by_path.get(path, ())),
+                (None if path in unconfirmed else previous[path].scope)
+                if path in previous
+                else self.fresh_scopes.get(path),
+            )
+        self.pending = ReviewCache(
+            self.review_range, self.digest, self.native_rules, snapshot, _preview_digest(self.full)
+        )
+
+    def save(self) -> None:
+        """Persist only a successfully delivered, completely covered local report."""
+
+        if self.pending is None:
+            return
+        try:
+            if (
+                self.checkout_scope is not None
+                and GitRepositoryReader(self.root).checkout_scope(self.review_range.head)
+                != self.checkout_scope
+            ):
+                raise IncrementalError("incremental checkout moved before state capture")
+            write_cache(self.cache_path, self.pending)
+        except (ValueError, OSError, TimeoutExpired, RecursionError):
+            print("OCR incremental review: could not retain private review state", file=sys.stderr)
+        else:
+            qualified = sum(item.scope is not None for item in self.pending.files.values())
+            print(
+                f"OCR incremental baseline saved. Verified group dependencies for {qualified} of "
+                f"{len(self.pending.files)} files. Others will be reviewed again.",
+                file=sys.stderr,
+            )
+            print(f"Private baseline path {str(self.cache_path)!a}", file=sys.stderr)
+
+
+def _revalidate(
+    root: Path,
+    head: str,
+    files: dict[str, CachedFile],
+    matcher: ForbiddenMatcher,
+) -> tuple[tuple[ReusedFile, ...], int]:
+    if not files:
+        return (), 0
+    requests = {
+        path: tuple(
+            sorted({span for item in file.findings if (span := code_source_request(item, path))})
+        )
+        for path, file in files.items()
+        if file.findings
+    }
+    session = SourceReadSession(root, head, requests)
+    retained = []
+    dropped = 0
+    for path, file in files.items():
+        if not _path_admitted(path, matcher):
+            raise IncrementalError("a carried path failed current DLP admission")
+        findings = []
+        if file.findings:
+            metadata = session.read(path).metadata
+            if metadata is not None and metadata.object_sha == file.blob:
+                for item in file.findings:
+                    if (span := bounded_source_range(item)) is None or span[
+                        1
+                    ] > metadata.line_count:
+                        continue
+                    finding = _admit_finding(item, path, matcher, session)
+                    if finding is not None:
+                        findings.append(finding)
+        dropped += len(file.findings) - len(findings)
+        retained.append(ReusedFile(path, file.source_head, file.source_run, tuple(findings)))
+    return tuple(retained), dropped
+
+
+def _admit_finding(
+    item: dict[str, Any], path: str, matcher: ForbiddenMatcher, session: SourceReadSession
+) -> dict[str, Any] | None:
+    proof = prove_opaque_code(item, path, read_head_excerpt=session.read_excerpt)
+    if item.get("existing_code") and not proof.existing_verified:
+        return None
+    if item.get("old_path") not in (None, "", path):
+        return None
+    finding = dict(item)
+    for name, value in item.items():
+        if not isinstance(value, str):
+            continue
+        code = name in {"existing_code", "suggestion_code"}
+        existing = name == "existing_code"
+        checked = check_text(
+            value,
+            budgets=_FINDING_BUDGETS,
+            publication=True,
+            forbidden_matcher=matcher,
+            allow_horizontal_tabs=code,
+            allow_opaque_code=code
+            and (proof.existing_verified if existing else proof.suggestion_verified),
+            code_context=(proof.existing_context if existing else proof.suggestion_context)
+            if code
+            else None,
+            sink=TextSink.LITERAL_CODE if code else TextSink.PROSE,
+            enabled=True,
+        )
+        if not checked.admitted:
+            return None
+        if name == "content":
+            finding[name] = checked.text
+    return finding
+
+
+def prepare(
+    artifacts: EvidenceArtifacts,
+    review_range: ReviewRange,
+    *,
+    operator_home: Path,
+    args: list[str],
+    native_version: str | None,
+    bootstrap: str,
+    external_tools: bool,
+    diagram: bool,
+    dlp_enabled: bool,
+    store: EvidenceStore | None = None,
+    forbidden: tuple[str | ForbiddenValue, ...] = (),
+    auth_scope: object = None,
+    allow_reuse: bool = True,
+    diagram_run_id: str | None = None,
+    file_only_bootstrap: str | None = None,
+    file_summary: dict[str, object] | None = None,
+) -> IncrementalSession | None:
+    """Capture the locally reproducible review inputs before native preview."""
+
+    if external_tools or not dlp_enabled or not supports_incremental_selection(native_version):
+        print(
+            "OCR incremental review unavailable for these inputs; running a full review",
+            file=sys.stderr,
+        )
+        return None
+    reason = "active checkout identity"
+    try:
+        root = artifacts.root
+        checkout_scope = GitRepositoryReader(root).checkout_scope(review_range.head)
+        if checkout_scope is None:
+            raise IncrementalError("incremental review requires the active checkout HEAD")
+        child_environment = isolated_git_environment()
+        reason = "inherited Git settings"
+        if any(
+            name.startswith("GIT_")
+            and name not in _ISOLATED_GIT_SETTINGS
+            and _SAFE_GIT_RESTRICTIONS.get(name) != value
+            for name, value in child_environment.items()
+        ):
+            raise IncrementalError("incremental Git environment is unsupported")
+        reason = "private baseline directory or identity key"
+        cache_path = cache_path_for(operator_home, root)
+        signing_key = identity_key(cache_path)
+        reason = "native configuration and rules"
+        raw_config = read_ocr_config()
+        equivalent = True
+        if diagram_run_id is not None:
+            file_runtime = _file_review_runtime(raw_config, diagram_run_id)
+            equivalent = (
+                file_runtime is not None
+                and file_only_bootstrap is not None
+                and file_summary is not None
+                and equivalent_file_review_bootstrap(bootstrap, file_only_bootstrap)
+            )
+            if equivalent:
+                assert file_runtime is not None and file_only_bootstrap is not None
+                raw_config = file_runtime
+                bootstrap = file_only_bootstrap
+        home = Path.home()
+        native_directory = home.resolve(strict=True) / ocr_config_path().parent.relative_to(home)
+        rule_paths = [
+            root / ".opencodereview" / "rule.json",
+            native_directory / "rule.json",
+        ]
+        _, custom_rule = _option(args, "--rule")
+        if custom_rule is not None:
+            if custom_rule != str(artifacts.policy_rules):
+                raise IncrementalError("incremental reuse requires immutable custom rules")
+            rule_paths.append(artifacts.policy_rules)
+        rules = tuple(map(_rule_layer, rule_paths))
+        normalized_args, _ = _option(args, "--to")
+        normalized_args, _ = _option(normalized_args, "--background-file")
+        normalized_bootstrap = bootstrap.replace(
+            f"- head: `{review_range.head}`\n", "- head: <review head>\n", 1
+        )
+        if normalized_bootstrap == bootstrap:
+            raise IncrementalError("incremental background lacks its immutable head marker")
+        shared_summary = dict(file_summary) if file_summary is not None else None
+        if shared_summary is not None and shared_summary.get("head") == review_range.head:
+            shared_summary["head"] = "<review head>"
+        digest = hmac.digest(
+            signing_key,
+            canonical_json(
+                {
+                    "args": normalized_args,
+                    "rules": rules,
+                    "bootstrap": normalized_bootstrap,
+                    "version": native_version,
+                    "toolkit": __version__,
+                    "runtime": raw_config,
+                    "auth_scope": auth_scope,
+                    "checkout_scope": checkout_scope,
+                    "routing": {
+                        name: value
+                        for name, value in child_environment.items()
+                        if name.lower() in _HTTP_ROUTING_SETTINGS
+                    },
+                    "shared_evidence": _shared_evidence(store),
+                    "evidence_summary": shared_summary,
+                }
+            ),
+            "sha256",
+        ).hex()
+        try:
+            prior = read_cache(cache_path)
+        except (ValueError, OSError, RecursionError):
+            prior = None
+        session = IncrementalSession(
+            root,
+            cache_path,
+            review_range,
+            args,
+            digest,
+            tuple(rule_paths),
+            rules,
+            ForbiddenMatcher.compile(forbidden),
+            prior,
+            native_version=native_version or "",
+            checkout_scope=checkout_scope,
+            child_environment=child_environment,
+            allow_reuse=allow_reuse and not diagram,
+            diagram_observed=diagram_run_id is not None,
+            file_summary=file_summary,
+            file_review_inputs_equivalent=equivalent,
+        )
+        if diagram:
+            session.reason = "A change diagram requires a full review."
+            if not equivalent:
+                session.reason += (
+                    " File-review inputs could not be separated from diagram guidance."
+                )
+        elif not allow_reuse:
+            session.reason = "Behavior/Impact Analysis requires a full review."
+        return session
+    except (ValueError, OSError, OCRConfigError, TimeoutExpired, RecursionError):
+        print(
+            f"OCR incremental review could not qualify {reason}. Running a full review.",
+            file=sys.stderr,
+        )
+        return None

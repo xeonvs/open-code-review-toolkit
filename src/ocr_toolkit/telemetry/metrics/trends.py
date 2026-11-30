@@ -190,7 +190,7 @@ def calendar_trends(
         ):
             comparison[phase] = {
                 "start": weeks_sample[0]["week_start"],
-                "end": weeks_sample[-1]["week_start"],
+                "end": (date.fromisoformat(weeks_sample[-1]["week_start"]) + 6 * DAY).isoformat(),
                 **{name: sum(week[name] for week in weeks_sample) for name in fields},
                 "tokens": sum(week["tokens"] for week in weeks_sample if week["tokens"] is not None)
                 if any(week["tokens"] is not None for week in weeks_sample)

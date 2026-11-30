@@ -1,16 +1,18 @@
 """Establish the aggregate-only machine report from one offline snapshot."""
 
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
+from ocr_toolkit.telemetry.activity import checked_activity
 from ocr_toolkit.telemetry.collection.merge_request import MR_STATES
 from ocr_toolkit.telemetry.links import INSTANCE_PATH, project_path, web_location
 from ocr_toolkit.telemetry.rates import publication_model
 
-from .common import DAY, data, review_rows, rows, timestamp
-from .delivery import delivery_summary, supported_review
-from .process import adoption_comparison, process_summary
+from .common import DAY, closed, data, review_rows, rows, timestamp
+from .delivery import OUTCOMES, delivery_summary, job_status, latest_publication, supported_review
+from .diagnostics import delivery_diagnostics, mr_signals, participants, reconcile
+from .process import adoption_comparison, inactive_days, process_summary
 from .technical import technical_summary
 from .trends import calendar_trends
 
@@ -29,6 +31,22 @@ def _labels(values: set[str], anonymize: bool, prefix: str) -> dict[str, str]:
         value: f"{prefix} {index:02d}" if anonymize else value
         for index, value in enumerate(sorted(values), 1)
     }
+
+
+def _attention_summary(observations: list[tuple[str, str, int]]) -> list[dict[str, Any]]:
+    groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for project, population, days in observations:
+        groups[(project, population)].append(days)
+    return [
+        {
+            "project": project,
+            "population": population,
+            "merge_requests": len(days),
+            "longest_inactivity_days": max(days),
+            "at_least_90_days": sum(day >= 90 for day in days),
+        }
+        for (project, population), days in sorted(groups.items())
+    ]
 
 
 def _link(value: object, scope: dict[str, Any], saved_path: object, iid: object) -> str | None:
@@ -62,6 +80,7 @@ def aggregate_report(
     *,
     anonymize: bool,
     costs: bool,
+    participant_names: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     scope = data(snapshot.get("scope"))
     captured_at = timestamp(scope.get("updated_at", scope.get("observed_at")))
@@ -110,6 +129,7 @@ def aggregate_report(
     prices = data(snapshot.get("prices")) if costs else {}
     project_rows = []
     details = []
+    attention = []
     correlation: Counter[str] = Counter()
     completeness: dict[str, Counter[str]] = defaultdict(Counter)
     for project in projects:
@@ -140,13 +160,30 @@ def aggregate_report(
                 if project.get("access") in ("complete", "partial", "unavailable")
                 else "unavailable",
                 "merge_requests": len(members),
-                "delivery": delivery_summary(members),
+                "configured_job": project.get("configured_job")
+                if type(project.get("configured_job")) is bool
+                else None,
+                "delivery": {**delivery_summary(members), **delivery_diagnostics(members)},
                 "process": process_summary(members, horizon, captured_at=captured_at),
                 "technical": technical,
             }
         )
         for row in members:
+            days = inactive_days(row, captured_at)
+            if days is not None and days >= 15:
+                attention.append(
+                    (
+                        label,
+                        "archived"
+                        if project.get("archived")
+                        else "draft"
+                        if row.get("draft")
+                        else "attention_ready",
+                        days,
+                    )
+                )
             if not anonymize:
+                ci_observed = data(row.get("completeness")).get("pipelines") == "complete"
                 details.append(
                     {
                         "project": label,
@@ -156,9 +193,28 @@ def aggregate_report(
                         "state": row.get("state") if row.get("state") in MR_STATES else "unknown",
                         "opened": row.get("created_at"),
                         "draft": row.get("draft") is True,
-                        "attempts": len(rows(row.get("runs"))),
-                        "reviewed_revisions": len(rows(row.get("checkpoints"))),
+                        "inactive_days": days,
+                        "attempts": len(rows(row.get("runs"))) if ci_observed else None,
+                        "reviewed_revisions": len(rows(row.get("checkpoints")))
+                        if ci_observed
+                        else None,
                         "delivered": supported_review(row),
+                        "open_bot_discussion": mr_signals(row)[1]
+                        if data(row.get("completeness")).get("discussions") == "complete"
+                        else None,
+                        "successful_ci_jobs": sum(
+                            job_status(job) == "success" for job in rows(row.get("runs"))
+                        )
+                        if ci_observed
+                        else None,
+                        "latest_outcome": closed(latest_publication(row).get("outcome"), OUTCOMES)
+                        if row.get("reviews")
+                        else None,
+                        "inactivity_since": data(row.get("process")).get(
+                            "latest_meaningful_activity_at"
+                        )
+                        if row.get("state") == "opened"
+                        else None,
                     }
                 )
             for field in (
@@ -202,8 +258,12 @@ def aggregate_report(
         authored_scope["prices_at"] = price_time.isoformat() if prices and price_time else None
     delivered = [record for record in records if supported_review(record)]
     undelivered = [record for record in records if not supported_review(record)]
-    return {
-        "schema_version": "ocr.toolkit.telemetry-report/v1",
+    report = {
+        "attention": _attention_summary(attention),
+        "account_activity": checked_activity(
+            snapshot.get("account_activity"), start.date(), date.fromisoformat(scope["end"])
+        ),
+        "schema_version": "ocr.toolkit.telemetry-report/v2",
         "scope": authored_scope,
         "overview": {
             "projects": len(projects),
@@ -221,7 +281,11 @@ def aggregate_report(
                 for state in sorted(MR_STATES)
             },
         },
-        "delivery": {**delivery_summary(records), "pre_model_correlation": dict(correlation)},
+        "delivery": {
+            **delivery_summary(records),
+            **delivery_diagnostics(records),
+            "pre_model_correlation": dict(correlation),
+        },
         "technical": technical_summary(
             reviews,
             model_labels,
@@ -231,6 +295,9 @@ def aggregate_report(
         ),
         "process": {
             **process_summary(records, horizon, captured_at=captured_at),
+            "participants": participants(
+                records, display_names=None if anonymize else participant_names
+            ),
             "by_delivery": {
                 "delivered": process_summary(delivered, horizon, captured_at=captured_at),
                 "without_observed_delivery": process_summary(
@@ -251,4 +318,6 @@ def aggregate_report(
             project_models=project_models,
         ),
         "projects": project_rows,
-    }, details
+    }
+    report["invariants"] = reconcile(report)
+    return report, details

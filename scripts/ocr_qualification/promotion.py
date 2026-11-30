@@ -465,7 +465,9 @@ def prepare_update(
                 observed = candidates.get(release_version)
                 if observed is None:
                     observed = core.load_json(root / release["evidence"])
-                inventory[release_version] = observed["contracts"]["native_handoffs"]
+                inventory[release_version] = contract_rules.effective_native_handoffs(
+                    release, observed, root
+                )
         if handoff_path.is_symlink() or (handoff_path.exists() and not handoff_path.is_file()):
             core._fail("native handoffs destination must be a regular file")
         handoff_payload = core.canonical_json(inventory)

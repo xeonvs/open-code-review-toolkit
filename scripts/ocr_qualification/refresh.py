@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
+from typing import Any
 
 from . import assets, contracts, core, delivery, promotion, settings
 
@@ -65,10 +66,11 @@ def refresh_receipts(
             or capabilities != sorted(set(capabilities))
         ):
             core._fail("invalid optional capabilities in requalification")
-        if not set(inventory[version]).issubset(observed["contracts"]["native_handoffs"]):
+        handoffs = contracts.effective_native_handoffs(record, observed, root)
+        if not _preserves_handoffs(inventory[version], handoffs):
             core._fail("same-asset refresh would remove a qualified native handoff")
         record["capabilities"] = capabilities
-        inventory[version] = observed["contracts"]["native_handoffs"]
+        inventory[version] = handoffs
         record["qualification_checkout"] = head
         record["evidence"] = f"compatibility/evidence/ocr-{version}-{head}.json"
         destination = root / record["evidence"]
@@ -86,3 +88,26 @@ def refresh_receipts(
     ]
     promotion._commit_outputs(changed, new_receipts)
     return [path for path, _ in changed]
+
+
+def _preserves_handoffs(
+    previous: list[str] | dict[str, Any], observed: list[str] | dict[str, Any]
+) -> bool:
+    previous_caps = previous if isinstance(previous, list) else previous["capabilities"]
+    observed_caps = observed if isinstance(observed, list) else observed["capabilities"]
+    if not set(previous_caps).issubset(observed_caps):
+        return False
+    if isinstance(previous, list):
+        return True
+    if isinstance(observed, list):
+        return False
+    asset_caps = {
+        (asset["name"], asset["sha256"], asset["size"]): set(asset["capabilities"])
+        for asset in observed["local_review_assets"]
+    }
+    return all(
+        set(asset["capabilities"]).issubset(
+            asset_caps.get((asset["name"], asset["sha256"], asset["size"]), set())
+        )
+        for asset in previous["local_review_assets"]
+    )

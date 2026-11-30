@@ -121,17 +121,6 @@ OCR_SETUP_AUTHORITIES = {
         "protected default branch",
     ),
 }
-SEVERITIES = {"critical", "high", "medium", "low"}
-OCR_CATEGORIES = {
-    "bug",
-    "security",
-    "performance",
-    "maintainability",
-    "test",
-    "documentation",
-    "style",
-    "other",
-}
 OCR_CORE_ADVISORY_MAX_COUNT = 999_999_999_999
 
 

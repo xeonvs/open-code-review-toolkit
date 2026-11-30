@@ -317,3 +317,22 @@ def test_snapshot_rejects_unsafe_project_model_without_replacing_saved_state(
             save_snapshot(fd, invalid)
         assert invalid_model not in str(error.value)
         assert read_snapshot(fd) == baseline
+
+
+def test_checkpoint_compacts_repeated_observations_and_keeps_prior_on_overflow(
+    tmp_path, monkeypatch
+):
+    from ocr_toolkit.telemetry import checkpoint
+
+    with private_directory(tmp_path / "private", create=True) as directory:
+        current = checkpoint.Checkpoint(directory)
+        current.bind({"projects": [1]}, "2026-11-01T00:00:00Z")
+        original = {"project_id": 1, "iid": 2, "attempt": 1}
+        current.save(original)
+        monkeypatch.setattr(checkpoint, "MAX_BYTES", current.size + 1)
+        revised = {**original, "attempt": 2}
+        current.save(revised)
+        assert checkpoint.Checkpoint(directory).records == {(1, 2): revised}
+        with pytest.raises(TelemetryError, match="size limit"):
+            current.save({**revised, "extra": "x" * current.size})
+        assert checkpoint.Checkpoint(directory).records == {(1, 2): revised}

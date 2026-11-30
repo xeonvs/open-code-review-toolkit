@@ -120,6 +120,19 @@ def admit_analysis(
     if type(accepted) is not bool or (status == "completed" and not accepted):
         return {"status": "unavailable"}
     result: dict[str, object] = {"status": status}
+    errors = meta.get("errors")
+    if (
+        status == "skipped"
+        and isinstance(errors, list)
+        and any(
+            isinstance(error, str)
+            and re.fullmatch(
+                r"analysis cannot reproduce the active Git view: GIT_[A-Z0-9_]{1,48} is set", error
+            )
+            for error in errors
+        )
+    ):
+        result["reason"] = "git_view"
     if isinstance(completion, str) and completion in {"complete", "partial", "unknown"}:
         result["declared_completion"] = completion
     usage = meta.get("usage")
@@ -160,6 +173,8 @@ def describe(value: object) -> str:
     if status not in ("completed", "skipped", "failed", "partial", "unavailable"):
         return "unavailable"
     details = [str(status)]
+    if status == "skipped" and value.get("reason") == "git_view":
+        details.append("Git environment overrides prevent Analysis from reproducing this checkout")
     if value.get("declared_completion") in ("complete", "partial", "unknown"):
         details.append("declared " + value["declared_completion"])
     if value.get("report_state") in ("filtered", "unavailable"):

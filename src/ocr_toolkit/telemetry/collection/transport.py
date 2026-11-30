@@ -8,6 +8,7 @@ import re
 import selectors
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -97,12 +98,20 @@ class RequestError(CollectionError):
         super().__init__(
             f"GitLab API request failed (HTTP {status})."
             if status
-            else "GitLab API request failed."
+            else "GitLab API request failed (no HTTP status)."
         )
 
 
 class ResponseError(CollectionError):
     """Represent a malformed or ambiguous JSON response without retaining its contents."""
+
+
+class RequestBudgetExceeded(CollectionError):
+    """The collection cannot start another API request."""
+
+
+class ResponseLimit(ResponseError):
+    """A smaller page window may fit within the transport budget."""
 
 
 class RequestTimeout(CollectionError):
@@ -143,16 +152,15 @@ def _decode(payload: bytes, *, pages: bool) -> Any:
                 break
             page, cursor = decoder.raw_decode(source, cursor)
             page_count += 1
-            if (
-                not isinstance(page, list)
-                or len(result) + len(page) > MAX_ROWS
-                or page_count > MAX_ROWS
-                or any(not isinstance(row, dict) for row in page)
-            ):
+            if not isinstance(page, list) or any(not isinstance(row, dict) for row in page):
                 raise ValueError("invalid page")
+            if len(result) + len(page) > MAX_ROWS or page_count > MAX_ROWS:
+                raise ResponseLimit("GitLab returned an oversized JSON response.")
             result.extend(page)
         if not page_count:
             raise ValueError("no pages")
+    except ResponseLimit:
+        raise
     except (ValueError, RecursionError):
         raise ResponseError("GitLab returned an invalid or oversized JSON response.") from None
     return result
@@ -211,9 +219,7 @@ def _execute(
                                 continue
                             buffer, maximum = key.data
                             if len(buffer) + len(data) > maximum:
-                                raise CollectionError(
-                                    "GitLab API response exceeded its byte limit."
-                                )
+                                raise ResponseLimit("GitLab API response exceeded its byte limit.")
                             buffer.extend(data)
                 process.wait(timeout=max(0.001, deadline - time.monotonic()))
             finally:
@@ -249,7 +255,9 @@ class GitLabClient:
         self.calls = 0
         # The profile is display evidence. It must never select a destination
         # for the credentials delegated to glab.
-        self.host, self.base_path = _active_instance(self.get("user"))
+        profile = self.get("user")
+        self.host, self.base_path = _active_instance(profile)
+        self.user_id = profile["id"]
         for key in ("GITLAB_HOST", "GITLAB_URI", "GL_HOST", "GITLAB_URL"):
             if configured := self.environment.get(key):
                 location = web_location(
@@ -312,15 +320,26 @@ class GitLabClient:
         for attempt in range(2):
             self.calls += 1
             if self.calls > MAX_CALLS:
-                raise CollectionError("The GitLab API request limit was exceeded.")
+                raise RequestBudgetExceeded("The GitLab API request limit was exceeded.")
             try:
                 return _decode(
                     _execute(command, self.environment, self.cwd, timeout=REQUEST_SECONDS),
                     pages=pages,
                 )
-            except RequestError as exc:
-                if attempt or exc.status not in {429, 500, 502, 503, 504}:
+            except (RequestError, RequestTimeout) as exc:
+                if isinstance(exc, RequestError) and exc.status not in {
+                    None,
+                    429,
+                    500,
+                    502,
+                    503,
+                    504,
+                }:
                     raise
+                if attempt:
+                    exc.add_note("GitLab read failed on attempt 2/2.")
+                    raise
+                print(f"{exc} Retrying GitLab read (attempt 2/2).", file=sys.stderr)
                 time.sleep(1)
         raise AssertionError("unreachable GitLab retry state")
 

@@ -200,6 +200,7 @@ def _validate_contracts_for_version(
                 "chatgpt_auth": {"login_required": True, "store_admitted": True},
                 "diagram_output": {"consumer": "toolkit-local", "rendered": True},
                 "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
+                **settings.LOCAL_REVIEW_HANDOFFS,
             }
             proofs = observations.get("native_handoffs")
             if not isinstance(proofs, dict) or set(proofs) != set(handoffs):
@@ -249,6 +250,8 @@ def _validate_evidence_contracts(
         evidence.get("contracts"),
         archived=archived and evidence.get("schema_version") == 4,
     )
+    if core._version(version) >= settings.BEHAVIORAL_EPOCH:
+        _hosted_local_review_proof(evidence["contracts"], evidence.get("assets"))
 
 
 def _language_rules_for_version(version: str) -> dict[str, str]:
@@ -470,7 +473,7 @@ def validate_manifest(manifest: dict[str, Any], root: Path = settings.ROOT) -> N
             ):
                 core._fail("requalification receipt and checkout disagree")
         if core._version(version) >= settings.BEHAVIORAL_EPOCH and status == "tested":
-            native_handoffs[version] = evidence["contracts"]["native_handoffs"]
+            native_handoffs[version] = effective_native_handoffs(entry, evidence, root)
         evidence_assets = evidence.get("assets")
         if not isinstance(evidence_assets, list):
             core._fail(f"evidence assets are missing for {version}")
@@ -505,6 +508,131 @@ def validate_manifest(manifest: dict[str, Any], root: Path = settings.ROOT) -> N
         packaged = root / "src" / "ocr_toolkit" / "_qualified_handoffs.json"
         if core.load_json(packaged) != {version: native_handoffs[version] for version in supported}:
             core._fail("packaged native handoffs disagree with exact supported evidence")
+
+
+def _verified_local_review_executable(asset: object, assets: object) -> dict[str, Any]:
+    if (
+        not isinstance(asset, dict)
+        or set(asset) != {"name", "sha256", "size"}
+        or not isinstance(asset["name"], str)
+        or asset["name"] not in settings.NATIVE_EXECUTABLE_ASSETS
+        or type(asset["size"]) is not int
+        or not 0 < asset["size"] <= settings.MAX_ASSET_BYTES
+        or not isinstance(asset["sha256"], str)
+        or re.fullmatch(r"[0-9a-f]{64}", asset["sha256"]) is None
+        or not isinstance(assets, list)
+        or asset not in assets
+    ):
+        core._fail("local-review evidence does not identify a verified executable asset")
+    return asset
+
+
+def _hosted_local_review_proof(
+    contracts: dict[str, Any], assets: object
+) -> tuple[dict[str, Any] | None, set[str], set[str]]:
+    """Read the optional, complete outcomes from the one hosted platform."""
+
+    supported = settings.LOCAL_REVIEW_HANDOFFS.keys() & set(contracts["native_handoffs"])
+    observations = contracts.get("observations", {})
+    executable = observations.get("local_review_executable")
+    if not supported and executable is None and "local_review_unsupported" not in observations:
+        # Earlier frozen evidence did not exercise these optional consumers.
+        return None, set(), set()
+    asset = _verified_local_review_executable(executable, assets)
+    if asset["name"] != settings.HOSTED_EXECUTABLE_ASSET:
+        core._fail("hosted local-review evidence requires the Linux amd64 asset")
+    unsupported = observations.get("local_review_unsupported")
+    if (
+        not isinstance(unsupported, list)
+        or not all(isinstance(name, str) for name in unsupported)
+        or unsupported != sorted(set(unsupported))
+        or set(unsupported) != settings.LOCAL_REVIEW_HANDOFFS.keys() - supported
+    ):
+        core._fail("hosted local-review handoff outcomes are incomplete or contradictory")
+    return asset, supported, set(unsupported)
+
+
+def effective_native_handoffs(
+    entry: dict[str, Any], evidence: dict[str, Any], root: Path
+) -> list[str] | dict[str, Any]:
+    """Merge an exact reviewed local supplement without rewriting archived evidence."""
+
+    qualified = set(evidence["contracts"]["native_handoffs"])
+    executable_proofs: dict[str, dict[str, Any]] = {}
+    hosted, local_qualified, unsupported = _hosted_local_review_proof(
+        evidence["contracts"], entry["assets"]
+    )
+    if hosted is not None and local_qualified:
+        executable_proofs[hosted["name"]] = {**hosted, "capabilities": sorted(local_qualified)}
+    link = entry.get("local_review_evidence")
+    if link is not None:
+        for asset, observations in _local_review_supplement(entry, link, root):
+            if asset == hosted and unsupported & observations.keys():
+                core._fail(
+                    "fresh local-review outcomes contradict existing proof for the same asset"
+                )
+            qualified.update(observations)
+            kept = executable_proofs.get(asset["name"], {}).get("capabilities", ())
+            executable_proofs[asset["name"]] = {
+                **asset,
+                "capabilities": sorted(set(kept) | observations.keys()),
+            }
+    if not executable_proofs:
+        return sorted(qualified)
+    return {
+        "capabilities": sorted(qualified),
+        "local_review_assets": [executable_proofs[name] for name in sorted(executable_proofs)],
+    }
+
+
+def _local_review_supplement(
+    entry: dict[str, Any], link: object, root: Path
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    version = entry["version"]
+    if (
+        not isinstance(link, dict)
+        or set(link) != {"evidence", "evidence_sha256"}
+        or link["evidence"] != f"compatibility/evidence/ocr-{version}-local-review.json"
+    ):
+        core._fail("invalid local-review evidence link")
+    receipt = _read_manifest_evidence(link, root, version)
+    runs = receipt.get("runs")
+    if (
+        set(receipt) != {"schema_version", "version", "runs"}
+        or type(receipt["schema_version"]) is not int
+        or receipt["schema_version"] != 1
+        or receipt["version"] != version
+        or not isinstance(runs, list)
+        or not 1 <= len(runs) <= len(entry["assets"])
+    ):
+        core._fail("invalid local-review evidence identity")
+    seen = set()
+    qualified_runs = []
+    for run in runs:
+        if not isinstance(run, dict) or set(run) != {"executable", "native_handoffs"}:
+            core._fail("invalid local-review evidence run shape")
+        asset = _verified_local_review_executable(run["executable"], entry["assets"])
+        if asset["name"] in seen:
+            core._fail("local-review evidence must identify a unique verified platform asset")
+        seen.add(asset["name"])
+        observations = run["native_handoffs"]
+        if (
+            not isinstance(observations, dict)
+            or not observations
+            or not observations.keys() <= settings.LOCAL_REVIEW_HANDOFFS.keys()
+            or any(
+                not isinstance(proof, dict)
+                or proof.keys() != settings.LOCAL_REVIEW_HANDOFFS[name].keys()
+                or any(
+                    type(proof[key]) is not type(value) or proof[key] != value
+                    for key, value in settings.LOCAL_REVIEW_HANDOFFS[name].items()
+                )
+                for name, proof in observations.items()
+            )
+        ):
+            core._fail("invalid local-review handoff observation")
+        qualified_runs.append((asset, observations))
+    return qualified_runs
 
 
 def _read_manifest_evidence(entry: dict[str, Any], root: Path, version: str) -> dict[str, Any]:

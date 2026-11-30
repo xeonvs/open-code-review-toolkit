@@ -431,12 +431,15 @@ def test_failed_or_absent_binding_keeps_its_diagnostic_state(native, tmp_path, b
 
 
 @pytest.mark.parametrize("change", ["append", "replace"])
-def test_source_changes_cannot_be_reported_as_complete_capture(native, monkeypatch, change) -> None:
+@pytest.mark.parametrize("inspect", [False, True])
+def test_source_changes_cannot_be_reported_as_complete_capture(
+    native, monkeypatch, change, inspect
+) -> None:
     home, repository, path, _ = native
     project = NativeTraceSource._project
 
-    def change_after_read(self, stream, session_id, max_output_bytes):
-        result = project(self, stream, session_id, max_output_bytes)
+    def change_after_read(self, stream, session_id, max_output_bytes, observe=None):
+        result = project(self, stream, session_id, max_output_bytes, observe)
         if change == "replace":
             path.rename(path.with_suffix(".original"))
             path.write_text(SENTINEL)
@@ -448,6 +451,11 @@ def test_source_changes_cannot_be_reported_as_complete_capture(native, monkeypat
 
     monkeypatch.setattr(NativeTraceSource, "_project", change_after_read)
     with closing(NativeTraceSource(home, repository, RANGE)) as source:
+        if inspect:
+            observed = []
+            assert not source.inspect(lambda record: observed.append(record["type"]))
+            assert observed[0] == "session_start" and observed[-1] == "session_end"
+            return
         capture = source.capture()
     assert capture.facts["source_changed"] is True
     assert capture.facts["status"] == "degraded"

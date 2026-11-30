@@ -98,6 +98,22 @@ provider controls, and advertised MCP tools. Record optional handoffs per exact
 binary. Package the validated handoff decisions with the wheel so an installed
 consumer can operate outside the source checkout.
 
+Local continuation and incremental review qualify independently. Candidate
+checks run the toolkit through the verified native executable and a loopback
+peer. Continuation proves that a 3-of-17 partial result needs only 14 fresh
+file tasks. Incremental review proves that a full Analysis run can seed the
+primary review baseline, that two isolated edits need two fresh file tasks,
+and that observed source dependencies can widen that selection. Both check
+invalidation after a rule change.
+
+For a tested release recorded before these consumers were added,
+`probe-local --local-review-handoffs --binary PATH --version VERSION --output PATH`
+collects the same observations for a manifest-matched platform asset. A linked
+supplement retains those observations alongside the frozen release evidence.
+Future candidate receipts record supported and unsupported reuse handoffs
+against the hosted Linux amd64 executable. A refresh rejects a fresh
+unsupported outcome that contradicts a retained proof for the same executable.
+
 Keep observations about upstream defaults, language coverage and rule selection
 separate from blocking consumer checks. A new extension, a reordered group,
 a renamed Markdown heading or an equivalent rule glob can change a report
@@ -219,6 +235,15 @@ Use periodic polling only when no completion notification or persistent waiter e
 
 <!-- ew:invariant id="development.boundary-validation" -->
 ## Local validation
+
+To check the offline telemetry report in Chrome, build the synthetic reports with the installed-package test. Run these commands from the repository with Chrome, Node.js and npm available. Dependencies and generated reports stay in a temporary directory.
+
+```sh
+report_check=$(mktemp -d)
+uv run pytest -q tests/test_installed_policy_e2e.py::test_installed_telemetry_cli --basetemp="$report_check/run"
+npm install --prefix "$report_check/browser" playwright-core
+NODE_PATH="$report_check/browser/node_modules" node tests/providers/telemetry_browser.cjs "$report_check/run/test_installed_telemetry_cli0/wheel/telemetry-state"
+```
 
 ### Qualification stages
 

@@ -268,7 +268,11 @@ def test_gitlab_example_uses_pinned_bounded_stable_wheel_install() -> None:
     assert "--require-hashes --no-deps --only-binary=:all:" in example
     assert "--retries 3 --timeout 10" in example
     assert "--retry 3 --retry-delay 2 --retry-connrefused" in example
-    assert "--connect-timeout 10 --max-time 120" in example
+    binary_download, metadata_downloads = example.split("--output /usr/local/bin/ocr", 1)
+    assert "--connect-timeout 10 --max-time 900 --retry-max-time 900" in binary_download
+    assert "--speed-limit 1024 --speed-time 60" in binary_download
+    assert "--no-progress-meter" in binary_download
+    assert metadata_downloads.count("--connect-timeout 10 --max-time 120") == 2
     assert "--proto '=https' --proto-redir '=https'" in example
     assert "sha256sum --check --strict" in example
     assert 'pip install --no-deps "/tmp/${OCR_TOOLKIT_WHEEL}"' in example

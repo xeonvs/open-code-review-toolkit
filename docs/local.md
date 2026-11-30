@@ -1,7 +1,7 @@
 # Standalone local review
 
-Use the local provider to review immutable Git changes and read the admitted
-findings in a Markdown artifact and the console, without connecting the repository to a forge.
+Run `ocr-ci review --local` to review a commit or a range of commits on your machine.
+Read the findings in the Markdown report. You can review any local Git checkout without a GitLab or GitHub connection.
 Install the toolkit and its [qualified OCR binary](../compatibility/ocr-support.json),
 then configure the LLM environment described in [configuration.md](configuration.md).
 
@@ -18,10 +18,11 @@ review_dir=$(cd "$review_dir" && pwd -P)
 ocr-ci review --local --analysis --analysis-max-tokens-budget 20000 --result "$review_dir/review.json" --stderr "$review_dir/review.stderr" --report "$review_dir/review.md" -- --commit HEAD
 ```
 
-Read the Behavior/Impact Analysis section at the end of the private Markdown report. The console gives the investigation status and report path. The private result JSON also contains `toolkit_analysis`. Its status describes the
-investigation; the main review's status and coverage describe the findings.
-Admitted Markdown is available when the investigation produces a report that
-passes DLP. Check declared completeness before using its conclusions. OCR can report `skipped` when Git environment overrides prevent it from reproducing the checkout. Run from an ordinary checkout with its intended Git configuration. With Analysis enabled, the stderr artifact stays empty and the debug bundle omits native stdout, stderr, traces and result copies. An empty stderr artifact cannot establish which reads succeeded in either part of the original run. For diagnostics on a fresh main review, rerun the same range with Analysis disabled and inspect that run’s stderr.
+Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. Check whether OCR marked the investigation complete before relying on its conclusions. The main review has its own findings and coverage. For scripts, read the analysis status from `toolkit_analysis` in `review.json`.
+
+If the status is `skipped` and the report mentions the Git view, rerun from an ordinary checkout with its intended Git configuration. OCR can skip Analysis when environment overrides change how Git sees the repository.
+
+With Analysis enabled, `review.stderr` stays empty and the debug bundle excludes raw OCR output and traces. If you need to diagnose a source read, review the same range again with Analysis disabled, choose fresh output paths, and inspect the new stderr file.
 
 ## Offline DLP audits
 
@@ -91,7 +92,7 @@ owns the required distinction between those claims.
 
 For a range, replace `--commit HEAD` with `--from BASE --to HEAD`. Both ends are
 resolved to immutable commits before execution. Working-tree snapshots, repository
-scans, resumed sessions and competing repository/background inputs are unsupported.
+scans, native `--resume` arguments and competing repository/background inputs are unsupported.
 The toolkit owns JSON output and agent audience; contradictory `--format` or
 `--audience` options fail before execution.
 
@@ -100,10 +101,9 @@ review groups; OCR defaults to eight. This bounds parallel groups and does not
 shorten a serial chain within one group. Inline group hunks already reach OCR;
 the model can read missing full-source, dependency and cross-group context.
 
-Only one review may use a checkout's private `.review-context/` artifacts at a
-time. The toolkit holds a private nonblocking lock for the entire review; a
-second run in that checkout fails without clearing the first run's artifacts.
-Use separate worktrees when concurrent local reviews are needed.
+Run the review from the worktree root. The toolkit holds a private nonblocking
+lock for the entire review. Each linked worktree has its own lock and can run
+independently.
 The second run exits with code `75` and does not claim the first run's report path.
 
 ## Inputs and isolation
@@ -114,6 +114,93 @@ not select a forge provider, acquire change-request data or authorize publicatio
 Set `OCR_REVIEW_CONTEXT_MODE` to `off` or leave it unset; other context modes and
 legacy adapter configuration are rejected before input acquisition.
 Local mode has no discussion, command, suppression or approval channel.
+
+### Continue an interrupted review on the same commit
+
+Use `--continue-local` when you expect to retry the same review, for example after a provider rate limit. Include the flag on the first run. Keep the same checkout, base, head, rules and model on the retry. Give the second run new output paths so you can compare the reports.
+
+```sh
+review_dir=$(mktemp -d)
+review_dir=$(cd "$review_dir" && pwd -P)
+base=$(git merge-base origin/main HEAD)
+head=$(git rev-parse HEAD)
+ocr-ci review --local --continue-local --report "$review_dir/first.md" \
+  --result "$review_dir/first.json" --stderr "$review_dir/first.stderr" \
+  -- --from "$base" --to "$head"
+```
+
+After the limit clears, repeat the command with `retry.md`, `retry.json` and `retry.stderr`. The coverage summary shows completed and reused files. Continuation requires DLP and a qualified OCR executable.
+
+Each worktree has its own owner-only checkpoint directory under
+`~/.ocr-toolkit-state/continuation/`. Switching branches in the same worktree
+can reuse the checkpoint only if the immutable base, head and other inputs
+still match. An eligible partial review replaces that worktree's checkpoint.
+A completed eligible review removes the saved review data.
+
+The CLI prints the exact checkpoint directory after saving. To discard an
+abandoned or outdated checkpoint and its integrity key, wait for the worktree's
+review process to end, then remove only that printed directory. Other
+worktrees keep their checkpoints.
+
+A change to the review inputs can require a full review. An explicit continuation request with Analysis stops before contacting the model. For a new commit, follow [Review a fix after an earlier review](#review-a-fix-after-an-earlier-review).
+
+## Review a fix after an earlier review
+
+Use this workflow when reviewing a branch, making a fix, and reviewing it again. Run both commands from the same worktree. Save the base commit before the first review so both reviews compare against the same starting point. These examples assume the target branch is `origin/main`.
+
+```sh
+base=$(git merge-base origin/main HEAD)
+review_dir=$(mktemp -d)
+review_dir=$(cd "$review_dir" && pwd -P)
+ocr-ci review --local --incremental --analysis \
+  --report "$review_dir/first.md" --result "$review_dir/first.json" \
+  --stderr "$review_dir/first.stderr" -- --from "$base" --to HEAD
+```
+
+Open `first.md` for the findings and the status of Behavior/Impact Analysis. This first command reviews the full selected range. After the report is written, look for `OCR incremental baseline saved` in the terminal. The message gives the number of files whose dependencies could be verified. Zero means the next run must review every file again. The impact assessment describes this commit.
+
+After committing your fix, run the second command in the same shell:
+
+```sh
+ocr-ci review --local --incremental \
+  --report "$review_dir/after-fix.md" --result "$review_dir/after-fix.json" \
+  --stderr "$review_dir/after-fix.stderr" -- --from "$base" --to HEAD
+```
+
+In `after-fix.md`, **Incremental review** shows the reused file count and identifies the earlier commit for each carried finding. The native coverage summary describes work performed in the new run. For example, if two files need fresh review and fifteen can be reused, those counts appear separately. The toolkit rechecks carried findings against the current source and disclosure rules.
+
+If the toolkit cannot revalidate a carried finding, the result is incomplete.
+The report names the groups that require fresh review and the command exits
+with status 1 after writing the available findings.
+
+The second run can review the whole range. Reuse currently covers identifiable independent edits inside Python functions. Changes to the selected files, shared context, rules or model can require fresh work. If the model searched across the repository, the toolkit may need to review that group again. A direct source read can qualify when the toolkit can verify the exact file it supplied and establish that the input is unchanged. The report explains why a full review was selected. You can also request fresh Analysis on the second run by adding `--analysis`; the toolkit will review the full range again. If you enabled Analysis via `OCR_ANALYSIS`, unset it for a file-only follow-up.
+
+The terminal prints the private baseline path after each successful save. Each
+physical worktree uses one owner-only slot under
+`~/.ocr-toolkit-state/incremental/` outside Git. The slot belongs to the active
+branch, or to the detached state when HEAD is detached. A full review on a
+different branch replaces the slot after successful delivery. Switching back
+then starts with a full review. A separate linked worktree has its own slot.
+The reviewed revision must be the checkout's current HEAD. Copy the printed
+path if you want to delete that exact slot later, including after removing its
+worktree. Use `rm -i -- "$baseline_path"` with the exact path you copied and
+with no review running in that worktree. The next review starts a fresh
+baseline. An earlier development build put its cache at
+`.review-context/incremental.json`. Inspect and remove that older toolkit
+cache before staging changes if it is still present.
+
+To generate a diagram on the first run, set `OCR_REVIEW_DIAGRAM_MODE=local`
+for that invocation. With `--incremental`, the full run can save its primary
+file-review baseline even when it also runs Analysis. A later file-only review
+can reuse groups when the file-review instructions, evidence and dependencies
+match. The group responsible for the full-change diagram requires fresh review.
+External MCP tools prevent reuse and baseline creation. An ordinary full review
+without `--incremental` does not save an incremental baseline.
+
+For pre-push acceptance, run a full local review with the intended diagram and
+Analysis. Incremental reports are for local use. When the result-size limit
+requires compact JSON, Markdown still contains all admitted findings and their
+provenance.
 
 ## LLM authentication
 
@@ -177,7 +264,7 @@ silently substitute another model or effort after a provider rejection.
 ### What connects and what persists
 
 Ordinary preflight and review never start login. OCR reuses its persistent
-`~/.opencodereview/auth/chatgpt` account/host store and owns refresh and locking.
+`~/.opencodereview/auth/chatgpt` account/host store (or `$OCR_HOME/auth/chatgpt` when configured) and owns refresh and locking.
 The active native OCR registration selects the account; manage account switching
 and sign-out through OCR, rather than editing or copying its authentication files.
 The toolkit links only that validated private directory into its temporary
@@ -239,6 +326,23 @@ transports; their trust boundaries are described in
 [governed MCP federation](configuration.md#governed-mcp-federation-and-trust-boundary).
 
 ## Output and failures
+
+### Which files can I delete after a review?
+
+The Markdown report, result JSON and stderr file at the paths you chose are yours to keep or delete. The same applies to a debug bundle you explicitly requested. Once the command exits, you can delete those outputs without affecting a later incremental review or a retry. If you used the examples above, the outputs for that session are together in `$review_dir`. Check the directory contents before removing it.
+
+The toolkit cleans up its temporary OCR session when the command exits normally. A full review without recovery options creates no recovery checkpoint. An incremental review or a review started with `--continue-local` can retain state for the next run. Leave an active review's files in place until it exits.
+
+The toolkit keeps working artifacts in `ocr-toolkit/` under the worktree's Git
+administrative directory. Use `git rev-parse --absolute-git-dir` to see that
+directory. Ordinary `git add -A` leaves those artifacts outside the index.
+Choose result, stderr, report and debug paths outside `ocr-toolkit/`.
+For older checkouts, use `git ls-files -- .review-context/` to check whether
+any files from the older location are tracked.
+
+Before retiring a worktree, remove its saved incremental file or abandoned continuation directory if you no longer need it. Use the exact path printed when the toolkit saved it. These paths live outside the checkout, so `git worktree remove` leaves them in place. If you already removed the worktree, the same printed paths still identify its saved state.
+
+### Where do the results appear?
 
 Standard output contains shared review health, coverage, warnings, tool/token and
 verified MCP facts, DLP admission status, and every admitted finding. It has no

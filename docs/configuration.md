@@ -21,6 +21,7 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 
 | Variable | Source / owner | Required | Exact default | Behavior |
 | --- | --- | --- | --- | --- |
+| `OCR_HOME` | Operator / local ChatGPT authentication | No | Unset | Absolute directory for the native OCR registration. The review session uses a private temporary home. |
 | `OCR_LLM_AUTH_MODE` | Operator / configure, preflight and review | No | `api-key` | Closed selector: `api-key` preserves custom API providers in local and GitLab execution; `chatgpt` selects native OCR authentication only with explicit local execution. Only absence selects the default; an explicitly blank value is invalid. |
 | **`OCR_LLM_URL`** | Operator / configure and preflight | Yes for API review | None | Absolute credential-free HTTPS API root or matching terminal endpoint; shared normalization. Review requires qualified native query support, currently a query-free URL. Rejected in ChatGPT mode. |
 | **`OCR_LLM_TOKEN`** | Operator secret / `ocr-ci configure` | Yes for API review | None | LLM credential; never written into generated context or receipts. Rejected in ChatGPT mode. |
@@ -384,7 +385,21 @@ repository-coverage counts without changing that manifest. An unsupported
 transition, unsafe Git input, drift, preview mismatch, or wrong manifest stops
 without a publishable review. No public CLI flag changes this behavior.
 
-The private `.review-context/evidence.json`, `.review-context/bootstrap.md`, repository-policy `.review-context/policy-rules.json`, count-only evidence-action receipt/lock, and persistent `.review-context/.review-run.lock` are internal implementation details, not public path configuration. Keep `.review-context/` ignored. The directory is mode `0700`, regular files are mode `0600`, and symlink, hard-link, non-regular, or unexpectedly permissive receipt and review-lock targets are rejected. In GitLab MR pipelines, the provider captures the actual target T and selected policy commit P. It fetches immutable objects as needed and materializes an in-repository `--rule` blob from P. Explicit absolute operator Rules retain their existing contract when the actual target is protected; both unprotected-target paths require in-repository Rules, supplied as a relative path or an absolute path within the checkout. OCR reviews the validated current MR `B..H` range even when B differs from T. The collector reads Git objects without checkout, does not follow repository symlinks or submodules, never executes repository content, and treats source-ref policy changes as untrusted.
+The toolkit stores working evidence, generated Rules, context, receipts and the
+persistent review lock in the owner-only `ocr-toolkit/` directory under the
+worktree's Git administrative directory. Review, built-in MCP and GitLab
+posting resolve the same location from the worktree root. The directory has
+mode `0700` and regular files have mode `0600`. The toolkit rejects symlink,
+hard-link, non-regular and unexpectedly permissive receipt or review-lock
+targets.
+
+A linked worktree's Git administrative metadata must point back to its physical
+checkout. A separate Git directory without a backlink gets a private subdirectory
+for each physical checkout that uses it. Git administrative `HEAD` must be a
+regular file. Choose paths for `--result`, `--stderr`, local `--report` and
+`--debug-dir` outside `ocr-toolkit/`.
+
+In GitLab MR pipelines, the provider captures the actual target T and selected policy commit P. It fetches immutable objects as needed and materializes an in-repository `--rule` blob from P. Explicit absolute operator Rules retain their existing contract when the actual target is protected. Both unprotected-target paths require in-repository Rules, supplied as a relative path or an absolute path within the checkout. OCR reviews the validated current MR `B..H` range even when B differs from T. The collector reads Git objects directly, skips repository symlinks and submodules, and treats repository content and source-ref policy changes as untrusted data.
 
 The built-in evidence MCP can expose a bounded `ref=target` context at captured
 T for GitLab MRs. It admits file metadata only for reviewed changed paths

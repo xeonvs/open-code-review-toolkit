@@ -11,7 +11,14 @@ from ocr_toolkit.review_model import admitted_model
 
 from ..links import project_path
 from .facts import actor, identity, timestamp
-from .transport import CollectionError, GitLabClient, RequestError, RequestTimeout, ResponseError
+from .transport import (
+    CollectionError,
+    GitLabClient,
+    RequestBudgetExceeded,
+    RequestError,
+    RequestTimeout,
+    ResponseError,
+)
 
 MAX_PROJECTS = 100
 BOT = re.compile(r"[A-Za-z0-9_.-]{1,128}")
@@ -59,6 +66,23 @@ def resolve_bot(client: GitLabClient, username: str) -> int:
     return user_id
 
 
+def configured_job(client: GitLabClient, project_id: int, names: set[str]) -> bool | None:
+    """Observe selected job names in the static default-branch configuration."""
+
+    try:
+        response = client.get(f"projects/{project_id}/ci/lint", query={"include_jobs": "true"})
+    except (RequestBudgetExceeded, RequestError, RequestTimeout, ResponseError):
+        return None
+    if not isinstance(response, dict) or response.get("valid") is not True:
+        return None
+    jobs = response.get("jobs")
+    if not isinstance(jobs, list) or not all(
+        isinstance(job, dict) and isinstance(job.get("name"), str) for job in jobs
+    ):
+        return None
+    return any(job["name"] in names for job in jobs)
+
+
 def current_project_model(client: GitLabClient, project_id: int) -> tuple[str | None, str | None]:
     """Read only the visible, unprotected wildcard project model for cost estimates."""
 
@@ -67,7 +91,7 @@ def current_project_model(client: GitLabClient, project_id: int) -> tuple[str | 
             f"projects/{project_id}/variables/{MODEL_VARIABLE}",
             query={"filter[environment_scope]": "*"},
         )
-    except (RequestTimeout, ResponseError):
+    except (RequestBudgetExceeded, RequestTimeout, ResponseError):
         return None, None
     except RequestError as exc:
         if (

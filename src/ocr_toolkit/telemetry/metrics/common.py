@@ -62,6 +62,7 @@ def distribution(values: Iterable[float | None]) -> dict[str, int | float | None
         "count": len(known),
         "mean_seconds": sum(known) / len(known) if known else None,
         "p50_seconds": quantile(known, 0.5),
+        "p75_seconds": quantile(known, 0.75),
         "p90_seconds": quantile(known, 0.9),
     }
 

@@ -87,6 +87,7 @@ class ProviderFailureProjection:
     retried_requests: int
     total_retries: int
     recovered_requests: int
+    retry_after_seconds: int | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,7 @@ class _AttemptFailure:
     reason: ProviderFailureReason
     detail: ProviderFailureDetail
     status_code: int | None
+    retry_after_seconds: int | None = None
 
 
 class RetryReportError(Exception):
@@ -196,7 +198,13 @@ def _attempt_failure(attempt: Mapping[str, Any]) -> _AttemptFailure | None:
 
     if status_value and not 200 <= status_value <= 299:
         _validate_http_class(status_value, error_class, failure_phase)
-        return _AttemptFailure(_http_reason(status_value), _http_detail(status_value), status_value)
+        hint = attempt.get("retry_after_ms")
+        seconds = None
+        if status_value == 429 and type(hint) is int and 0 < hint <= 86_400_000:
+            seconds = (hint + 999) // 1000
+        return _AttemptFailure(
+            _http_reason(status_value), _http_detail(status_value), status_value, seconds
+        )
     if status_value:
         if failure_phase not in {"response_decode", "response_status", "stream"}:
             raise RetryReportError("retry report successful HTTP status has invalid failure phase")
@@ -346,6 +354,10 @@ def parse_retry_report_projection(result: object) -> ProviderFailureProjection |
         retried_requests=expected_counts["retried_requests"],
         total_retries=expected_counts["total_retries"],
         recovered_requests=expected_counts["recovered_requests"],
+        retry_after_seconds=max(
+            (f.retry_after_seconds for f in failures if f.retry_after_seconds is not None),
+            default=None,
+        ),
     )
 
 
@@ -367,6 +379,8 @@ def render_provider_diagnostics(projection: ProviderFailureProjection) -> str:
         fields.append(f"details={details}")
     if projection.status_code is not None:
         fields.append(f"status={projection.status_code}")
+    if projection.retry_after_seconds is not None:
+        fields.append(f"retry_after_seconds={projection.retry_after_seconds}")
     for name in (
         "failed_requests",
         "cancelled_requests",

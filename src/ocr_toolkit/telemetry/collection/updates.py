@@ -44,7 +44,12 @@ def _list_mrs(
 
 
 def _pipeline_updates(
-    client: GitLabClient, project_id: int, watermark: str, known: dict[int, dict[str, Any]]
+    client: GitLabClient,
+    project_id: int,
+    watermark: str,
+    known: dict[int, dict[str, Any]],
+    *,
+    since_observation: bool = False,
 ) -> set[int]:
     """Detect job-only changes and conservatively refresh unbound project pipelines."""
 
@@ -52,18 +57,28 @@ def _pipeline_updates(
         f"projects/{project_id}/pipelines",
         query={"source": "merge_request_event", "updated_after": watermark},
     )
-    changed: set[int] = set()
+    latest: dict[int | None, str | None] = {}
     for row in rows:
         if row.get("source", "merge_request_event") != "merge_request_event":
             continue
         ref = row.get("ref")
         match = MR_PIPELINE_REF.fullmatch(ref) if isinstance(ref, str) else None
-        if match is None:
-            # Some GitLab releases use branch refs for MR pipelines. Those
-            # events cannot select a foreign MR and still need a safe refresh.
-            changed.update(known)
-        elif int(match[1]) in known:
-            changed.add(int(match[1]))
+        updated = timestamp(row.get("updated_at"))
+        bound_iid = int(match[1]) if match else None
+        if bound_iid not in latest or updated is None:
+            latest[bound_iid] = updated
+        elif latest[bound_iid] is not None:
+            latest[bound_iid] = max(latest[bound_iid] or "", updated)
+    changed: set[int] = set()
+    for iid, record in known.items():
+        cutoff = timestamp(record.get("lifecycle_observed_at")) if since_observation else None
+        # A branch ref without an MR IID may correspond to any MR in the project.
+        for candidate in (None, iid):
+            if candidate in latest:
+                when = latest[candidate]
+                if not cutoff or not when or when >= cutoff:
+                    changed.add(iid)
+                    break
     changed.update(
         iid
         for iid, record in known.items()
@@ -74,6 +89,28 @@ def _pipeline_updates(
         )
         or any(run["status"] not in TERMINAL_JOB_STATES for run in record["runs"])
     )
+    return changed
+
+
+def changed_checkpoint_pipelines(
+    client: GitLabClient,
+    projects: list[dict[str, Any]],
+    records: dict[tuple[int, int], dict[str, Any]],
+    started: str,
+) -> set[tuple[int, int]]:
+    changed: set[tuple[int, int]] = set()
+    for project in projects:
+        pid = project["id"]
+        known = {iid: record for (project_id, iid), record in records.items() if project_id == pid}
+        if not known or project["access"] == "unavailable":
+            continue
+        try:
+            updates = _pipeline_updates(client, pid, started, known, since_observation=True)
+        except RequestError as exc:
+            if exc.status not in {403, 404}:
+                raise
+            updates = set(known)
+        changed.update((pid, iid) for iid in updates)
     return changed
 
 
@@ -122,6 +159,7 @@ def observation_work(
             for iid, record in known.items()
             if record["reviews"]
             or record["discussions"]
+            or "participants" not in record["process"]
             or record["process"].get("assigned_review_threads")
             or any(
                 record["completeness"].get(source) != "complete"
