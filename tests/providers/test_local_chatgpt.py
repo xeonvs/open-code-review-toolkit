@@ -483,3 +483,54 @@ def test_native_store_override_uses_selected_registration(native_home: Path, tmp
     )
     with pytest.raises(local_chatgpt.LocalChatGPTError):
         local_chatgpt.native_store({"HOME": str(native_home), "OCR_HOME": str(tmp_path / "absent")})
+
+
+def test_bad_native_override_names_ocr_home(native_home: Path) -> None:
+    with pytest.raises(local_chatgpt.LocalChatGPTError, match="OCR_HOME must be an absolute"):
+        local_chatgpt.native_store({"HOME": str(native_home), "OCR_HOME": "relative"})
+
+
+@pytest.mark.parametrize("failure", ("setup", "cleanup"))
+def test_storage_probe_filesystem_failures_use_closed_diagnostic(tmp_path, monkeypatch, failure):
+    class ProbeHome:
+        def __enter__(self):
+            if failure == "setup":
+                raise OSError("private details")
+            return str(tmp_path)
+
+        def __exit__(self, *_args):
+            raise OSError("private details")
+
+    def configure_probe(argv, *, env, **_kwargs):
+        (Path(env["OCR_HOME"]) / "config.json").write_text("{}")
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(local_chatgpt.tempfile, "TemporaryDirectory", lambda **_kwargs: ProbeHome())
+    monkeypatch.setattr(local_chatgpt.subprocess, "run", configure_probe)
+    with pytest.raises(
+        local_chatgpt.LocalChatGPTError,
+        match=r"^Cannot verify OCR_HOME support in the installed OCR\.$",
+    ):
+        local_chatgpt.verify_storage_override("/synthetic/ocr")
+
+
+def test_storage_probe_uses_same_native_path_even_when_path_entry_is_relative(
+    native_home, tmp_path, monkeypatch, capsys
+):
+    binary = tmp_path / "bin" / "ocr"
+    binary.parent.mkdir()
+    binary.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        f"  --version) printf '%s\\n' 'Open Code Review {preflight.RECOMMENDED_OCR_VERSION}' ;;\n"
+        "  config) printf '{}\\n' > \"$OCR_HOME/config.json\" ;;\n"
+        "  *) exit 2 ;;\n"
+        "esac\n"
+    )
+    binary.chmod(0o700)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "bin")
+    monkeypatch.setenv("OCR_LLM_AUTH_MODE", "chatgpt")
+    monkeypatch.setenv("OCR_HOME", str(native_home / ".opencodereview"))
+    assert cli.main(["preflight", "--local"]) == 0
+    assert "native auth store metadata validated" in capsys.readouterr().out

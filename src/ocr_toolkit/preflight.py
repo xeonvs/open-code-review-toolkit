@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common.provider_http import (
@@ -436,7 +437,18 @@ def main(*, local: bool = False) -> int:
         if mode == "chatgpt":
             provider_entry(os.environ)
         provider = validate_llm_configuration() if mode == "api-key" else None
-        version = validate_ocr_binary()
+        binary = None
+        if mode == "chatgpt" and os.environ.get("OCR_HOME"):
+            candidate = shutil.which("ocr")
+            if candidate is None:
+                raise PreflightError("Cannot locate OCR for native storage validation.")
+            try:
+                binary = str(Path(candidate).resolve(strict=True))
+            except (OSError, RuntimeError):
+                raise PreflightError("Cannot resolve OCR for native storage validation.") from None
+        version = (
+            validate_ocr_binary(executable=binary) if binary is not None else validate_ocr_binary()
+        )
         if provider is not None:
             try:
                 require_native_inference_url(version, provider.require_inference_url())
@@ -444,10 +456,7 @@ def main(*, local: bool = False) -> int:
                 raise PreflightError(str(exc)) from exc
         if mode == "chatgpt":
             require_supported_version(version)
-            if os.environ.get("OCR_HOME"):
-                binary = shutil.which("ocr")
-                if not binary:
-                    raise PreflightError("Cannot locate OCR for native storage validation.")
+            if binary is not None:
                 verify_storage_override(binary)
             native_store(os.environ)
             print(

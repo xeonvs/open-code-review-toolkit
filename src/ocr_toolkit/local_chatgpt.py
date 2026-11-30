@@ -89,10 +89,10 @@ def require_supported_version(version: str) -> None:
 
 def verify_storage_override(binary: str) -> None:
     """Prove that this binary honors OCR_HOME without touching operator files."""
-    with tempfile.TemporaryDirectory(prefix="ocr-home-probe-") as temporary:
-        destination = Path(temporary) / "storage"
-        destination.mkdir(mode=0o700)
-        try:
+    try:
+        with tempfile.TemporaryDirectory(prefix="ocr-home-probe-") as temporary:
+            destination = Path(temporary) / "storage"
+            destination.mkdir(mode=0o700)
             probe = subprocess.run(  # nosec B603 - same qualified executable as the review
                 [binary, "config", "set", "provider", "chatgpt"],
                 cwd=temporary,
@@ -107,14 +107,12 @@ def verify_storage_override(binary: str) -> None:
                 check=False,
                 timeout=10,
             )
-        except (OSError, subprocess.TimeoutExpired):
-            raise LocalChatGPTError(
-                "Cannot verify OCR_HOME support in the installed OCR."
-            ) from None
-        if probe.returncode or not (destination / "config.json").is_file():
-            raise LocalChatGPTError(
-                "This OCR does not honor OCR_HOME. Upgrade OCR or unset OCR_HOME."
-            )
+            if probe.returncode or not (destination / "config.json").is_file():
+                raise LocalChatGPTError(
+                    "This OCR does not honor OCR_HOME. Upgrade OCR or unset OCR_HOME."
+                )
+    except (OSError, subprocess.TimeoutExpired):
+        raise LocalChatGPTError("Cannot verify OCR_HOME support in the installed OCR.") from None
 
 
 def _directory(path: Path, *, private: bool = False, owned: bool = False) -> None:
@@ -171,7 +169,8 @@ def native_store(environment: Mapping[str, str]) -> Path:
         or ".." in home.parts
         or any(ord(character) < 32 for character in raw_home)
     ):
-        raise LocalChatGPTError("native ChatGPT HOME must be an absolute lexical path")
+        setting = "OCR_HOME" if override else "HOME"
+        raise LocalChatGPTError(f"native ChatGPT {setting} must be an absolute lexical path")
     root = home if override else home / ".opencodereview"
     store = root / "auth" / "chatgpt"
     try:
