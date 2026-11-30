@@ -8,7 +8,13 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 NativeCapability = Literal[
-    "analysis", "chatgpt_auth", "diagram_output", "gitlink_projection", "inference_query"
+    "analysis",
+    "chatgpt_auth",
+    "diagram_output",
+    "gitlink_projection",
+    "inference_query",
+    "local_review_continuation",
+    "local_review_incremental",
 ]
 
 # Generated during promotion from checksum-verified consumer evidence.
@@ -27,14 +33,9 @@ def supports_native_capability(version: str | None, capability: NativeCapability
 
 
 def supports_incremental_selection(version: str | None) -> bool:
-    """Use the qualified preview and immutable selected-manifest boundary.
+    """Require the exact changed-head review consumer handoff."""
 
-    The gitlink handoff qualifies fresh ordinary selected file records against
-    preview and immutable endpoints. Incremental reuse additionally proves its
-    exact exclusion partition in both previews and the actual result each run.
-    """
-
-    return supports_native_capability(version, "gitlink_projection")
+    return supports_native_capability(version, "local_review_incremental")
 
 
 def require_native_inference_url(version: str, url: str) -> None:

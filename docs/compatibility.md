@@ -62,6 +62,11 @@ incompatibility carries a closed phase and reason code. New qualifications use
 schema 5 with immutable comparison-side checks and observations for each
 recorded native handoff. Archived schema-4 receipts remain readable. [Qualification maintenance](development.md#maintaining-ocr-qualification)
 
+Same-head continuation and changed-head incremental review each require their
+own native handoff. Supported OCR versions without the corresponding handoff
+start a full review. The support manifest links separate observations from
+loopback runs with the official 1.14.5 Darwin arm64 and Linux amd64 assets.
+
 The **OCR compatibility** workflow checks stable upstream releases every Monday
 at 07:15 UTC and qualifies candidates newer than the manifest monitoring floor.
 Exact-tag manual dispatch is the

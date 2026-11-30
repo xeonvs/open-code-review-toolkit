@@ -10,7 +10,9 @@ from pathlib import Path
 from . import core
 
 
-def _run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> str:
+def _run(
+    command: list[str], *, cwd: Path, env: dict[str, str] | None = None, timeout: int = 60
+) -> str:
     try:
         completed = subprocess.run(  # nosec B603
             command,
@@ -19,7 +21,7 @@ def _run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) ->
             check=True,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=timeout,
         )
     except subprocess.CalledProcessError as exc:
         stderr = (exc.stderr or "").strip()[-2000:]

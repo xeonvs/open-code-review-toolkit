@@ -65,10 +65,11 @@ def refresh_receipts(
             or capabilities != sorted(set(capabilities))
         ):
             core._fail("invalid optional capabilities in requalification")
-        if not set(inventory[version]).issubset(observed["contracts"]["native_handoffs"]):
+        handoffs = contracts.effective_native_handoffs(record, observed, root)
+        if not set(inventory[version]).issubset(handoffs):
             core._fail("same-asset refresh would remove a qualified native handoff")
         record["capabilities"] = capabilities
-        inventory[version] = observed["contracts"]["native_handoffs"]
+        inventory[version] = handoffs
         record["qualification_checkout"] = head
         record["evidence"] = f"compatibility/evidence/ocr-{version}-{head}.json"
         destination = root / record["evidence"]

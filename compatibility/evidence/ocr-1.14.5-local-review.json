@@ -1,0 +1,56 @@
+{
+  "runs": [
+    {
+      "executable": {
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "191ed975393ae3ff54580cd67ff516f08d5745b0b4f0c2a62a0d20daff0f9b60",
+        "size": 61012546
+      },
+      "native_handoffs": {
+        "local_review_continuation": {
+          "consumer": "toolkit-local",
+          "requested": 14,
+          "reused": 3,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        },
+        "local_review_incremental": {
+          "analysis_seeds_primary_review": true,
+          "consumer": "toolkit-local",
+          "native_source_dependencies_requalify": true,
+          "requested": 2,
+          "reused": 15,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        }
+      }
+    },
+    {
+      "executable": {
+        "name": "opencodereview-linux-amd64",
+        "sha256": "4bfb9142dda07c38e120c83ceeaed3e86697aa401e57d683df063a5b7c5d64d4",
+        "size": 62431394
+      },
+      "native_handoffs": {
+        "local_review_continuation": {
+          "consumer": "toolkit-local",
+          "requested": 14,
+          "reused": 3,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        },
+        "local_review_incremental": {
+          "analysis_seeds_primary_review": true,
+          "consumer": "toolkit-local",
+          "native_source_dependencies_requalify": true,
+          "requested": 2,
+          "reused": 15,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        }
+      }
+    }
+  ],
+  "schema_version": 1,
+  "version": "1.14.5"
+}

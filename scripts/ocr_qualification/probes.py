@@ -56,6 +56,10 @@ def _fixture_selection(output: str) -> bool:
     return matches[0]["will_review"]
 
 
+def review_flags(help_output: str) -> set[str]:
+    return set(re.findall(r"^\s+(?:-\w, )?(--[a-z0-9-]+)(?:\s|$)", help_output, re.M))
+
+
 def run_contracts(
     binary: Path, version: str, directory: Path, executable: core.Asset | None = None
 ) -> dict[str, Any]:
@@ -80,7 +84,7 @@ def run_contracts(
         if re.search(rf"(?<![0-9.])v?{re.escape(version)}(?![0-9.])", version_output) is None:
             core._fail(f"OCR binary did not report candidate version {version}")
         help_output = execution._run([str(binary), "review", "--help"], cwd=repo, env=git_env)
-        flags = set(re.findall(r"^\s+(?:-\w, )?(--[a-z0-9-]+)(?:\s|$)", help_output, re.M))
+        flags = review_flags(help_output)
         missing = sorted(settings.REQUIRED_REVIEW_FLAGS - flags)
         if missing:
             raise core.QualificationContractMismatch(
@@ -207,9 +211,14 @@ def run_contracts(
             )
     with core.probe("native-handoffs"):
         demonstrated = handoffs.consumer_handoffs(binary, version, directory, executable)
+        reuse_proofs = handoffs.local_review_handoffs(
+            binary, version, directory, executable, flags=flags
+        )
+        demonstrated.extend(reuse_proofs)
     handoff_proofs: dict[str, object] = {
         "diagram_output": {"consumer": "toolkit-local", "rendered": True},
         "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
+        **reuse_proofs,
     }
     with core.probe("authentication"):
         if handoffs.chatgpt_auth_handoff(binary, repo, base, head, directory):

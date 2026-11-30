@@ -4075,7 +4075,8 @@ def _run_evidence_review(
         if state.continue_local:
             if (
                 not dlp_enabled
-                or native_version != local_continuation.NATIVE_VERSION
+                or native_version is None
+                or not supports_native_capability(native_version, "local_review_continuation")
                 or servers
                 or diagram_requested(state.diagram_mode, local=True)
                 or gitlink_detected
@@ -4092,6 +4093,7 @@ def _run_evidence_review(
                         home=operator_home,
                         checkout=reader.root,
                         review_range=effective_range,
+                        native_version=native_version,
                         args=production_args,
                         bootstrap=bootstrap,
                         runtime=read_ocr_config(),

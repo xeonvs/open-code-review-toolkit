@@ -10,7 +10,28 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 BEHAVIORAL_EPOCH = (1, 14, 0)
-NATIVE_HANDOFFS = frozenset({"analysis", "chatgpt_auth", "diagram_output", "gitlink_projection"})
+LOCAL_REVIEW_HANDOFFS = {
+    "local_review_continuation": {
+        "consumer": "toolkit-local",
+        "selected": 17,
+        "reused": 3,
+        "requested": 14,
+        "rule_change_requests_full_range": True,
+    },
+    "local_review_incremental": {
+        "consumer": "toolkit-local",
+        "selected": 17,
+        "reused": 15,
+        "requested": 2,
+        "analysis_seeds_primary_review": True,
+        "rule_change_requests_full_range": True,
+        "native_source_dependencies_requalify": True,
+    },
+}
+NATIVE_HANDOFFS = frozenset(
+    {"analysis", "chatgpt_auth", "diagram_output", "gitlink_projection"}
+    | LOCAL_REVIEW_HANDOFFS.keys()
+)
 BEHAVIORAL_CHECKS = frozenset(
     {
         "identity",

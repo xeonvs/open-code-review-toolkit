@@ -33,6 +33,8 @@
     "analysis",
     "chatgpt_auth",
     "diagram_output",
-    "gitlink_projection"
+    "gitlink_projection",
+    "local_review_continuation",
+    "local_review_incremental"
   ]
 }

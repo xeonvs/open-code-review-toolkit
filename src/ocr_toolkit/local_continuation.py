@@ -24,7 +24,6 @@ from ocr_toolkit.evidence.repository import normalize_repo_path
 from ocr_toolkit.result_contract import MANIFEST_SCHEMA, MAX_COVERAGE_RECORDS, parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange
 
-NATIVE_VERSION = "1.14.5"
 SCHEMA = "ocr.toolkit-local-continuation/v1"
 MAX_BYTES = 2_000_000
 STATE_DIRECTORY = Path(".ocr-toolkit-state") / "continuation"
@@ -44,7 +43,7 @@ FINDING_LABELS = {
     "severity": {"critical", "high", "medium", "low"},
 }
 MATCH_BUDGET = TextBudgets(max_chars=1024, max_bytes=4096, max_lines=1)
-# Native v1.14.5 rejects resume identity before creating a session or dispatching.
+# Qualified native OCR rejects resume identity before creating a session or dispatching.
 NATIVE_REFUSAL = b"Error: resume rejected: "
 
 
@@ -306,7 +305,9 @@ class Snapshot:
         }
 
 
-def _native(payload: Mapping[str, object]) -> tuple[dict[str, object], dict[str, Any]]:
+def _native(
+    payload: Mapping[str, object], native_version: str
+) -> tuple[dict[str, object], dict[str, Any]]:
     manifest = payload.get("manifest")
     if not isinstance(manifest, dict):
         raise ContinuationError("continuation requires native coverage")
@@ -317,7 +318,7 @@ def _native(payload: Mapping[str, object]) -> tuple[dict[str, object], dict[str,
         isinstance(repository, dict)
         and isinstance(native_input, dict)
         and isinstance(execution, dict)
-        and execution.get("ocr_version") == "v" + NATIVE_VERSION
+        and execution.get("ocr_version") == "v" + native_version
         and isinstance(coverage, dict)
     ):
         raise ContinuationError("continuation requires native identity")
@@ -377,6 +378,7 @@ class Continuation:
     path: Path
     checkout: Path
     review_range: ReviewRange
+    native_version: str
     scope: str
     prior: Snapshot | None = None
     pending: Snapshot | None = None
@@ -390,6 +392,7 @@ class Continuation:
         home: Path,
         checkout: Path,
         review_range: ReviewRange,
+        native_version: str,
         args: list[str],
         bootstrap: str,
         runtime: Mapping[str, object],
@@ -409,7 +412,7 @@ class Continuation:
                 str(path),
                 os.getuid(),
                 __version__,
-                NATIVE_VERSION,
+                native_version,
                 review_range.exact_range,
                 args,
                 bootstrap,
@@ -419,7 +422,7 @@ class Continuation:
                 "dlp-enabled",
             ]
         )
-        session = cls(path, checkout, review_range, scope)
+        session = cls(path, checkout, review_range, native_version, scope)
         session.load()
         return session
 
@@ -473,7 +476,7 @@ class Continuation:
             )
 
     def native_session(self, home: Path) -> str | None:
-        """Build only the closed records native v1.14.5 needs in its disposable home."""
+        """Build only the closed records qualified native OCR needs in its disposable home."""
 
         if self.prior is None:
             return None
@@ -542,7 +545,7 @@ class Continuation:
         if self.prior is None:
             return
         manifest = payload.get("manifest")
-        identity, coverage = _native(payload)
+        identity, coverage = _native(payload, self.native_version)
         if (
             self.bridge_id is None
             or not isinstance(manifest, dict)
@@ -568,7 +571,7 @@ class Continuation:
             if outcome.kind != "partial":
                 self.settled = True
                 return
-            identity, coverage = _native(payload)
+            identity, coverage = _native(payload, self.native_version)
             selected = _items(coverage.get("selected"))
             reusable = _items(coverage.get("completed")) | _items(coverage.get("reused"))
             comments = payload.get("comments")

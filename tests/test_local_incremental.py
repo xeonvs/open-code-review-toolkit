@@ -451,7 +451,9 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
     analysis_input,
     source_reads,
 ):
-    binary, _ = qualified_native_ocr("OCR_FEDERATION_QUALIFY_BINARY")
+    binary, _ = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
     bin_dir = tmp_path / "bin"

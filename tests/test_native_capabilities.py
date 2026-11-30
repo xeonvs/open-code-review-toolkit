@@ -79,3 +79,22 @@ def test_query_admission_follows_explicit_qualification_not_url_syntax(monkeypat
     native_capabilities.require_native_inference_url(
         "unqualified", "https://gateway.example.invalid/v1"
     )
+
+
+def test_review_reuse_requires_its_own_exact_handoff(monkeypatch):
+    monkeypatch.setattr(
+        native_capabilities,
+        "_QUALIFIED_HANDOFFS",
+        {
+            "1.14.5": frozenset({"gitlink_projection"}),
+            "1.14.6": frozenset({"local_review_continuation"}),
+            "1.14.7": frozenset({"local_review_incremental"}),
+        },
+    )
+    assert not supports_native_capability("1.14.5", "local_review_continuation")
+    assert not native_capabilities.supports_incremental_selection("1.14.5")
+    assert supports_native_capability("1.14.6", "local_review_continuation")
+    assert not native_capabilities.supports_incremental_selection("1.14.6")
+    assert not supports_native_capability("1.14.7", "local_review_continuation")
+    assert native_capabilities.supports_incremental_selection("1.14.7")
+    assert not native_capabilities.supports_incremental_selection("1.14.8")

@@ -63,6 +63,7 @@ def _prepare(tmp_path, **changes):
             "home": tmp_path / "home",
             "checkout": tmp_path / "checkout",
             "review_range": RANGE,
+            "native_version": "1.14.5",
             "args": [],
             "bootstrap": "Synthetic bootstrap",
             "runtime": {"llm": {"auth_token": "synthetic-placeholder"}},
@@ -88,6 +89,7 @@ def test_checkpoint_reconstructs_only_admitted_work(tmp_path, capsys):
         {"bootstrap": "Another input"},
         {"auth_scope": [17]},
         {"review_range": ReviewRange(RANGE.base, "c" * 40)},
+        {"native_version": "1.14.6"},
         {"runtime": {"llm": {"model": "another-model"}}},
         {"args": ["--exclude", "three.py"]},
     ):
@@ -181,7 +183,9 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
 ):
     """The selected provider peer sees the actual native per-item requests."""
 
-    binary, _version = qualified_native_ocr("OCR_FEDERATION_QUALIFY_BINARY")
+    binary, _version = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_continuation"
+    )
     compat = load_script()
     home = tmp_path / "home"
     environment = compat.execution._isolated_probe_environment(home)

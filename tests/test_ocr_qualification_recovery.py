@@ -78,6 +78,76 @@ def test_verified_binary_identity_is_checked_before_consumer_execution(tmp_path,
         module.probes.handoffs.consumer_handoffs(binary, "1.14.2", tmp_path, expected)
 
 
+def test_reuse_handoffs_need_their_own_new_consumer_observations():
+    module = load_script()
+    evidence = module.core.load_json(
+        module.settings.ROOT / "compatibility/evidence/ocr-1.14.5.json"
+    )
+    contracts = evidence["contracts"]
+    checked = contracts["observations"]["native_handoffs"]
+    contracts["native_handoffs"].extend(sorted(module.settings.LOCAL_REVIEW_HANDOFFS))
+    with pytest.raises(module.core.CompatibilityError, match="missing native handoff observations"):
+        module.contracts._validate_evidence_contracts(evidence["version"], evidence)
+    checked.update(deepcopy(module.settings.LOCAL_REVIEW_HANDOFFS))
+    module.contracts._validate_evidence_contracts(evidence["version"], evidence)
+    checked["local_review_continuation"]["requested"] = 15
+    with pytest.raises(
+        module.core.CompatibilityError,
+        match="invalid native handoff observation: local_review_continuation",
+    ):
+        module.contracts._validate_evidence_contracts(evidence["version"], evidence)
+
+
+@pytest.mark.parametrize(
+    "mutation,match",
+    [
+        ("asset", "unique verified platform asset"),
+        ("duplicate", "unique verified platform asset"),
+        ("observation", "invalid local-review handoff observation"),
+        ("digest", "evidence hash mismatch"),
+    ],
+)
+def test_review_reuse_supplement_requires_exact_asset_and_proof(tmp_path, mutation, match):
+    module = load_script()
+    manifest = module.core.load_json(module.settings.DEFAULT_MANIFEST)
+    evidence = module.core.load_json(
+        module.settings.ROOT / "compatibility/evidence/ocr-1.14.5.json"
+    )
+    version = evidence["version"]
+    entry = next(item for item in manifest["releases"] if item["version"] == version)
+    artifact = f"compatibility/evidence/ocr-{version}-local-review.json"
+    path = tmp_path / artifact
+    path.parent.mkdir(parents=True)
+    run = {
+        "executable": deepcopy(entry["assets"][0]),
+        "native_handoffs": deepcopy(module.settings.LOCAL_REVIEW_HANDOFFS),
+    }
+    receipt = {"schema_version": 1, "version": version, "runs": [run]}
+    payload = module.core.canonical_json(receipt)
+    path.write_bytes(payload)
+    entry["local_review_evidence"] = {
+        "evidence": artifact,
+        "evidence_sha256": hashlib.sha256(payload).hexdigest(),
+    }
+    assert set(module.contracts.effective_native_handoffs(entry, evidence, tmp_path)) == (
+        set(evidence["contracts"]["native_handoffs"]) | module.settings.LOCAL_REVIEW_HANDOFFS.keys()
+    )
+    if mutation == "asset":
+        run["executable"]["sha256"] = "0" * 64
+    elif mutation == "duplicate":
+        receipt["runs"].append(deepcopy(run))
+    elif mutation == "observation":
+        run["native_handoffs"]["local_review_incremental"]["analysis_seeds_primary_review"] = 1
+    else:
+        receipt["version"] = "1.14.6"
+    replacement = module.core.canonical_json(receipt)
+    path.write_bytes(replacement)
+    if mutation != "digest":
+        entry["local_review_evidence"]["evidence_sha256"] = hashlib.sha256(replacement).hexdigest()
+    with pytest.raises(module.core.CompatibilityError, match=match):
+        module.contracts.effective_native_handoffs(entry, evidence, tmp_path)
+
+
 @pytest.mark.parametrize("code", [-9, 1, 0])
 def test_negative_cli_only_classifies_conclusive_rejection(code):
     module = load_script()

@@ -98,6 +98,20 @@ provider controls, and advertised MCP tools. Record optional handoffs per exact
 binary. Package the validated handoff decisions with the wheel so an installed
 consumer can operate outside the source checkout.
 
+Local continuation and incremental review qualify independently. Candidate
+checks run the toolkit through the verified native executable and a loopback
+peer. Continuation proves that a 3-of-17 partial result needs only 14 fresh
+file tasks. Incremental review proves that a full Analysis run can seed the
+primary review baseline, that two isolated edits need two fresh file tasks,
+and that observed source dependencies can widen that selection. Both check
+invalidation after a rule change.
+
+For a tested release recorded before these consumers were added,
+`probe-local --local-review-handoffs --binary PATH --version VERSION --output PATH`
+collects the same observations for a manifest-matched platform asset. A linked
+supplement retains those observations alongside the frozen release evidence.
+Future candidate receipts carry the observations directly.
+
 Keep observations about upstream defaults, language coverage and rule selection
 separate from blocking consumer checks. A new extension, a reordered group,
 a renamed Markdown heading or an equivalent rule glob can change a report
