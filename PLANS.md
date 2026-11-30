@@ -1,5 +1,54 @@
 # Execution Plans
 
+## Active Plan: Toolkit 0.16.0
+
+plan_schema_version: 2
+Status: active
+Release classification: release-required
+Target release: 0.16.0
+Next development marker: 0.17.0
+Last Updated: 2026-11-30
+
+### Goal
+
+Restore the complete local GitLab review report, qualify the recommended OCR and address issues #335–343. Land collection, metrics, presentation, publication safety, installation and local review recovery in independently reviewable commits. Pause after the draft feature PR. Keep real reports and acceptance evidence private.
+
+| Reader question | Reference and source | Implementation and acceptance |
+| --- | --- | --- |
+| Where did completion change? | Within-project comparison, mature cohorts, ten MR on each side | Overview links pooled and per-project results, sample sizes and timing distributions. |
+| Where does review stall? | Opening, assigned action, author response, merge, subsequent revisions | Show stage distributions, time to merge, inactivity and size strata. Confirm original boundaries on synthetic MR. |
+| When was the bot active? | UTC profile-event calendar, seven weekdays per week | Preserve the discrete intensity scale and action breakdown. Distinguish unavailable from zero. |
+| Was a review actually delivered? | CI attempts, terminal publications, partial DLP, reviewed revisions | Follow discrepancies into named MR and reconcile project totals with aggregate JSON. |
+| Which signals and costs were observed? | Daily results, admitted tool and MCP counters, model and usage observations | Linked series and tables distinguish missing coverage from zero. Check both languages and anonymization offline. |
+
+Current work includes recoverable glab reads and private per-MR resume (#335), qualification and storage isolation for OCR 1.14.5 (#336), and report parity. Verify installed collection, interrupted updates and browser tasks at 1024, 1280 and 1440 pixels. Review each commit and the assembled range, run quality, secrets, dependency and security checks, and attach the self-review diagram to the draft. After owner resume, follow the protected release and receipt lifecycle.
+
+### Incoming issue investigation
+
+| Issue | Confirmed boundary | Proposed correction and exit check |
+| --- | --- | --- |
+| #337 | The normalized credential detector rejects a value-free C# lambda in the literal-code sink. | Follow the finding through source verification, publication and audit replay. Distinguish lambda syntax from assignment, require source proof for ambiguous expressions and retain detection of embedded credentials. Compare renamed parameters, named arguments, real assignments and mixed prose/code. |
+| #338 | The normalized phone detector rejects syntactically valid loopback and private IPv4 literals. | Parse the exact address span, including URL authority, optional port and CIDR. Protect only validated address digits from the phone detector. Preserve independent evidence for adjacent phone numbers, URL credentials and operator-forbidden values. Replay prose and source cases in the private DLP audit and through posting. |
+| #339 | Filtering reconstructs the result and drops the native token summary. | Carry only admitted bounded usage counters through the partial publication projection and its receipt. Reject invalid and contradictory counts. Round-trip a filtered field through the actual formatter, collector and model-cost coverage, with an independent partial approval outcome. |
+| #340 | The binary download shares a 120-second wall limit with much smaller metadata files. | Give the binary a bounded long-transfer deadline and stalled-transfer detection. Keep HTTPS and exact SHA verification before execute. Exercise a delayed transfer, stalled transfer, retry and wrong digest with a local server. |
+| #341 | The wrapper prohibits native resume and deletes its private runtime home. | Qualify private local checkpoints against identical immutable refs, selected inputs, model/runtime, effective rules, context, DLP and operator scope. Keep credentials, raw payloads and other native sessions outside saved state. A synthetic 3/17 partial must resume with 3 reused and 14 actually requested; changed inputs must start fresh. |
+| #342 | A changed head invalidates an ordinary review run. Per-file identity alone cannot establish equivalent cross-file context. | Design opt-in local reuse separately from same-head continuation. Identify per-file and shared inputs, invalidate affected dependants conservatively, revalidate carried findings and label their origin. Prove 15/17 reuse for an isolated two-file edit and full invalidation on shared rule or context changes. Require an ordinary full run for pre-push acceptance. |
+| #343 | OCR emits a numeric retry delay. Its SDK completes retries before the wrapper sees the result. | Toolkit renders bounded terminal delays. The [issue comment and candidate upstream patch](https://github.com/xeonvs/open-code-review-toolkit/issues/343#issuecomment-7284159466) document the native boundary and a gateway workaround. The isolated SDK test observed one request on explicit exhaustion. The release uses the unmodified qualified binary. |
+
+### Resume Point
+
+For same-head recovery (#341), an explicit continuation with Analysis stops before a model call. The native core rejects this combination. For changed-head review (#342), requesting Analysis runs one fresh review over the operator's entire selected range. Native Analysis inherits file exclusions, so incremental narrowing would change its scope. The opted-in full run can establish the private baseline from its primary file review for a later changed-head review. Recompute Analysis whenever requested. Apply both decisions after resolving CLI and environment options. On quota exhaustion (#343) preserve the operator's recovery choice. Do not relaunch a review automatically. Compare the incremental path on successive toolkit revisions and use a separate full review with diagram and Analysis as the pre-push gate.
+
+The existing [upstream quota fix](https://github.com/alibaba/open-code-review/pull/2114) reduced six requests to one on the explicit exhaustion case in an independent loopback test. Ordinary throttling retried successfully in both revisions. [Toolkit issue follow-up](https://github.com/xeonvs/open-code-review-toolkit/issues/343#issuecomment-7284956288).
+
+Wheel and sdist collection and bilingual offline rendering passed with the project coverage charts included. Chrome verified twelve width, language and privacy combinations, including order after sorting, chart navigation, calendar details and MR links. The DLP audit replayed the lambda and loopback URI examples in an isolated synthetic Git repository.
+
+The installer accepted a progressing 256,000-byte HTTPS download that took over 124 seconds. It retried a stalled download and verified the digest before accepting the retry. A wrong digest failed.
+
+With the official OCR binary and a loopback model service, the same-commit retry sent the remaining 14 of 17 files after three completed. The changed-commit scenario with two independent edits reused 15 files. When two other groups depended on the changes or performed broad searches, it reused 13. On the toolkit's own code, a full review completed Analysis and saved its baseline. The one reviewed file had unverified dependencies, so the follow-up must check it again.
+
+Finish qualification of both recovery modes, the changed-commit run on toolkit code, and the final diff review. Codex Security rejected the worktree and a clean clone before creating a scan ID. The final scan and full OCR review with diagram and Analysis remain release gates. Keep the GitLab example pinned to the published toolkit/OCR pair until the release PR.
+
 ## Recently Completed
 
 - [x] 2026-11-28: Completed Toolkit 0.15.2 — CI outcome DLP, OCR qualification, Analysis and local telemetry; [full archived plan](docs/engineering/execution_history/plans/2026-11-28-toolkit-0-15-2-ci-outcome-dlp-ocr-qualification-analysis-and-local-telemetry.md).
