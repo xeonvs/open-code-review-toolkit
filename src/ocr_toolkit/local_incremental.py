@@ -30,7 +30,11 @@ from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.store import EvidenceStore
 from ocr_toolkit.evidence.text_contracts import MAX_TOTAL_SOURCE_BYTES, SOURCE_SECONDS
 from ocr_toolkit.local_incremental_dependencies import NativeDependencies, dependency_path
-from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
+from ocr_toolkit.local_incremental_imports import (
+    StaticImport,
+    import_dependencies,
+    imports_dynamic_loader,
+)
 from ocr_toolkit.local_incremental_state import (
     MAX_FILES,
     MAX_FINDING_TEXT,
@@ -67,6 +71,7 @@ _PATH_BUDGETS = TextBudgets(max_chars=512, max_bytes=2048, max_lines=1)
 _FINDING_BUDGETS = TextBudgets(MAX_FINDING_TEXT, MAX_FINDING_TEXT * 4, 4000)
 _REGULAR = {"100644", "100755"}
 _IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*")
+_DYNAMIC_BINDINGS = {"__builtins__", "__import__", "exec", "eval"}
 _RULE_FILE_SUFFIXES = {"md", "txt", "markdown"}
 _ISOLATED_GIT_SETTINGS = frozenset(
     {
@@ -363,22 +368,22 @@ def _python_module(text: str) -> _PythonModule:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             static_imports.extend(StaticImport(alias.name) for alias in node.names)
+            dynamic_imports |= any(imports_dynamic_loader(alias.name) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            static_imports.append(
-                StaticImport(
-                    node.module or "", node.level, tuple(alias.name for alias in node.names)
-                )
-            )
+            module = node.module or ""
+            members = tuple(alias.name for alias in node.names)
+            static_imports.append(StaticImport(module, node.level, members))
+            dynamic_imports |= node.level == 0 and imports_dynamic_loader(module, members)
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)):
             imports.append(ast.dump(node))
             for match in _IDENTIFIER.finditer(ast.unparse(node)):
                 referenced.add(match.group().casefold())
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             referenced.add(node.id.casefold())
-            dynamic_imports |= node.id in {"__import__", "exec", "eval"}
+            dynamic_imports |= node.id in _DYNAMIC_BINDINGS
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
             referenced.add(node.attr.casefold())
-            dynamic_imports |= node.attr in {"__import__", "import_module", "exec", "eval"}
+            dynamic_imports |= node.attr in _DYNAMIC_BINDINGS or node.attr == "import_module"
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             referenced.update(
                 match.group().casefold() for match in _IDENTIFIER.finditer(node.value)

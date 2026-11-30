@@ -12,13 +12,14 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ocr_toolkit import cli, local_incremental, provider_config
+from ocr_toolkit import cli, local_incremental, local_incremental_imports, provider_config
 from ocr_toolkit.config_writer import write_ocr_config
 from ocr_toolkit.context.dlp import ForbiddenMatcher
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_dependencies import dependency_path
+from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
 from ocr_toolkit.local_incremental_state import (
     CachedFile,
     DependencyScope,
@@ -67,6 +68,29 @@ def _edit(root, environment, files):
         ["git", "commit", "-m", "adjust example values"], cwd=root, env=environment
     )
     return compat.execution._run(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
+
+
+def _review_preview(paths):
+    return json.dumps(
+        {
+            "files": [
+                {
+                    "path": path,
+                    "status": "modified",
+                    "insertions": 1,
+                    "deletions": 1,
+                    "will_review": selected,
+                    **({} if selected else {"exclude_reason": "user_exclude"}),
+                }
+                for path, selected in paths.items()
+            ],
+            "total_files": len(paths),
+            "total_insertions": len(paths),
+            "total_deletions": len(paths),
+            "excluded_count": list(paths.values()).count(False),
+            "reviewable_count": sum(paths.values()),
+        }
+    ).encode()
 
 
 def test_private_cache_rejects_injected_shape_and_link(tmp_path):
@@ -373,6 +397,171 @@ def test_reexport_through_unchanged_modules_and_unresolved_local_import_are_fres
     }
 
 
+@pytest.mark.parametrize(
+    "statement",
+    (
+        "from importlib import import_module",
+        "from importlib import import_module as resolve",
+        "from builtins import __import__ as load",
+        "from builtins import len, exec as evaluate",
+        "from importlib import util as sources",
+        "from importlib.util import spec_from_file_location as spec",
+        "from importlib.machinery import SourceFileLoader as loader",
+        "from importlib.metadata import entry_points as available",
+        "from importlib.resources.readers import FileReader as reader",
+        "from pkgutil import resolve_name as lookup",
+        "from pydoc import locate",
+        "from pydoc import locate as lookup",
+        "from pydoc import *",
+        "import pydoc as docs\nlookup = docs.locate",
+        "from runpy import run_module as run",
+        "from zipimport import zipimporter as archive",
+        "from importlib import *",
+        "import importlib.util as sources",
+    ),
+)
+def test_loader_import_is_dynamic_before_alias_binding(statement):
+    module = local_incremental._python_module(statement)
+    assert module.dynamic_imports
+    assert module.static_imports
+
+
+@pytest.mark.parametrize("binding", ("__builtins__", "another_module.__builtins__"))
+def test_builtin_namespace_can_provide_a_dynamic_loader(binding):
+    assert local_incremental._python_module(f"builtins_namespace = {binding}").dynamic_imports
+
+
+@pytest.mark.parametrize(
+    "statement",
+    (
+        "from pathlib import Path as LocalPath",
+        "from builtins import len as measure",
+        "from importlib.metadata import PackageNotFoundError, version as read_version",
+        "from .importlib import import_module as local_import",
+        "from .pydoc import locate as lookup",
+    ),
+)
+def test_static_imports_with_aliases_keep_their_ordinary_classification(statement):
+    module = local_incremental._python_module(statement)
+    assert not module.dynamic_imports
+    assert module.static_imports
+
+
+def test_import_planner_keeps_loader_module_and_its_importers_fresh(tmp_path, monkeypatch):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, base, _, paths, original = _fixture(tmp_path, environment)
+    loader, caller, changed, *unrelated = paths
+    prior = _edit(
+        root,
+        environment,
+        {
+            loader: "from importlib import import_module as resolve\n" + original,
+            caller: f"from {Path(loader).stem} import resolve as lookup\n" + original,
+        },
+    )
+    head = _edit(root, environment, {changed: original.replace("return 2 +", "return 3 +")})
+    preview = _review_preview(dict.fromkeys(paths, True))
+    cache = ReviewCache(
+        ReviewRange(base, prior),
+        "c" * 64,
+        "d" * 64,
+        {
+            entry.path: CachedFile(
+                entry.mode, entry.object_sha, prior, _RUN, (), DependencyScope((entry.path,), ())
+            )
+            for entry in GitRepositoryReader(root).list_objects(prior)
+            if entry.path in paths
+        },
+        local_incremental._preview_digest(local_incremental._preview(preview)),
+    )
+    session = local_incremental.IncrementalSession(
+        root,
+        tmp_path / "incremental.json",
+        ReviewRange(base, head),
+        [],
+        cache.inputs_digest,
+        (),
+        (),
+        ForbiddenMatcher.compile(()),
+        cache,
+    )
+    assert session.select(preview) == ["--exclude", ",".join(unrelated)]
+    assert set(session.proposed or ()) == set(unrelated)
+
+    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_RESOLUTION_STEPS", len(paths))
+    limited = replace(session, proposed=None)
+    assert limited.select(preview) is None
+    assert limited.proposed is None
+    assert "dependency inputs could not be qualified" in limited.reason
+
+
+def test_import_resolution_work_is_charged_before_visiting_ambiguous_candidates(monkeypatch):
+    candidates = (
+        "src/pkg/helpers.py",
+        "compat/pkg/helpers.py",
+        "examples/pkg/helpers.py",
+    )
+    paths = ("caller.py", *candidates)
+    selected = {"caller.py": ((StaticImport("pkg.helpers"),), False)}
+    visited = []
+
+    def load_imports(path):
+        visited.append(path)
+        return (), False
+
+    dependencies = import_dependencies(paths, selected, load_imports)
+    assert set(visited) == set(candidates)
+    assert dependencies.dependants({candidates[0]}) == {candidates[0], "caller.py"}
+
+    visited.clear()
+    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_RESOLUTION_STEPS", 10)
+    with pytest.raises(IncrementalError, match="work limit"):
+        import_dependencies(paths, selected, load_imports)
+    assert visited == []
+
+
+def test_import_resolution_charges_member_queries_with_no_candidates(monkeypatch):
+    paths = ("caller.py",)
+    selected = {
+        "caller.py": ((StaticImport("pkg.optional.helpers", 0, ("first", "second")),), False)
+    }
+
+    def load_imports(path):
+        pytest.fail(f"unexpected dependency: {path}")
+
+    assert import_dependencies(paths, selected, load_imports).unknown == {"caller.py"}
+    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_RESOLUTION_STEPS", 10)
+    with pytest.raises(IncrementalError, match="work limit"):
+        import_dependencies(paths, selected, load_imports)
+
+
+@pytest.mark.parametrize("character_limit", (170, 300))
+def test_import_resolution_charges_qualified_keys_and_package_prefixes(
+    monkeypatch, character_limit
+):
+    helper = "examples/example_namespace/pkg/nested/helper.py"
+    initializer = "examples/example_namespace/pkg/__init__.py"
+    paths = ("caller.py", helper, initializer)
+    selected = {"caller.py": ((StaticImport("pkg.nested.helper"),), False)}
+    visited = []
+
+    def load_imports(path):
+        visited.append(path)
+        return (), False
+
+    assert not import_dependencies(paths, selected, load_imports).unknown
+    assert set(visited) == {helper, initializer}
+    visited.clear()
+
+    # Both caps fit the immutable path inventory and lookup of the short module name.
+    # The lower one stops at the full key and the higher one stops at the prefix scan.
+    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_LOOKUP_CHARS", character_limit)
+    with pytest.raises(IncrementalError, match="work limit"):
+        import_dependencies(paths, selected, load_imports)
+    assert visited == []
+
+
 def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
@@ -452,28 +641,6 @@ def test_native_file_rule_references_fail_incremental_qualification(tmp_path, ru
 
 
 def test_narrowed_preview_requires_exact_selection(tmp_path):
-    def preview(paths):
-        return json.dumps(
-            {
-                "files": [
-                    {
-                        "path": path,
-                        "status": "modified",
-                        "insertions": 1,
-                        "deletions": 1,
-                        "will_review": selected,
-                        **({} if selected else {"exclude_reason": "user_exclude"}),
-                    }
-                    for path, selected in paths.items()
-                ],
-                "total_files": len(paths),
-                "total_insertions": len(paths),
-                "total_deletions": len(paths),
-                "excluded_count": list(paths.values()).count(False),
-                "reviewable_count": sum(paths.values()),
-            }
-        ).encode()
-
     cache = CachedFile("100644", "d" * 40, "b" * 40, _RUN, ())
     session = local_incremental.IncrementalSession(
         tmp_path,
@@ -485,12 +652,12 @@ def test_narrowed_preview_requires_exact_selection(tmp_path):
         (),
         ForbiddenMatcher.compile(()),
         None,
-        full=local_incremental._preview(preview({"new.py": True, "same.py": True})),
+        full=local_incremental._preview(_review_preview({"new.py": True, "same.py": True})),
         proposed={"same.py": cache},
     )
-    assert not session.confirm(preview({"new.py": False, "same.py": False}))
+    assert not session.confirm(_review_preview({"new.py": False, "same.py": False}))
     assert session.carried is None
-    assert session.confirm(preview({"new.py": True, "same.py": False}))
+    assert session.confirm(_review_preview({"new.py": True, "same.py": False}))
     assert session.carried == {"same.py": cache}
     assert session.fresh == {"new.py"}
     with pytest.raises(IncrementalError, match="narrowed"):
