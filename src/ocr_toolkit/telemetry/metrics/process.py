@@ -200,8 +200,8 @@ def process_summary(
                 inactivity[
                     _band(
                         (captured_at - activity).days,
-                        (7, 14, 30),
-                        ("under_7_days", "days_7_13", "days_14_29", "days_30_plus"),
+                        (8, 15),
+                        ("days_0_7", "days_8_14", "days_15_plus"),
                     )
                 ] += 1
     return {
@@ -363,11 +363,11 @@ def adoption_comparison(
                 for items in phases
             ]
             matched_size = min(map(len, matched))
-            if matched_size:
-                a, b = matched[0][-matched_size:], matched[1][:matched_size]
+            if matched_size >= 5:
+                a, b = matched
                 matches = [
                     [value for record in items if (value := completion(record, end)) is not None]
-                    for items, end in zip((a, b), horizons, strict=True)
+                    for items, end in zip((a[-matched_size:], b[:matched_size]), horizons, strict=True)
                 ]
                 size_metrics[band][project_id] = (matches[0], matches[1])
         cohorts.append(
@@ -379,11 +379,19 @@ def adoption_comparison(
                 "after": process_summary(after, horizon, captured_at=captured_at),
             }
         )
+    effect = _effect(metrics, labels)
+    interval = effect["confidence_interval_95"]
+    conclusion = "no_clear_change"
+    if interval["low"] is not None and interval["low"] > 0:
+        conclusion = "observed_improvement"
+    elif interval["high"] is not None and interval["high"] < 0:
+        conclusion = "observed_deterioration"
     return {
         "eligible_projects": len(cohorts),
         "exclusions": dict(excluded),
         "projects": cohorts,
-        "effect": _effect(metrics, labels),
+        "effect": effect,
+        "conclusion": conclusion if cohorts else "insufficient_history",
         "by_change_size": {
             band: _effect(eligible, labels)
             for band, values in size_metrics.items()

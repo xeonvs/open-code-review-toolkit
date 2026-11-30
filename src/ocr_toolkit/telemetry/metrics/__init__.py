@@ -1,15 +1,17 @@
 """Establish the aggregate-only machine report from one offline snapshot."""
 
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
+from ocr_toolkit.telemetry.activity import checked_activity
 from ocr_toolkit.telemetry.collection.merge_request import MR_STATES
 from ocr_toolkit.telemetry.links import INSTANCE_PATH, project_path, web_location
 from ocr_toolkit.telemetry.rates import publication_model
 
-from .common import DAY, data, review_rows, rows, timestamp
-from .delivery import delivery_summary, supported_review
+from .common import DAY, closed, data, review_rows, rows, timestamp
+from .delivery import OUTCOMES, delivery_summary, job_status, latest_publication, supported_review
+from .diagnostics import delivery_diagnostics, mr_signals, participants, reconcile
 from .process import adoption_comparison, process_summary
 from .technical import technical_summary
 from .trends import calendar_trends
@@ -140,7 +142,7 @@ def aggregate_report(
                 if project.get("access") in ("complete", "partial", "unavailable")
                 else "unavailable",
                 "merge_requests": len(members),
-                "delivery": delivery_summary(members),
+                "delivery": {**delivery_summary(members), **delivery_diagnostics(members)},
                 "process": process_summary(members, horizon, captured_at=captured_at),
                 "technical": technical,
             }
@@ -159,6 +161,20 @@ def aggregate_report(
                         "attempts": len(rows(row.get("runs"))),
                         "reviewed_revisions": len(rows(row.get("checkpoints"))),
                         "delivered": supported_review(row),
+                        "open_bot_discussion": mr_signals(row)[1]
+                        if data(row.get("completeness")).get("discussions") == "complete"
+                        else None,
+                        "successful_ci_jobs": sum(
+                            job_status(job) == "success" for job in rows(row.get("runs"))
+                        ),
+                        "latest_outcome": closed(latest_publication(row).get("outcome"), OUTCOMES)
+                        if row.get("reviews")
+                        else None,
+                        "inactivity_since": data(row.get("process")).get(
+                            "latest_meaningful_activity_at"
+                        )
+                        if row.get("state") == "opened"
+                        else None,
                     }
                 )
             for field in (
@@ -202,8 +218,11 @@ def aggregate_report(
         authored_scope["prices_at"] = price_time.isoformat() if prices and price_time else None
     delivered = [record for record in records if supported_review(record)]
     undelivered = [record for record in records if not supported_review(record)]
-    return {
-        "schema_version": "ocr.toolkit.telemetry-report/v1",
+    report = {
+        "account_activity": checked_activity(
+            snapshot.get("account_activity"), start.date(), date.fromisoformat(scope["end"])
+        ),
+        "schema_version": "ocr.toolkit.telemetry-report/v2",
         "scope": authored_scope,
         "overview": {
             "projects": len(projects),
@@ -221,7 +240,11 @@ def aggregate_report(
                 for state in sorted(MR_STATES)
             },
         },
-        "delivery": {**delivery_summary(records), "pre_model_correlation": dict(correlation)},
+        "delivery": {
+            **delivery_summary(records),
+            **delivery_diagnostics(records),
+            "pre_model_correlation": dict(correlation),
+        },
         "technical": technical_summary(
             reviews,
             model_labels,
@@ -231,6 +254,7 @@ def aggregate_report(
         ),
         "process": {
             **process_summary(records, horizon, captured_at=captured_at),
+            "participants": participants(records, anonymous=anonymize),
             "by_delivery": {
                 "delivered": process_summary(delivered, horizon, captured_at=captured_at),
                 "without_observed_delivery": process_summary(
@@ -251,4 +275,6 @@ def aggregate_report(
             project_models=project_models,
         ),
         "projects": project_rows,
-    }, details
+    }
+    report["invariants"] = reconcile(report)
+    return report, details

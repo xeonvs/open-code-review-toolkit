@@ -212,7 +212,7 @@ def test_render_localizes_html_with_stable_json_and_omits_identifiers_and_costs(
     assert "<title>Review telemetry</title>" in english
     assert "<title>Телеметрия ревью</title>" in russian
     assert "Проект 01" in russian
-    assert "<meter " in english
+    assert "<svg " in english
     assert "100.0% (1/1)" in english
     assert "zero&lt;test&gt;" in named
     links = _Links()
@@ -308,7 +308,13 @@ def test_optional_signals_require_observations_and_hidden_findings_are_not_clean
     assert technical["model_results"] == 5
     assert technical["clean_model_results"] == 1
     assert technical["unrecognized_token_counts"] == {"total": 10}
-    assert technical["tool_call_distribution"] == {"count": 1, "mean": 0, "p50": 0, "p90": 0}
+    assert technical["tool_call_distribution"] == {
+        "count": 1,
+        "mean": 0,
+        "p50": 0,
+        "p75": 0,
+        "p90": 0,
+    }
     assert technical["field_coverage"]["warning_count"] == ratio(1, 5)
     assert technical["counts"]["mcp.verified_calls"] == {
         "ocr_toolkit_evidence": 1,
@@ -418,14 +424,14 @@ def test_inactivity_uses_snapshot_time_and_reactions_require_current_coverage():
     _, report = build_report(source, anonymize=True, costs=False, lang="en")
     process = report["process"]
     assert report["scope"]["observed_through"].startswith("2026-03-01")
-    assert process["open_inactivity"] == {"days_7_13": 1, "days_30_plus": 1}
+    assert process["open_inactivity"] == {"days_8_14": 1, "days_15_plus": 1}
     assert process["author_reaction_coverage"] == ratio(1, 2)
     assert process["author_reactions_to_assigned_review"] == ratio(0, 1)
     assert process["process_counts"]["author_reactions_to_assigned_review"] == 0
     assert process["process_field_coverage"]["author_reactions_to_assigned_review"] == ratio(1, 2)
     second["completeness"]["versions"] = "partial"
     _, partial = build_report(source, anonymize=True, costs=False, lang="en")
-    assert partial["process"]["open_inactivity"] == {"days_7_13": 1, "unknown": 1}
+    assert partial["process"]["open_inactivity"] == {"days_8_14": 1, "unknown": 1}
 
 
 def test_preparing_and_canceling_jobs_are_nonterminal():
@@ -465,7 +471,7 @@ def test_project_path_reuse_keeps_adoption_and_drilldowns_distinct():
         "synthetic/team (2)",
     ]
     assert [row["project"] for row in anon_report["projects"]] == ["Project 01", "Project 02"]
-    details = named.split('<section id="details">', 1)[1]
+    details = named.split('<h3 id="details">', 1)[1]
     assert "<summary>synthetic/team (1)</summary>" in details
     assert "<summary>synthetic/team (2)</summary>" in details
     assert details.count("!91224") == 2
@@ -574,11 +580,9 @@ def test_empty_recent_chart_shows_its_range_while_earlier_usage_stays_in_table()
     weekly = report["trends"]["weekly"]
     assert any(row["tokens"] == 18 for row in weekly[:-12])
     assert all(row["tokens"] is None for row in weekly[-12:])
-    figure = html.split("<figcaption>Reported tokens per week</figcaption>", 1)[1].split(
-        "</figure>", 1
-    )[0]
-    assert weekly[-12]["week_start"] in figure and weekly[-1]["week_start"] in figure
-    assert "No observations in the shown period" in figure
+    assert "<figcaption>Reported tokens by day</figcaption>" in html
+    assert report["trends"]["daily"][0]["date"] in html
+    assert report["trends"]["daily"][-1]["date"] in html
 
 
 def test_adoption_excludes_early_terminal_and_still_open_mrs_of_equal_age():
@@ -850,3 +854,64 @@ def test_cost_requires_all_reported_tokens_to_be_priced(total, omit_residual, es
     )
     day = next(row for row in report["trends"]["daily"] if row["date"] == "2026-01-19")
     assert (day["tokens"], day["estimated_usd"]) == (total, estimate)
+
+
+def test_observed_merge_duration_distribution_matches_reference():
+    from ocr_toolkit.telemetry.metrics.common import distribution
+
+    actual = distribution([0, 86400, 345600, 1296000])
+    assert actual == pytest.approx(
+        {
+            "count": 4,
+            "mean_seconds": 432000,
+            "p50_seconds": 216000,
+            "p75_seconds": 583200,
+            "p90_seconds": 1010880,
+        }
+    )
+
+
+def test_bot_activity_is_independent_of_review_counts_and_private_in_both_locales():
+    source = _snapshot()
+    source["account_activity"] = {"2026-02-01": {"comments": 3, "approvals": 1}}
+    for lang in ("en", "ru"):
+        html, report = build_report(source, anonymize=True, costs=False, lang=lang)
+        assert report["account_activity"] == source["account_activity"]
+        assert html.count("<rect x=") == 60
+        assert 'class="level4"' in html and 'class="level0"' in html
+        assert "synthetic.bot" not in html
+
+
+def test_reference_review_matrix_and_open_threads_reconcile_for_both_populations():
+    from ocr_toolkit.telemetry.metrics.diagnostics import delivery_diagnostics
+
+    corpus = [
+        {
+            "state": "merged",
+            "checkpoints": [{}] * check,
+            "revisions": [{}] * depth,
+            "discussions": [{"bot_note_count": 1, "resolvable_count": 1, "resolved_count": 0}]
+            * output,
+            "completeness": {"discussions": "complete"},
+        }
+        for check, output, depth in [(1, 1, 2), (1, 0, 1), (0, 1, 0), (0, 0, 0)]
+    ]
+    for selection, expected in ((corpus, [1, 1, 1, 1]), (corpus[:2], [1, 1, 0, 0])):
+        result = delivery_diagnostics(selection)
+        assert result["review_output_matrix"] == dict(
+            zip(
+                (
+                    "checked_with_output",
+                    "checked_without_output",
+                    "output_without_checkpoint",
+                    "without_check_or_output",
+                ),
+                expected,
+                strict=True,
+            )
+        )
+        assert result["revision_depth"] == {"1": 1, "2": 1, "3-5": 0, "6-10": 0, "11+": 0}
+        assert result["maximum_reviewed_revisions_per_mr"] == 2
+        assert result["completed_with_open_discussion"] == ratio(
+            len(selection) // 2, len(selection)
+        )

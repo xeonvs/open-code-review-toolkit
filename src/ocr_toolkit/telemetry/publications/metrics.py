@@ -4,11 +4,12 @@ import re
 from collections import Counter
 from typing import Any
 
+from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES as OCR_CATEGORIES
+from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
+
 from .grammar import (
-    OCR_CATEGORIES,
     OCR_CORE_ADVISORY_MAX_COUNT,
     OCR_PUBLICATION_DLP_MAX_COUNT,
-    SEVERITIES,
 )
 from .usage import named_counts
 
