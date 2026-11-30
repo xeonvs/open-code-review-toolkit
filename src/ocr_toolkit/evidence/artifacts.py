@@ -133,6 +133,24 @@ def locked_review_run(artifacts: EvidenceArtifacts) -> Iterator[None]:
         )
         if (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino):
             raise OSError("private review lock file changed during acquisition")
+        # Keep the live evidence and any earlier cache in this private directory
+        # out of an ordinary git add, even in a checkout with no ignore rules.
+        try:
+            ignore_fd = os.open(
+                ".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory
+            )
+        except FileExistsError:
+            ignore_fd = os.open(
+                ".gitignore", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
+            )
+            try:
+                if not stat.S_ISREG(os.fstat(ignore_fd).st_mode) or os.read(ignore_fd, 3) != b"*\n":
+                    raise OSError("private review directory has conflicting Git ignore rules")
+            finally:
+                os.close(ignore_fd)
+        else:
+            with os.fdopen(ignore_fd, "wb") as marker:
+                marker.write(b"*\n")
         # Keep the named inode across runs; unlinking it would let a second
         # review lock a replacement while this review still holds the old one.
         yield

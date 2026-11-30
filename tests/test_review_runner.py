@@ -4960,6 +4960,19 @@ def test_evidence_review_prepares_internal_context_before_ocr(
     assert not artifacts.bootstrap.exists()
 
 
+def test_git_add_all_ignores_active_review_state_without_repository_ignore_rules(
+    tmp_path: Path,
+) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    artifacts = repository_artifacts(tmp_path)
+    with review_runner.locked_review_run(artifacts):
+        artifacts.store.write_text("synthetic private evidence")
+        (tmp_path / "source.txt").write_text("ordinary edit")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+        index = subprocess.check_output(["git", "ls-files", "-z"], cwd=tmp_path)
+        assert index == b"source.txt\0"
+
+
 def test_ordinary_cleanup_removes_all_ephemeral_inputs_but_keeps_static_status(
     tmp_path: Path,
 ) -> None:
