@@ -948,6 +948,9 @@ def test_chain_summary_reports_patch_preparation_and_upload_independently(
     workflow = PROJECT_ROOT / ".github/workflows/ocr-compatibility.yml"
     steps = yaml.safe_load(workflow.read_text())["jobs"]["aggregate"]["steps"]
     summary = steps[-1]
+    assert summary["if"] == "${{ !cancelled() }}"
+    assert summary["env"]["CHAIN_OUTCOME"] == "${{ steps.chain.outcome }}"
+    chain = "success" if classification else "skipped"
     assert summary["env"]["CHAIN_CLASSIFICATION"] == "${{ steps.chain.outputs.classification }}"
     assert summary["env"]["PATCH_OUTCOME"] == "${{ steps.patch.outcome }}"
     assert summary["env"]["ARTIFACT_OUTCOME"] == "${{ steps.upload_chain.outcome }}"
@@ -958,6 +961,7 @@ def test_chain_summary_reports_patch_preparation_and_upload_independently(
             **os.environ,
             "GITHUB_STEP_SUMMARY": str(output),
             "CHAIN_CLASSIFICATION": classification,
+            "CHAIN_OUTCOME": chain,
             "CANDIDATE_OUTCOME": candidate_status,
             "QUALIFICATION_ONLY": qualification_only,
             "PATCH_OUTCOME": patch,
@@ -967,7 +971,8 @@ def test_chain_summary_reports_patch_preparation_and_upload_independently(
         check=True,
         timeout=10,
     )
-    assert output.read_text().splitlines()[-5:] == [
+    assert output.read_text().splitlines()[-6:] == [
+        f"- Chain assessment: `{chain}`",
         f"- Aggregate classification: `{classification or 'unavailable'}`",
         f"- Candidate jobs: `{candidate_status}`",
         f"- Qualification only: `{qualification_only}`",

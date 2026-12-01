@@ -51,7 +51,9 @@ including repository-owned branches and Dependabot. Qualify new pins through
 the OCR qualification workflow. A manual CI dispatch tests the committed
 version of its selected revision. Native tests use isolated workspaces and
 synthetic peers. Keep the compatibility manifest and capability records
-synchronized when promoting OCR.
+synchronized when promoting OCR. The candidate must still recognize the exact
+base asset during PR validation. A change that removes or replaces its recorded
+digest requires a separate compatibility and recovery decision.
 
 Draft pull requests to `main` and `dev` run formatting, lint, type checking,
 dependency review, and the secret scan under distinct draft check names.

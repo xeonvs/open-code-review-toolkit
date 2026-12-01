@@ -180,8 +180,9 @@ resolves supported local Markdown links and reference definitions. It
 checks Python dependencies around edited function bodies and can narrow a
 review after independent Markdown edits or JSON value edits that preserve
 the data shape. JSON edits also recheck selected executable consumers and
-files that refer to affected keys. An unresolved link or a link outside the
-selected files requires fresh review for connected groups. Unsupported
+files that refer to affected keys. An unresolved or out-of-selection link in unchanged Markdown requires fresh
+review for connected groups. When edited Markdown contains such a link in
+either revision, the toolkit selects a full review. Unsupported
 source semantics or changes to shared selection, context, rules or model
 can require a full review.
 

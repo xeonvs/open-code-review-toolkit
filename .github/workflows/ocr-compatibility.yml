@@ -274,8 +274,9 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - name: Summarize chain and patch outcomes
-        if: ${{ !cancelled() && steps.chain.outcome != 'skipped' }}
+        if: ${{ !cancelled() }}
         env:
+          CHAIN_OUTCOME: ${{ steps.chain.outcome }}
           CHAIN_CLASSIFICATION: ${{ steps.chain.outputs.classification }}
           CANDIDATE_OUTCOME: ${{ needs.qualify.result }}
           QUALIFICATION_ONLY: ${{ inputs.qualification_only || false }}
@@ -284,6 +285,7 @@ jobs:
         run: |
           {
             printf '\n### Release chain and patch\n\n'
+            printf -- '- Chain assessment: `%s`\n' "${CHAIN_OUTCOME}"
             printf -- '- Aggregate classification: `%s`\n' "${CHAIN_CLASSIFICATION:-unavailable}"
             printf -- '- Candidate jobs: `%s`\n' "${CANDIDATE_OUTCOME}"
             printf -- '- Qualification only: `%s`\n' "${QUALIFICATION_ONLY}"
