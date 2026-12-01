@@ -749,6 +749,66 @@ def test_json_edit_rechecks_executable_consumers_and_dot_prefixed_file_reference
         )
 
 
+@pytest.mark.parametrize(
+    ("mode", "prefix"),
+    ((0o755, ""), (0o644, "#!/bin/sh\n")),
+)
+def test_executable_content_cannot_qualify_as_markdown_data(tmp_path, mode, prefix):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, _ = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="settings.json",
+        baseline='{"featureEnabled": false}\n',
+        changed='{"featureEnabled": true}\n',
+        context_files={"unrelated.md": "Unrelated document.\n"},
+    )
+    script = root / "check.md"
+    script.touch(mode=mode)
+    prior = _edit(root, environment, {"check.md": prefix + 'printf "%s" "$runtime_flag"\n'})
+    head = _edit(root, environment, {"settings.json": '{"featureEnabled": false}\n'})
+    reader = GitRepositoryReader(root)
+    selected = {"settings.json", "unrelated.md", "check.md"}
+    assert local_incremental._independent_paths(
+        reader, prior, head, selected, {"settings.json"}
+    ) == {"unrelated.md"}
+    changed_script = _edit(root, environment, {"check.md": prefix + 'printf "%s" "$other_flag"\n'})
+    with pytest.raises(IncrementalError, match="unsupported shared source semantics"):
+        local_incremental._independent_paths(reader, head, changed_script, selected, {"check.md"})
+
+
+@pytest.mark.parametrize(
+    "link",
+    (
+        "[Setup](../guide%2Dsetup.md#configure)\n",
+        r"[Setup](../guide\-setup.md)" + "\n",
+        "[Setup][guide]\n\n[guide]: ../guide%2Dsetup.md\n",
+        "[Unavailable](../unknown%2Dsetup.md)\n",
+        '<a href="../guide%2Dsetup.md">Setup</a>\n',
+    ),
+)
+def test_markdown_rechecks_resolved_or_ambiguous_link_dependencies(tmp_path, link):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="guide-setup.md",
+        baseline="Previous setup.\n",
+        changed="Reviewed setup.\n",
+        context_files={"notes/link.md": link, "unrelated.md": "Unrelated document.\n"},
+    )
+    head = _edit(root, environment, {"guide-setup.md": "Current setup.\n"})
+    assert local_incremental._independent_paths(
+        GitRepositoryReader(root),
+        prior,
+        head,
+        {"guide-setup.md", "notes/link.md", "unrelated.md"},
+        {"guide-setup.md"},
+    ) == {"unrelated.md"}
+
+
 @pytest.mark.parametrize("rule", ("manual.TXT", "guidance/intro.markdown", ".md"))
 def test_native_file_rule_references_fail_incremental_qualification(tmp_path, rule):
     path = tmp_path / "rule.json"

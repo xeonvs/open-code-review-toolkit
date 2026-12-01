@@ -5,15 +5,17 @@ from __future__ import annotations
 import ast
 import hashlib
 import hmac
+import posixpath
 import re
 import sys
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from subprocess import TimeoutExpired
 from time import monotonic
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from ocr_toolkit import __version__
 from ocr_toolkit.common.git import isolated_git_environment
@@ -21,6 +23,7 @@ from ocr_toolkit.config_writer import OCRConfigError, ocr_config_path, read_ocr_
 from ocr_toolkit.context.code_text import TextSink
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
+from ocr_toolkit.context.dlp.markup import RepresentationLimit, interpret_markdown
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceRecord
@@ -88,7 +91,9 @@ _PATH_REFERENCE = re.compile(r"[A-Za-z0-9._/-]+")
 _DYNAMIC_BINDINGS = {"__builtins__", "__import__", "exec", "eval"}
 _PYTHON_SUFFIXES = {".py", ".pyw", ".pyi"}
 _PYTHON_SHEBANG = re.compile(r"\bpython(?:[0-9.]*)\b")
-_DATA_SUFFIXES = {".json", ".markdown", ".md"}
+_MARKDOWN_SUFFIXES = {".markdown", ".md"}
+_DATA_SUFFIXES = _MARKDOWN_SUFFIXES | {".json"}
+_EXTERNAL_LINK_SCHEMES = {"http", "https", "mailto", "tel"}
 _RULE_FILE_SUFFIXES = {"md", "txt", "markdown"}
 _ISOLATED_GIT_SETTINGS = frozenset(
     {
@@ -476,6 +481,58 @@ def _text_references(text: str, module: _PythonModule | None) -> frozenset[str]:
     return frozenset(referenced)
 
 
+def _data_source(entry: RepositoryObject, text: str) -> bool:
+    """Data-only qualification requires content and Git mode to agree."""
+
+    return (
+        entry.mode == "100644"
+        and PurePosixPath(entry.path).suffix.lower() in _DATA_SUFFIXES
+        and not text.removeprefix("\ufeff").startswith("#!")
+    )
+
+
+def _markdown_references(path: str, text: str, tree: Mapping[str, RepositoryObject]) -> set[str]:
+    """Resolve local CommonMark links and references without accessing their targets."""
+
+    try:
+        markup = interpret_markdown(text)
+        if (
+            "[[" in text
+            or "{{" in text
+            or any(item.lstrip().startswith("<") for item in markup.hidden)
+        ):
+            raise IncrementalError("Markdown dependency syntax is ambiguous")
+        references = set()
+        for value in markup.links:
+            destination = urlsplit(value)
+            if destination.scheme in _EXTERNAL_LINK_SCHEMES or (
+                destination.netloc and not destination.scheme
+            ):
+                continue
+            if destination.scheme:
+                raise IncrementalError("Markdown link scope is ambiguous")
+            target = unquote(destination.path, errors="strict")
+            if not target:
+                continue
+            resolved = posixpath.normpath(
+                target[1:]
+                if target.startswith("/")
+                else posixpath.join(posixpath.dirname(path), target)
+            )
+            entry = tree.get(resolved)
+            if (
+                target.endswith("/")
+                or not literal_path(resolved)
+                or entry is None
+                or not _regular(entry)
+            ):
+                raise IncrementalError("Markdown link path is ambiguous")
+            references.update((resolved.casefold(), posixpath.basename(resolved).casefold()))
+        return references
+    except (ValueError, RepresentationLimit, RecursionError) as exc:
+        raise IncrementalError("Markdown dependency syntax could not be qualified") from exc
+
+
 def _json_interface(value: object, names: set[str]) -> object:
     if isinstance(value, dict):
         for key in value:
@@ -488,8 +545,6 @@ def _json_interface(value: object, names: set[str]) -> object:
 
 def _data_edit_bindings(path: str, previous: str, current: str) -> set[str]:
     suffix = PurePosixPath(path).suffix.lower()
-    if suffix not in _DATA_SUFFIXES:
-        raise IncrementalError("a changed file has unsupported shared source semantics")
     names: set[str] = set()
     if suffix == ".json":
         prior_json, current_json = (unique_json(text.encode()) for text in (previous, current))
@@ -507,13 +562,17 @@ def _independent_paths(
     selected: set[str],
     changed: set[str],
     *,
-    tree_paths: Collection[str] | None = None,
+    current_tree: Mapping[str, RepositoryObject] | None = None,
 ) -> set[str]:
     """Keep direct path/identifier dependants and their transitive neighbours fresh."""
 
+    if current_tree is None:
+        current_tree = {entry.path: entry for entry in reader.list_objects(head)}
     modules = {}
     references = {}
     changed_texts = {}
+    data_paths = set()
+    uncertain = set()
     for path in sorted(selected):
         text = _read_text(reader, head, path)
         if path in changed:
@@ -522,6 +581,13 @@ def _independent_paths(
         if module is not None:
             modules[path] = module
         references[path] = _text_references(text, module)
+        if module is None and _data_source(current_tree[path], text):
+            data_paths.add(path)
+            if PurePosixPath(path).suffix.lower() in _MARKDOWN_SUFFIXES:
+                try:
+                    references[path] |= _markdown_references(path, text, current_tree)
+                except IncrementalError:
+                    uncertain.add(path)
     bindings = {
         path: {name.casefold() for name in _binding_tokens(path)}
         | (set(modules[path].declared) if path in modules else set())
@@ -535,6 +601,12 @@ def _independent_paths(
         current = modules.get(path)
         previous_references[path] = _text_references(previous_text, previous)
         if previous is None and current is None:
+            if path not in data_paths or not _data_source(current_tree[path], previous_text):
+                raise IncrementalError("a changed file has unsupported shared source semantics")
+            if path in uncertain:
+                raise IncrementalError("a changed Markdown file has ambiguous dependencies")
+            if PurePosixPath(path).suffix.lower() in _MARKDOWN_SUFFIXES:
+                previous_references[path] |= _markdown_references(path, previous_text, current_tree)
             bindings[path].update(_data_edit_bindings(path, previous_text, changed_texts[path]))
             json_changed |= PurePosixPath(path).suffix.lower() == ".json"
             continue
@@ -568,9 +640,7 @@ def _independent_paths(
             return module.static_imports, module.dynamic_imports
 
         dependencies = import_dependencies(
-            tree_paths
-            if tree_paths is not None
-            else {item.path for item in reader.list_objects(head)},
+            current_tree.keys(),
             dependency_inputs,
             load_imports,
         )
@@ -582,11 +652,7 @@ def _independent_paths(
         changes = set(changed)
     if json_changed:
         # A selected program may load JSON implicitly without naming the file.
-        changes.update(
-            path
-            for path in selected
-            if path in modules or PurePosixPath(path).suffix.lower() not in _DATA_SUFFIXES
-        )
+        changes.update(selected - data_paths)
     active = set(changes)
     while active:
         identifiers = set().union(*(bindings[path] for path in active))
@@ -601,7 +667,7 @@ def _independent_paths(
         if dependencies is not None:
             active = (dependencies.dependants(active) & selected) - changes
         changes.update(active)
-    return selected - changes - unconfirmed
+    return selected - changes - unconfirmed - uncertain
 
 
 def _manifest_paths(coverage: dict[str, Any], key: str) -> dict[str, tuple[str, str]]:
@@ -757,7 +823,7 @@ class IncrementalSession:
                 self.review_range.head,
                 selected,
                 changes,
-                tree_paths=self.current.keys(),
+                current_tree=self.current,
             )
             if not candidates:
                 self.reason = "No previously reviewed files are independent of the edits."

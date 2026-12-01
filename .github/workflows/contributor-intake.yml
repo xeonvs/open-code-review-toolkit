@@ -77,5 +77,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INTAKE_APP_ID: ${{ vars.INTAKE_APP_ID }}
+          INTAKE_APP_SLUG: ${{ steps.publisher.outputs.app-slug }}
           INTAKE_CHECK_TOKEN: ${{ steps.publisher.outputs.token }}
         run: python3 scripts/contributor_intake.py

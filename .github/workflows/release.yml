@@ -83,6 +83,14 @@ jobs:
       tree: ${{ steps.authorize.outputs.tree }}
       version: ${{ steps.authorize.outputs.version }}
     steps:
+      - name: Load the pinned main history for recovery
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: dispatch-main
+          fetch-depth: 0
+          persist-credentials: false
       - name: Verify the historical recovery policy reference before checkout
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -96,6 +104,14 @@ jobs:
         run: |
           [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ && "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "${MERGE}" =~ ^[0-9a-f]{40}$ && "${HEAD}" =~ ^[0-9a-f]{40}$ && "${BASE}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${GITHUB_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git -C dispatch-main rev-parse HEAD)" = "${GITHUB_SHA}"
+          if ! git -C dispatch-main rev-list --first-parent "${GITHUB_SHA}" |
+            awk -v merge="${MERGE}" '$0 == merge { found = 1 } END { exit !found }'; then
+            echo "release merge is outside the dispatch main first-parent history" >&2
+            exit 1
+          fi
           read_github_metadata() {
             curl --fail --silent --show-error --proto '=https' \
               --connect-timeout 10 --max-time 30 --max-filesize 1048576 \
@@ -195,6 +211,18 @@ jobs:
             --requested-head "${REQUESTED_HEAD}" \
             --requested-base "${REQUESTED_BASE}" \
             --github-output "${GITHUB_OUTPUT}"
+      - name: Require bound intake evidence when configured
+        env:
+          INTAKE_VERIFIED: ${{ steps.authorize.outputs.intake-verified }}
+        run: |
+          required=$(jq -r '
+            [.rules[] | select(.type == "required_status_checks") |
+             .parameters.required_status_checks[].context] | index("Trusted admission / main") != null
+          ' /tmp/main-ruleset.json)
+          if [ "${required}" = true ] && [ "${INTAKE_VERIFIED}" != true ]; then
+            echo 'The required intake check must be verified by the historical release policy.' >&2
+            exit 1
+          fi
       - name: Validate tracked release issues before publication
         env:
           GH_TOKEN: ${{ github.token }}

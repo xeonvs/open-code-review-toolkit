@@ -17,7 +17,8 @@ from typing import Any
 
 REPOSITORY = "xeonvs/open-code-review-toolkit"
 REPOSITORY_ID = 1303814119
-API_URL = f"https://api.github.com/repos/{REPOSITORY}/"
+API_ORIGIN = "https://api.github.com"
+API_URL = f"{API_ORIGIN}/repos/{REPOSITORY}/"
 CI_WORKFLOW_ID = 315030197
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 MAX_RESPONSE_BYTES = 4_194_304
@@ -97,8 +98,9 @@ class GitHub:
     def request(
         self, endpoint: str, *, method: str = "GET", body: dict[str, Any] | None = None
     ) -> Any:
+        url = API_ORIGIN + endpoint if endpoint.startswith("/apps/") else API_URL + endpoint
         request = urllib.request.Request(
-            API_URL + endpoint,
+            url,
             method=method,
             data=json.dumps(body).encode() if body is not None else None,
             headers={
@@ -228,7 +230,12 @@ def is_control_path(path: str) -> bool:
     return (
         path.startswith((".github/", "scripts/", "compatibility/", "examples/gitlab/", ".codex/"))
         or path.startswith(".release-")
-        or path in {"src/ocr_toolkit/_version.py", "src/ocr_toolkit/preflight.py"}
+        or path
+        in {
+            "src/ocr_toolkit/_qualified_handoffs.json",
+            "src/ocr_toolkit/_version.py",
+            "src/ocr_toolkit/preflight.py",
+        }
         or name in CONTROL_FILES
         or name.startswith(("dockerfile", "containerfile", "requirements", "constraints"))
         or name.endswith((".lock", "-lock.json", "-lock.yaml", "-lock.yml", ".lock.json"))
@@ -547,6 +554,12 @@ def publish(api: GitHub, pull: PullRequest, policy: str, approved: bool, message
     app_id = os.environ.get("INTAKE_APP_ID", "")
     if not re.fullmatch(r"[1-9][0-9]{0,11}", app_id):
         raise IntakeError("check publisher numeric app ID is missing or malformed")
+    app_slug = os.environ.get("INTAKE_APP_SLUG", "")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", app_slug):
+        raise IntakeError("check publisher app slug is missing or malformed")
+    app = as_object(api.request(f"/apps/{app_slug}"))
+    if app.get("slug") != app_slug or as_count(app.get("id"), minimum=1) != int(app_id):
+        raise IntakeError("check publisher app identity does not match INTAKE_APP_ID")
     checks = as_object(api.request(f"commits/{pull.head}/check-runs?{query}&app_id={app_id}"))
     runs = checks.get("check_runs")
     if not isinstance(runs, list) or checks.get("total_count") != len(runs) or len(runs) > 1:

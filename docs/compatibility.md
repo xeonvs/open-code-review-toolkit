@@ -97,12 +97,18 @@ Classify a pin-only promotion and its machine or human qualification evidence as
 - `automatic-safe`: only an adjacent patch in the already-tested major/minor line, with every probe passing and maintenance-only release notes containing no material compatibility signal. When several releases are discovered together, each keeps the manifest recommendation as its tested baseline but is classified against its adjacent predecessor. The aggregation job prepares one cumulative compatibility patch only when the complete sequence is contiguous and every member is automatic-safe. The patch covers the manifest, evidence and runtime preflight version. GitLab example version/checksum pins move together in the release PR. It never writes directly to `main`.
 - `human-review-required`: every minor/major release, skipped or non-increasing patch, changed contract requiring operator review, feature-bearing release, material/security/deprecation/config/provider signal, or ambiguous release notes. The workflow creates or refreshes one qualification issue with machine evidence, a bounded plain-text release-change excerpt, and a human checklist.
 
-Check the `ocr-compatibility-chain` artifact for `ocr-chain-update.patch`
-before preparing a maintainer-owned compatibility PR. If the patch is absent
-or expired, dispatch from `main` with `tag` and `after_tag` empty and
-`qualification_only` off. Set `through_tag` to the last release in the
-desired chain. Review the new classification and artifact before applying
-the patch.
+Check `ocr-chain-assessment.json` and `ocr-chain-update.patch` in the
+`ocr-compatibility-chain` artifact before preparing a maintainer-owned
+compatibility PR. Use the `assess-complete-chain` job summary if the artifact has
+expired. A patch requires a complete automatic-safe chain and successful
+candidate jobs. Investigate failed, missing or human-review-required chain
+results through their qualification evidence.
+
+To regenerate a missing or expired patch, first confirm the chain was eligible
+and its final release is still unseen above the current `monitoring_floor`.
+Dispatch from `main` with `tag` and `after_tag` empty and `qualification_only`
+off. Set `through_tag` to that final release. Review the new chain assessment
+and artifact before applying the patch.
 
 For local attempts that request `--status-output`, choose a fresh output directory for each run. Each directory preserves one candidate outcome and its matching evidence.
 

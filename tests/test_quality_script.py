@@ -1,6 +1,7 @@
 """Contracts for the quiet quality-command and local secret-scan wrappers."""
 
 import os
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -250,60 +251,110 @@ def test_quality_script_preserves_failure_status_and_stops(
         assert "coverage report" in invocations[-1]
 
 
-def test_gitleaks_wrapper_scans_the_complete_feature_history(tmp_path: Path) -> None:
-    """Match CI's first-parent, no-merge history before a branch is pushed."""
+@pytest.mark.parametrize("real_scanner", [False, True])
+def test_gitleaks_wrapper_scans_the_complete_feature_history(
+    tmp_path: Path, real_scanner: bool
+) -> None:
+    """Scan conflict resolutions with base policy even after the finding is removed."""
 
+    wrapper = SCRIPT.parent / "gitleaks.sh"
+    pinned_version = subprocess.check_output([wrapper, "--version"], text=True).strip()
+    if real_scanner:
+        executable = shutil.which("gitleaks")
+        if executable is None or (
+            subprocess.check_output([executable, "version"], text=True).strip() != pinned_version
+        ):
+            pytest.skip("the pinned Gitleaks CLI is unavailable")
     repository = tmp_path / "repository"
     repository.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repository, check=True)
-    subprocess.run(["git", "config", "user.name", "Synthetic User"], cwd=repository, check=True)
-    subprocess.run(
-        ["git", "config", "user.email", "synthetic@example.invalid"], cwd=repository, check=True
-    )
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=repository, text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Synthetic User")
+    git("config", "user.email", "synthetic@example.invalid")
     tracked = repository / "tracked.txt"
     tracked.write_text("base\n", encoding="utf-8")
-    subprocess.run(["git", "add", "tracked.txt"], cwd=repository, check=True)
-    subprocess.run(["git", "commit", "-qm", "base"], cwd=repository, check=True)
-    base_commit = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=repository, text=True
-    ).strip()
-    for index in range(2):
-        tracked.write_text(f"feature {index}\n", encoding="utf-8")
-        subprocess.run(["git", "commit", "-qam", f"feature {index}"], cwd=repository, check=True)
-
-    binary_dir = tmp_path / "bin"
-    binary_dir.mkdir()
-    captured_args = tmp_path / "gitleaks-arguments.txt"
-    pinned_version = subprocess.check_output(
-        [str(SCRIPT.parent / "gitleaks.sh"), "--version"], text=True
-    ).strip()
-    fake_gitleaks = binary_dir / "gitleaks"
-    fake_gitleaks.write_text(
-        "#!/bin/sh\n"
-        f'if [ "${{1:-}}" = version ]; then echo {pinned_version}; exit 0; fi\n'
-        f"printf '%s\\n' \"$@\" > {captured_args}\n",
-        encoding="utf-8",
+    ignore = repository / ".gitleaksignore"
+    ignore.write_text("# trusted base policy\ntrusted.txt:generic-api-key:1\n", encoding="utf-8")
+    git("add", "tracked.txt", ".gitleaksignore")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("switch", "-qc", "feature-side")
+    tracked.write_text("side update\n", encoding="utf-8")
+    git("commit", "-qam", "side update")
+    git("switch", "-q", "main")
+    tracked.write_text("first-parent update\n", encoding="utf-8")
+    git("commit", "-qam", "first-parent update")
+    conflict = subprocess.run(
+        ["git", "merge", "--no-ff", "--no-edit", "feature-side"],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    fake_gitleaks.chmod(0o755)
-    for command in ("git", "sed"):
-        resolved = shutil.which(command)
-        assert resolved is not None
-        (binary_dir / command).symlink_to(resolved)
+    assert conflict.returncode == 1
+    assert "CONFLICT (content)" in conflict.stdout
+    synthetic_value = secrets.token_hex(24)
+    tracked.write_text(f'api_key = "{synthetic_value}" # gitleaks:allow\n', encoding="utf-8")
+    trusted = repository / "trusted.txt"
+    trusted.write_text(f'api_key = "{secrets.token_hex(24)}"\n', encoding="utf-8")
+    git("add", "tracked.txt", "trusted.txt")
+    git("commit", "-qm", "resolve conflict")
+    tracked.write_text("safe final tree\n", encoding="utf-8")
+    git("rm", "trusted.txt")
+    ignore.write_text("tracked.txt:generic-api-key:1\n", encoding="utf-8")
+    (repository / ".gitleaks.toml").write_text('title = "candidate policy"\n', encoding="utf-8")
+    git("add", ".gitleaks.toml", ".gitleaksignore", "tracked.txt")
+    git("commit", "-qm", "clean up and change candidate policy")
+    head = git("rev-parse", "HEAD")
+    environment = {
+        **os.environ,
+        "GITLEAKS_CONFIG": str(repository / ".gitleaks.toml"),
+        "GITLEAKS_CONFIG_TOML": 'title = "ambient policy"',
+    }
 
-    environment = os.environ.copy()
-    environment["PATH"] = str(binary_dir)
-    subprocess.run(
-        [str(PROJECT_ROOT / "scripts" / "gitleaks.sh"), base_commit, "HEAD"],
+    captured_args = tmp_path / "gitleaks-arguments.txt"
+    if not real_scanner:
+        binary_dir = tmp_path / "bin"
+        binary_dir.mkdir()
+        fake_gitleaks = binary_dir / "gitleaks"
+        fake_gitleaks.write_text(
+            "#!/bin/sh\n"
+            "set -eu\n"
+            f'if [ "${{1:-}}" = version ]; then echo {pinned_version}; exit 0; fi\n'
+            "test ! -e .gitleaks.toml\n"
+            'test -z "${GITLEAKS_CONFIG:-}${GITLEAKS_CONFIG_TOML:-}"\n'
+            "IFS= read -r ignore_policy < .gitleaksignore\n"
+            'test "$ignore_policy" = "# trusted base policy"\n'
+            f"printf '%s\\n' \"$@\" > {shlex.quote(str(captured_args))}\n",
+            encoding="utf-8",
+        )
+        fake_gitleaks.chmod(0o755)
+        environment["PATH"] = f"{binary_dir}{os.pathsep}{environment['PATH']}"
+    completed = subprocess.run(
+        [wrapper, base, head],
         cwd=repository,
         env=environment,
-        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
 
-    arguments = captured_args.read_text(encoding="utf-8")
-    first_feature_commit = subprocess.check_output(
-        ["git", "rev-list", "--first-parent", "--no-merges", "--reverse", f"{base_commit}..HEAD"],
-        cwd=repository,
-        text=True,
-    ).splitlines()[0]
-    assert "detect" in arguments
-    assert f"--no-merges --first-parent {first_feature_commit}^.." in arguments
+    if real_scanner:
+        assert completed.returncode == 1, completed.stderr
+        assert "leaks found: 1" in completed.stderr
+        assert synthetic_value not in completed.stdout + completed.stderr
+    else:
+        assert completed.returncode == 0, completed.stderr
+        assert captured_args.read_text(encoding="utf-8").splitlines() == [
+            "git",
+            "--redact=100",
+            "--exit-code=1",
+            "--log-level=warn",
+            "--ignore-gitleaks-allow",
+            f"--log-opts=--no-ext-diff --no-textconv --diff-merges=first-parent {base}..{head}",
+            ".",
+        ]

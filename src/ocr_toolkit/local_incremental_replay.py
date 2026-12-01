@@ -223,10 +223,19 @@ class ReplayVerifier:
                     self.reader.review_patch(self.review_range.base, self.review_range.head)
                 )
             parts = []
+            remaining = _MAX_RESULT_BYTES
             for path in args["path_array"]:
                 if path not in self._diffs:
                     raise IncrementalError("native diff has a missing or ambiguous path")
-                parts.append(f"==== FILE: {path} ====\n{self._diffs[path]}\n")
+                header = f"==== FILE: {path} ====\n"
+                block = self._diffs[path]
+                remaining -= len(header) + 1
+                if len(block) > remaining:
+                    raise IncrementalError("native diff exceeds the replay result budget")
+                remaining -= len(block.encode())
+                if remaining < 0:
+                    raise IncrementalError("native diff exceeds the replay result budget")
+                parts.extend((header, block, "\n"))
             return "".join(parts)
         old = args.get("side") == "old"
         revision = self.review_range.base if old else self.review_range.head

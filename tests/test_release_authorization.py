@@ -282,6 +282,81 @@ def test_required_checks_must_succeed_from_the_exact_ruleset_app() -> None:
         authorize(checks=wrong_app)
 
 
+def intake_rules() -> dict[str, Any]:
+    protection = ruleset()
+    protection["rules"][0]["parameters"]["required_status_checks"].append(
+        {"context": "Trusted admission / main", "integration_id": 4242}
+    )
+    return protection
+
+
+def intake_check(external_id: str | None) -> dict[str, Any]:
+    checks = check_runs()
+    checks["total_count"] += 1
+    checks["check_runs"].append(
+        {
+            "name": "Trusted admission / main",
+            "head_sha": "c" * 40,
+            "app": {"id": 4242},
+            "status": "completed",
+            "conclusion": "success",
+            "external_id": external_id,
+        }
+    )
+    return checks
+
+
+def test_required_intake_check_matches_the_historical_release_pr_and_base_policy() -> None:
+    base = "b" * 40
+    head = "c" * 40
+    checks = intake_check(f"5:main:{base}:{head}:{base}")
+    assert authorize(checks=checks, protection=intake_rules())["intake-verified"] == "true"
+    assert "intake-verified" not in authorize(checks=checks)
+    with pytest.raises(release.AuthorizationError, match="missing required checks"):
+        authorize(protection=intake_rules())
+
+
+@pytest.mark.parametrize("part", [None, 0, 1, 2, 3, 4])
+def test_required_intake_rejects_incomplete_or_reused_check(part: int | None) -> None:
+    identity = ["5", "main", "b" * 40, "c" * 40, "b" * 40]
+    record = None
+    if part is not None:
+        identity[part] = "different"
+        record = ":".join(identity)
+    with pytest.raises(
+        release.AuthorizationError, match="does not match the reviewed release PR tuple"
+    ):
+        authorize(checks=intake_check(record), protection=intake_rules())
+
+
+@pytest.mark.parametrize(
+    ("required", "proof", "exit_code"),
+    [(False, "", 0), (True, "true", 0), (True, "", 1)],
+)
+def test_release_workflow_requires_proof_from_the_historical_authorizer_when_configured(
+    tmp_path: Path, required: bool, proof: str, exit_code: int
+) -> None:
+    workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+    step = next(
+        step
+        for step in workflow["jobs"]["authorize"]["steps"]
+        if step.get("name") == "Require bound intake evidence when configured"
+    )
+    assert step["env"]["INTAKE_VERIFIED"] == "${{ steps.authorize.outputs.intake-verified }}"
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps(intake_rules() if required else ruleset()))
+    command = step["run"].replace("/tmp/main-ruleset.json", f'"{rules}"')
+    result = subprocess.run(
+        ["bash", "-e", "-c", command],
+        env={**os.environ, "INTAKE_VERIFIED": proof},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == exit_code, result.stderr
+
+
 @pytest.mark.parametrize("conclusion", ["skipped", "neutral"])
 def test_draft_or_skipped_checks_are_not_release_authorization(conclusion: str) -> None:
     checks = check_runs()
@@ -342,24 +417,56 @@ def test_release_workflow_classifies_ordinary_merges_before_authorization() -> N
     assert "needs.classify.outputs.release == 'true'" in workflow
 
 
-@pytest.mark.parametrize("scenario", ["matched", "wrong_base", "wrong_parent", "fork"])
+@pytest.mark.parametrize(
+    "scenario", ["matched", "wrong_base", "wrong_parent", "fork", "retired", "side_parent"]
+)
 def test_manual_recovery_verifies_protected_policy_before_checkout(
     tmp_path: Path, scenario: str
 ) -> None:
     job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["authorize"]
     assert "github.ref == 'refs/heads/main'" in job["if"]
-    gate, checkout = job["steps"][:2]
+    trusted_checkout, gate, checkout = job["steps"][:3]
+    assert trusted_checkout["if"] == "github.event_name == 'workflow_dispatch'"
+    assert trusted_checkout["with"] == {
+        "ref": "${{ github.sha }}",
+        "path": "dispatch-main",
+        "fetch-depth": 0,
+        "persist-credentials": False,
+    }
     assert gate["if"] == "github.event_name == 'workflow_dispatch'"
     assert checkout["uses"].startswith("actions/checkout@")
+
+    history = tmp_path / "dispatch-main"
+    history.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=history, text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Synthetic User")
+    git("config", "user.email", "synthetic@example.invalid")
+    git("commit", "--allow-empty", "-qm", "historical policy")
+    base = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-qm", "squash release")
+    merge = git("rev-parse", "HEAD")
+    if scenario in {"retired", "side_parent"}:
+        git("switch", "-qc", "restored-main", base)
+    git("commit", "--allow-empty", "-qm", "current policy")
+    if scenario == "side_parent":
+        git("merge", "--no-ff", "-qm", "merge old history as a side parent", merge)
+        git("merge-base", "--is-ancestor", merge, "HEAD")
+    dispatch_sha = git("rev-parse", "HEAD")
 
     repository = "example/open-code-review-toolkit"
     pr = release_pr()
     pr["base"]["repo"] = {"full_name": repository}
+    pr["base"]["sha"] = base
+    pr["merge_commit_sha"] = merge
     if scenario == "fork":
         pr["head"]["repo"]["full_name"] = "fork/open-code-review-toolkit"
-    parent = "d" * 40 if scenario == "wrong_parent" else "b" * 40
+    parent = dispatch_sha if scenario == "wrong_parent" else base
     (tmp_path / "pr.json").write_text(json.dumps(pr))
-    (tmp_path / "merge.json").write_text(json.dumps(commit_payload("a" * 40, "e" * 40, [parent])))
+    (tmp_path / "merge.json").write_text(json.dumps(commit_payload(merge, "e" * 40, [parent])))
     fake_curl = tmp_path / "curl"
     fake_curl.write_text(
         "#!/bin/sh\n"
@@ -379,12 +486,13 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
         **os.environ,
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_REPOSITORY": repository,
+        "GITHUB_SHA": dispatch_sha,
         "GH_TOKEN": "synthetic-token",
         "PR_NUMBER": "5",
         "VERSION": "0.1.0",
         "HEAD": "c" * 40,
-        "MERGE": "a" * 40,
-        "BASE": "d" * 40 if scenario == "wrong_base" else "b" * 40,
+        "MERGE": merge,
+        "BASE": dispatch_sha if scenario == "wrong_base" else base,
     }
     completed = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", gate["run"]],
@@ -396,6 +504,8 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
         check=False,
     )
     assert (completed.returncode == 0) is (scenario == "matched"), completed.stderr
+    if scenario in {"retired", "side_parent"}:
+        assert "outside the dispatch main first-parent history" in completed.stderr
 
 
 def test_release_workflow_keeps_strict_release_authorization() -> None:

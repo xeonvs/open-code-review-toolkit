@@ -909,6 +909,21 @@ def test_issue_body_uses_stable_marker_and_safe_release_changes() -> None:
     assert "/compare/v1.7.17...v1.7.18" in body
     assert "current tested baseline: `v1.7.16`" in body
 
+    run_url = "https://github.com/example/toolkit/actions/runs/42"
+    assert "dispatch **OCR compatibility**" not in module.delivery.render_workflow_issue(
+        evidence, run_url
+    )
+    evidence["classification"] = "automatic-safe"
+    workflow_body = module.delivery.render_workflow_issue(evidence, run_url)
+    assert "`ocr-chain-assessment.json`" in workflow_body
+    assert (
+        "candidate jobs succeed and the complete observed chain is automatic-safe" in workflow_body
+    )
+    assert workflow_body.index(
+        "still unseen above the current `monitoring_floor`"
+    ) < workflow_body.index("dispatch **OCR compatibility**")
+    assert "Set `through_tag` to the final release" in workflow_body
+
 
 def test_failed_qualification_status_is_closed_and_consistent() -> None:
     """Public failure status accepts only reviewed enum values and exact keys."""

@@ -78,7 +78,9 @@ Follow the [protected intake procedure](contributor-intake.md#merging-a-reviewed
 Draft, manual and scheduled jobs use different GitHub Actions check names.
 The release authorizer requires each strict main ruleset check's successful
 conclusion from its configured app at the reviewed head, then reconciles the
-squash parent and tree against the reviewed pair.
+squash parent and tree against the reviewed pair. When the main ruleset
+requires trusted admission, the authorizer verifies the exact admission record
+with the historical reviewed main base as its protected policy SHA.
 
 The focused release set includes `tests/test_release_authorization.py`,
 `tests/test_release_receipt.py`, `tests/test_release_notes.py`,
@@ -130,10 +132,19 @@ In the release PR, use the installed `engineering-workflow` plan lifecycle to ar
 After publication, independently verify the immutable release, workflow, tag, receipt, issue, milestone, branch and synchronized-main state. Keep those exact external facts in the immutable receipt and Actions-owned issue comments; the archived plan truthfully retains the pre-publication handoff as historical context. Do not revise older release sections opportunistically, publish another stable version, or mutate an existing release object. Use stable tags rather than calendar years as lookup keys.
 
 Recovery dispatch is bound to the original release PR, version, merge commit,
-reviewed head, and protected reviewed base. It executes the same trusted-base
-authorizer, accepts only exact registry bytes and the existing immutable
-receipt's closed release identity, and rejects unknown receipt fields. When
-a prior dispatch created the receipt, resume through a new recovery dispatch
+reviewed head, and protected reviewed base. Before loading the historical
+authorizer, the workflow confirms that the squash merge is on the first-parent
+history of the exact `main` commit that started the dispatch. Recovery
+evaluates the current effective `main` rules against the original reviewed
+head. Reconcile outstanding releases before requiring a new context such as
+the app-bound `Trusted admission / main` check. When that check is required,
+ordinary recovery needs both a matching admission record and a historical
+authorizer that verifies its exact tuple. An immutable receipt confirms
+publication identity and bytes, and those requirements still apply.
+
+Recovery accepts only exact registry bytes and the existing immutable receipt's
+closed release identity, and rejects unknown receipt fields. When a prior
+dispatch created the receipt, resume through a new recovery dispatch
 from `main`. A PR-triggered rerun can resume a receipt created by its own
 workflow run. Draft
 GitHub Releases are retained and addressed by their numeric release ID until

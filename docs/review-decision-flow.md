@@ -151,7 +151,9 @@ flowchart TD
     incremental_federation_fallback --> review
     federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with independently reusable files<br/>and no full-range diagram or Analysis?}
     incremental -- Yes --> incremental_preview[Verify unchanged group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
-    incremental_preview --> review
+    incremental_preview -- Verified exclusions --> review
+    incremental_preview -- No eligible groups or preview mismatch --> incremental_federation_free[Keep full native selection]
+    incremental_federation_free --> review
     incremental -- No --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     reconstruct -- Native input mismatch --> review
@@ -184,7 +186,7 @@ flowchart TD
     dlp_state -- publication-filtered --> partial[Safe partial output; analysis stays complete<br/>only when native coverage proves it]
     publishable --> mode{Execution profile}
     partial --> mode
-    mode -- Local --> local_result[Validated receipt-less local result;<br/>label carried findings or record the federated fallback]
+    mode -- Local --> local_result[Validated receipt-less local result;<br/>revalidate carried findings before delivery;<br/>record the full-review reason on federated runs]
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}

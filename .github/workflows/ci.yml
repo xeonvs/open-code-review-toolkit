@@ -102,6 +102,60 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Install qualified OCR for native coverage
+        id: native-ocr
+        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.coverage }}
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        shell: bash
+        run: |
+          read_native_pin() {
+            [[ "$1" =~ ^[0-9a-f]{40}$ ]] || return 1
+            git --no-replace-objects show "$1:compatibility/ocr-support.json" |
+              jq -er '
+                .recommended_version as $version |
+                select($version | type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) |
+                [.releases[] | select(.version == $version)] |
+                select(length == 1) | .[0] | select(.status == "tested") |
+                [.assets[] | select(.name == "opencodereview-linux-amd64")] |
+                select(length == 1) | .[0] |
+                select(.sha256 | type == "string" and test("^[0-9a-f]{64}$")) |
+                select(.size | type == "number" and . == floor and . > 0 and . <= 67108864) |
+                [$version, .sha256, .size] | @tsv
+              '
+          }
+          if [[ "${GITHUB_EVENT_NAME}" == pull_request && "${PR_HEAD_REPOSITORY}" != "${GITHUB_REPOSITORY}" ]]; then
+            pin=$(read_native_pin "${PR_BASE}")
+            if [[ "$(read_native_pin "${GITHUB_SHA}")" != "${pin}" ]]; then
+              echo "The recommended OCR version or Linux asset changed. A maintainer must submit the pin update." >&2
+              exit 1
+            fi
+          else
+            pin=$(read_native_pin "${GITHUB_SHA}")
+          fi
+          read -r version digest size <<< "${pin}"
+          umask 077
+          directory=$(mktemp -d "${RUNNER_TEMP}/ocr-coverage.XXXXXXXX")
+          name=opencodereview-linux-amd64
+          binary="${directory}/${name}"
+          url="https://github.com/alibaba/open-code-review/releases/download/v${version}/${name}"
+          final_url=$(curl --fail --silent --show-error --location \
+            --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 \
+            --retry 2 --retry-max-time 120 --max-filesize "${size}" --output "${binary}" \
+            --write-out '%{url_effective}' "${url}")
+          case "${final_url}" in
+            https://github.com/*|https://objects.githubusercontent.com/*|https://release-assets.githubusercontent.com/*) ;;
+            *) echo "Unexpected OCR release asset origin." >&2; exit 1 ;;
+          esac
+          test "$(wc -c < "${binary}")" -eq "${size}"
+          actual_digest=$(sha256sum < "${binary}")
+          if [[ "${actual_digest%% *}" != "${digest}" ]]; then
+            echo "OCR release asset digest does not match the reviewed pin." >&2
+            exit 1
+          fi
+          chmod 0500 "${binary}"
+          printf 'binary=%s\n' "${binary}" >> "${GITHUB_OUTPUT}"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.classify.outputs.docs_only != 'true'
         with:
@@ -128,6 +182,9 @@ jobs:
         run: uv run --no-sync pytest -q --ignore=tests/test_installed_policy_e2e.py
       - name: Test with boundary coverage gates
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.coverage }}
+        env:
+          OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
+          OCR_GITLINK_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
         run: |
           uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88
           uv run --no-sync coverage report --include=src/ocr_toolkit/ocr_result.py,src/ocr_toolkit/preflight.py --fail-under=85

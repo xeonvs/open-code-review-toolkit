@@ -43,6 +43,14 @@ not block a Linux-priority release. Bandit scans only the supported runtime pack
 at medium-or-higher severity and confidence; tests and synthetic fixtures are
 outside that bounded gate.
 
+The Ubuntu/Python 3.14 coverage job installs the official Linux amd64 OCR
+binary into its runner's temporary directory. It verifies the asset size and
+SHA-256 recorded for the tested recommended version before making it available
+to the native integration tests. Fork PRs use the committed target-base pin.
+A maintainer PR can exercise a newly qualified pin from its committed candidate.
+Native tests use isolated workspaces and synthetic peers. Keep the compatibility
+manifest and capability records synchronized when promoting OCR.
+
 Draft pull requests to `main` and `dev` run formatting, lint, type checking,
 dependency review, and the secret scan under distinct draft check names.
 The test matrices, package build and install smoke, Bandit, installed dependency
@@ -64,8 +72,10 @@ Before every commit, run `scripts/gitleaks.sh --staged` on the intended index.
 Before every push, run `scripts/gitleaks.sh --tree` and `scripts/gitleaks.sh`,
 plus the [dependency audit](#dependency-audit-before-push) and the applicable
 quality checks. The tree mode includes tracked and non-ignored untracked files
-without following symlinks. The history mode scans the complete first-parent
-feature history. Failed or incomplete scanning blocks the commit or push.
+without following symlinks. History mode scans the full base-to-head range,
+including side-branch commits and each merge's diff against its first parent.
+It reads scanner policy from the base commit and scans through candidate inline
+suppressions. Failed or incomplete scanning blocks the commit or push.
 Install the exact engine printed by `scripts/gitleaks.sh --version`.
 
 The hosted Secrets job reads the same version from the protected base checkout

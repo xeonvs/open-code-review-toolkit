@@ -176,12 +176,13 @@ with status 1 after writing the available findings.
 Groups can qualify for file-level reuse across the file types OCR selects,
 including Markdown and JSON. Every file in a reused group must have the same
 blob and mode. The toolkit follows file references across formats and
-checks Python dependencies around edited function bodies. It can narrow a
+resolves supported local Markdown links and reference definitions. It
+checks Python dependencies around edited function bodies and can narrow a
 review after independent Markdown edits or JSON value edits that preserve
 the data shape. JSON edits also recheck selected executable consumers and
-files that refer to affected keys. An edit with unsupported source
-semantics, or a change to the shared selection, context, rules or model can
-require a full review.
+files that refer to affected keys. Unresolved Markdown links and
+unsupported source semantics can require fresh review. Changes to the
+shared selection, context, rules or model can require a full review.
 
 A direct source read can qualify when the toolkit verifies its result against
 an immutable file and the file remains unchanged. This includes a verified

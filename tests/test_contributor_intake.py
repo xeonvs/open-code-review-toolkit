@@ -107,6 +107,7 @@ def test_fork_routes_depend_on_repository_identity_and_exact_target() -> None:
     [
         change("uv.lock", status="added", old=""),
         change("pyproject.toml", status="removed", new=""),
+        change("src/ocr_toolkit/_qualified_handoffs.json", old='"size": 1', new='"size": 2'),
         change(".python-version", old="3.14", new="3.15"),
         change(".tool-versions", old="uv 0.13.8", new="uv 0.13.10"),
         change("new-file.txt", status="renamed", old="", new="", previous_filename="uv.lock"),
@@ -358,6 +359,7 @@ def test_app_published_result_names_target_and_identifies_pr_base_head_and_polic
 ) -> None:
     pull = candidate()
     monkeypatch.setenv("INTAKE_APP_ID", "888")
+    monkeypatch.setenv("INTAKE_APP_SLUG", "intake-publisher")
 
     def post(*, method: str, body: dict[str, Any]) -> dict[str, Any]:
         assert method == "POST"
@@ -368,6 +370,7 @@ def test_app_published_result_names_target_and_identifies_pr_base_head_and_polic
 
     api = Api(
         {
+            "/apps/intake-publisher": {"slug": "intake-publisher", "id": 888},
             f"commits/{HEAD}/check-runs?check_name=Trusted+admission+%2F+dev&filter=latest&per_page=100&app_id=888": {
                 "total_count": 0,
                 "check_runs": [],
@@ -383,6 +386,7 @@ def test_app_refresh_updates_the_existing_same_revision_check(
 ) -> None:
     pull = replace(candidate(), target="main", source_repo=gate.REPOSITORY_ID, source="dev")
     monkeypatch.setenv("INTAKE_APP_ID", "888")
+    monkeypatch.setenv("INTAKE_APP_SLUG", "intake-publisher")
     existing = {"id": 17, "name": "Trusted admission / main", "head_sha": HEAD, "app": {"id": 888}}
 
     def update(*, method: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -393,6 +397,7 @@ def test_app_refresh_updates_the_existing_same_revision_check(
 
     api = Api(
         {
+            "/apps/intake-publisher": {"slug": "intake-publisher", "id": 888},
             f"commits/{HEAD}/check-runs?check_name=Trusted+admission+%2F+main&filter=latest&per_page=100&app_id=888": {
                 "total_count": 1,
                 "check_runs": [existing],
@@ -404,6 +409,19 @@ def test_app_refresh_updates_the_existing_same_revision_check(
     existing["app"] = {"id": 999}
     with pytest.raises(gate.IntakeError, match="previous check did not match"):
         gate.publish(api, pull, POLICY, True, "Approved.")
+
+
+def test_publish_rejects_mismatched_app_identity_before_check_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("INTAKE_APP_ID", "888")
+    monkeypatch.setenv("INTAKE_APP_SLUG", "different-app")
+    api = Api({"/apps/different-app": {"slug": "different-app", "id": 999}})
+    with pytest.raises(gate.IntakeError, match="identity does not match INTAKE_APP_ID"):
+        gate.publish(api, candidate(), POLICY, True, "Approved.")
+    monkeypatch.setenv("INTAKE_APP_SLUG", "../untrusted")
+    with pytest.raises(gate.IntakeError, match="slug is missing or malformed"):
+        gate.publish(Api({}), candidate(), POLICY, True, "Approved.")
 
 
 def run_json(pull: Any) -> dict[str, Any]:
