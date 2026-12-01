@@ -65,6 +65,21 @@ def _fixture(root: Path, kind: str) -> tuple[str, str]:
     return base, _git(root, "rev-parse", "HEAD")
 
 
+def _gitignore_fixture(root: Path) -> tuple[str, str]:
+    base, _ = _fixture(root, "updated")
+    (root / ".gitignore").write_text(
+        "nested/\n!nested/\nnested/ignored.php\nlocked/\n!locked/ignored.php\n", encoding="utf-8"
+    )
+    for folder in ("nested", "locked"):
+        (root / folder).mkdir()
+    paths = ("nested/kept.php", "nested/ignored.php", "locked/ignored.php")
+    for path in paths:
+        (root / path).write_text("<?php\n$limit = 3;\n", encoding="utf-8")
+    _git(root, "add", "-f", ".gitignore", *paths)
+    _git(root, "commit", "--amend", "--no-edit", "-q")
+    return base, _git(root, "rev-parse", "HEAD")
+
+
 def _mixed_fixture(root: Path) -> tuple[str, str]:
     _git(root, "init", "-q")
     _git(root, "config", "user.name", "Synthetic Reviewer")
@@ -158,7 +173,8 @@ def test_projection_preserves_original_ordinary_diff(tmp_path: Path, kind: str) 
     verify_gitlink_projection(reader, projection)
 
 
-def _preview(path: str = "main.php", *, selected: bool = True) -> bytes:
+def _preview(path: str = "main.php", *, reason: str = "") -> bytes:
+    selected = not reason
     item: dict[str, object] = {
         "path": path,
         "status": "modified",
@@ -167,7 +183,7 @@ def _preview(path: str = "main.php", *, selected: bool = True) -> bytes:
         "will_review": selected,
     }
     if not selected:
-        item["exclude_reason"] = "user_exclude"
+        item["exclude_reason"] = reason
     return json.dumps(
         {
             "files": [item],
@@ -187,7 +203,8 @@ def test_projection_qualifies_exact_preview_and_zero_selection(tmp_path: Path) -
     assert plan is not None
     projection = make_gitlink_projection(reader, plan)
     assert qualify_gitlink_preview(projection, _preview()) == projection.ordinary_diff
-    assert qualify_gitlink_preview(projection, _preview(selected=False)) == ()
+    assert qualify_gitlink_preview(projection, _preview(reason="user_exclude")) == ()
+    assert qualify_gitlink_preview(projection, _preview(reason="gitignore")) == ()
 
 
 @pytest.mark.parametrize(
@@ -1068,7 +1085,7 @@ def test_installed_ocr_toolkit_local_gitlink_route(
 ) -> None:
     """Exercise the toolkit and real OCR together without a paid model or forge."""
 
-    binary, _version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
     import http.server
     import threading
@@ -1144,7 +1161,13 @@ def test_installed_ocr_toolkit_local_gitlink_route(
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    base, head = _gitlink_only_fixture(repo) if kind == "only" else _fixture(repo, kind)
+    reports_gitignore = kind == "updated" and tuple(map(int, version.split("."))) >= (1, 14, 6)
+    if reports_gitignore:
+        base, head = _gitignore_fixture(repo)
+    elif kind == "only":
+        base, head = _gitlink_only_fixture(repo)
+    else:
+        base, head = _fixture(repo, kind)
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     bin_dir = tmp_path / "bin"
@@ -1211,6 +1234,15 @@ def test_installed_ocr_toolkit_local_gitlink_route(
         assert code == 0, stderr.read_text(encoding="utf-8")[:2000]
         assert EvidenceStub.issued_evidence
         assert "evidence" in EvidenceStub.request_stages
-        assert "partial" in report.read_text(encoding="utf-8").lower()
+        markdown = report.read_text(encoding="utf-8")
+        assert "partial" in markdown.lower()
         payload = json.loads(result.read_text(encoding="utf-8"))
         assert payload["status"] == "complete"
+        if reports_gitignore:
+            coverage = payload["manifest"]["coverage"]
+            assert {item["path"] for item in coverage["completed"]} == {
+                ".gitignore",
+                "main.php",
+                "nested/kept.php",
+            }
+            assert "3 of 5 ordinary diff record(s) completed" in markdown
