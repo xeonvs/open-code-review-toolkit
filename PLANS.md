@@ -74,7 +74,7 @@ At b93ec7d the three changed files cover local opt-in qualification, its tests a
 | WQ-05 | Add conditional Towncrier Contributors category, maintainer-reviewed public handle and accepted PR link once per contributor. Verify populated and empty releases, canonical changelog section and final comparison link. | REQ-005 | done |
 | WQ-06 | After WQ-08 passes on the final development head and the maintainer authorizes release, merge the protected promotion, verify TestPyPI on the resulting push to main, then prepare the signed release/v0.16.1 PR and reconcile published artifacts. | REQ-006 | pending |
 | WQ-07 | Qualify publication-only DLP handling for date ranges, dated headings and size assignments, retain phone and credential rejection, and integrate #359 through the twelve protected checks. | REQ-007 | complete |
-| WQ-08 | Complete private corrective review, verify the integrated development range and resolve outstanding acceptance checks before requesting release authorization. | REQ-006 | in_progress |
+| WQ-08 | Complete private corrective review, verify native OCR and installed-wheel behavior, run the full quality and secret gates on the final development range, and record review findings and their disposition in the private corrective PR before requesting release authorization. | REQ-006 | in_progress |
 
 ### Locked Decisions
 

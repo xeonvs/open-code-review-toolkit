@@ -17,6 +17,8 @@ from ocr_toolkit.federation import admission, parse_registry, start_gateway, tra
 from ocr_toolkit.federation import gateway as gateway_module
 from ocr_toolkit.federation.contracts import REGISTRY_VERSION
 
+_OPERATOR_DESCRIPTION = "Check the installed runtime with one controlled value."
+
 peer = MCPServer("installed-runtime-smoke-peer")
 
 
@@ -43,7 +45,7 @@ def _registry() -> str:
                     "tools": {
                         "schema_probe": {
                             "assurance": "review_read",
-                            "description": "Check the installed runtime with one controlled value.",
+                            "description": _OPERATOR_DESCRIPTION,
                             "input_schema": {
                                 "type": "object",
                                 "properties": {"value": {"type": "string"}},
@@ -79,7 +81,9 @@ async def _exercise(running: Any) -> None:
                 raise RuntimeError("installed gateway exported an unexpected tool inventory")
             schema = listing.tools[0].input_schema
             if (
-                schema.get("type") != "object"
+                listing.tools[0].description != _OPERATOR_DESCRIPTION
+                or schema.get("additionalProperties") is not False
+                or schema.get("type") != "object"
                 or schema.get("required") != ["value"]
                 or schema.get("properties", {}).get("value", {}).get("type") != "string"
             ):

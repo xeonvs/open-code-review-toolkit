@@ -437,7 +437,7 @@ mandatory. Local Markdown may then
 contain sensitive repository, service, model, or credential-adjacent data. The
 same setting in GitLab can publish such data, and re-enabling DLP cannot retract
 anything already sent or written. Invalid non-boolean values fail before OCR;
-non-DLP schema, size, origin, evidence, cleanup and output-safety gates remain.
+schema, size, origin, cross-server result provenance, evidence, cleanup and output-safety gates remain active.
 
 ## Private debug bundle
 

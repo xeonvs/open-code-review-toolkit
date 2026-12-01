@@ -137,9 +137,10 @@ flowchart TD
     gitlink_scope -- No --> gitlink[Closed v6 unqualified status;<br/>model not started]
     gitlink_scope -- Yes --> gitlink_projection[Freeze original trees, ordinary diff,<br/>Git inputs and child overrides]
     gitlink_projection --> preview[Run exact OCR preview with<br/>toolkit-owned child environment]
-    gitlink_check -- No --> ordinary_projection[Freeze immutable ordinary diff<br/>and Git selection inputs]
+    gitlink_check -- No, local --> preview
+    gitlink_check -- No, GitLab --> ordinary_projection[Freeze immutable ordinary diff<br/>and Git selection inputs]
     ordinary_projection --> preview
-    preview --> preview_ok{Exact selected/excluded partition<br/>and preview accepted?}
+    preview --> preview_ok{Preview accepted and applicable<br/>Git partition verified?}
     preview_ok -- Unclassified diagnostics --> preview_unclassified[Closed stage/count status;<br/>model not started]
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
@@ -180,7 +181,8 @@ flowchart TD
     diag --> dlp_mode{OCR_DLP_ENABLED?}
     dlp_mode -- true --> dlp[Check original, hidden and decoded material;<br/>prepare bounded inert prose and recheck it;<br/>check registered external metadata, result keys and values;<br/>source roles refine keys, never confidentiality;<br/>publication and private-field DLP]
     dlp_mode -- false --> disabled[Skip semantic material rejection;<br/>prepare bounded inert prose;<br/>reject unsafe presentation;<br/>keep risk warning and force comment-only]
-    disabled --> publishable
+    disabled -- Unsafe or over bounds --> integrity_error
+    disabled -- Safe --> publishable
     dlp --> dlp_state{DLP state}
     dlp_state -- passed --> publishable[Complete publishable projection]
     dlp_state -- private-sanitized --> publishable
