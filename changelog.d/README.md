@@ -4,7 +4,7 @@ Every user-visible 0.x change needs one fragment named `<issue>.<type>.md`, wher
 
 Use one fragment per issue and change type. A single sentence is preferred for one outcome. When one issue delivers several closely related user-visible outcomes, write a short introductory sentence followed by concise Markdown bullets; Towncrier preserves that formatting in the generated section. Do not copy implementation steps or unfinished work into a fragment: future work belongs in the backlog, and unrelated release-note entries need their own issue and fragment.
 
-For accepted external work, maintainers add a `<pr>.contributor.md` acknowledgment with the contributor's public GitHub handle and a short description of the shipped change. Towncrier links the PR by number. Group multiple contributions from the same person in one acknowledgment and link each additional accepted PR explicitly in its body. An empty category produces no heading.
+For accepted external work, maintainers add a `<pr>.contributor.md` acknowledgment with the contributor's public GitHub handle and a short description of the shipped change. Towncrier generates a numbered issue link. Include a direct link to each accepted PR in the acknowledgment body and group multiple contributions from the same person together. An empty category produces no heading.
 
 Before handoff or release, render the pending notes with `towncrier build --draft --version <target-version>` and inspect the complete generated section for grouping, links, punctuation, and readability.
 

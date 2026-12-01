@@ -212,6 +212,7 @@ from ocr_toolkit.providers.local import (
 from ocr_toolkit.providers.local_config import validate_local_context
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
+from ocr_toolkit.reporting.incremental import IncrementalReport
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
 from ocr_toolkit.reporting.model import (
     ExecutionFacts,
@@ -285,6 +286,9 @@ MAX_TOOL_FAILURE_ERROR_CHARS = 32_768
 MAX_TOOL_FAILURE_ARGUMENT_CHARS = 32_768
 MAX_TOOL_FAILURE_ARGUMENT_BYTES = 131_072
 MAX_TOOL_FAILURE_LOG_FIELD_CHARS = 500
+FEDERATED_INCREMENTAL_REASON = (
+    "Incremental reuse is unavailable while governed external MCP tools are configured."
+)
 
 
 class ReviewRunnerError(Exception):
@@ -2121,6 +2125,10 @@ def _finalize_ocr_result(
                     raise ReviewRunnerError(
                         "carried findings could not be safely revalidated"
                     ) from exc
+            elif state is not None and state.incremental and composition.external_servers:
+                full_review = IncrementalReport((), 0, full_reason=FEDERATED_INCREMENTAL_REASON)
+                finalized = local_incremental.bounded_incremental_result(finalized, full_review)
+                report = replace(report, incremental=full_review)
         return finalized
 
     try:
@@ -4134,7 +4142,9 @@ def _run_evidence_review(
                         "Local continuation could not bind the inputs. Starting a full review.",
                         file=sys.stderr,
                     )
-        if state.incremental and reuse_binary is None:
+        if state.incremental and servers:
+            print(f"{FEDERATED_INCREMENTAL_REASON} Starting a full review.", file=sys.stderr)
+        elif state.incremental and reuse_binary is None:
             print(
                 "Local incremental review is unavailable for these inputs. Starting a full review.",
                 file=sys.stderr,

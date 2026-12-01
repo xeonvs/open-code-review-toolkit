@@ -20,12 +20,15 @@ from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_dependencies import dependency_path
 from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
+from ocr_toolkit.local_incremental_replay import observed_replay
 from ocr_toolkit.local_incremental_state import (
     CachedFile,
     DependencyScope,
     IncrementalError,
     ReviewCache,
+    ToolReplay,
     cache_path_for,
+    canonical_json,
     read_cache,
     write_cache,
 )
@@ -57,6 +60,33 @@ def _fixture(tmp_path, environment):
     )
     head = _edit(root, environment, dict.fromkeys(others, changed))
     return root, base, head, paths, changed
+
+
+def _mixed_fixture(tmp_path, environment):
+    compat = load_script()
+    paths = [f"file_{index:02}.{'md' if index % 2 else 'json'}" for index in range(23)]
+    texts = {
+        path: (
+            "# Release notes\n\nExample state is ready.\n"
+            if path.endswith(".md")
+            else f'{{\n  "{Path(path).stem}_state": "ready"\n}}\n'
+        )
+        for path in paths
+    }
+    texts[paths[7]] += f"See [configuration]({paths[6]}).\n"
+    texts[paths[9]] += f"The setting is `{Path(paths[6]).stem}_state`.\n"
+    initial = {path: text.replace("ready", "waiting") for path, text in texts.items()}
+    first, *others = paths
+    root, base, _ = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path=first,
+        baseline=initial[first],
+        changed=texts[first],
+        context_files={path: initial[path] for path in others},
+    )
+    head = _edit(root, environment, {path: texts[path] for path in others})
+    return root, base, head, paths, texts
 
 
 def _edit(root, environment, files):
@@ -120,6 +150,41 @@ def test_private_cache_rejects_injected_shape_and_link(tmp_path):
     assert json.loads(target.read_text()) == raw
 
 
+def test_private_cache_keeps_one_bounded_scope_and_rejects_invalid_replay_controls(tmp_path):
+    path = tmp_path / "incremental.json"
+    members = tuple(f"source_{index:03}.md" for index in range(64))
+    replays = tuple(
+        ToolReplay(
+            "code_search",
+            canonical_json(
+                {"search_text": f"example {index} " + "x" * 480, "file_patterns": ["x" * 250] * 4}
+            ).decode(),
+            "1" * 64,
+        )
+        for index in range(32)
+    )
+    scope = DependencyScope(members, (), replays)
+    cache = ReviewCache(
+        ReviewRange("a" * 40, "b" * 40),
+        "c" * 64,
+        "d" * 64,
+        {name: CachedFile("100644", "e" * 40, "b" * 40, _RUN, (), scope) for name in members},
+        "f" * 64,
+    )
+    write_cache(path, cache)
+    raw = json.loads(path.read_text())
+    assert read_cache(path) == cache
+    assert len(raw["scopes"]) == 1
+    assert {file["scope"] for file in raw["files"].values()} == {members[0]}
+    assert path.stat().st_size < 100_000
+    raw["scopes"][members[0]]["replays"][0]["arguments"] = (
+        '{"file_patterns":[":(attr:unsupported)*"],"search_text":"example"}'
+    )
+    path.write_text(json.dumps(raw))
+    with pytest.raises(IncrementalError, match="unsupported"):
+        read_cache(path)
+
+
 def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, monkeypatch):
     compat = load_script()
     operator_home = tmp_path / "home"
@@ -133,7 +198,9 @@ def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, 
             monkeypatch.delenv(key)
 
     def prepare(checkout, token="synthetic-first-token"):
-        write_ocr_config({"llm": {"auth_token": token}})
+        write_ocr_config(
+            {"llm": {"auth_token": token, "extra_headers": {"X-Review": "Bearer headerRover"}}}
+        )
         session = local_incremental.prepare(
             repository_artifacts(checkout),
             ReviewRange(base, head),
@@ -159,6 +226,10 @@ def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, 
         session.save()
 
     first = prepare(root)
+    assert not local_incremental._replay_text_admitted("headerRover", first.matcher)
+    assert not local_incremental._replay_text_admitted("Bearer headerRover", first.matcher)
+    assert not local_incremental._replay_text_admitted("synthetic-first-token", first.matcher)
+    assert local_incremental._replay_text_admitted("unrelated_literal", first.matcher)
     changed_credential = prepare(root, "synthetic-other-token")
     assert changed_credential.cache_path == first.cache_path
     assert changed_credential.digest != first.digest
@@ -202,7 +273,7 @@ def test_native_handoff_at_limit_keeps_local_marker_when_narrowed(tmp_path, monk
     files = (ReusedFile("module.py", "b" * 40, _RUN, ()),) if narrowed else ()
     report = IncrementalReport(files, 0, "Full review" if not narrowed else "")
     finalized = transform_ocr_result(
-        result, lambda value: local_incremental._bounded_incremental_result(value, report)
+        result, lambda value: local_incremental.bounded_incremental_result(value, report)
     )
     assert stat.S_IMODE(result.stat().st_mode) == 0o600
     assert result.stat().st_size <= len(raw)
@@ -226,7 +297,7 @@ def test_compact_native_handoff_cannot_claim_success_without_fresh_findings(tmp_
     monkeypatch.setenv("OCR_MAX_RESULT_BYTES", str(len(raw)))
     incremental = IncrementalReport((ReusedFile("module.py", "b" * 40, _RUN, ()),), 0)
     result = transform_ocr_result(
-        path, lambda value: local_incremental._bounded_incremental_result(value, incremental)
+        path, lambda value: local_incremental.bounded_incremental_result(value, incremental)
     )
     assert set(result) == {RESULT_KEY}
     assert result[RESULT_KEY]["native_findings_omitted"] == 1
@@ -632,6 +703,52 @@ def test_static_dependency_qualification_follows_content_under_arbitrary_names(t
         )
 
 
+def test_changed_unknown_code_requires_full_dependency_qualification(tmp_path):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="export.js",
+        baseline="export const limit = 1;\n",
+        changed="export const limit = 2;\n",
+        context_files={"use.js": 'import {limit} from "./export.js";\n'},
+    )
+    head = _edit(root, environment, {"export.js": "export const limit = 3;\n"})
+    with pytest.raises(IncrementalError, match="unsupported shared source semantics"):
+        local_incremental._independent_paths(
+            GitRepositoryReader(root), prior, head, {"export.js", "use.js"}, {"export.js"}
+        )
+
+
+def test_json_edit_rechecks_executable_consumers_and_dot_prefixed_file_references(tmp_path):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path=".settings.json",
+        baseline='{"featureEnabled": false}\n',
+        changed='{"featureEnabled": true}\n',
+        context_files={
+            "guide.md": "See [settings](./.settings.json).\n",
+            "other.md": "Unrelated document.\n",
+            "program.sh": 'printf "%s" "$runtime_flag"\n',
+        },
+    )
+    head = _edit(root, environment, {".settings.json": '{"featureEnabled": false}\n'})
+    reader = GitRepositoryReader(root)
+    selected = {".settings.json", "guide.md", "other.md", "program.sh"}
+    assert local_incremental._independent_paths(
+        reader, prior, head, selected, {".settings.json"}
+    ) == {"other.md"}
+    changed_interface = _edit(root, environment, {".settings.json": '{"newOption": false}\n'})
+    with pytest.raises(IncrementalError, match="new data interface"):
+        local_incremental._independent_paths(
+            reader, head, changed_interface, selected, {".settings.json"}
+        )
+
+
 @pytest.mark.parametrize("rule", ("manual.TXT", "guidance/intro.markdown", ".md"))
 def test_native_file_rule_references_fail_incremental_qualification(tmp_path, rule):
     path = tmp_path / "rule.json"
@@ -696,6 +813,90 @@ def test_native_incomplete_carried_finding_returns_partial_after_delivery(
     )
 
 
+def test_native_incremental_reuses_21_markdown_and_json_files_after_unchanged_search(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", True, mixed=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "result"),
+    (
+        (
+            "ocr_toolkit_evidence",
+            {"action": "list"},
+            {
+                "records": [],
+                "next_cursor": "continued",
+                "returned": 0,
+            },
+        ),
+        (
+            "ocr_toolkit_evidence",
+            {"action": "list", "cursor": "later"},
+            {
+                "records": [],
+                "next_cursor": None,
+                "returned": 0,
+            },
+        ),
+        (
+            "ocr_toolkit_evidence_search",
+            {"query": "example"},
+            {
+                "schema_version": "ocr.evidence-search/v1",
+                "matches": [],
+                "truncated": False,
+                "returned": 0,
+                "total_matches": 3,
+            },
+        ),
+        (
+            "ocr_toolkit_evidence_search",
+            {"query": "example"},
+            {
+                "schema_version": "ocr.evidence-search/v1",
+                "matches": [],
+                "truncated": True,
+                "returned": 0,
+                "total_matches": 3,
+            },
+        ),
+        (
+            "ocr_toolkit_evidence_coverage",
+            {"kind": "repository.file"},
+            {
+                "schema_version": "ocr.evidence-coverage-query/v1",
+                "state": "unknown",
+                "coverage_records": 1,
+                "truncated": False,
+            },
+        ),
+    ),
+)
+def test_incomplete_evidence_results_cannot_qualify_for_replay(tool, arguments, result):
+    with pytest.raises(IncrementalError, match="incomplete"):
+        observed_replay(tool, arguments, json.dumps(result))
+
+
+def test_native_incremental_names_why_every_group_is_unqualified(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, diagnostics_only=True
+    )
+
+
+def test_native_incremental_replays_diff_search_evidence_and_deterministic_read_failure(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, advanced=True
+    )
+
+
 def _native_incremental_case(
     tmp_path,
     monkeypatch,
@@ -706,6 +907,9 @@ def _native_incremental_case(
     *,
     diagram=False,
     drop=False,
+    mixed=False,
+    diagnostics_only=False,
+    advanced=False,
 ):
     qualifying_candidate = bool(os.environ.get("OCR_QUALIFY_CANDIDATE"))
     binary, _ = qualified_native_ocr(
@@ -725,17 +929,54 @@ def _native_incremental_case(
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "")
     monkeypatch.setenv("GIT_NO_LAZY_FETCH", "1")
 
-    root, base, first, paths, previous_text = _fixture(tmp_path, environment)
+    if mixed:
+        root, base, first, paths, texts = _mixed_fixture(tmp_path, environment)
+        rule = root / ".opencodereview" / "rule.json"
+        rule.parent.mkdir(exist_ok=True)
+        rule.write_text('{"include":["*.md"]}')
+    else:
+        root, base, first, paths, previous_text = _fixture(tmp_path, environment)
+        texts = dict.fromkeys(paths, previous_text)
     monkeypatch.chdir(root)
     seen: Counter[str] = Counter()
     lock = threading.Lock()
     direct_affected, direct_unchanged, broad = paths[2:5]
-    direct_targets = {direct_affected: paths[0], direct_unchanged: paths[5]}
+    direct_targets = {direct_unchanged: paths[5]}
+    if not mixed:
+        direct_targets[direct_affected] = paths[0]
     confirmed_reads: set[str] = set()
-    confirmed_negative_search: set[str] = set()
+    confirmed_search: set[str] = set()
+    search_text = "Release notes" if mixed else "missing_synthetic_symbol"
+    operator_token = "roverJune"
+    evidence_path = paths[10]
+    advanced_calls = {
+        paths[6]: ("file_find", {"query_name": paths[10]}),
+        paths[7]: ("file_read_diff", {"path_array": [paths[8], paths[-1]]}),
+        paths[8]: ("file_read", {"file_path": paths[11], "start_line": 999, "end_line": 999}),
+        paths[9]: ("ocr_toolkit_evidence_search", {"query": "missing example evidence"}),
+        evidence_path: (
+            "ocr_toolkit_evidence",
+            {"action": "list", "kind": "repository.file", "ref": "base", "page_size": 50},
+        ),
+    }
     diagram_on = False
     diagram_owner = paths[0]
     confirmed_diagram: set[str] = set()
+    changed_now = set()
+    if mixed:
+        edited_texts = {path: text.replace("ready", "active") for path, text in texts.items()}
+        comment_anchors = {
+            path: texts[path].splitlines()[2 if path.endswith(".md") else 1] for path in paths
+        }
+        updated_anchors = {
+            path: text.replace("ready", "active") for path, text in comment_anchors.items()
+        }
+    else:
+        edited_texts = {
+            path: text.replace("return 2 +", "return 3 +") for path, text in texts.items()
+        }
+        comment_anchors = dict.fromkeys(paths, "    return 2 + 0")
+        updated_anchors = dict.fromkeys(paths, "    return 3 + 0")
 
     def tool_script(request):
         messages = request["messages"]
@@ -809,7 +1050,30 @@ def _native_incremental_case(
                 },
             )
         elif source_reads and len(names) == 1 and path == broad:
-            name, arguments = "code_search", {"search_text": "missing_synthetic_symbol"}
+            name, arguments = "code_search", {"search_text": search_text}
+        elif diagnostics_only and len(names) == 1:
+            if path == paths[0]:
+                name, arguments = "code_search", {"search_text": operator_token}
+            elif path == paths[1]:
+                name, arguments = "unregistered_review_tool", {}
+            else:
+                # Native accepts this pathspec syntax. The replay grammar is narrower.
+                name, arguments = (
+                    "code_search",
+                    {"search_text": "private_synthetic_probe", "file_patterns": [":(glob)**/*.py"]},
+                )
+        elif advanced and len(names) == 1 and path in advanced_calls:
+            name, arguments = advanced_calls[path]
+        elif advanced and len(names) == 2 and path == evidence_path:
+            page = next(
+                json.loads(message["content"])
+                for message in reversed(messages)
+                if message.get("role") == "tool"
+            )
+            name, arguments = (
+                "ocr_toolkit_evidence",
+                {"action": "get", "id": page["records"][0]["id"]},
+            )
         elif "code_comment" not in names:
             rendered = [
                 message.get("content", "") for message in messages if message.get("role") == "tool"
@@ -819,25 +1083,31 @@ def _native_incremental_case(
             ):
                 with lock:
                     confirmed_diagram.add(path)
-            if "file_read" in names and any(
-                f"File: {direct_targets[path]} (Total lines:" in response for response in rendered
+            if (
+                path in direct_targets
+                and "file_read" in names
+                and any(
+                    f"File: {direct_targets[path]} (Total lines:" in response
+                    for response in rendered
+                )
             ):
                 with lock:
                     confirmed_reads.add(path)
-            if "code_search" in names and any(
-                "No matches found" in response for response in rendered
-            ):
+            search_marker = "Match lines:" if mixed else "No matches found"
+            if "code_search" in names and any(search_marker in response for response in rendered):
                 with lock:
-                    confirmed_negative_search.add(path)
+                    confirmed_search.add(path)
             name, arguments = (
                 "code_comment",
                 {
                     "comments": [
                         {
                             "path": path,
-                            "existing_code": "    return 2 + 0"
-                            if path not in changed_now
-                            else "    return 3 + 0",
+                            "existing_code": (
+                                updated_anchors[path]
+                                if path in changed_now
+                                else comment_anchors[path]
+                            ),
                             "thinking": "Synthetic private reasoning.",
                             "content": "Review the return value.",
                             "category": "maintainability",
@@ -850,7 +1120,6 @@ def _native_incremental_case(
             name, arguments = "task_done", {}
         return {"name": name, "arguments": json.dumps(arguments)}, f"incremental-{len(names)}"
 
-    changed_now = set()
     with compat.peer._stub_gateway(tool_script=tool_script) as url:
         original_url_parser = provider_config._parse_https_url
         monkeypatch.setattr(
@@ -863,7 +1132,7 @@ def _native_incremental_case(
         for key, value in {
             "OCR_LLM_URL": url,
             "OCR_LLM_MODEL": "synthetic-model",
-            "OCR_LLM_TOKEN": "synthetic-token",
+            "OCR_LLM_TOKEN": operator_token if diagnostics_only else "synthetic-token",
             "OCR_LLM_PROTOCOL": "openai",
             "OCR_REVIEW_EFFORT": "low",
             "OCR_TELEMETRY_ENABLED": "false",
@@ -916,23 +1185,56 @@ def _native_incremental_case(
             payload = json.loads(result.read_text())
             if incremental:
                 assert "toolkit_incremental" in payload, captured.err
+            if diagnostics_only:
+                assert "Incremental baseline: 17 groups, 0 qualified." in captured.err
+                assert (
+                    "Unqualified groups by reason: search_tool 16, unsupported_tool 1."
+                    in captured.err
+                )
+                assert all(
+                    value not in captured.err
+                    for value in (
+                        operator_token,
+                        "private_synthetic_probe",
+                        "unregistered_review_tool",
+                    )
+                )
             return payload, report.read_text()
 
         diagram_on = diagram
-        baseline, baseline_report = run("baseline", first, analysis=True)
+        include_analysis = not (diagnostics_only or mixed or advanced)
+        baseline, baseline_report = run("baseline", first, analysis=include_analysis)
         diagram_on = False
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert baseline["toolkit_incremental"]["reused_count"] == 0
-        assert (
-            "A change diagram requires a full review."
-            if diagram
-            else "Behavior/Impact Analysis requires a full review."
-        ) in baseline_report
-        assert "toolkit_analysis" in baseline
+        if include_analysis:
+            assert (
+                "A change diagram requires a full review."
+                if diagram
+                else "Behavior/Impact Analysis requires a full review."
+            ) in baseline_report
+            assert "toolkit_analysis" in baseline
         baseline_path = cache_path_for(Path(environment["HOME"]), root)
         cache = read_cache(baseline_path)
         assert cache is not None and cache.review_range.head == first
         assert not (root / ".review-context" / "incremental.json").exists()
+        if diagnostics_only:
+            assert cache.baseline_groups is not None
+            assert (
+                cache.baseline_groups.payload()
+                == baseline["toolkit_incremental"]["baseline_groups"]
+            )
+            assert not any(file.scope for file in cache.files.values())
+            assert (
+                "Unqualified groups by reason: search_tool 16, unsupported_tool 1."
+                in baseline_report
+            )
+            private_state = baseline_path.read_text()
+            assert all(
+                value not in private_state + baseline_report
+                for value in (operator_token, "private_synthetic_probe", "unregistered_review_tool")
+            )
+            return
         if diagram:
             assert confirmed_diagram == {diagram_owner}
             assert baseline["tool_calls"]["by_tool"][DIAGRAM_TOOL_NAME] == 1
@@ -941,13 +1243,26 @@ def _native_incremental_case(
             assert all(cache.files[path].scope is not None for path in paths[1:])
         if source_reads:
             assert confirmed_reads == set(direct_targets)
-            assert confirmed_negative_search == {broad}
+            assert confirmed_search == {broad}
             assert baseline["tool_calls"]["by_tool"]["code_search"] == 1
-            assert cache.files[broad].scope is None
-            assert "missing_synthetic_symbol" not in baseline_path.read_text()
+            scope = cache.files[broad].scope
+            assert scope is not None and {item.tool for item in scope.replays} == {"code_search"}
+            assert "No matches found" not in baseline_path.read_text()
+            assert search_text not in baseline_report
             for source, target in direct_targets.items():
                 scope = cache.files[source].scope
                 assert scope is not None and scope.head_paths == (dependency_path(target),)
+        if advanced:
+            assert cache.baseline_groups is not None
+            assert not cache.baseline_groups.reasons, (cache.baseline_groups, baseline_report)
+            for path, (tool, _) in advanced_calls.items():
+                scope = cache.files[path].scope
+                assert scope is not None
+                if tool == "file_read":
+                    assert scope.head_paths == (dependency_path(paths[11]),)
+                else:
+                    assert {item.tool for item in scope.replays} == {tool}
+                    assert len(scope.replays) == (2 if path == evidence_path else 1)
         old_run = baseline["manifest"]["run_id"]
         changed_now.update(paths[1:3] if diagram else paths[:2])
         corrupted_path = paths[-1]
@@ -957,8 +1272,8 @@ def _native_incremental_case(
                 corrupted_file, findings=({**corrupted_file.findings[0], "end_line": 9_999},)
             )
             write_cache(baseline_path, cache)
-        edits = dict.fromkeys(changed_now, previous_text.replace("return 2 +", "return 3 +"))
-        if source_reads:
+        edits = {path: edited_texts[path] for path in changed_now}
+        if source_reads and not mixed:
             edits[paths[0]] = edits[paths[0]].replace(
                 "return 3 + 19", "return 3 + 19  # missing_synthetic_symbol"
             )
@@ -972,7 +1287,9 @@ def _native_incremental_case(
         with monkeypatch.context() as override:
             override.setenv("GIT_DIR", str(alternate))
             narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
-        expected_fresh = changed_now | ({direct_affected, broad} if source_reads else set())
+        expected_fresh = changed_now | (
+            {direct_affected, broad} if source_reads and not mixed else set()
+        )
         if diagram:
             expected_fresh.add(diagram_owner)
         if (
@@ -1015,15 +1332,32 @@ def _native_incremental_case(
         if diagram:
             assert "```mermaid" not in markdown
             return
+        if mixed:
+            assert carry["reused_count"] == 21
+            groups = {cache.files[item["path"]].scope.members for item in carry["reused"]}
+            fresh_groups = len(narrowed["groups"])
+            assert carry["baseline_groups"] == {
+                "total": fresh_groups + len(groups),
+                "qualified": len(groups),
+                "reasons": {"narrowed_context": fresh_groups},
+            }
+            # The prior narrowed run never showed the first two groups all selected files.
+            # The unchanged Markdown link is also affected by the new JSON edit.
+            changed_now.add(paths[6])
+            third = _edit(root, environment, {paths[6]: edited_texts[paths[6]]})
+            followup, _ = run("linked", third)
+            assert seen == Counter(dict.fromkeys((*paths[:2], *paths[6:8], paths[9]), 1))
+            assert followup["toolkit_incremental"]["reused_count"] == 18
+            return
+        if advanced:
+            return
 
         # The project layer comes from the working directory and need not change the Git diff.
         rule = root / ".opencodereview" / "rule.json"
         rule.parent.mkdir(exist_ok=True)
         rule.write_text('{"rules":[{"path":"**/*.py","rule":"Review scalar assignments."}]}')
         changed_now.add(paths[2])
-        third = _edit(
-            root, environment, {paths[2]: previous_text.replace("return 2 +", "return 3 +")}
-        )
+        third = _edit(root, environment, {paths[2]: edited_texts[paths[2]]})
         result, _ = run("invalidated", third)
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert result["toolkit_incremental"]["reused_count"] == 0

@@ -42,6 +42,7 @@ BATCH_HEADER_RE = re.compile(
 )
 MAX_BATCH_BLOB_BYTES = 32_000_000
 MAX_GIT_TEXT_BYTES = 8_000_000
+MAX_GIT_GREP_BYTES = 512_000
 MAX_ANCESTRY_FETCH_DEPTH = 128
 MAX_GITMODULES_BYTES = 128_000
 MAX_GITMODULES_ENTRIES = 256
@@ -198,24 +199,35 @@ class GitRepositoryReader:
         return completed
 
     def _run(
-        self, args: list[str], *, timeout: int = 15, text: bool = True
+        self, args: list[str], *, timeout: int = 15, text: bool = True, local_only: bool = False
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Run a bounded Git plumbing command at this reader's fixed root."""
 
-        if self.command_timeout is not None:
-            return self._run_streamed(args, timeout=self._timeout(timeout), text=text)
+        if self.command_timeout is not None or local_only:
+            return self._run_streamed(
+                args, timeout=self._timeout(timeout), text=text, local_only=local_only
+            )
         return self._run_at(self.root, args, timeout=self._timeout(timeout), text=text)
 
     def _run_streamed(
-        self, args: list[str], *, timeout: float, text: bool
+        self,
+        args: list[str],
+        *,
+        timeout: float,
+        text: bool,
+        local_only: bool = False,
+        max_bytes: int = MAX_GIT_TEXT_BYTES,
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Bound audit metadata while consuming it, including enormous Git trees."""
 
         command = [*_git_prefix(self.root), *args]
+        environment = _git_environment()
+        if local_only:
+            environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
         output, errors = bytearray(), bytearray()
         deadline = time.monotonic() + timeout
         with subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_git_environment()
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment
         ) as process:
             assert process.stdout is not None and process.stderr is not None
             try:
@@ -229,11 +241,11 @@ class GitRepositoryReader:
                                 "Git metadata acquisition deadline exceeded"
                             )
                         for key, _events in selector.select(remaining):
-                            part = os.read(key.fd, 65536)
+                            part = os.read(key.fd, min(65_536, max_bytes - len(key.data) + 1))
                             if not part:
                                 selector.unregister(key.fileobj)
                             else:
-                                if len(key.data) + len(part) > MAX_GIT_TEXT_BYTES:
+                                if len(key.data) + len(part) > max_bytes:
                                     raise RepositoryEvidenceError(
                                         "Git plumbing output exceeds the bounded byte limit"
                                     )
@@ -250,6 +262,92 @@ class GitRepositoryReader:
         return subprocess.CompletedProcess(
             command, process.returncode, bytes(output), bytes(errors)
         )
+
+    def grep_tree(
+        self,
+        sha: str,
+        query: str,
+        patterns: tuple[str, ...],
+        *,
+        case_sensitive: bool,
+    ) -> bytes:
+        """Return bounded, NUL-addressed immutable tree matches, without text converters."""
+
+        if not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise RepositoryEvidenceError("Git grep requires an immutable commit")
+        args = [
+            "-c",
+            "core.quotepath=false",
+            "-c",
+            "grep.threads=1",
+            "grep",
+            "-I",
+            "--no-recurse-submodules",
+        ]
+        if not case_sensitive:
+            args.append("-i")
+        args.extend(
+            [
+                "-F",
+                "-n",
+                "-z",
+                "--no-color",
+                "--no-textconv",
+                "--max-count=101",
+                "-e",
+                query,
+                sha,
+                "--",
+                *patterns,
+            ]
+        )
+        result = self._run_streamed(
+            args,
+            timeout=self._timeout(10),
+            text=False,
+            local_only=True,
+            max_bytes=MAX_GIT_GREP_BYTES,
+        )
+        assert isinstance(result.stdout, bytes)
+        if (
+            result.returncode not in (0, 1)
+            or result.stderr
+            or (result.returncode == 0) != bool(result.stdout)
+        ):
+            raise RepositoryEvidenceError("Git grep did not return a complete immutable result")
+        return result.stdout
+
+    def review_patch(self, base: str, head: str) -> bytes:
+        """Read a bounded native-style patch with external diff drivers disabled."""
+
+        if any(not re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (base, head)):
+            raise RepositoryEvidenceError("Git patch requires immutable commits")
+        result = self._run_streamed(
+            [
+                "-c",
+                "core.quotepath=false",
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=all",
+                "--find-renames",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                "--no-color",
+                "-U3",
+                "--end-of-options",
+                base,
+                head,
+                "--",
+            ],
+            timeout=self._timeout(10),
+            text=False,
+            local_only=True,
+        )
+        assert isinstance(result.stdout, bytes)
+        if result.returncode or result.stderr:
+            raise RepositoryEvidenceError("Git diff did not return a complete immutable result")
+        return result.stdout
 
     def has_commit(self, sha: str) -> bool:
         """Return whether one exact lowercase commit object is available locally."""
@@ -344,12 +442,12 @@ class GitRepositoryReader:
             raise ShallowAncestryUnavailable("Git ancestry is unverifiable in a shallow repository")
         return False
 
-    def resolve_commit(self, ref: str) -> str:
+    def resolve_commit(self, ref: str, *, local_only: bool = False) -> str:
         """Resolve an explicit ref to an existing commit without fetching objects."""
 
         if not ref or ref.startswith("-") or any(char in ref for char in ("\x00", "\n", " ")):
             raise RepositoryEvidenceError("Git ref contains unsupported syntax")
-        result = self._run(["rev-parse", "--verify", f"{ref}^{{commit}}"])
+        result = self._run(["rev-parse", "--verify", f"{ref}^{{commit}}"], local_only=local_only)
         assert isinstance(result.stdout, str)
         sha = result.stdout.strip() if result.returncode == 0 else ""
         if len(sha) != 40 or not all(char in "0123456789abcdef" for char in sha):
@@ -371,12 +469,17 @@ class GitRepositoryReader:
         return None
 
     def list_objects(
-        self, ref: str, *, max_entries: int = MAX_TREE_ENTRIES
+        self, ref: str, *, max_entries: int = MAX_TREE_ENTRIES, local_only: bool = False
     ) -> tuple[RepositoryObject, ...]:
         """List bounded tree entries without following symlinks or submodules."""
 
-        sha = self.resolve_commit(ref)
-        result = self._run(["ls-tree", "-z", "-r", "--full-tree", sha], timeout=30, text=False)
+        sha = self.resolve_commit(ref, local_only=local_only)
+        result = self._run(
+            ["ls-tree", "-z", "-r", "--full-tree", sha],
+            timeout=30,
+            text=False,
+            local_only=local_only,
+        )
         assert isinstance(result.stdout, bytes)
         if result.returncode != 0:
             raise RepositoryEvidenceError("failed to enumerate repository tree")
