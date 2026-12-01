@@ -2,4 +2,4 @@ variables:
   OCR_REVIEW_CONTEXT_MODE: "metadata"
   OCR_AUTO_APPROVE: "false"
   OCR_MCP_SERVERS_JSON: >-
-    {"version":2,"servers":{"review_evidence":{"transport":{"type":"https","url":"https://review-evidence.example.invalid/v1/mcp"},"auth":{"scheme":"Bearer","token_from":"REVIEW_EVIDENCE_MCP_TOKEN"},"tools":{"read_review_evidence":{"assurance":"advisory","resource_origins":["https://review-evidence.example.invalid"]}}}}}
+    {"version":3,"servers":{"review_evidence":{"transport":{"type":"https","url":"https://review-evidence.example.invalid/v1/mcp"},"auth":{"scheme":"Bearer","token_from":"REVIEW_EVIDENCE_MCP_TOKEN"},"tools":{"read_review_evidence":{"assurance":"advisory","description":"Read one operator-authorized review-evidence record by exact identifier.","input_schema":{"type":"object","properties":{"id":{"type":"string","maxLength":128}},"required":["id"],"additionalProperties":false},"resource_origins":["https://review-evidence.example.invalid"]}}}}}

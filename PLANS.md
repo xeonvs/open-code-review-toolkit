@@ -123,9 +123,18 @@ Protect dev before admitting any external code. A PR from dev in the same reposi
 
 ### Resume Point
 
+Release promotion is paused for integration of the eight security review fixes.
+Review the federation, approval coverage, Git acquisition and DLP changes
+against the protected development branch. Verify their combined behavior,
+update the threat model and check documentation for incidental release pins.
+Resume release preparation after private review and successful validation.
+
 The maintainer bootstrap merged into protected `dev` in #357. All three environments select only `main`. The site dispatch credential is environment-scoped and the repository Actions secret list is empty. The fork workflow approval policy covers all external contributors. All twelve required checks passed on #354 at `75bedaf` against `ef5f376`. GitHub attributed its verified squash commit `feafbf7` to @ahmedpdf445-stack.
 
-#359 brings #358 and its default-running regression tests to that base. Complete all twelve required checks for its reviewed head, merge it into `dev`, and verify the resulting tree. Stop at that commit for the maintainer's explicit release-process authorization before promoting to `main`. Keep the milestone and issues open until the release receipt is verified.
+#359 merged the #358 fix and its regression tests into protected `dev` at
+`f65053e`. This is the base of the private corrective PR. Keep the milestone
+and release issues open through release verification. Obtain explicit release
+authorization after the corrective work lands on `dev`.
 
 ### Plan Fidelity Check
 
