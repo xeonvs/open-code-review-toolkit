@@ -234,13 +234,6 @@ Analysis. Incremental reports are for local use. When the result-size limit
 requires compact JSON, Markdown still contains all admitted findings and their
 provenance.
 
-Incremental review and continuation run a verified copy named `ocr` in a private
-directory unique to the session. With outbound network rules tied to the
-executable path, an installed `ocr llm test` can succeed while the private copy
-times out before a model response. Check the outbound decision for that process.
-Use `ocr-ci review --local` for a fresh review through the installed binary when
-that path can reach the provider. A failed run provides no review coverage.
-
 ## LLM authentication
 
 Local review uses the configured API provider by default, including custom
