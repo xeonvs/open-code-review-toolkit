@@ -5,23 +5,30 @@ on:
     workflows: [Release]
     types: [completed]
 
-permissions:
-  actions: read
-  contents: read
+permissions: {}
 
 concurrency:
   group: toolkit-site-release-notify
   cancel-in-progress: false
 
 jobs:
-  notify:
-    name: notify-site-after-immutable-release
+  verify:
+    name: verify-immutable-release
     if: >-
       github.repository == 'xeonvs/open-code-review-toolkit' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.repository.full_name == github.repository &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event != 'workflow_run'
+      ((github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'release/v')) ||
+      (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      release_tag: ${{ steps.release.outputs.release_tag }}
     steps:
       # workflow_run has privileged credentials. Never check out or execute the
       # release run's head; inspect only GitHub-owned metadata and immutable data.
@@ -32,12 +39,16 @@ jobs:
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           SOURCE_WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          SOURCE_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_EVENT: ${{ github.event.workflow_run.event }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "${SOURCE_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
           [[ "${SOURCE_RUN_ATTEMPT}" =~ ^[1-9][0-9]*$ ]]
           [[ "${SOURCE_WORKFLOW_ID}" =~ ^[1-9][0-9]*$ ]]
+          [[ "${SOURCE_HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
 
           gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml" \
             > "${RUNNER_TEMP}/release-workflow.json"
@@ -49,15 +60,19 @@ jobs:
           for attempt in 1 2 3 4 5 6; do
             gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}/attempts/${SOURCE_RUN_ATTEMPT}/jobs?per_page=100" \
               > "${RUNNER_TEMP}/release-jobs.json"
-            jq -e '
-              (.total_count | type == "number" and . > 0 and . <= 100) and
-              (.jobs | type) == "array" and (.jobs | length) == .total_count and
-              ([.jobs[] | select(.name == "publish-github-release")] | length == 1)
-            ' "${RUNNER_TEMP}/release-jobs.json" >/dev/null
-            publish_status=$(jq -r '[.jobs[] | select(.name == "publish-github-release")][0].status' \
-              "${RUNNER_TEMP}/release-jobs.json")
-            publish_conclusion=$(jq -r '[.jobs[] | select(.name == "publish-github-release")][0].conclusion' \
-              "${RUNNER_TEMP}/release-jobs.json")
+            publish_job=$(jq -ec --argjson id "${SOURCE_RUN_ID}" \
+              --argjson attempt "${SOURCE_RUN_ATTEMPT}" --arg sha "${SOURCE_HEAD_SHA}" '
+                select((.total_count | type == "number" and . > 0 and . <= 100) and
+                  (.jobs | type) == "array" and (.jobs | length) == .total_count) |
+                [.jobs[] | select(.name == "publish-github-release")] |
+                select(length == 1) | .[0] |
+                select(.run_id == $id and .run_attempt == $attempt and .head_sha == $sha)
+              ' "${RUNNER_TEMP}/release-jobs.json") || {
+                echo 'Expected one publication job for the triggering run and attempt.' >&2
+                exit 1
+              }
+            publish_status=$(jq -r '.status' <<< "${publish_job}")
+            publish_conclusion=$(jq -r '.conclusion' <<< "${publish_job}")
             if [[ "${publish_status}" == completed ]]; then
               break
             fi
@@ -79,38 +94,81 @@ jobs:
             echo 'Release publication job was not successful.' >&2
             exit 1
           fi
+          marker=$(jq -er '
+            [.steps[] | select(.name | startswith("Site release receipt "))] |
+            select(length == 1) | .[0] |
+            select(.status == "completed" and .conclusion == "success") |
+            .name | select(test("^Site release receipt v[0-9]+\\.[0-9]+\\.[0-9]+ [0-9a-f]{64} (created|reused)$"))
+          ' <<< "${publish_job}") || {
+            echo 'Publication job has no unique successful site receipt step.' >&2
+            exit 1
+          }
+          read -r _ _ _ expected_tag expected_digest receipt_mode <<< "${marker}"
+          case "${SOURCE_EVENT}" in
+            pull_request) test "${SOURCE_HEAD_BRANCH}" = "release/${expected_tag}" ;;
+            workflow_dispatch) test "${SOURCE_HEAD_BRANCH}" = main ;;
+            *) exit 1 ;;
+          esac
 
-          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" \
+          gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/${GITHUB_REPOSITORY}/releases/latest" \
             > "${RUNNER_TEMP}/latest-release.json"
-          jq -e '
+          jq -e --arg tag "${expected_tag}" '
             .immutable == true and .draft == false and .prerelease == false and
             (.published_at | type == "string" and length > 0) and
-            (.tag_name | type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) and
-            ([.assets[] | select(.name == "release-receipt.json" and .state == "uploaded" and
-              (.size | type == "number" and . > 0 and . <= 1048576))] | length == 1)
-          ' "${RUNNER_TEMP}/latest-release.json" >/dev/null
-          tag=$(jq -r .tag_name "${RUNNER_TEMP}/latest-release.json")
-          receipt_asset_id=$(jq -r \
-            '.assets[] | select(.name == "release-receipt.json") | .id' \
-            "${RUNNER_TEMP}/latest-release.json")
+            .tag_name == $tag
+          ' "${RUNNER_TEMP}/latest-release.json" >/dev/null || {
+            echo 'Latest immutable stable Release does not match the publication job tag.' >&2
+            exit 1
+          }
+          receipt_asset=$(jq -ec '
+            [.assets[] | select(.name == "release-receipt.json")] |
+            select(length == 1) | .[0] |
+            select(.state == "uploaded" and (.size | type == "number" and . == floor and . > 0 and . <= 1048576))
+          ' "${RUNNER_TEMP}/latest-release.json")
+          receipt_asset_id=$(jq -r .id <<< "${receipt_asset}")
           [[ "${receipt_asset_id}" =~ ^[1-9][0-9]*$ ]]
           gh api -H 'Accept: application/octet-stream' \
-            "repos/${GITHUB_REPOSITORY}/releases/assets/${receipt_asset_id}" \
+            "repos/${GITHUB_REPOSITORY}/releases/assets/${receipt_asset_id}" | head -c 1048577 \
             > "${RUNNER_TEMP}/release-receipt.json"
-          jq -e --arg tag "${tag}" '
+          test "$(wc -c < "${RUNNER_TEMP}/release-receipt.json")" -eq "$(jq -r .size <<< "${receipt_asset}")"
+          actual_digest=$(sha256sum < "${RUNNER_TEMP}/release-receipt.json")
+          if [[ "${actual_digest%% *}" != "${expected_digest}" ]]; then
+            echo 'Immutable receipt digest does not match the publication job.' >&2
+            exit 1
+          fi
+          jq -e --arg tag "${expected_tag}" --arg mode "${receipt_mode}" \
+            --arg event "${SOURCE_EVENT}" --arg head "${SOURCE_HEAD_SHA}" \
+            --argjson id "${SOURCE_RUN_ID}" --argjson attempt "${SOURCE_RUN_ATTEMPT}" '
+            def positive_integer: type == "number" and . == floor and . > 0;
             .schema_version == "ocr-toolkit.release-receipt/v2" and
             .tag == $tag and .version == ($tag | ltrimstr("v")) and
-            (.workflow.run_id | type == "number" and . > 0) and
-            (.workflow.run_attempt | type == "number" and . > 0)
+            (.reviewed.merge | type == "string" and test("^[0-9a-f]{40}$")) and
+            .github.annotated_tag_target == .reviewed.merge and
+            ($event != "pull_request" or .reviewed.head == $head) and
+            (.workflow.run_id | positive_integer) and (.workflow.run_attempt | positive_integer) and
+            (if $mode == "created" then
+              .workflow.run_id == $id and .workflow.run_attempt == $attempt
+            elif .workflow.run_id == $id then
+              .workflow.run_attempt <= $attempt
+            else
+              $event == "workflow_dispatch"
+            end)
           ' "${RUNNER_TEMP}/release-receipt.json" >/dev/null
 
-          echo "release_tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "release_tag=${expected_tag}" >> "${GITHUB_OUTPUT}"
 
+  notify:
+    name: notify-site-after-immutable-release
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.outputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: site-release-notification
+    steps:
       - name: Request site refresh
-        if: steps.release.outputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.OCR_SITE_DISPATCH_TOKEN }}
-          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+          RELEASE_TAG: ${{ needs.verify.outputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail

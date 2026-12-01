@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -12,7 +13,9 @@ import uuid
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
+from ocr_toolkit import cli, provider_config
 from ocr_toolkit.config_writer import write_ocr_config
 from ocr_toolkit.evidence.actions import read_action_receipt
 from ocr_toolkit.evidence.artifacts import (
@@ -29,6 +32,142 @@ from ocr_toolkit.evidence.store import EvidenceStore
 from ocr_toolkit.federation import parse_registry, start_gateway
 from ocr_toolkit.mcp_config import MCPCapability
 from tests.test_ocr_compat import load_script
+
+
+def test_local_incremental_uses_normal_federation_and_reports_fallback(
+    tmp_path: Path, qualified_native_ocr, monkeypatch, capsys
+) -> None:
+    """Observe the ordinary and incremental CLI artifacts across the real relay and gateway."""
+    binary, _ = qualified_native_ocr("OCR_FEDERATION_QUALIFY_BINARY")
+    compat = load_script()
+    home = tmp_path / "home"
+    environment = compat.execution._isolated_probe_environment(home)
+    repo, base, head = compat.execution._synthetic_repo(tmp_path, environment)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "ocr").symlink_to(binary)
+    environment["PATH"] = f"{bin_dir}{os.pathsep}{environment['PATH']}"
+    for name in tuple(os.environ):
+        if name.startswith(("OCR_", "GIT_", "CI_")):
+            monkeypatch.delenv(name)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(repo)
+    # OCR must start the installed internal evidence tool from the real checkout.
+    (repo / "ocr_toolkit.py").write_text("raise RuntimeError('repository shadow')\n")
+
+    registry = {
+        "version": 2,
+        "servers": {
+            "tracker": {
+                "transport": {
+                    "type": "stdio",
+                    "command": sys.executable,
+                    "args": ["-I", str(Path(__file__).with_name("sdk_peer.py").resolve())],
+                },
+                "tools": {"echo": {"assurance": "review_read"}},
+            }
+        },
+    }
+    tool = "tracker__echo"
+    external_text = "synthetic external review context"
+    answered: list[str] = []
+
+    def tool_script(request):
+        messages = request["messages"]
+        names = [
+            call["function"]["name"]
+            for message in messages
+            for call in message.get("tool_calls") or ()
+        ]
+        if not names:
+            name, arguments = "ocr_toolkit_evidence", {"action": "summary"}
+        elif names == ["ocr_toolkit_evidence"]:
+            name, arguments = tool, {"text": external_text}
+        else:
+            assert names == ["ocr_toolkit_evidence", tool]
+            assert any(
+                external_text in message.get("content", "")
+                for message in messages
+                if message.get("role") == "tool"
+            )
+            answered.append(tool)
+            name, arguments = "task_done", {}
+        return {"name": name, "arguments": json.dumps(arguments)}, f"federation-{len(names)}"
+
+    with compat.peer._stub_gateway(tool_script=tool_script) as url:
+        original_url_parser = provider_config._parse_https_url
+        monkeypatch.setattr(
+            provider_config,
+            "_parse_https_url",
+            lambda candidate, option: (
+                urlsplit(candidate) if candidate == url else original_url_parser(candidate, option)
+            ),
+        )
+        for name, value in {
+            "OCR_LLM_URL": url,
+            "OCR_LLM_MODEL": "synthetic-model",
+            "OCR_LLM_TOKEN": "synthetic-token",
+            "OCR_LLM_PROTOCOL": "openai",
+            "OCR_TELEMETRY_ENABLED": "false",
+            "OCR_MCP_SERVERS_JSON": json.dumps(registry),
+        }.items():
+            monkeypatch.setenv(name, value)
+
+        def run(label: str, *switches: str):
+            report, result, stderr = (
+                tmp_path / f"{label}.{ext}" for ext in ("md", "json", "stderr")
+            )
+            code = cli.main(
+                [
+                    "review",
+                    "--local",
+                    *switches,
+                    "--report",
+                    str(report),
+                    "--result",
+                    str(result),
+                    "--stderr",
+                    str(stderr),
+                    "--",
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                ]
+            )
+            captured = capsys.readouterr()
+            assert code == 0, (captured.err, stderr.read_text(), captured.out)
+            assert report.stat().st_mode & 0o077 == result.stat().st_mode & 0o077 == 0
+            markdown = report.read_text()
+            result_text = result.read_text()
+            native = json.loads(result_text)
+            assert native["status"] == "complete"
+            federation = next(line for line in markdown.splitlines() if "- Federation " in line)
+            assert f"complete; {tool}[review_read;ocr_attempts=1;attempted=1," in federation
+            assert "completed=1," in federation
+            assert external_text not in markdown and external_text not in result_text
+            return native, markdown, federation, captured.err
+
+        ordinary, ordinary_report, ordinary_federation, _ = run("ordinary")
+        requested, requested_report, requested_federation, diagnostics = run(
+            "requested", "--incremental"
+        )
+
+    assert answered == [tool, tool]
+    assert requested_federation == ordinary_federation
+    assert requested["tool_calls"] == ordinary["tool_calls"]
+    assert requested["manifest"]["input"] == ordinary["manifest"]["input"]
+    assert requested["manifest"]["coverage"] == ordinary["manifest"]["coverage"]
+    assert "toolkit_incremental" not in ordinary
+    assert "### Incremental review" not in ordinary_report
+    reason = "Incremental reuse is unavailable while governed external MCP tools are configured."
+    assert requested["toolkit_incremental"]["full_reason"] == reason
+    assert requested["toolkit_incremental"]["reused_count"] == 0
+    assert "status" not in requested["toolkit_incremental"]
+    assert f"Full review selected. {reason}" in requested_report
+    assert f"{reason} Starting a full review." in diagnostics
+    assert not (home / ".ocr-toolkit-state" / "incremental").exists()
 
 
 def test_checksum_verified_ocr_reads_mr_intent_before_federated_tracker(

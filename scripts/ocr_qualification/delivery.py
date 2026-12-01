@@ -359,8 +359,19 @@ def render_workflow_issue(evidence: dict[str, Any], run_url: str) -> str:
     body += f"\n### Workflow evidence\n\n- run: {run_url}\n- classification: `{classification}`\n"
     if classification == "automatic-safe":
         body += (
-            "- the aggregation job prepares one exact patch only if the complete observed chain is automatic-safe\n"
-            "- opening a real PR requires the optional OCR update bot credential so protected checks run\n"
+            "- Check `ocr-chain-assessment.json` in the `ocr-compatibility-chain` artifact. "
+            "The `assess-complete-chain` job summary records the aggregate classification, "
+            "qualification mode, and patch generation and artifact upload outcomes. "
+            "The aggregation job prepares `ocr-chain-update.patch` only after all "
+            "candidate jobs succeed, the complete observed chain is automatic-safe, "
+            "and `qualification_only` is off. "
+            "A maintainer reviews the patch and opens the PR.\n"
+            "- If the patch is missing or expired, confirm the chain was eligible and its "
+            "final release is still unseen above the current `monitoring_floor`. "
+            "Then dispatch **OCR compatibility** from `main`. "
+            "Leave `tag` and `after_tag` empty and `qualification_only` off. "
+            "Set `through_tag` to the final release of the desired chain. "
+            "Check the new chain assessment and artifact before applying the patch.\n"
         )
     return body
 

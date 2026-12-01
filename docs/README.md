@@ -6,6 +6,7 @@ This page routes readers to the canonical document for each topic. It does not r
 - [codex/README.md](codex/README.md)
 - [compatibility.md](compatibility.md)
 - [configuration.md](configuration.md)
+- [contributor-intake.md](contributor-intake.md)
 - [development.md](development.md)
 - [diagrams.md](diagrams.md)
 - [dlp-audit.md](dlp-audit.md)
@@ -34,6 +35,7 @@ This page routes readers to the canonical document for each topic. It does not r
 ## Contribute and release
 
 - [Development guide](development.md) — local environment, tests, quality gates, and implementation checks.
+- [Protected contributor intake](contributor-intake.md) — maintainer setup, dependency ownership, and merge checks.
 - [Private DLP audits](dlp-audit.md) — offline corpus diagnosis, exact expectations, replay and owned source cleanup.
 - [Release process](release.md) — release classification, qualification, publication, and reconciliation.
 - [Contributing guide](../CONTRIBUTING.md) and [security policy](../SECURITY.md) — contribution and vulnerability-reporting routes.

@@ -76,12 +76,14 @@ def local_summary(report: ReviewReport) -> str:
             ["", "### Incremental review", "", f"Toolkit coverage: reused {len(reuse.files)}."]
         )
         if reuse.full_reason:
-            lines.append(f"Full review. {reuse.full_reason}")
+            lines.append(f"Full review selected. {reuse.full_reason}")
         if reuse.baseline_qualified_files is not None:
             lines.append(
                 "Files with verified dependencies for the next incremental review "
                 f"{reuse.baseline_qualified_files}."
             )
+        if reuse.baseline_groups is not None:
+            lines.extend(reuse.baseline_groups.lines())
         if reuse.dropped_findings:
             lines.append(
                 f"Prior findings dropped during current validation: {reuse.dropped_findings}."

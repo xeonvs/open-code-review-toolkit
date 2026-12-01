@@ -893,10 +893,9 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     assert 'SECURITY_DOC = ROOT / "docs" / "security.md"' not in qualifier
     assert "public version references" not in policy
     assert "MAX_QUALIFICATION_CHAIN = 10" in settings
-    assert "OCR_UPDATE_BOT_TOKEN" in workflow
-    assert "gh auth setup-git" in workflow
-    assert "git switch -C" in workflow
-    assert "git push --force-with-lease" in workflow
+    assert "OCR_UPDATE_BOT_TOKEN" not in workflow
+    assert "gh pr create" not in workflow
+    assert "git push" not in workflow
     assert workflow.count("issues: write") == 1
     assert "continue-on-error: true" in workflow
     qualify_job = workflow.split("  qualify:\n", 1)[1].split("  aggregate:\n", 1)[0]
@@ -909,6 +908,12 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     )
     assert "PYTHONPATH=src .venv/bin/python scripts/ocr_compat.py qualify" in qualify_job
     config = yaml.safe_load(workflow)
+    reject_ref = config["jobs"]["reject-ref"]
+    assert reject_ref["if"] == (
+        "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'"
+    )
+    assert reject_ref["permissions"] == {}
+    assert "Run OCR compatibility from the main branch." in reject_ref["steps"][0]["run"]
     for name in ("discover", "qualify"):
         permissions = config["jobs"][name].get("permissions", config["permissions"])
         assert permissions == "read-all" or (
@@ -920,7 +925,7 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     assert "issues: write" in aggregate and "--issue-repository" in aggregate
     assert "--status-output /tmp/ocr-compat/status.json" in workflow
     assert "/tmp/ocr-compat/incompatibility.json" in qualify_job
-    assert workflow.count("github.ref == 'refs/heads/main' && !inputs.qualification_only") == 2
+    assert workflow.count("github.ref == 'refs/heads/main' && !inputs.qualification_only") == 1
     assert "if: ${{ always() && !cancelled() }}" in workflow
     assert "if: steps.qualify.outcome == 'failure'" in workflow
     assert "run: exit 1" in workflow

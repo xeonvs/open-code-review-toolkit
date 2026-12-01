@@ -30,28 +30,89 @@ A high combined result cannot hide a weak group. Individual DLP/audit, source
 syntax, shared credential material/completion, diagram-source metadata and orientation owners have 90% floors in the
 local and hosted coverage gates. Structural evidence sizing, bounded store
 serialization and optional target admission each have an independent 90% floor.
-Hosted pull requests run source and contract
+Ready hosted pull requests run source and contract
 tests on all six supported OS/Python combinations. The expensive
 clean-install wheel/sdist behavioral test runs once in the required Ubuntu/Python
 3.12 job; the separate required build job smoke-tests both distribution paths.
 The five matrix jobs start alongside Python 3.12 rather than waiting for it.
-The four Linux jobs are release-blocking, with Ubuntu on Python 3.14 as the sole
-coverage owner. The two macOS endpoint jobs are best-effort compatibility
+Each of the four Linux jobs can fail the CI workflow, with Ubuntu on Python
+3.14 as the sole coverage owner. Effective branch rules determine which
+individual checks GitHub requires before merge. The two macOS endpoint jobs are best-effort compatibility
 diagnostics: they remain visible for follow-up, but a platform-only failure does
 not block a Linux-priority release. Bandit scans only the supported runtime package
 at medium-or-higher severity and confidence; tests and synthetic fixtures are
 outside that bounded gate.
 
+The Ubuntu/Python 3.14 coverage job installs the official Linux amd64 OCR
+binary into its runner's temporary directory. It verifies the asset size and
+SHA-256 recorded for the tested recommended version before making it available
+to the native integration tests. All PRs use the committed target-base pin,
+including repository-owned branches and Dependabot. Qualify new pins through
+the OCR qualification workflow. A manual CI dispatch tests the committed
+version of its selected revision. Native tests use isolated workspaces and
+synthetic peers. Keep the compatibility manifest and capability records
+synchronized when promoting OCR. The candidate must still recognize the exact
+base asset during PR validation. A change that removes or replaces its recorded
+digest requires a separate compatibility and recovery decision.
+
+Draft pull requests to `main` and `dev` run formatting, lint, type checking,
+dependency review, and the secret scan under distinct draft check names.
+The test matrices, package build and install smoke, Bandit, installed dependency
+audit, and CodeQL wait for review readiness. Marking a pull request ready,
+reopening it, updating its head, or editing its base starts checks for the
+current GitHub test merge. Converting it to draft cancels in-progress review
+CI on that pull request and uses the draft jobs. Manual and scheduled job
+names also differ from the ready pull request contexts. Keep the existing
+ready jobs required and confirm the successful jobs for the current candidate
+and target before merging. See the [protected release path](release.md#stable-release)
+for the additional release authorization.
+
 Runtime code must remain compatible with the Python range and runtime dependencies declared in `pyproject.toml`; `uv.lock` owns the resolved dependency set. Tests must use synthetic data; public examples must use safe placeholder hosts and credentials while describing the real operating behavior rather than labelling the feature itself as synthetic. User-visible changes require a fragment in `changelog.d/`.
 Repository-only qualification tools and evidence live under `scripts/` and `compatibility/`; they are excluded from both published distributions. Validate the manifest with `PYTHONPATH=src python scripts/ocr_compat.py validate`.
 
-For package, executable-integration, or release-machinery changes, install the wheel and sdist into separate temporary virtual environments, run `pip check`, and exercise the changed installed runtime entry point outside the checkout with repository paths removed from `PYTHONPATH`. `ocr-ci --help` proves console entry-point availability only; it does not prove dependency completeness or runtime execution. The official recipe and registry smoke share the hash-locked binary runtime installation and installed MCP/schema checks; dependency metadata changes must preserve that clean-install contract. Ordinary runtime changes rely on the pull request's single `Build artifacts` owner instead of rebuilding packages inside both CI jobs. Repeat deterministic builds locally only when reproducibility or release machinery is in scope. Before every commit, stage the intended files and run `scripts/gitleaks.sh --staged` to scan the exact candidate index for secrets and concrete local paths. Before every push, run `scripts/gitleaks.sh --tree` and the history gate below, plus the [dependency audit](#dependency-audit-before-push). The tree mode includes tracked and non-ignored untracked files without following symlinks; neither mode replaces the history scan. Failed or incomplete scanning blocks the commit or push. Install the exact Gitleaks version printed by `scripts/gitleaks.sh --version`, then run `scripts/gitleaks.sh` before pushing and `scripts/quality.sh check` for the Python quality matrix. The Gitleaks wrapper fails closed when the scanner version or base ref is unavailable, scans the complete first-parent feature history, and is also the single source for the hosted secrets job's version pin. TestPyPI and stable-release workflows do not duplicate that Gitleaks job.
+For package, executable-integration, or release-machinery changes, install the wheel and sdist into separate temporary virtual environments, run `pip check`, and exercise the changed installed runtime entry point outside the checkout with repository paths removed from `PYTHONPATH`. Use `ocr-ci --help` to establish entry-point availability and exercise the changed installed behavior to establish runtime correctness. The official recipe and registry smoke share the hash-locked binary runtime installation and installed MCP/schema checks. Dependency metadata changes must preserve that clean-install contract. Ordinary runtime changes rely on the ready pull request's `Build artifacts` job. Repeat deterministic builds locally only when reproducibility or release machinery is in scope.
+
+Before every commit, run `scripts/gitleaks.sh --staged` on the intended index.
+Before every push, fetch the upstream repository's intended PR target and pass
+its refreshed ref to the history scan. Run `scripts/gitleaks.sh origin/dev` for
+a PR targeting `dev` or `scripts/gitleaks.sh origin/main` for one targeting
+`main`. Substitute the correct upstream remote name when working in a fork.
+If the target is no longer an ancestor of your head, synchronize the candidate
+with that target through its [PR workflow](contributor-intake.md) and rerun the
+scan. Also run `scripts/gitleaks.sh --tree`, the
+[dependency audit](#dependency-audit-before-push) and the applicable quality
+checks. The tree mode includes tracked and non-ignored untracked files without
+following symlinks. History mode scans the full base-to-head range, including
+side-branch commits and each merge's diff against its first parent. It reads
+scanner policy from the selected base commit and scans through candidate inline
+suppressions. Failed or incomplete scanning blocks the commit or push.
+Install the exact engine printed by `scripts/gitleaks.sh --version`.
+
+The hosted Secrets job reads the same version from the protected base checkout
+and verifies the upstream binary archive against its reviewed checksum. It
+fetches GitHub's public PR head ref without checkout credentials, checks its
+SHA against the event, and scans the complete candidate range as Git objects
+while leaving the base policy checked out. Trusted base
+configuration and ignore files apply. Candidate inline suppressions are
+disabled. The job reports a redacted result in the runner log and uploads no
+scanner artifact. If the PR head has moved, inspect the run for its latest
+revision. Review changes to the hosted workflow before approving each new
+external head.
+
+When upgrading Gitleaks, add the new reviewed Linux x64 archive checksum to
+`security.yml` alongside every version selected by a protected target base.
+Update the local wrapper pin in the upgrade PR. Its hosted check still scans
+with the base version. Verify the new engine locally and keep the older
+checksum entries until both `main` and `dev` have advanced to the new wrapper
+pin and old-base PR runs have been refreshed.
 
 `tests/test_installed_policy_e2e.py` builds both the direct wheel path and the sdist-to-wheel path, installs each into a clean environment, and exercises target decisions and nested guidance through the real stdio MCP. The required Ubuntu/Python 3.12 PR job owns this expensive behavioral check once; the other Python/OS jobs retain source tests, and the build and registry gates retain their distinct installed-artifact checks. It runs with a hostile repository shadow package, restricted `PATH`, owner-only artifacts, and the installed console entry point; keep package-boundary changes inside that test rather than replacing it with editable-install mocks.
 
-GitHub Actions storage is repository-owned infrastructure. The repository's Actions setting retains new checks, workflow runs, statuses, artifacts and logs for two days; this setting does not retroactively shorten existing records. Individual artifact uploads also specify two days. Pull-request CI restores setup-uv caches but does not save branch-specific entries; protected-main publication may refresh shared dependency state. CodeQL TRAP caching and the separately controlled v4 overlay-database mode are disabled, so the small repository receives a full analysis without per-run CodeQL cache writes. The weekly **Actions storage maintenance** workflow grants `actions: write` only to its cleanup job and deletes all CodeQL caches, non-main or superseded setup-uv caches, superseded Gitleaks caches, artifacts older than two days, and completed runs after two days. Deleting a run removes its metadata, logs, artifacts and check metadata. Active and newer runs remain untouched. The scheduled collector reads a closed 16-day UTC window in daily shards, retaining a fail-closed ten-page limit per day instead of applying that limit to the aggregate run history. Manual dispatch is a dry run unless `execute` is selected; the same plan is available locally with `python scripts/actions_cleanup.py`, requires `--execute` for deletion, and accepts `--include-all-old-logs` for a deliberate one-time historical cleanup.
+GitHub Actions storage is repository-owned infrastructure. The repository's Actions setting applies two-day retention to new checks, workflow runs, statuses, artifacts and logs. Individual artifact uploads also specify two days. First-party PR jobs can restore setup-uv caches, with saving disabled. Fork jobs disable both operations, and their distribution smoke check keeps artifacts local to the job. Keep base caches free of private packages and credentials. Protected-main publication may refresh shared dependency state. CodeQL TRAP caching and the separately controlled v4 overlay-database mode are disabled. Ready PRs receive full analysis and SARIF reporting to GitHub code scanning. Gitleaks downloads its verified binary without a cache.
 
-For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Secrets, dependency review, CodeQL, and the pinned pre-push secret gate still run; any code, workflow, marker, artifact, or unknown path takes the full route.
+The weekly **Actions storage maintenance** workflow grants `actions: write` to its cleanup job on `main`. It deletes all CodeQL caches, non-main or superseded setup-uv caches, superseded Gitleaks caches, artifacts older than two days, and completed runs after two days. Deleting a run removes its metadata, logs, artifacts and check metadata. Active and newer runs remain untouched. The scheduled collector reads a closed 16-day UTC window in daily shards, retaining a fail-closed ten-page limit per day. Manual dispatch on `main` is a dry run until the operator selects `execute`. The local `python scripts/actions_cleanup.py` plan requires `--execute` for deletion and accepts `--include-all-old-logs` for a deliberate one-time historical cleanup.
+
+For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Ready pull requests still run secrets, dependency review, and CodeQL for documentation-only changes. The pinned pre-push secret gate remains required. Any code, workflow, marker, artifact, or unknown path takes the full route once ready.
 
 During an authorized implementation task, run the scoped local tests that use synthetic fixtures and temporary resources, fix failures caused by the change, and rerun affected tests without asking for approval at each step. This does not authorize live provider calls, OCR execution, production access, or publication; follow the user's current constraints for those actions.
 
@@ -653,4 +714,8 @@ Performance evidence must separate cold-start validation from steady-state reque
 <!-- ew:invariant id="development.prepush-dependency-audit" -->
 ## Dependency Audit Before Push
 
-Before every push, run `scripts/dependency-audit.sh`. This is the same `pip-audit` entry point as the pull request's `dependency-audit` security job: it synchronizes the committed lock with `uv sync --locked`, then audits the installed environment with `uv run --no-sync pip-audit`. It uses a dedicated ignored environment under `.quality-logs/`, preserving the caller's active environment, and runs with the CI-pinned uv 0.13.8 (using `uvx` when the installed `uv` differs). A stale lock, unavailable tool, vulnerability, or failed audit blocks the push; do not treat an incomplete scan as clean. The stable-release job separately audits its installed release environment with `--skip-editable`.
+Before every push, check dependency and GitHub Actions freshness alongside the vulnerability audit. Inspect the locked Python tree with `uv tree --frozen --universal --outdated`, then compare the pinned Actions revisions with the upstream maintainers' supported releases and their exact commit SHAs. Review the open Dependabot PRs for both ecosystems and any applicable security advisories. A monthly Dependabot schedule can lag an upstream release. Apply applicable security updates through the maintainer or Dependabot path before pushing affected release work. Track ordinary available upgrades in their dedicated PRs, with compatibility or qualification reasons for retaining a pin.
+
+Repository maintainers own changes to dependency sources and integrity values, manifests and lockfiles, build backends and build tools, Python and uv pins, Actions, and installer scripts. The configured Dependabot integration can update its governed uv locks and fixed-SHA Action references. Review executable installation and workflow paths alongside manifests. Verify the upstream source, pinned object, permissions and combined lock resolution before merge. An external contributor can identify a needed update and link its evidence. The OCR qualification workflow prepares the evidence and patch for a maintainer to review and submit through protected intake.
+
+Before every push, run `scripts/dependency-audit.sh`. This is the same `pip-audit` entry point as the pull request's `dependency-audit` security job: it synchronizes the committed lock with `uv sync --locked`, then audits the installed environment with `uv run --no-sync pip-audit`. It uses a dedicated ignored environment under `.quality-logs/`, preserving the caller's active environment, and runs with the CI-pinned uv 0.13.10 (using `uvx` when the installed `uv` differs). The hosted workflows require an explicit release archive checksum for each runner platform. A stale lock, unavailable tool, vulnerability, or failed audit blocks the push; do not treat an incomplete scan as clean. The stable-release job separately audits its installed release environment with `--skip-editable`.

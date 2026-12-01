@@ -8,6 +8,10 @@ Install `open-code-review-toolkit` from PyPI and install Open Code Review separa
 
 Start with the [complete checksum-pinned pipeline](../examples/gitlab/ocr-review.gitlab-ci.yml), then choose one configuration from the [GitLab mode matrix](../examples/gitlab/README.md). The pipeline keeps the repository's lint/test stage ahead of AI review, verifies the release runtime lock and toolkit wheel, installs hash-locked binary dependencies followed by the wheel, checks dependency consistency, runs preflight and configuration, performs one production `ocr-ci review`, and makes `ocr-ci post` the sole GitLab write boundary. The rules pack adds Jinja, conventional Ansible-role templates, and Twig to the recommended OCR file selection; project exclusions still win.
 
+Use a `linux/amd64` runner with an executor that honors the GitLab `image:` setting, such as the Docker executor. The job starts the official Python
+image at a pinned Docker Hub manifest digest and installs the Linux amd64 OCR
+binary.
+
 ## Required configuration
 
 Behavior/Impact Analysis requires the wheel and qualified binary described in
