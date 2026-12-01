@@ -67,8 +67,8 @@ from tests.support import (
     patched_env,
     review_receipt_v8,
 )
+from tests.test_posting_approval import publishable_receipt_current
 from tests.test_review_receipt_v11 import _receipt_v11
-from tests.test_review_receipt_v13 import _receipt_v13
 
 
 def failed_receipt_v11() -> dict[str, Any]:
@@ -1001,7 +1001,7 @@ class PostingIdentityTests(unittest.TestCase):
 
         inline_bodies: list[str] = []
         notes: list[tuple[str, str]] = []
-        receipt = _receipt_v13()
+        receipt = publishable_receipt_current()
         receipt["tool_execution"] = {"state": "invalid", "failed": None}
         result_data = {
             "status": "complete",
@@ -1066,6 +1066,7 @@ class PostingIdentityTests(unittest.TestCase):
                 lambda _config: snapshot.BotCommentRefs(),
             ),
             patched_attr(workflow, "validate_review_freshness", lambda *_args: None),
+            patched_attr(workflow, "verified_review_coverage", lambda *_args: None),
             patched_attr(workflow, "post_review_discussion", capture_discussion),
             patched_attr(workflow, "post_review_note_bounded", capture_note),
             patched_attr(workflow, "finalize_posting", lambda *_args: True),
@@ -1508,6 +1509,7 @@ class PostingIdentityTests(unittest.TestCase):
             ),
             patched_attr(workflow, "collect_previous_bot_comment_refs", lambda _config: previous),
             patched_attr(workflow, "validate_review_freshness", lambda *_args: None),
+            patched_attr(workflow, "verified_review_coverage", lambda *_args: None),
             patched_attr(workflow, "get_diff_refs", lambda _config: None),
             patched_attr(
                 workflow,
@@ -1533,7 +1535,7 @@ class PostingIdentityTests(unittest.TestCase):
                     "comments": [old, new],
                     "warnings": [],
                     "_ocr_toolkit": {
-                        **_receipt_v13(),
+                        **publishable_receipt_current(selected=3),
                         "publication": {
                             "schema": "ocr.publication/v2",
                             **publication,

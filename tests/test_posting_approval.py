@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import unittest
 from contextlib import redirect_stderr
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -21,7 +22,7 @@ from ocr_toolkit.posting import (
 )
 from ocr_toolkit.posting.payloads import build_marked_note_body
 from ocr_toolkit.posting.snapshot import BotCommentRefs
-from ocr_toolkit.result_contract import ReviewOutcome
+from ocr_toolkit.result_contract import EXCLUSION_REASONS, ReviewOutcome
 from ocr_toolkit.review_receipt import receipt_review_identity, validated_review_identity
 from tests.support import cleared_env, gitlab_config, native_range_input, patched_attr, patched_env
 from tests.test_review_receipt_v13 import CURRENT_RANGE, _receipt_v13
@@ -159,13 +160,33 @@ def receipt_v8(
     }
 
 
-def publishable_receipt_current(*, target_protection: str = "protected") -> dict[str, Any]:
-    """Use a current exact-boundary receipt for result-driven posting tests."""
+def publishable_receipt_current(
+    *,
+    target_protection: str = "protected",
+    protection_mode: str = "auto",
+    selected: int = 1,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Build a current receipt for unit tests using synthetic Git identities."""
 
-    return _receipt_v13(
+    receipt = _receipt_v13(
         target_protection=target_protection,
-        protection_mode="unprotected" if target_protection == "unprotected" else "auto",
+        protection_mode=protection_mode,
+        **kwargs,
     )
+    receipt.update(
+        schema_version=ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION,
+        review_coverage={
+            "schema_version": "ocr.review-coverage/v1",
+            "state": "complete",
+            "changed": selected,
+            "selected": selected,
+            "excluded": 0,
+            "exclusion_reasons": dict.fromkeys(EXCLUSION_REASONS, 0),
+            "selection_sha256": "a" * 64,
+        },
+    )
+    return receipt
 
 
 def execute_current_approval(
@@ -314,14 +335,14 @@ def eligibility(
         comments or [],
         warnings or [],
         omitted,
-        receipt_v8(),
+        publishable_receipt_current(),
     )
 
 
 def enriched_receipt(*, mutable: bool = False, required_degraded: bool = False) -> dict[str, Any]:
-    """Return one v8 local-store-only enrichment receipt."""
+    """Return one current local-store-only enrichment receipt."""
 
-    receipt = receipt_v8()
+    receipt = publishable_receipt_current()
     receipt["context"] = {
         "mode": "enriched",
         "state": "degraded" if required_degraded else "complete",
@@ -416,6 +437,16 @@ class ApprovalPolicyTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(decision.eligible)
 
+    def test_native_reuse_without_a_bound_prior_gitlab_review_cannot_approve(self) -> None:
+        outcome = replace(complete_outcome(), completed_count=0, reused_count=1)
+
+        decision = eligibility(outcome=outcome)
+
+        self.assertFalse(decision.eligible)
+        self.assertEqual(
+            decision.result.reason, "coverage reused items without a verified prior GitLab review"
+        )
+
     def test_degraded_context_receipt_blocks_without_exposing_provider_text(self) -> None:
         decision = approval.evaluate_approval_policy(
             settings.BooleanSetting(True),
@@ -507,6 +538,8 @@ class ApprovalPolicyTests(unittest.TestCase):
         self.assertEqual(approval.publication_dlp_state(publication), "publication-filtered")
 
         invalid_originals = (
+            {"outcome": [], "selected": 0, "completed": 0, "failed": 0},
+            {"outcome": {}, "selected": 0, "completed": 0, "failed": 0},
             {"outcome": "partial", "selected": 0, "completed": 0, "failed": 0},
             {"outcome": "clean", "selected": 0, "completed": 0, "failed": 0},
             {"outcome": "warning", "selected": 0, "completed": 0, "failed": 0},
@@ -529,18 +562,21 @@ class ApprovalPolicyTests(unittest.TestCase):
                 self.assertIsNone(approval.publication_dlp_state(candidate))
 
     def test_private_only_sanitization_keeps_existing_approval_gates(self) -> None:
-        receipt = receipt_v8()
+        receipt = publishable_receipt_current()
         receipt["publication"] = {
+            "schema": "ocr.publication/v2",
             "state": "private-sanitized",
-            "reason_counts": {
-                "forbidden": 0,
-                "invalid_text": 0,
-                "laundering": 0,
-                "limit": 0,
-                "pii": 1,
-                "secret": 0,
+            "private_sanitization": {
+                "fields": 1,
+                "reason_counts": {
+                    "forbidden": 0,
+                    "invalid_text": 0,
+                    "laundering": 0,
+                    "limit": 0,
+                    "pii": 1,
+                    "secret": 0,
+                },
             },
-            "sanitized_fields": 1,
         }
 
         decision = approval.evaluate_approval_policy(
@@ -550,7 +586,7 @@ class ApprovalPolicyTests(unittest.TestCase):
         self.assertTrue(decision.eligible)
 
     def test_evidence_action_attribution_does_not_change_approval_eligibility(self) -> None:
-        receipt = receipt_v8()
+        receipt = publishable_receipt_current()
         decision = approval.evaluate_approval_policy(
             settings.BooleanSetting(True), complete_outcome(), [], [], 0, receipt
         )
@@ -564,7 +600,7 @@ class ApprovalPolicyTests(unittest.TestCase):
         self.assertIn("receipt is missing or invalid", decision.result.reason)
 
     def test_failed_attempts_do_not_authorize_successful_evidence_or_approval(self) -> None:
-        receipt = receipt_v8()
+        receipt = publishable_receipt_current()
         actions = receipt["evidence"]["actions"]
         actions["attempted"]["get"] = 1
         receipt["evidence"]["calls"] = 2
@@ -584,16 +620,23 @@ class ApprovalPolicyTests(unittest.TestCase):
         self.assertIn("receipt is missing or invalid", decision.result.reason)
 
     def test_complete_metadata_and_external_mcp_have_independent_approval_effects(self) -> None:
+        metadata = publishable_receipt_current()
+        metadata["context"] = receipt_v8(context_state="complete")["context"]
         complete_metadata = approval.evaluate_approval_policy(
             settings.BooleanSetting(True),
             complete_outcome(),
             [],
             [],
             0,
-            receipt_v8(context_state="complete", author_id=41),
+            metadata,
         )
         external = approval.evaluate_approval_policy(
-            settings.BooleanSetting(True), complete_outcome(), [], [], 0, receipt_v8(external=True)
+            settings.BooleanSetting(True),
+            complete_outcome(),
+            [],
+            [],
+            0,
+            publishable_receipt_current(external=True),
         )
 
         self.assertTrue(complete_metadata.eligible)
@@ -1125,6 +1168,10 @@ class ApprovalWorkflowTests(unittest.TestCase):
     SHA = "a" * 40
     RUN_ID = "b" * 32
 
+    def setUp(self) -> None:
+        # These rendering tests use synthetic SHAs. Real Git coverage is tested separately.
+        self.enterContext(patched_attr(workflow, "verified_review_coverage", lambda *_args: None))
+
     def tearDown(self) -> None:
         settings.post_mode.cache_clear()
 
@@ -1247,7 +1294,11 @@ class ApprovalWorkflowTests(unittest.TestCase):
         summary: dict[str, bool],
         comments: list[dict[str, Any]],
     ) -> None:
-        receipt = publishable_receipt_current(target_protection="unprotected")
+        receipt = publishable_receipt_current(
+            target_protection="unprotected",
+            protection_mode="unprotected",
+            selected=0 if status == "skipped" else 2 if manifest_state == "partial" else 1,
+        )
         if status in {"skipped", "failed"}:
             receipt["evidence"] = {
                 "mandatory": False,
@@ -1358,7 +1409,9 @@ class ApprovalWorkflowTests(unittest.TestCase):
     ) -> None:
         """Render scenario B without inventing partial coverage or a failed item."""
 
-        receipt = publishable_receipt_current(target_protection="unprotected")
+        receipt = publishable_receipt_current(
+            target_protection="unprotected", protection_mode="unprotected", selected=5
+        )
         receipt["publication"] = {
             "schema": "ocr.publication/v2",
             "state": "publication-filtered",
@@ -1390,6 +1443,7 @@ class ApprovalWorkflowTests(unittest.TestCase):
                 "reused": 0,
                 "failed": 0,
                 "waived": 0,
+                "excluded": 0,
             },
         }
         notes: list[tuple[str, str]] = []

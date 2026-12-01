@@ -20,9 +20,11 @@ import pytest
 from ocr_toolkit.evidence.artifacts import prepare_artifact_directory, repository_artifacts
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.evidence.review_context import normalize_merge_request_context
+from ocr_toolkit.posting.workflow import verified_review_coverage
 from ocr_toolkit.pre_execution import read_pre_execution_status
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.providers import gitlab
+from ocr_toolkit.review_receipt import validated_review_identity
 from ocr_toolkit.review_runner import (
     ReviewIdentity,
     ReviewRefs,
@@ -1425,6 +1427,51 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         != 0
     )
     refs_before = _git(checkout, "for-each-ref", "--format=%(refname) %(objectname)")
+    from ocr_toolkit.evidence.gitlink_projection import (
+        gitlink_selection_proof,
+        make_gitlink_projection,
+    )
+    from ocr_toolkit.evidence.gitlinks import plan_review_input
+    from ocr_toolkit.evidence.repository import GitRepositoryReader
+
+    projection = make_gitlink_projection(
+        GitRepositoryReader(checkout),
+        plan_review_input(GitRepositoryReader(checkout), base, head),
+    )
+    line_counts = {
+        path: (insertions, deletions) for path, insertions, deletions in projection.line_counts
+    }
+    preview_payload = {
+        "files": [
+            {
+                "path": entry.path,
+                "status": entry.preview_status,
+                "insertions": line_counts[entry.path][0],
+                "deletions": line_counts[entry.path][1],
+                "will_review": True,
+            }
+            for entry in projection.ordinary_diff
+        ],
+        "total_insertions": sum(counts[0] for counts in line_counts.values()),
+        "total_deletions": sum(counts[1] for counts in line_counts.values()),
+        "total_files": len(projection.ordinary_diff),
+        "reviewable_count": len(projection.ordinary_diff),
+        "excluded_count": 0,
+    }
+    fingerprints = dict(projection.fingerprints)
+    selected_records = [
+        {
+            "item_id": item_id,
+            "path": entry.path,
+            "fingerprint": fingerprints[item_id],
+        }
+        for entry, (item_id, _fingerprint) in zip(
+            projection.ordinary_diff, projection.fingerprints, strict=True
+        )
+    ]
+    source_artifact_sha256 = gitlink_selection_proof(projection, projection.ordinary_diff)[
+        "source_artifact_sha256"
+    ]
 
     binary_directory = tmp_path / "bin"
     binary_directory.mkdir()
@@ -1451,7 +1498,7 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         "assert config['llm']['model'] == 'synthetic-model'\n"
         "assert config['llm']['auth_token'] == 'synthetic-runtime-token'\n"
         "if '--preview' in args:\n"
-        "    print(json.dumps({'files': []}, sort_keys=True))\n"
+        f"    print(json.dumps({preview_payload!r}, sort_keys=True))\n"
         "    raise SystemExit(0)\n"
         "server = config['mcp_servers']['ocr_toolkit_evidence']\n"
         "requests = [\n"
@@ -1485,12 +1532,14 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         "assert context[0]['value']['fields']['description']['value'] == "
         "'The broad rollout is intentional.'\n"
         "native_input = {'mode':'range','requested_from':base,'requested_head':head,"
-        "'resolved_base':base,'resolved_head':head,'exact_range':base+'..'+head}\n"
-        "coverage = {'selected':[{'item_id':'app.py'}], 'completed':[{'item_id':'app.py'}],"
-        "'reused':[], 'failed':[], 'waived':[]}\n"
+        "'resolved_base':base,'resolved_head':head,'exact_range':base+'..'+head,"
+        f"'source_artifact_sha256':{source_artifact_sha256!r}}}\n"
+        f"coverage = {{'selected':{selected_records!r}, 'excluded':[], "
+        f"'completed':{selected_records!r}, 'reused':[], 'failed':[], 'waived':[]}}\n"
         "print(json.dumps({'status':'complete','comments':[],"
         "'manifest':{'schema_version':'ocr.run-manifest/v1','operation':'review',"
-        "'terminal_state':'complete','input':native_input,'coverage':coverage},"
+        "'terminal_state':'complete','input':native_input,'coverage':coverage,"
+        f"'execution':{{'ocr_version':'v{RECOMMENDED_OCR_VERSION}'}}}},"
         "'tool_calls':{'total':3,'by_tool':{'ocr_toolkit_evidence':3}}}, "
         "sort_keys=True))\n",
         encoding="utf-8",
@@ -1556,8 +1605,35 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
     assert _git(checkout, "cat-file", "-t", policy) == "commit"
     assert _git(checkout, "status", "--short") == ""
     payload = json.loads(result.read_text(encoding="utf-8"))
-    assert payload["_ocr_toolkit"] == {
-        "schema_version": 13,
+    metadata = payload["_ocr_toolkit"]
+    receipt_identity = validated_review_identity(metadata)
+    assert receipt_identity is not None
+    coverage = verified_review_coverage(payload, receipt_identity)
+    assert coverage.state == "complete" and coverage.selected == 2
+    review_coverage = metadata.pop("review_coverage")
+    assert coverage.payload() == review_coverage
+    assert review_coverage == {
+        "schema_version": "ocr.review-coverage/v1",
+        "state": "complete",
+        "changed": 2,
+        "selected": 2,
+        "excluded": 0,
+        "exclusion_reasons": {
+            "binary": 0,
+            "default_path": 0,
+            "deleted": 0,
+            "gitignore": 0,
+            "provider_directory": 0,
+            "secret_exclude": 0,
+            "too_large": 0,
+            "unsupported_ext": 0,
+            "user_exclude": 0,
+        },
+        "selection_sha256": review_coverage["selection_sha256"],
+    }
+    assert len(review_coverage["selection_sha256"]) == 64
+    assert metadata == {
+        "schema_version": 15,
         "range": {
             "schema": "ocr.review-range/v1",
             "state": "verified",

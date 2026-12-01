@@ -337,7 +337,8 @@ def parse_ocr_review_rejection(body: str) -> dict[str, Any] | None:
         r"completed (?P<completed>0|[1-9][0-9]{0,4}); "
         r"reused (?P<reused>0|[1-9][0-9]{0,4}); "
         r"failed (?P<failed>0|[1-9][0-9]{0,4}); "
-        r"waived (?P<waived>0|[1-9][0-9]{0,4})\.)?",
+        r"waived (?P<waived>0|[1-9][0-9]{0,4})"
+        r"(?:; excluded (?P<excluded>0|[1-9][0-9]{0,4}))?\.)?",
         lines[0],
     )
     if not diagnostic:
@@ -369,6 +370,8 @@ def parse_ocr_review_rejection(body: str) -> dict[str, Any] | None:
             key: int(diagnostic.group(key))
             for key in ("selected", "completed", "reused", "failed", "waived")
         }
+        if diagnostic.group("excluded") is not None:
+            coverage["excluded"] = int(diagnostic.group("excluded"))
         if max(coverage.values()) > 10_000 or coverage["selected"] != sum(
             coverage[key] for key in ("completed", "reused", "failed", "waived")
         ):

@@ -509,6 +509,24 @@ def test_historical_run_labels_and_visible_technical_lines_are_read_without_iden
     assert "historic_synthetic" not in json.dumps(result)
 
 
+def test_excluded_coverage_remains_visible_to_publication_telemetry():
+    note = (
+        "## Open Code Review\n\n"
+        "**Review incomplete — no findings published**\n\n"
+        "- Coverage: selected 1; completed 1; reused 0; failed 0; waived 0; excluded 1.\n"
+    )
+    result = parse_publication(note)
+    assert result and result["recognized"]
+    assert result["coverage"] == {
+        "selected": 1,
+        "completed": 1,
+        "reused": 0,
+        "failed": 0,
+        "waived": 0,
+        "excluded": 1,
+    }
+
+
 def test_current_repository_coverage_and_protected_fallback_remain_distinct():
     from ocr_toolkit.repository_coverage import RepositoryCoverage, repository_coverage_summary
 

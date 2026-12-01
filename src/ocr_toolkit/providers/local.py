@@ -26,9 +26,10 @@ from ocr_toolkit.repository_coverage import repository_coverage_summary
 
 
 def local_summary(report: ReviewReport) -> str:
+    """Render common review facts for private Markdown."""
+
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
-    """Render common facts, with neither forge publication claims nor remote badges."""
 
     lines = [
         "## Open Code Review",
@@ -37,8 +38,13 @@ def local_summary(report: ReviewReport) -> str:
             findings=FindingVisibility(count=len(report.comments)),
             warning_count=len(report.warnings),
             outcome_status=(
-                "partial"
-                if incomplete and report.outcome.kind in {"clean", "warning"}
+                "failed"
+                if report.outcome.kind == "failed"
+                else "budget_exceeded"
+                if report.outcome.budget_exceeded
+                else "partial"
+                if report.outcome.excluded_count
+                or (incomplete and report.outcome.kind in {"clean", "warning"})
                 else "admission-filtered"
                 if admission_dlp_state(report.publication) == "publication-filtered"
                 and report.outcome.kind in {"clean", "warning"}

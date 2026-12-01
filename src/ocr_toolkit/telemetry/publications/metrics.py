@@ -94,10 +94,27 @@ def posting_counts(
             )
             if match is not None
         }
-    coverage = groups(
-        r"^(?:- )?Coverage: selected ([0-9]{1,12}); completed ([0-9]{1,12}); reused ([0-9]{1,12}); failed ([0-9]{1,12}); waived ([0-9]{1,12})\.?$",
-        ("selected", "completed", "reused", "failed", "waived"),
+    coverage_matches = re.findall(
+        r"^(?:- )?Coverage: selected ([0-9]{1,12}); "
+        r"completed ([0-9]{1,12}); reused ([0-9]{1,12}); "
+        r"failed ([0-9]{1,12}); waived ([0-9]{1,12})"
+        r"(?:; excluded ([0-9]{1,12}))?\.?$",
+        metrics_text,
+        re.M,
     )
+    coverage = {}
+    if len(coverage_matches) == 1:
+        values = coverage_matches[0]
+        coverage = {
+            name: int(value)
+            for name, value in zip(
+                ("selected", "completed", "reused", "failed", "waived"),
+                values[:5],
+                strict=True,
+            )
+        }
+        if values[5]:
+            coverage["excluded"] = int(values[5])
     if coverage and coverage["selected"] != sum(
         coverage[name] for name in ("completed", "reused", "failed", "waived")
     ):

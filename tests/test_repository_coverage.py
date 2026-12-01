@@ -311,6 +311,7 @@ def test_post_rebuilds_native_partial_coverage_and_rejects_tampering(
             "execution": {"ocr_version": f"v{preflight.RECOMMENDED_OCR_VERSION}"},
             "coverage": {
                 "selected": [item],
+                "excluded": [],
                 "completed": [item],
                 "reused": [],
                 "failed": [],
@@ -330,10 +331,11 @@ def test_post_rebuilds_native_partial_coverage_and_rejects_tampering(
     with pytest.raises(RepositoryEvidenceError, match="coverage"):
         workflow.verified_partial_repository_coverage(result, identity)
     result["_ocr_toolkit"]["repository_coverage"] = _coverage()
+    result["status"] = result["manifest"]["terminal_state"] = "skipped"
     result["manifest"]["coverage"]["selected"] = []
     result["manifest"]["coverage"]["completed"] = []
     result["manifest"]["input"]["source_artifact_sha256"] = hashlib.sha256().hexdigest()
-    with pytest.raises(RepositoryEvidenceError, match="selected coverage"):
+    with pytest.raises(RepositoryEvidenceError, match="fresh complete"):
         workflow.verified_partial_repository_coverage(result, identity)
 
 
@@ -383,6 +385,7 @@ def test_dlp_filtered_gitlink_review_keeps_safe_finding_and_verifiable_coverage(
     manifest["execution"] = {"ocr_version": f"v{preflight.RECOMMENDED_OCR_VERSION}"}
     manifest["coverage"] = {
         "selected": [item],
+        "excluded": [],
         "completed": [item],
         "reused": [],
         "failed": [],

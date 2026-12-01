@@ -238,8 +238,21 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
             for count in counts.values()
         )
         or not isinstance(original, dict)
-        or set(original) != {"outcome", "selected", "completed", "reused", "failed", "waived"}
-        or original.get("outcome") not in {"clean", "warning", "partial", "failed", "skipped"}
+        or set(original)
+        not in (
+            {"outcome", "selected", "completed", "reused", "failed", "waived"},
+            {
+                "outcome",
+                "selected",
+                "completed",
+                "reused",
+                "failed",
+                "waived",
+                "excluded",
+            },
+        )
+        or not isinstance(original.get("outcome"), str)
+        or original["outcome"] not in {"clean", "warning", "partial", "failed", "skipped"}
         or any(
             not isinstance(original.get(field), int)
             or isinstance(original.get(field), bool)
@@ -253,6 +266,7 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     reused = original["reused"]
     failed = original["failed"]
     waived = original["waived"]
+    excluded = original.get("excluded", 0)
     outcome = original["outcome"]
     derived_outcomes = {"failed"} | (
         {"skipped"}
@@ -266,6 +280,8 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     if allow_unknown_coverage and selected == completed == reused == failed == waived == 0:
         derived_outcomes |= {"clean", "warning", "partial"}
     if selected != completed + reused + failed + waived or outcome not in derived_outcomes:
+        return None
+    if type(excluded) is not int or not 0 <= excluded <= MAX_TOOLKIT_MCP_USAGE_COUNT:
         return None
     return "publication-filtered"
 
@@ -315,7 +331,8 @@ def _original_outcome(outcome: ReviewOutcome, publication: Any) -> ReviewOutcome
     counts = {
         field: original[field] for field in ("selected", "completed", "reused", "failed", "waived")
     }
-    manifest_present = any(counts.values())
+    excluded = original.get("excluded", 0)
+    manifest_present = any(counts.values()) or excluded > 0
     status = {
         "clean": "complete" if manifest_present else "success",
         "warning": "completed_with_warnings",
@@ -333,6 +350,7 @@ def _original_outcome(outcome: ReviewOutcome, publication: Any) -> ReviewOutcome
         reused_count=counts["reused"],
         failed_count=counts["failed"],
         waived_count=counts["waived"],
+        excluded_count=excluded,
     )
 
 

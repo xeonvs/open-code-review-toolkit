@@ -32,11 +32,14 @@ from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.gitlink_projection import (
     make_gitlink_projection,
     qualify_gitlink_manifest,
+    qualify_review_manifest,
     selected_gitlink_manifest_entries,
     selected_gitlink_proof_entries,
+    selection_from_manifest,
+    selection_from_review_proof,
     verify_gitlink_projection,
 )
-from ocr_toolkit.evidence.gitlinks import plan_gitlink_input
+from ocr_toolkit.evidence.gitlinks import plan_gitlink_input, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.ocr_result import (
     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
@@ -45,6 +48,7 @@ from ocr_toolkit.ocr_result import (
     TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
     TOOLKIT_RESULT_KEY,
     TOOLKIT_RESULT_SCHEMA_VERSION,
+    TOOLKIT_REVIEW_SELECTION_KEY,
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
@@ -167,6 +171,12 @@ from ocr_toolkit.repository_coverage import (
     repository_coverage_summary,
 )
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
+from ocr_toolkit.review_coverage import (
+    ReviewCoverage,
+    ReviewCoverageError,
+    coverage_from_selection,
+    parse_review_coverage,
+)
 from ocr_toolkit.review_identity import effective_reviewed_sha, full_sha
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, parse_range_payload
 from ocr_toolkit.review_receipt import (
@@ -993,6 +1003,42 @@ def verified_partial_repository_coverage(
     return actual
 
 
+def verified_review_coverage(
+    result: dict[str, Any], identity: ReceiptReviewIdentity
+) -> ReviewCoverage:
+    """Rebuild the full ordinary diff and selection before any GitLab write."""
+
+    if identity.diff_base_sha is None:
+        raise RepositoryEvidenceError("ordinary review has no original diff identity")
+    reader = GitRepositoryReader(Path.cwd())
+    plan = plan_review_input(reader, identity.diff_base_sha, identity.source_sha)
+    if plan.changes:
+        raise RepositoryEvidenceError("ordinary review receipt contains a changed gitlink")
+    projection = make_gitlink_projection(reader, plan)
+    metadata = result.get(TOOLKIT_RESULT_KEY)
+    publication = metadata.get("publication") if isinstance(metadata, dict) else None
+    filtered = isinstance(publication, dict) and publication.get("state") == "publication-filtered"
+    has_selection_proof = TOOLKIT_REVIEW_SELECTION_KEY in result
+    if filtered or has_selection_proof:
+        selection = selection_from_review_proof(projection, result)
+    else:
+        selection = selection_from_manifest(projection, result)
+    if (
+        not filtered
+        and qualify_review_manifest(projection, selection, result) != has_selection_proof
+    ):
+        raise RepositoryEvidenceError("OCR ordinary selection proof is unexpected")
+    try:
+        actual = coverage_from_selection(projection, selection)
+        claimed = parse_review_coverage(metadata["review_coverage"])
+    except (KeyError, TypeError, ReviewCoverageError) as exc:
+        raise RepositoryEvidenceError("ordinary review coverage is invalid") from exc
+    if claimed != actual:
+        raise RepositoryEvidenceError("ordinary review coverage disagrees with Git and OCR")
+    verify_gitlink_projection(reader, projection)
+    return actual
+
+
 def verified_no_model_repository_coverage(status: PreExecutionStatus) -> RepositoryCoverage:
     """Rebuild a path-free gitlink-only advisory before publishing it."""
 
@@ -1146,6 +1192,20 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 file=sys.stderr,
             )
             return 1
+    ordinary_coverage: ReviewCoverage | None = None
+    if (
+        receipt_identity is not None
+        and receipt_identity.schema_version == TOOLKIT_RESULT_SCHEMA_VERSION
+    ):
+        try:
+            ordinary_coverage = verified_review_coverage(result, receipt_identity)
+        except (RepositoryEvidenceError, OSError) as exc:
+            print(
+                f"Ordinary review coverage could not be revalidated ({exc}); no merge-request "
+                "note was written. Previous review preserved.",
+                file=sys.stderr,
+            )
+            return 1
     constrained_target = unprotected_target_limitation(toolkit_metadata)
     policy_anchor_sha = protected_policy_anchor_sha(toolkit_metadata)
     publication = toolkit_metadata.get("publication") if toolkit_metadata is not None else None
@@ -1191,6 +1251,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         outcome = parse_result_outcome(result)
     except OcrResultContractError as exc:
         return invalid_ocr_schema_exit(config, str(exc))
+    if ordinary_coverage is not None and outcome.manifest_present:
+        outcome = replace(outcome, excluded_count=ordinary_coverage.excluded)
     outcome_message = clean_text(result.get("message"))
 
     if not isinstance(comments_value, list):
@@ -1305,11 +1367,14 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     reviewed_commit = receipt_sha or reviewed_sha()
     publication_lifecycle: GitLabMergeRequestLifecycle | None = None
     summary_status = (
-        "publication-filtered"
+        "budget_exceeded"
+        if summary_outcome.budget_exceeded
+        else "partial"
+        if summary_outcome.excluded_count
+        or (ordinary_coverage is not None and summary_outcome.reused_count)
+        else "publication-filtered"
         if publication_state == "publication-filtered"
         and summary_outcome.kind in {"clean", "warning"}
-        else "budget_exceeded"
-        if summary_outcome.budget_exceeded
         else summary_outcome.kind
     )
     reviewer_guide = format_reviewer_guide(
@@ -1672,6 +1737,8 @@ def finalize_previous_review_state(
             raise ValueError("current-receipt cleanup requires the posting transaction")
         partial_effective = (
             outcome.kind == "partial"
+            or outcome.excluded_count > 0
+            or outcome.reused_count > 0
             or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
         )
         cleanup_started = False

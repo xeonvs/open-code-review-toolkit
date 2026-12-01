@@ -22,9 +22,10 @@ ANALYSIS_INPUT_HEADROOM_BYTES = 2_000_000
 TOOLKIT_RESULT_KEY = "_ocr_toolkit"
 TOOLKIT_PRIVATE_DIAGNOSTIC_KEY = "_ocr_toolkit_private_diagnostic"
 TOOLKIT_GITLINK_SELECTION_KEY = "_ocr_toolkit_gitlink_selection"
-TOOLKIT_RESULT_SCHEMA_VERSION = 13
+TOOLKIT_REVIEW_SELECTION_KEY = "_ocr_toolkit_review_selection"
+TOOLKIT_RESULT_SCHEMA_VERSION = 15
 PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION = 14
-HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS = frozenset({9, 10, 11, 12})
+HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS = frozenset({9, 10, 11, 12, 13})
 SUPPORTED_TOOLKIT_RESULT_SCHEMA_VERSIONS = HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS | {
     TOOLKIT_RESULT_SCHEMA_VERSION,
     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
@@ -341,7 +342,12 @@ def load_ocr_result(path: Path) -> Any:
             if (
                 isinstance(metadata, dict)
                 and type(metadata.get("schema_version")) is int
-                and metadata["schema_version"] in {13, 14}
+                and metadata["schema_version"]
+                in {
+                    13,
+                    TOOLKIT_RESULT_SCHEMA_VERSION,
+                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+                }
             ):
                 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
 
