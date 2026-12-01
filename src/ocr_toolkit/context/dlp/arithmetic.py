@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from ocr_toolkit.context.dlp.contact_labels import _explicit_context
+from ocr_toolkit.context.dlp.decoding import _technical_decode, bounded_nfkc
 from ocr_toolkit.context.dlp.markup import interpret_markdown, strip_format_markers
 
 _INTEGER = r"[1-9][0-9]{0,4}"
@@ -41,8 +42,11 @@ def binary_size_phone_view(value: str, *, prose: bool) -> str:
     for opening, start, end in interpret_markdown(value).exact_code_bodies:
         if start < cursor or _explicit_context(value, opening):
             continue
-        prefix = strip_format_markers(value[max(0, opening - 256) : opening])
-        if _explicit_context(prefix, len(prefix)):
+        # Decode and normalize only the adjacent label window. Exact original
+        # delimiters and assignment bytes still supply the arithmetic proof.
+        prefix = value[max(0, opening - 256) : opening]
+        canonical = strip_format_markers(bounded_nfkc(_technical_decode(prefix), original=prefix))
+        if _explicit_context(canonical, len(canonical)):
             continue
         fragment = value[start:end]
         candidate = _assignment_phone_view(fragment)

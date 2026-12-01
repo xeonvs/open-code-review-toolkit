@@ -241,18 +241,22 @@ def _literal_contact_view(value: str, *, visible: bool, formatting: bool = True)
     return _source_normalize(normalized)
 
 
-def _markup_phone(value: str, *, literal: bool) -> bool:
+def _markup_phone(value: str, *, literal: bool, publication: bool) -> bool:
     markup = interpret_markdown(phone_markup_view(value, formatting=False))
     # Visible formatting is interpreted by the parser. Hidden HTML material
     # needs an independent sweep; stripping it or joining its digits would
     # silently make an obfuscated contact look like an opaque identifier.
     hidden = (
-        markup.hidden
-        if literal
-        else (*markup.hidden_nonlinks, *(dated_anchor_phone_view(link) for link in markup.links))
+        (*markup.hidden_nonlinks, *(dated_anchor_phone_view(link) for link in markup.links))
+        if publication and not literal
+        else markup.hidden
     )
-    return (not literal and _contains_phone(_literal_normalize(markup.contacts))) or any(
-        _contains_phone(phone_markup_view(_literal_normalize(fragment))) for fragment in hidden
+    return (
+        not literal
+        and _contains_phone(_literal_normalize(markup.contacts), publication=publication)
+    ) or any(
+        _contains_phone(phone_markup_view(_literal_normalize(fragment)), publication=publication)
+        for fragment in hidden
     )
 
 
@@ -446,7 +450,9 @@ def _check_material(
         phone_candidate = candidate
         if representation == "source" and not literal and arithmetic_phone != normalized:
             phone_candidate = _source_normalize(arithmetic_phone)
-        if _contains_phone(phone_candidate) or _markup_phone(phone_candidate, literal=literal):
+        if _contains_phone(phone_candidate, publication=publication) or _markup_phone(
+            phone_candidate, literal=literal, publication=publication
+        ):
             return DLPResult(False, None, "pii", f"phone:{representation}")
     # Secret/email deobfuscation remains independent of literal rendering.
     # Strong contact signals also retain the stricter arbitrary-format sweep.
@@ -472,7 +478,8 @@ def _check_material(
                         candidate,
                         visible=visible,
                         formatting=not (allow_opaque_code and sink == TextSink.LITERAL_CODE),
-                    )
+                    ),
+                    publication=True,
                 ):
                     return DLPResult(False, None, "pii", "phone:literal_markup")
     matcher = forbidden_matcher or ForbiddenMatcher.compile(forbidden)

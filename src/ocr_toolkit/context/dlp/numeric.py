@@ -123,7 +123,7 @@ def _complete_technical_block(value: str, start: int, end: int) -> bool:
     return False
 
 
-def _contains_phone(value: str) -> bool:
+def _contains_phone(value: str, *, publication: bool = False) -> bool:
     """Recognize formatted phone-like values without classifying bare identifiers."""
 
     return any(
@@ -133,7 +133,7 @@ def _contains_phone(value: str) -> bool:
             or any(separator in match.group(0) for separator in " .()/-")
         )
         and _phone_shape(value, match)
-        and not _technical_number(value, match)
+        and not _technical_number(value, match, publication=publication)
         for match in PHONE_RE.finditer(value)
     )
 
@@ -221,7 +221,7 @@ def _decimal_partition(value: str, start: int, end: int) -> bool:
     return found and all(char in " ()" for char in value[cursor:end])
 
 
-def _technical_number(value: str, match: re.Match[str]) -> bool:
+def _technical_number(value: str, match: re.Match[str], *, publication: bool = False) -> bool:
     """Exclude only bounded, parsed technical syntax from phone candidates."""
 
     candidate = match.group(0)
@@ -233,7 +233,7 @@ def _technical_number(value: str, match: re.Match[str]) -> bool:
         return False
     if (
         complete_datetime(value, *match.span())
-        or complete_date_range(value, *match.span())
+        or (publication and complete_date_range(value, *match.span()))
         or _complete_technical_block(value, *match.span())
     ):
         return True

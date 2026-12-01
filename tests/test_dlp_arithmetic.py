@@ -91,6 +91,28 @@ def test_inline_qualification_preserves_other_contacts_and_requires_exact_body(v
     assert (result.admitted, result.reason) == (False, "pii")
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Ph&#111;ne:",
+        "Phone&#58;",
+        "\uff30\uff48\uff4f\uff4e\uff45\uff1a",
+        "**Ph&amp;#111;ne\uff1a**",
+    ],
+)
+def test_inline_qualification_respects_canonical_contact_labels(label):
+    result = check_text(f"{label} `x = 1024 * 1024`", budgets=BUDGETS, publication=True)
+    assert (result.admitted, result.reason) == (False, "pii")
+    assert result.detector is not None and result.detector.startswith("phone:")
+
+
+def test_canonical_noncontact_prose_keeps_exact_inline_assignment():
+    value = "Size&#58; `x = 1024 * 1024`"
+    result = check_text(value, budgets=BUDGETS, publication=True)
+    assert result.admitted
+    assert result.text == value
+
+
 def test_finding_preserves_prose_and_separate_proven_multiline_code():
     excerpt = "    size = 16 * 1024 * 1024\n    return size + 8"
     source = f"def scan():\n{excerpt}\n"

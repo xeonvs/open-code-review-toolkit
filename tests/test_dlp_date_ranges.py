@@ -67,6 +67,25 @@ def test_local_markdown_dates_survive_phone_views(value):
 
 
 @pytest.mark.parametrize(
+    ("value", "sink"),
+    (
+        ("2026-11-03…2026-11-30", TextSink.PROSE),
+        ("2026-11-03..2026-11-30", TextSink.LITERAL_CODE),
+        ("[§8](../../BUDGET.md#8-замер-2026-11-30)", TextSink.PROSE),
+        (
+            "[Section][measurement]\n\n[measurement]: ./guide.markdown#8-замер-2026-11-30",
+            TextSink.PROSE,
+        ),
+        ("[measurement]: ./guide.markdown#8-замер-2026-11-30", TextSink.PROSE),
+    ),
+)
+def test_new_date_interpretation_applies_only_to_publication(value, sink):
+    context = check_text(value, budgets=_BUDGETS, publication=False, sink=sink)
+    assert (context.admitted, context.reason) == (False, "pii")
+    assert check_text(value, budgets=_BUDGETS, publication=True, sink=sink).admitted
+
+
+@pytest.mark.parametrize(
     "value",
     (
         "[§8](../../BUDGET.md#8-замер-2026-11-30) <b>Details</b>",
