@@ -1,0 +1,121 @@
+"""Protect publication boundaries when input changes after decoding."""
+
+from urllib.parse import quote
+
+import pytest
+
+from ocr_toolkit.context.contracts import TextBudgets
+from ocr_toolkit.context.dlp import ForbiddenValue, check_text
+
+_BUDGETS = TextBudgets(10_000, 40_000, 100)
+
+
+@pytest.mark.parametrize(
+    ("value", "max_lines", "context", "publication"),
+    (
+        ("first&#10;second", 1, ("admitted", None), ("limit", "lines")),
+        ("first#10;second", 1, ("limit", "lines"), ("limit", "lines")),
+        ("first#0;second", 2, ("invalid_text", "mermaid"), ("invalid_text", "mermaid")),
+        ("phase#65039;", 2, ("admitted", None), ("laundering", "display_control")),
+        ("flight \u2708#65039; ready", 2, ("admitted", None), ("admitted", None)),
+    ),
+)
+def test_decoded_controls_and_line_budgets_are_checked_at_their_sink(
+    value, max_lines, context, publication
+):
+    budgets = TextBudgets(100, 400, max_lines)
+    for publishing, expected in ((False, context), (True, publication)):
+        result = check_text(value, budgets=budgets, publication=publishing, enabled=True)
+        assert (result.reason, result.detector) == expected
+        assert result.text == (value if result.admitted else None)
+
+
+def test_forbidden_attribution_includes_independently_decoded_destinations():
+    value = "[Guide](./covered%20private%20details) and #79;perator blind reference"
+    forbidden = (
+        ForbiddenValue("covered private details", "forge_discussions"),
+        ForbiddenValue("Operator blind reference", "external_context"),
+    )
+    for publication, sources in (
+        (False, ("external_context",)),
+        (True, ("external_context", "forge_discussions")),
+    ):
+        result = check_text(
+            value, budgets=_BUDGETS, publication=publication, forbidden=forbidden, enabled=True
+        )
+        assert (result.admitted, result.reason, result.detector, result.text) == (
+            False,
+            "forbidden",
+            "forbidden_matcher",
+            None,
+        )
+        assert result.source_classes == sources
+
+
+def test_percent_decoding_and_unicode_compatibility_cannot_hide_a_credential():
+    encoded = quote(
+        "\uff50\uff41\uff53\uff53\uff57\uff4f\uff52\uff44\uff1dmeridian-synthetic-value"
+    )
+    value = f"[Guide](./{encoded})"
+    result = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
+    assert (result.admitted, result.reason, result.detector, result.text) == (
+        False,
+        "secret",
+        "compatible_markup",
+        None,
+    )
+
+
+def test_forbidden_comparison_budget_fails_closed_before_publication():
+    candidate = "a" * 8000
+    result = check_text(
+        candidate, budgets=_BUDGETS, publication=True, forbidden=("b" * 8000,), enabled=True
+    )
+    assert (result.admitted, result.reason, result.detector, result.text) == (
+        False,
+        "limit",
+        "forbidden_matcher",
+        None,
+    )
+
+
+def test_malformed_url_escape_does_not_inherit_the_literal_percent_exception():
+    malformed = "[Guide](reference%ZZ.md)"
+    literal = "[Guide](reference%25.md)"
+    result = check_text(malformed, budgets=_BUDGETS, publication=True, enabled=True)
+    assert (result.admitted, result.reason, result.detector) == (
+        False,
+        "laundering",
+        "markdown_destination",
+    )
+    assert check_text(literal, budgets=_BUDGETS, publication=True, enabled=True).text == literal
+
+
+def test_dated_link_projection_still_budgets_the_escaped_html_token():
+    url = "#8-замер-2026-11-30"
+    value = f"[Guide]({url}) <!-- " + "<>" * 16 + " -->"
+    tight = TextBudgets(len(value), _BUDGETS.max_bytes, _BUDGETS.max_lines)
+    rejected = check_text(value, budgets=tight, publication=True, enabled=True)
+    assert (rejected.admitted, rejected.reason, rejected.detector, rejected.text) == (
+        False,
+        "limit",
+        "representation",
+        None,
+    )
+    admitted = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
+    assert admitted.admitted and admitted.text is not None
+    assert url in admitted.text and "<!--" not in admitted.text
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        "path/2026-11-03..2026-11-30",
+        "2026-11-03..2026-11-30-",
+        "2026-11-03..2026-11-30.:tail",
+        "Read [guide](<#8 measure-замер-2026-11-30>)",
+    ),
+)
+def test_date_proofs_do_not_extend_to_adjacent_url_or_numeric_syntax(value):
+    result = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
+    assert (result.admitted, result.reason, result.detector) == (False, "pii", "phone:normalized")

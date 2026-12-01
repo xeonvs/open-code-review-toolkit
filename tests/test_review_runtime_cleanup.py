@@ -1,0 +1,337 @@
+"""Verify cleanup and guarded retry at the local review process boundary."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from ocr_toolkit import review_runner
+from ocr_toolkit.evidence.artifacts import repository_artifacts
+from tests.test_evidence_repository import git
+from tests.test_review_runner import LOCAL_IDENTITY
+
+
+@dataclass(frozen=True)
+class _ReviewPeer:
+    root: Path
+    binary: Path
+    base: str
+    head: str
+    result: Path
+    stderr: Path
+    report: Path
+    events: Path
+    home: Path
+    native_home: Path
+
+    @property
+    def args(self) -> list[str]:
+        return ["--from", self.base, "--to", self.head]
+
+    def run(self, **options) -> int:
+        return review_runner.run_evidence_review(
+            self.result, self.stderr, self.args, local=True, report_path=self.report, **options
+        )
+
+    def invocations(self) -> list[dict]:
+        return [json.loads(line) for line in self.events.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture
+def review_peer(tmp_path, monkeypatch) -> _ReviewPeer:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    git(root, "init", "-q")
+    (root / "ordinary.unknown").write_text("baseline\n", encoding="utf-8")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "base")
+    base = git(root, "rev-parse", "HEAD")
+    (root / "ordinary.unknown").write_text("next\n", encoding="utf-8")
+    git(root, "commit", "-qam", "head")
+    head = git(root, "rev-parse", "HEAD")
+
+    home = tmp_path / "operator-home"
+    native_home = tmp_path / "operator-native-home"
+    for path in (home, native_home):
+        path.mkdir(mode=0o700)
+        (path / "untouched").write_text("operator state", encoding="utf-8")
+    for name in tuple(os.environ):
+        if name.startswith(("CI_", "GIT_", "OCR_")):
+            monkeypatch.delenv(name)
+    for name, value in {
+        "HOME": str(home),
+        "OCR_HOME": str(native_home),
+        "OCR_LLM_URL": "https://inference.example.invalid/v1",
+        "OCR_LLM_TOKEN": "synthetic-token",
+        "OCR_LLM_MODEL": "synthetic-model",
+        "OCR_LLM_PROTOCOL": "openai",
+        "OCR_TELEMETRY_ENABLED": "false",
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(root)
+    events = tmp_path / "calls.jsonl"
+    binary = tmp_path / "ocr"
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[2:]\n"
+        f"with open({str(events)!r}, 'a', encoding='utf-8') as calls:\n"
+        "    print(json.dumps({'args': args, 'home': os.environ['HOME'], "
+        "'native_home': os.environ.get('OCR_HOME')}), file=calls)\n"
+        "if '--preview' in args:\n"
+        "    excluded = '--exclude' in args\n"
+        "    if excluded and os.environ.get('SYNTHETIC_OCR_PREVIEW') == 'refused':\n"
+        "        print('Error: background content is 81 characters, exceeding the hard "
+        "limit of 80 (aborting)', file=sys.stderr)\n"
+        "        raise SystemExit(2)\n"
+        "    print(json.dumps({'files': [], 'excluded': excluded}))\n"
+        "    raise SystemExit(0)\n"
+        "scenario = os.environ.get('SYNTHETIC_OCR_RESUME', '')\n"
+        "if '--resume' in args and scenario in {'refused', 'partial', 'other'}:\n"
+        "    if scenario == 'partial':\n"
+        "        print('{\"status\":')\n"
+        "    print('Error: resume rejected: incompatible inputs' if scenario != 'other' "
+        "else 'Error: provider unavailable', file=sys.stderr)\n"
+        "    raise SystemExit(1)\n"
+        "if '--background-file' in args:\n"
+        "    bootstrap = Path(args[args.index('--background-file') + 1])\n"
+        "    assert bootstrap.is_file()\n"
+        "    bootstrap.with_name('diagram.json').write_text('{}', encoding='utf-8')\n"
+        "print(json.dumps({'status': 'skipped', 'comments': [], 'warnings': [], "
+        "'message': 'No supported files changed.', 'tool_calls': {'total': 0, 'by_tool': {}}}))\n",
+        encoding="utf-8",
+    )
+    binary.chmod(0o700)
+    return _ReviewPeer(
+        root,
+        binary,
+        base,
+        head,
+        tmp_path / "result.json",
+        tmp_path / "stderr.log",
+        tmp_path / "report.md",
+        events,
+        home,
+        native_home,
+    )
+
+
+@pytest.mark.parametrize("failure", ["evidence", "session", "optional-diagram"])
+def test_cleanup_failure_keeps_required_and_optional_ownership_distinct(
+    review_peer, monkeypatch, capsys, failure
+):
+    peer = review_peer
+    artifacts = repository_artifacts(peer.root)
+    remove_artifact = review_runner.remove_private_artifact
+    remove_tree = review_runner.shutil.rmtree
+    injected = []
+
+    def remove(path):
+        removed = path.is_file()
+        remove_artifact(path)
+        if removed and (failure, path) in {
+            ("evidence", artifacts.store),
+            ("optional-diagram", artifacts.diagram),
+        }:
+            injected.append(path)
+            raise OSError("synthetic artifact cleanup error")
+
+    def remove_directory(path, *args, **kwargs):
+        remove_tree(path, *args, **kwargs)
+        if failure == "session" and Path(path).name.startswith("ocr-toolkit-session-"):
+            injected.append(Path(path))
+            raise OSError("synthetic session cleanup error")
+
+    monkeypatch.setattr(review_runner, "remove_private_artifact", remove)
+    monkeypatch.setattr(review_runner.shutil, "rmtree", remove_directory)
+    peer.result.write_text("stale result", encoding="utf-8")
+    if failure == "optional-diagram":
+        assert peer.run() == 0
+        assert json.loads(peer.result.read_text(encoding="utf-8"))["status"] == "skipped"
+        assert "Stopped at" not in peer.report.read_text(encoding="utf-8")
+        assert "diagram" in capsys.readouterr().err.lower()
+        assert injected == [artifacts.diagram]
+    else:
+        with pytest.raises(review_runner.ReviewRunnerError, match="private session cleanup failed"):
+            peer.run()
+        assert not peer.result.exists()
+        assert "Stopped at: `cleanup`." in peer.report.read_text(encoding="utf-8")
+        assert len(injected) == 1
+    preview, execution = peer.invocations()
+    assert "--preview" in preview["args"] and "--preview" not in execution["args"]
+    assert preview["home"] == execution["home"] and not Path(execution["home"]).exists()
+    assert preview["native_home"] is None and execution["native_home"] is None
+    assert os.environ["HOME"] == str(peer.home) and os.environ["OCR_HOME"] == str(peer.native_home)
+    assert (peer.home / "untouched").read_text(encoding="utf-8") == "operator state"
+    assert (peer.native_home / "untouched").read_text(encoding="utf-8") == "operator state"
+    assert not artifacts.store.exists() and not artifacts.bootstrap.exists()
+    assert not artifacts.diagram.exists()
+    with review_runner.locked_review_run(artifacts):
+        assert artifacts.review_run_lock.is_file()
+
+
+@pytest.mark.parametrize("destination", ["artifact", "console", "journal"])
+def test_reporting_fault_preserves_other_owner_outputs_and_releases_lock(
+    review_peer, tmp_path, monkeypatch, capsys, destination
+):
+    peer = review_peer
+    debug = tmp_path / "debug"
+    if destination == "artifact":
+
+        def fail_artifact(report, path, *_args):
+            assert report.failure_stage is None and path == peer.report
+            raise OSError("synthetic filesystem error")
+
+        monkeypatch.setattr(review_runner, "publish_local_report", fail_artifact)
+        with pytest.raises(review_runner.ReviewRunnerError, match="report artifact output failed"):
+            peer.run(debug_dir=debug)
+    elif destination == "console":
+
+        def fail_console(report, _stream):
+            assert report.failure_stage is None
+            raise BrokenPipeError("synthetic closed local consumer")
+
+        monkeypatch.setattr(review_runner, "write_local_report", fail_console)
+        with pytest.raises(review_runner.ReviewRunnerError, match="local report output failed"):
+            peer.run(debug_dir=debug)
+    else:
+        flush = review_runner.DebugBundle.flush
+
+        def fail_final_journal(bundle, *, complete=False):
+            if complete:
+                raise OSError("synthetic journal write error")
+            return flush(bundle, complete=complete)
+
+        monkeypatch.setattr(review_runner.DebugBundle, "flush", fail_final_journal)
+        assert peer.run(debug_dir=debug) == 0
+
+    captured = capsys.readouterr()
+    journal = json.loads((debug / "journal.json").read_text(encoding="utf-8"))
+    assert journal["complete"] is (destination != "journal")
+    assert json.loads(peer.result.read_text(encoding="utf-8"))["status"] == "skipped"
+    assert (debug / "safe-result.json").read_bytes() == peer.result.read_bytes()
+    if destination == "artifact":
+        assert not peer.report.exists()
+        assert "Stopped at: `reporting`." in captured.out
+        assert "Stopped at: `reporting`." in (debug / "summary.md").read_text(encoding="utf-8")
+    else:
+        assert "Stopped at" not in peer.report.read_text(encoding="utf-8")
+        assert (debug / "summary.md").read_bytes() == peer.report.read_bytes()
+    if destination == "journal":
+        assert "Local debug journal output failed." in captured.err
+    with review_runner.locked_review_run(repository_artifacts(peer.root)):
+        assert all(not Path(call["home"]).exists() for call in peer.invocations())
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_code", "attempts", "clear_prior"),
+    [
+        ("refused", 0, [True, False], True),
+        ("partial", 1, [True], False),
+        ("other", 1, [True], False),
+        ("accepted", 0, [True], False),
+        ("checkpoint-read-error", 0, [False], True),
+    ],
+)
+def test_continuation_only_retries_after_proved_predispatch_refusal(
+    review_peer, tmp_path, monkeypatch, capsys, scenario, expected_code, attempts, clear_prior
+):
+    peer = review_peer
+    monkeypatch.setenv("SYNTHETIC_OCR_RESUME", scenario)
+    session_home = tmp_path / "session"
+    session_home.mkdir(mode=0o700)
+    prior = object()
+    session_id = "00000000-0000-4000-8000-000000000001"
+
+    def native_session(home):
+        assert home == session_home
+        if scenario == "checkpoint-read-error":
+            raise OSError("checkpoint became unreadable")
+        return session_id
+
+    continuation = SimpleNamespace(prior=prior, native_session=native_session)
+    state = review_runner.ReviewRunState(local=True, continuation=continuation)
+    code, _preview = review_runner._run_background_qualified_review(
+        peer.result,
+        peer.stderr,
+        peer.args,
+        ocr_binary=str(peer.binary),
+        session_home=session_home,
+        artifacts=repository_artifacts(peer.root),
+        refs=review_runner.ReviewRefs(peer.base, peer.head),
+        identity=replace(LOCAL_IDENTITY, source_sha=peer.head, policy_sha=peer.base),
+        state=state,
+    )
+    assert code == expected_code
+    preview, *executions = peer.invocations()
+    assert preview["args"] == [*peer.args, "--preview"]
+    assert [entry["args"] for entry in executions] == [
+        [*peer.args, "--resume", session_id] if resume else peer.args for resume in attempts
+    ]
+    assert (continuation.prior is None) is clear_prior
+    assert ("Starting a full review" in capsys.readouterr().err) is clear_prior
+    if expected_code == 0:
+        assert json.loads(peer.result.read_text(encoding="utf-8"))["status"] == "skipped"
+        assert peer.stderr.read_bytes() == b""
+    else:
+        assert bool(peer.result.read_bytes()) is (scenario == "partial")
+
+
+@pytest.mark.parametrize("selection", ["confirmed", "mismatch", "refused"])
+def test_incremental_model_executes_only_the_confirmed_selection(
+    review_peer, tmp_path, monkeypatch, selection
+):
+    peer = review_peer
+    session_home = tmp_path / "session"
+    session_home.mkdir(mode=0o700)
+    if selection == "refused":
+        monkeypatch.setenv("SYNTHETIC_OCR_PREVIEW", "refused")
+    narrowed = [*peer.args, "--exclude", "ordinary.unknown"]
+    confirmed = []
+
+    def select(stdout):
+        assert json.loads(stdout) == {"files": [], "excluded": False}
+        return narrowed
+
+    def confirm(stdout):
+        confirmed.append(json.loads(stdout))
+        return selection == "confirmed"
+
+    incremental = SimpleNamespace(
+        reason="",
+        child_environment=dict(os.environ),
+        select=select,
+        confirm=confirm,
+    )
+    code, preview = review_runner._run_background_qualified_review(
+        peer.result,
+        peer.stderr,
+        peer.args,
+        ocr_binary=str(peer.binary),
+        session_home=session_home,
+        artifacts=repository_artifacts(peer.root),
+        refs=review_runner.ReviewRefs(peer.base, peer.head),
+        identity=replace(LOCAL_IDENTITY, source_sha=peer.head, policy_sha=peer.base),
+        state=review_runner.ReviewRunState(local=True, incremental_session=incremental),
+    )
+    assert code == 0
+    model_args = narrowed if selection == "confirmed" else peer.args
+    assert [entry["args"] for entry in peer.invocations()] == [
+        [*peer.args, "--preview"],
+        [*narrowed, "--preview"],
+        model_args,
+    ]
+    assert json.loads(preview.preview_stdout)["excluded"] is (selection == "confirmed")
+    assert confirmed == ([] if selection == "refused" else [{"files": [], "excluded": True}])
+    assert ("narrowed native preview did not accept" in incremental.reason) is (
+        selection == "refused"
+    )
+    assert not list(session_home.iterdir())
