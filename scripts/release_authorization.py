@@ -13,7 +13,6 @@ from typing import Any
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)+$")
 RELEASE_METADATA_SCHEMA = "ocr-toolkit.release-authorization/v1"
-INTAKE_CHECK_CONTEXT = "Trusted admission / main"
 
 
 class AuthorizationError(ValueError):
@@ -151,12 +150,8 @@ def _required_checks(ruleset: dict[str, Any]) -> dict[tuple[str, int], None]:
 
 
 def _validate_check_runs(
-    checks_payload: dict[str, Any],
-    ruleset: dict[str, Any],
-    expected_head: str,
-    *,
-    expected_intake: str,
-) -> bool:
+    checks_payload: dict[str, Any], ruleset: dict[str, Any], expected_head: str
+) -> None:
     """Require one complete exact-app run for every live ruleset context."""
 
     required = _required_checks(ruleset)
@@ -190,15 +185,10 @@ def _validate_check_runs(
             )
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             raise AuthorizationError(f"reviewed head has unsuccessful required check: {identity}")
-        if name == INTAKE_CHECK_CONTEXT and run.get("external_id") != expected_intake:
-            raise AuthorizationError(
-                "required admission check does not match the reviewed release PR tuple"
-            )
         matched[identity] = None
     missing = [identity for identity in required if identity not in matched]
     if missing:
         raise AuthorizationError(f"reviewed head is missing required checks: {missing}")
-    return any(name == INTAKE_CHECK_CONTEXT for name, _ in matched)
 
 
 def authorize_release(
@@ -267,16 +257,9 @@ def authorize_release(
     if merge_parents != [base_sha]:
         raise AuthorizationError("release merge parent does not match the reviewed base")
     issues = _release_metadata(_release_metadata_contents(release_metadata_contents), version)
-    intake_verified = _validate_check_runs(
-        check_runs_payload,
-        ruleset_payload,
-        head_sha,
-        # A main-target intake run verifies that its policy SHA equals the live
-        # main base. On recovery that same SHA is the historical reviewed base.
-        expected_intake=f"{number}:main:{base_sha}:{head_sha}:{base_sha}",
-    )
+    _validate_check_runs(check_runs_payload, ruleset_payload, head_sha)
 
-    outputs = {
+    return {
         "approved": "true",
         "branch": branch,
         "commit": commit,
@@ -289,9 +272,6 @@ def authorize_release(
         "title": title,
         "version": version,
     }
-    if intake_verified:
-        outputs["intake-verified"] = "true"
-    return outputs
 
 
 def main() -> int:

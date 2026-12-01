@@ -211,18 +211,6 @@ jobs:
             --requested-head "${REQUESTED_HEAD}" \
             --requested-base "${REQUESTED_BASE}" \
             --github-output "${GITHUB_OUTPUT}"
-      - name: Require bound intake evidence when configured
-        env:
-          INTAKE_VERIFIED: ${{ steps.authorize.outputs.intake-verified }}
-        run: |
-          required=$(jq -r '
-            [.rules[] | select(.type == "required_status_checks") |
-             .parameters.required_status_checks[].context] | index("Trusted admission / main") != null
-          ' /tmp/main-ruleset.json)
-          if [ "${required}" = true ] && [ "${INTAKE_VERIFIED}" != true ]; then
-            echo 'The required intake check must be verified by the historical release policy.' >&2
-            exit 1
-          fi
       - name: Validate tracked release issues before publication
         env:
           GH_TOKEN: ${{ github.token }}

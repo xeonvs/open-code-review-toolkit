@@ -71,16 +71,13 @@ changelog and once in the extracted GitHub Release body, before the final
 comparison link.
 
 After marking the pull request ready, verify the full ready-check jobs for its
-current head and current `main` base. Before squash merge, verify the exact
-intake record for the live release PR, including its number, target, base, head
-and current protected policy SHA even when the app-bound check succeeded.
-Follow the [protected intake procedure](contributor-intake.md#merging-a-reviewed-pr).
+current head and current `main` base. Before squash merge, verify the live
+PR's source repository and release branch, title, target and reviewed revisions.
+Follow the [protected review and merge procedure](contributor-intake.md#review-and-merge-a-pr).
 Draft, manual and scheduled jobs use different GitHub Actions check names.
 The release authorizer requires each strict main ruleset check's successful
 conclusion from its configured app at the reviewed head, then reconciles the
-squash parent and tree against the reviewed pair. When the main ruleset
-requires trusted admission, the authorizer verifies the exact admission record
-with the historical reviewed main base as its protected policy SHA.
+squash parent and tree against the reviewed pair.
 
 The focused release set includes `tests/test_release_authorization.py`,
 `tests/test_release_receipt.py`, `tests/test_release_notes.py`,
@@ -136,11 +133,8 @@ reviewed head, and protected reviewed base. Before loading the historical
 authorizer, the workflow confirms that the squash merge is on the first-parent
 history of the exact `main` commit that started the dispatch. Recovery
 evaluates the current effective `main` rules against the original reviewed
-head. Reconcile outstanding releases before requiring a new context such as
-the app-bound `Trusted admission / main` check. When that check is required,
-ordinary recovery needs both a matching admission record and a historical
-authorizer that verifies its exact tuple. An immutable receipt confirms
-publication identity and bytes, and those requirements still apply.
+head. Reconcile outstanding releases before adding new required check
+contexts, since the original reviewed head must still satisfy those checks.
 
 Recovery accepts only exact registry bytes and the existing immutable receipt's
 closed release identity, and rejects unknown receipt fields. When a prior
