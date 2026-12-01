@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import secrets
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
@@ -30,11 +31,22 @@ def local_summary(report: ReviewReport) -> str:
 
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
-    unreviewed = report.diagnostics.unreviewed_file_count(report.outcome)
-    excluded = report.outcome.excluded_count
+    reused_paths = {file.path for file in report.incremental.files} if report.incremental else set()
+    reused_exclusions = sum(
+        entry.path in reused_paths and entry.reason == "user_exclude"
+        for entry in report.outcome.excluded_items
+    )
+    effective = replace(
+        report.outcome, excluded_count=report.outcome.excluded_count - reused_exclusions
+    )
+    unreviewed = report.diagnostics.unreviewed_file_count(effective)
     if unconfirmed:
-        # Show exclusion and incremental counts separately when they can overlap.
-        unreviewed = None if excluded else (unreviewed or 0) + unconfirmed
+        # Show native and incremental counts separately when paths can overlap.
+        unreviewed = (
+            None
+            if effective.excluded_count or effective.waived_count or effective.failed_count
+            else (unreviewed or 0) + unconfirmed
+        )
 
     lines = [
         "## Open Code Review",
@@ -43,16 +55,19 @@ def local_summary(report: ReviewReport) -> str:
             findings=FindingVisibility(count=len(report.comments)),
             warning_count=len(report.warnings),
             outcome_status=(
-                report.outcome.kind
-                if report.outcome.kind in {"failed", "skipped"}
+                effective.kind
+                if effective.kind == "failed"
+                or (effective.kind == "skipped" and not reused_exclusions)
                 else "budget_exceeded"
-                if report.outcome.budget_exceeded
+                if effective.budget_exceeded
                 else "partial"
-                if excluded or (incomplete and report.outcome.kind in {"clean", "warning"})
+                if effective.excluded_count or effective.waived_count or incomplete
                 else "admission-filtered"
                 if admission_dlp_state(report.publication) == "publication-filtered"
-                and report.outcome.kind in {"clean", "warning"}
-                else report.outcome.status
+                and effective.kind in {"clean", "warning"}
+                else "complete"
+                if effective.kind == "skipped"
+                else effective.status
             ),
             outcome_message=report.outcome_message,
             unreviewed_file_count=unreviewed,

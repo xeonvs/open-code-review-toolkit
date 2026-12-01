@@ -307,18 +307,35 @@ class PostingIdentityTests(unittest.TestCase):
         )
 
     def test_partial_publication_reuses_previous_fingerprint_without_duplicate(self) -> None:
-        previous = snapshot.BotCommentRefs()
         comments = [
-            {"path": "src/a.py", "line": 7, "content": "same finding"},
+            {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "low"},
             {"path": "src/b.py", "line": 9, "content": "new finding"},
         ]
         markers.annotate_comment_fingerprints(comments)
-        previous.published_fingerprints.add(comments[0]["_ocr_fingerprint"])
+        for badge_mode in ("plain", "shields"):
+            finding = comments[0]
+            body = gitlab.build_marked_note_body(
+                posting_formatting.format_inline_comment(finding, badge_mode=badge_mode),
+                fingerprint=finding["_ocr_fingerprint"],
+                write_id="d" * 32,
+            )
+            previous = snapshot.BotCommentRefs()
+            snapshot.process_discussion_for_refs(
+                gitlab_config(), previous, "thread", [{"id": 9, "author": {"id": 7}, "body": body}]
+            )
 
-        kept, carried = snapshot.filter_previously_published_comments(comments, previous)
+            kept, carried = snapshot.filter_previously_published_comments(comments, previous)
+            self.assertEqual(carried, 1)
+            self.assertEqual(kept, [comments[1]])
 
-        self.assertEqual(carried, 1)
-        self.assertEqual(kept, [comments[1]])
+            raised = {**finding, "severity": "high"}
+            self.assertEqual(
+                markers.comment_fingerprint(raised), markers.comment_fingerprint(finding)
+            )
+            self.assertEqual(
+                snapshot.filter_previously_published_comments([raised], previous),
+                ([raised], 0),
+            )
 
     def test_markers_are_parsed_only_from_owned_preamble(self) -> None:
         first = "a" * FINGERPRINT_LEN
@@ -353,13 +370,13 @@ class PostingIdentityTests(unittest.TestCase):
 
     def test_partial_publication_consumes_one_legacy_marker_per_duplicate(self) -> None:
         comments = [
-            {"path": "src/a.py", "line": 7, "content": "same finding"},
-            {"path": "src/a.py", "line": 7, "content": "same finding"},
+            {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "medium"},
+            {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "medium"},
         ]
         markers.annotate_comment_fingerprints(comments)
         legacy = markers.line_based_comment_fingerprint(comments[0])
         self.assertIsNotNone(legacy)
-        previous = snapshot.BotCommentRefs(published_fingerprints={legacy or ""})
+        previous = snapshot.BotCommentRefs(published_finding_counts={(legacy or "", "medium"): 1})
 
         kept, carried = snapshot.filter_previously_published_comments(comments, previous)
 
@@ -1470,11 +1487,16 @@ class PostingIdentityTests(unittest.TestCase):
         notes: list[str] = []
         cleanup_calls: list[str] = []
         previous = snapshot.BotCommentRefs()
-        old = {"path": "src/old.py", "line": 7, "content": "Existing safe finding."}
+        old = {
+            "path": "src/old.py",
+            "line": 7,
+            "content": "Existing safe finding.",
+            "severity": "low",
+        }
         new = {"path": "src/new.py", "line": 9, "content": "New safe finding."}
         old_fingerprint = markers.comment_fingerprint(old)
         self.assertIsNotNone(old_fingerprint)
-        previous.published_fingerprints.add(old_fingerprint or "")
+        previous.published_finding_counts[old_fingerprint or "", "low"] = 1
         publication = {
             "state": "publication-filtered",
             "reason_counts": {
@@ -5500,7 +5522,13 @@ class GitLabSnapshotTests(unittest.TestCase):
             {"id": 30, "note": "human", "author_id": 8},
             {
                 "id": 31,
-                "note": build_marker(pending_fingerprint) + "\nbot",
+                "note": gitlab.build_marked_note_body(
+                    posting_formatting.format_inline_comment(
+                        {"content": "Pending synthetic finding", "severity": "low"},
+                        badge_mode="plain",
+                    ),
+                    fingerprint=pending_fingerprint,
+                ),
                 "author_id": 7,
             },
         ]
@@ -5541,7 +5569,9 @@ class GitLabSnapshotTests(unittest.TestCase):
         self.assertEqual(refs.discussion_note_refs, [])
         self.assertEqual(refs.all_draft_note_ids, [30, 31])
         self.assertEqual(refs.draft_note_ids, [31])
-        self.assertNotIn(pending_fingerprint, refs.published_fingerprints)
+        self.assertFalse(
+            any(value == pending_fingerprint for value, _ in refs.published_finding_counts)
+        )
 
     def test_rollback_collection_keeps_current_run_bot_notes_with_human_reply(self) -> None:
         refs = snapshot.BotCommentRefs()

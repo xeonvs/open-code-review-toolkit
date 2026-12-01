@@ -85,6 +85,14 @@ class CoverageFailure:
 
 
 @dataclass(frozen=True, slots=True)
+class CoverageExclusion:
+    """Keep the native exclusion reason and path for local reuse reconciliation."""
+
+    path: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """Expose one validated OCR outcome without provider-specific branching."""
 
@@ -99,6 +107,9 @@ class ReviewOutcome:
     waived_count: int = 0
     excluded_count: int = 0
     failed_items: tuple[CoverageFailure, ...] = ()
+    excluded_items: tuple[CoverageExclusion, ...] = ()
+    unreviewed_selected_paths: tuple[str, ...] | None = None
+    publication_incomplete: bool = False
 
     @property
     def operational_partial(self) -> bool:
@@ -208,13 +219,14 @@ def _validate_waived_records(records: list[Mapping[str, Any]]) -> None:
 
 def _validate_excluded_records(
     records: list[Mapping[str, Any]], selected_records: list[Mapping[str, Any]]
-) -> None:
+) -> tuple[CoverageExclusion, ...]:
     """Require closed reasons and disjoint path identity for native exclusions."""
 
     selected_paths = {
         path for record in selected_records if isinstance(path := record.get("path"), str)
     }
     excluded_paths: set[str] = set()
+    exclusions: list[CoverageExclusion] = []
     for index, record in enumerate(records):
         path = record.get("path")
         old_path = record.get("old_path")
@@ -239,6 +251,8 @@ def _validate_excluded_records(
         ):
             raise OcrResultContractError(f"field 'manifest.coverage.excluded[{index}]' is invalid")
         excluded_paths.add(path)
+        exclusions.append(CoverageExclusion(path, reason))
+    return tuple(exclusions)
 
 
 def _manifest_outcome(
@@ -283,7 +297,18 @@ def _manifest_outcome(
 
     budget_failure = _validate_failure_records(failed_records)
     _validate_waived_records(waived_records)
-    _validate_excluded_records(excluded_records, selected_records)
+    exclusions = _validate_excluded_records(excluded_records, selected_records)
+    selected_paths = {
+        record["item_id"]: path
+        for record in selected_records
+        if isinstance(path := record.get("path"), str) and path
+    }
+    unreviewed = failed | waived
+    unreviewed_selected_paths = (
+        tuple(sorted({selected_paths[item_id] for item_id in unreviewed}))
+        if unreviewed <= selected_paths.keys()
+        else None
+    )
 
     run_failure = manifest.get("run_failure")
     if run_failure is not None:
@@ -336,12 +361,14 @@ def _manifest_outcome(
         failed_items=tuple(
             CoverageFailure(
                 item_id=str(record["item_id"]),
-                path=record.get("path"),
+                path=selected_paths.get(record["item_id"], record.get("path")),
                 classification=str(record["classification"]),
                 reason=record.get("reason"),
             )
             for record in failed_records
         ),
+        excluded_items=exclusions,
+        unreviewed_selected_paths=unreviewed_selected_paths,
     )
 
 

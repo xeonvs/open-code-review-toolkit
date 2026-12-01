@@ -54,6 +54,7 @@ from ocr_toolkit.ocr_result import (
     OcrResultTooLarge,
     load_ocr_result,
     parse_toolkit_advisory,
+    readback_omitted_findings,
 )
 from ocr_toolkit.posting import gitlab as gitlab_api
 from ocr_toolkit.posting.approval import (
@@ -1253,6 +1254,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         return invalid_ocr_schema_exit(config, str(exc))
     if ordinary_coverage is not None and outcome.manifest_present:
         outcome = replace(outcome, excluded_count=ordinary_coverage.excluded)
+    if readback_omitted := readback_omitted_findings(result):
+        outcome = replace(outcome, publication_incomplete=True)
+        print(f"Omitted {readback_omitted} finding(s) with redacted locations at readback.")
     outcome_message = clean_text(result.get("message"))
 
     if not isinstance(comments_value, list):
@@ -1378,6 +1382,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         if summary_outcome.budget_exceeded
         else "partial"
         if summary_outcome.excluded_count
+        or summary_outcome.waived_count
+        or summary_outcome.publication_incomplete
         or (ordinary_coverage is not None and summary_outcome.reused_count)
         else "publication-filtered"
         if publication_state == "publication-filtered"
@@ -1736,12 +1742,17 @@ def preserves_previous_findings(
 ) -> bool:
     """Share the prior finding policy between carry-forward and cleanup."""
 
-    return outcome.kind == "partial" or (
-        review_identity is not None
-        and (
-            outcome.excluded_count > 0
-            or outcome.reused_count > 0
-            or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
+    return (
+        outcome.kind == "partial"
+        or outcome.publication_incomplete
+        or (
+            review_identity is not None
+            and (
+                outcome.excluded_count > 0
+                or outcome.waived_count > 0
+                or outcome.reused_count > 0
+                or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
+            )
         )
     )
 

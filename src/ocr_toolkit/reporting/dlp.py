@@ -7,6 +7,7 @@ from typing import Any
 from ocr_toolkit.ocr_result import MAX_TOOLKIT_MCP_USAGE_COUNT
 from ocr_toolkit.result_contract import (
     FORBIDDEN_SOURCE_CLASSES,
+    MAX_COVERAGE_RECORDS,
     OcrResultContractError,
     ReviewOutcome,
 )
@@ -274,6 +275,8 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     failed = original["failed"]
     waived = original["waived"]
     excluded = original.get("excluded", 0)
+    if type(excluded) is not int or not 0 <= excluded <= MAX_COVERAGE_RECORDS:
+        return None
     outcome = original["outcome"]
     derived_outcomes = {"failed"} | (
         {"skipped"}
@@ -284,11 +287,12 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
         if failed == selected
         else {"partial"}
     )
-    if allow_unknown_coverage and selected == completed == reused == failed == waived == 0:
+    if (
+        allow_unknown_coverage
+        and selected == completed == reused == failed == waived == excluded == 0
+    ):
         derived_outcomes |= {"clean", "warning", "partial"}
     if selected != completed + reused + failed + waived or outcome not in derived_outcomes:
-        return None
-    if type(excluded) is not int or not 0 <= excluded <= MAX_TOOLKIT_MCP_USAGE_COUNT:
         return None
     return "publication-filtered"
 

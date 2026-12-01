@@ -229,7 +229,7 @@ from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_pr
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
 from ocr_toolkit.result_diagnostics import ResultDiagnostic, result_diagnostic
 from ocr_toolkit.result_usage import normalize_token_usage, token_usage_mapping
-from ocr_toolkit.review_coverage import coverage_from_selection
+from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
 from ocr_toolkit.review_model import admitted_model
@@ -2190,9 +2190,12 @@ def _finalize_ocr_result(
             metadata["repository_coverage"] = effective_coverage.payload()
             metadata["schema_version"] = PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
         elif projection is not None:
-            metadata["review_coverage"] = coverage_from_selection(
-                projection, ReviewSelection(selected_diff, excluded_diff)
-            ).payload()
+            try:
+                metadata["review_coverage"] = coverage_from_selection(
+                    projection, ReviewSelection(selected_diff, excluded_diff)
+                ).payload()
+            except ReviewCoverageError as exc:
+                raise ReviewRunnerError("immutable review coverage could not be receipted") from exc
             metadata["schema_version"] = TOOLKIT_RESULT_SCHEMA_VERSION
         else:
             # Historical receipts carry no proof of the complete changed-path set.

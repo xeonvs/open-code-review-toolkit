@@ -153,6 +153,32 @@ def format_finding_tags(
     return " · ".join(tags)
 
 
+def rendered_finding_severity(line: str) -> str | None:
+    """Read severity from the exact visible tags emitted for a finding."""
+
+    text = re.fullmatch(r"\*\*Severity:\*\* `([a-z]+)`(?: · \*\*Category:\*\* `([a-z]+)`)?", line)
+    if text is not None:
+        severity, category = text.groups()
+        return (
+            severity
+            if line
+            == format_finding_tags({"severity": severity, "category": category}, badge_mode="plain")
+            else None
+        )
+    badge = re.match(r"!\[(?:([a-z]+) · )?([a-z]+)\]\(", line)
+    if badge is not None:
+        category, severity = badge.groups()
+        return (
+            severity
+            if line
+            == format_finding_tags(
+                {"severity": severity, "category": category}, badge_mode="shields"
+            )
+            else None
+        )
+    return None
+
+
 def format_suggestion_block(decision: SuggestionDecision) -> str:
     """Render one previously validated GitLab suggestion decision."""
 

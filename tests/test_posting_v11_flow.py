@@ -497,11 +497,12 @@ def test_current_partial_posts_summary_without_replacing_old_findings(
     assert calls == ["summary", "finalize-partial"]
 
 
-@pytest.mark.parametrize("reason", ("excluded", "reused"))
+@pytest.mark.parametrize("reason", ("excluded", "reused", "waived"))
 def test_unfiltered_partial_coverage_carries_forward_matching_findings(
-    monkeypatch: pytest.MonkeyPatch, reason: str
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, reason: str
 ) -> None:
     result = _result("clean", comments=True)
+    result["comments"][0]["severity"] = "low"
     coverage = result["manifest"]["coverage"]
     if reason == "excluded":
         coverage["excluded"] = [
@@ -510,14 +511,19 @@ def test_unfiltered_partial_coverage_carries_forward_matching_findings(
         receipt = result["_ocr_toolkit"]["review_coverage"]
         receipt.update(state="partial", changed=2, excluded=1)
         receipt["exclusion_reasons"]["binary"] = 1
-    else:
+    elif reason == "reused":
         coverage["reused"] = coverage["completed"]
         coverage["completed"] = []
+    else:
+        waived = {"item_id": "unreviewed", "path": "waived.py"}
+        coverage["selected"].append(waived)
+        coverage["waived"] = [{**waived, "reason": "Synthetic waiver"}]
+        result["_ocr_toolkit"]["review_coverage"].update(changed=2, selected=2)
 
     fingerprint = markers.comment_fingerprint(result["comments"][0])
     assert fingerprint is not None
     previous = BotCommentRefs(
-        published_fingerprints={fingerprint},
+        published_finding_counts={(fingerprint, "low"): 1},
         plain_note_ids=[91, 92],
         summary_plain_note_ids=[92],
         discussions_to_resolve=["previous-thread"],
@@ -526,6 +532,9 @@ def test_unfiltered_partial_coverage_carries_forward_matching_findings(
     deleted: list[int] = []
     monkeypatch.setenv("OCR_POST_MODE", "direct")
     monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
+    for setting in (workflow.post_mode, workflow.auto_approve):
+        setting.cache_clear()
+        request.addfinalizer(setting.cache_clear)
     current_coverage = parse_review_coverage(result["_ocr_toolkit"]["review_coverage"])
     monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_args: current_coverage)
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
@@ -551,7 +560,7 @@ def test_unfiltered_partial_coverage_carries_forward_matching_findings(
     assert deleted == [92] and len(summaries) == 1
     assert "no new findings published from reviewed files" in summaries[0]
     assert "1 matching previous finding retained" in summaries[0]
-    assert ("1 file not reviewed" in summaries[0]) is (reason == "excluded")
+    assert ("1 file not reviewed" in summaries[0]) is (reason != "reused")
     assert "Automatic approval: `not eligible`" in summaries[0]
     assert "Publication filtering signal" not in summaries[0]
 

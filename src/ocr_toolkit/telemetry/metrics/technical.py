@@ -38,7 +38,7 @@ _GROUPS = {
         "carried_forward",
         "publication_limit",
     ),
-    "coverage": ("selected", "completed", "reused", "failed", "waived"),
+    "coverage": ("selected", "completed", "reused", "failed", "waived", "excluded"),
     "tool_calls_by_name": (*sorted(PUBLIC_REVIEW_TOOL_CALL_NAMES), "other"),
     "mcp": ("servers", "calls"),
     "completed_evidence_actions": ("summary", "list", "get", "search", "coverage"),
