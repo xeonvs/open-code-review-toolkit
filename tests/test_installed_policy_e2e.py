@@ -11,11 +11,13 @@ import subprocess
 import sys
 import tarfile
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from tests.support import PROJECT_ROOT, native_range_input
 from tests.test_context_policy import policy_value
 from tests.test_gitlab_discussions import note
@@ -67,6 +69,43 @@ def _check_installed_ci_selector_dlp(
         {"path": "src/sample.py", "line": 1, "content": message}
         for message in (safe_finding, discussion_text)
     ]
+    # Native peer records for the one known committed patch. The installed
+    # toolkit independently calculates and verifies each identity with Git.
+    path = "src/sample.py"
+    diff = "\n".join(
+        (
+            f"diff --git a/{path} b/{path}",
+            f"--- a/{path}",
+            f"+++ b/{path}",
+            "@@ -1 +1 @@",
+            "-VALUE = 1",
+            "+VALUE = 2",
+        )
+    )
+    item_id = sha256("\0".join(("review", "range", path, path)).encode()).hexdigest()
+    fingerprint = sha256("\0".join(("range", path, path, diff)).encode()).hexdigest()
+    source_digest = sha256()
+    for value in (item_id, fingerprint):
+        encoded = value.encode()
+        source_digest.update(len(encoded).to_bytes(8, "big"))
+        source_digest.update(encoded)
+    item = {"item_id": item_id, "path": path, "fingerprint": fingerprint}
+    preview = {
+        "files": [
+            {
+                "path": path,
+                "status": "modified",
+                "insertions": 1,
+                "deletions": 1,
+                "will_review": True,
+            }
+        ],
+        "total_insertions": 1,
+        "total_deletions": 1,
+        "total_files": 1,
+        "reviewable_count": 1,
+        "excluded_count": 0,
+    }
     model_result = root / "model-result.json"
     payload = {
         "status": "complete",
@@ -77,10 +116,15 @@ def _check_installed_ci_selector_dlp(
             "schema_version": "ocr.run-manifest/v1",
             "operation": "review",
             "terminal_state": "complete",
-            "input": native_range_input(base, head),
+            "input": {
+                **native_range_input(base, head),
+                "source_artifact_sha256": source_digest.hexdigest(),
+            },
+            "execution": {"ocr_version": f"v{RECOMMENDED_OCR_VERSION}"},
             "coverage": {
-                "selected": [{"item_id": "src/sample.py"}],
-                "completed": [{"item_id": "src/sample.py"}],
+                "selected": [item],
+                "completed": [item],
+                "excluded": [],
                 "reused": [],
                 "failed": [],
                 "waived": [],
@@ -96,7 +140,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+fixture = json.loads(Path(sys.argv[1]).read_text())
+payload = fixture["payload"]
+for option, key in (("--from", "resolved_base"), ("--to", "resolved_head")):
+    assert sys.argv[sys.argv.index(option) + 1] == payload["manifest"]["input"][key]
 if "--preview" in sys.argv:
+    print(json.dumps(fixture["preview"]))
     raise SystemExit(0)
 from ocr_toolkit import __version__
 
@@ -121,7 +170,6 @@ def exchange(calls):
     assert len(outputs) == len(calls) and all(not item.get("isError") for item in outputs)
     return [json.loads(item["content"][0]["text"]) for item in outputs]
 
-fixture = json.loads(Path(sys.argv[1]).read_text())
 summary, listed = exchange([
     ("ocr_toolkit_evidence", {"action":"summary"}),
     ("context_list", {"resource_class":"ci_outcome"}),
@@ -136,7 +184,6 @@ if fixture["expected_ci"]:
     assert ci["scope"] == {"mode":"declared", "path_prefixes":["src/"]}
 else:
     assert records == []
-payload = fixture["payload"]
 tools = {"ocr_toolkit_evidence": 1, "context_list": 1}
 if records:
     tools["context_get"] = 1
@@ -263,7 +310,8 @@ PY
                     else "openai/another-model"
                 }
                 model_result.write_text(
-                    json.dumps({"payload": payload, "expected_ci": with_ci}), encoding="utf-8"
+                    json.dumps({"payload": payload, "preview": preview, "expected_ci": with_ci}),
+                    encoding="utf-8",
                 )
                 delivered.clear()
                 result = root / f"{scenario}.json"
@@ -294,6 +342,13 @@ PY
                 )
                 assert metadata["review"]["diff_base_sha"] == base
                 assert metadata["review"]["source_sha"] == head
+                assert metadata["schema_version"] == 15
+                coverage = metadata["review_coverage"]
+                assert (coverage["state"], coverage["changed"], coverage["excluded"]) == (
+                    "complete",
+                    1,
+                    0,
+                )
                 assert metadata["context"]["per_source"]["forge:ci_outcomes"] == (
                     "complete" if with_ci else "partial"
                 )
@@ -595,6 +650,12 @@ def test_installed_telemetry_cli(
             )
             assert calls == ["/api/v4/models"]
             calls.clear()
+
+
+def test_installed_wheel_passes_release_federation_smoke(installed_wheel, tmp_path):
+    python, _ = installed_wheel
+    result = _run([str(python), "-I", str(RUNTIME_SMOKE)], cwd=tmp_path)
+    assert json.loads(result) == {"installed_runtime_smoke": "ok"}
 
 
 def test_installed_ci_selectors_preserve_gitlab_findings_and_private_result(

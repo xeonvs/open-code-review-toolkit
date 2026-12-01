@@ -15,6 +15,7 @@ from mcp.server import MCPServer
 
 from ocr_toolkit.federation import admission, parse_registry, start_gateway, transport
 from ocr_toolkit.federation import gateway as gateway_module
+from ocr_toolkit.federation.contracts import REGISTRY_VERSION
 
 peer = MCPServer("installed-runtime-smoke-peer")
 
@@ -31,7 +32,7 @@ def _registry() -> str:
 
     return json.dumps(
         {
-            "version": 2,
+            "version": REGISTRY_VERSION,
             "servers": {
                 "synthetic": {
                     "transport": {
@@ -39,7 +40,18 @@ def _registry() -> str:
                         "command": sys.executable,
                         "args": ["-I", str(Path(__file__).resolve()), "--peer"],
                     },
-                    "tools": {"schema_probe": {"assurance": "review_read"}},
+                    "tools": {
+                        "schema_probe": {
+                            "assurance": "review_read",
+                            "description": "Check the installed runtime with one controlled value.",
+                            "input_schema": {
+                                "type": "object",
+                                "properties": {"value": {"type": "string"}},
+                                "required": ["value"],
+                                "additionalProperties": False,
+                            },
+                        }
+                    },
                 }
             },
         }
