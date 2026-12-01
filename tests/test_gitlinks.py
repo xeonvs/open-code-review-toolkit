@@ -289,6 +289,32 @@ def test_ordinary_projection_preserves_quoted_and_mixed_patch_paths(tmp_path: Pa
     verify_gitlink_projection(reader, projection)
 
 
+def _ordinary_non_utf8_fixture(root: Path) -> tuple[str, str]:
+    _git(root, "init", "-q")
+    _git(root, "config", "user.name", "Synthetic Reviewer")
+    _git(root, "config", "user.email", "reviewer@example.invalid")
+    legacy = root / "legacy.py"
+    selected = root / "selected.py"
+    legacy.write_bytes(b"# coding: cp1252\nkind = 'caf\xe9'\n")
+    selected.write_text("value = 1\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "base")
+    base = _git(root, "rev-parse", "HEAD")
+    legacy.write_bytes(b"# coding: cp1252\nkind = 'cr\xe8me'\n")
+    selected.write_text("value = 2\n", encoding="utf-8")
+    _git(root, "commit", "-qam", "head")
+    return base, _git(root, "rev-parse", "HEAD")
+
+
+def test_ordinary_projection_keeps_non_utf8_hunks_in_the_inventory(tmp_path: Path) -> None:
+    base, head = _ordinary_non_utf8_fixture(tmp_path)
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    assert projection.line_counts == (("legacy.py", 1, 1), ("selected.py", 1, 1))
+    assert len(projection.fingerprints) == 2
+    verify_gitlink_projection(reader, projection)
+
+
 def _preview(path: str = "main.php", *, reason: str = "") -> bytes:
     selected = not reason
     item: dict[str, object] = {
@@ -481,6 +507,55 @@ def test_projection_rejects_wrong_preview(tmp_path: Path, mutate: object) -> Non
     mutate(payload)  # type: ignore[operator]
     with pytest.raises(RepositoryEvidenceError, match="preview"):
         qualify_gitlink_preview(projection, json.dumps(payload).encode())
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    (
+        (
+            lambda view: view.replace(
+                b'"will_review": true', b'"will_review": false, "will_review": true'
+            ),
+            "is not valid JSON",
+        ),
+        (
+            lambda view: view.replace(
+                b'"excluded_count": 0', b'"excluded_count": 1, "excluded_count": 0'
+            ),
+            "is not valid JSON",
+        ),
+        (
+            lambda _: b"[" * 5000 + b"0" + b"]" * 5000,
+            r"(?:is not valid JSON|has an unsupported schema)",
+        ),
+        (lambda _: b"9" * 10_000, r"(?:is not valid JSON|has an unsupported schema)"),
+        (lambda _: b"\xff", "is not valid JSON"),
+    ),
+    ids=("duplicate-decision", "duplicate-total", "nesting", "integer", "encoding"),
+)
+def test_preview_rejects_duplicate_fields_and_decoder_failures(
+    tmp_path: Path, damage, message
+) -> None:
+    base, head = _fixture(tmp_path, "updated")
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    raw = _preview()
+    assert qualify_review_preview(projection, raw).selected
+    with pytest.raises(RepositoryEvidenceError, match=f"preview {message}"):
+        qualify_review_preview(projection, damage(raw))
+
+
+def test_ordinary_projection_limits_combined_entries_before_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base, head = _ordinary_exclusion_fixture(tmp_path)
+    reader = GitRepositoryReader(tmp_path)
+    plan = plan_review_input(reader, base, head)
+    monkeypatch.setattr(gitlink_projection, "MAX_COVERAGE_RECORDS", 2)
+    assert len(make_gitlink_projection(reader, plan).ordinary_diff) == 2
+    monkeypatch.setattr(gitlink_projection, "MAX_COVERAGE_RECORDS", 1)
+    with pytest.raises(RepositoryEvidenceError, match="ordinary diff exceeds the review coverage"):
+        make_gitlink_projection(reader, plan)
 
 
 def test_projection_detects_local_git_input_drift(tmp_path: Path) -> None:
@@ -1265,6 +1340,7 @@ def test_installed_ocr_gitlink_preview_qualification(
         "move",
         "ordinary",
         "ordinary-quoted",
+        "ordinary-non-utf8",
     ],
 )
 def test_installed_ocr_projected_review_matches_native_manifest(
@@ -1278,17 +1354,15 @@ def test_installed_ocr_projected_review_matches_native_manifest(
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    base, head = (
-        _mixed_fixture(repo)
-        if kind in {"mixed", "excluded-rename"}
-        else _move_fixture(repo)
-        if kind == "move"
-        else _ordinary_exclusion_fixture(repo)
-        if kind == "ordinary"
-        else _ordinary_quoted_fixture(repo)
-        if kind == "ordinary-quoted"
-        else _fixture(repo, kind)
-    )
+    fixtures = {
+        "mixed": _mixed_fixture,
+        "excluded-rename": _mixed_fixture,
+        "move": _move_fixture,
+        "ordinary": _ordinary_exclusion_fixture,
+        "ordinary-quoted": _ordinary_quoted_fixture,
+        "ordinary-non-utf8": _ordinary_non_utf8_fixture,
+    }
+    base, head = fixtures[kind](repo) if kind in fixtures else _fixture(repo, kind)
     reader = GitRepositoryReader(repo)
     plan = plan_review_input(reader, base, head)
     projection = make_gitlink_projection(reader, plan)
@@ -1312,6 +1386,8 @@ def test_installed_ocr_projected_review_matches_native_manifest(
     ]
     if kind == "excluded-rename":
         args.extend(["--exclude", "renamed.py"])
+    elif kind == "ordinary-non-utf8":
+        args.extend(["--exclude", "legacy.py"])
     preview = subprocess.run(
         [*args, "--preview"],
         cwd=repo,
@@ -1327,6 +1403,11 @@ def test_installed_ocr_projected_review_matches_native_manifest(
     assert all(entry.status != "D" for entry in selected)
     if kind in {"added", "updated", "deleted"}:
         assert selected == projection.ordinary_diff
+    elif kind == "ordinary-non-utf8":
+        assert [entry.path for entry in selected] == ["selected.py"]
+        assert [(item.entry.path, item.reason) for item in selection.excluded] == [
+            ("legacy.py", "user_exclude")
+        ]
 
     def finish_review(_request):
         return {"name": "task_done", "arguments": "{}"}, "call-done"

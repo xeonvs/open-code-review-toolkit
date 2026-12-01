@@ -22,9 +22,15 @@ from ocr_toolkit.native_capabilities import (
     native_omits_gitignore_exclusions,
     supports_native_capability,
 )
-from ocr_toolkit.ocr_result import TOOLKIT_GITLINK_SELECTION_KEY, TOOLKIT_REVIEW_SELECTION_KEY
+from ocr_toolkit.ocr_result import (
+    TOOLKIT_GITLINK_SELECTION_KEY,
+    TOOLKIT_REVIEW_SELECTION_KEY,
+    OcrResultMalformed,
+    decode_ocr_json,
+)
 from ocr_toolkit.result_contract import (
     EXCLUSION_REASONS,
+    MAX_COVERAGE_RECORDS,
     OcrResultContractError,
     parse_result_outcome,
 )
@@ -642,14 +648,12 @@ def _patch_fingerprints(
         ],
         environment,
     )
-    try:
-        text = patch.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise RepositoryEvidenceError("OCR projected patch is not UTF-8") from exc
-    sections: list[list[str]] = []
-    for raw_line in text.split("\n"):
-        line = raw_line.removesuffix("\r")
-        if line.startswith("diff --git "):
+    # Paths have already been validated from NUL-delimited Git records. Keep
+    # hunk bytes intact for native fingerprint matching and excluded inventory.
+    sections: list[list[bytes]] = []
+    for raw_line in patch.split(b"\n"):
+        line = raw_line.removesuffix(b"\r")
+        if line.startswith(b"diff --git "):
             sections.append([])
         if sections:
             sections[-1].append(line)
@@ -664,26 +668,26 @@ def _patch_fingerprints(
         new_path = entry.new_path or entry.old_path or ""
         old_header = _patch_header_path("a/", old_path)
         new_header = _patch_header_path("b/", new_path)
-        if lines[0] != f"diff --git {old_header} {new_header}":
+        if lines[0] != f"diff --git {old_header} {new_header}".encode():
             raise RepositoryEvidenceError("OCR projected patch path is ambiguous")
         in_hunk = False
         insertions = 0
         deletions = 0
-        filtered: list[str] = []
+        filtered: list[bytes] = []
         for line in lines:
-            if line.startswith("@@"):
+            if line.startswith(b"@@"):
                 in_hunk = True
-            if not in_hunk and line.startswith("index "):
+            if not in_hunk and line.startswith(b"index "):
                 continue
-            if in_hunk and line.startswith("+"):
+            if in_hunk and line.startswith(b"+"):
                 insertions += 1
-            elif in_hunk and line.startswith("-"):
+            elif in_hunk and line.startswith(b"-"):
                 deletions += 1
             filtered.append(line)
-        diff_text = "\n".join(filtered).rstrip("\r\n")
-        fingerprint_source = "\0".join(("range", old_path, new_path, diff_text))
+        diff_text = b"\n".join(filtered).rstrip(b"\r\n")
+        fingerprint_prefix = "\0".join(("range", old_path, new_path, "")).encode()
         fingerprints.append(
-            (_manifest_id(entry), hashlib.sha256(fingerprint_source.encode("utf-8")).hexdigest())
+            (_manifest_id(entry), hashlib.sha256(fingerprint_prefix + diff_text).hexdigest())
         )
         line_counts.append((entry.path, insertions, deletions))
     if len({item_id for item_id, _ in fingerprints}) != len(fingerprints):
@@ -712,6 +716,8 @@ def make_gitlink_projection(
     ordinary = tuple(entry for entry in unfiltered if not entry.is_gitlink)
     if projected != ordinary:
         raise RepositoryEvidenceError("OCR Git config did not isolate the ordinary diff")
+    if not plan.changes and len(ordinary) > MAX_COVERAGE_RECORDS:
+        raise RepositoryEvidenceError("OCR ordinary diff exceeds the review coverage record limit")
     if any(
         entry.status == "T"
         or entry.old_mode not in {"000000", "100644", "100755"}
@@ -765,8 +771,8 @@ def qualify_review_preview(projection: GitlinkProjection, raw: bytes) -> ReviewS
     """Accept an exact reason-closed preview partition of the independently proven diff."""
 
     try:
-        payload = json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        payload = decode_ocr_json(raw)
+    except OcrResultMalformed as exc:
         raise RepositoryEvidenceError("OCR gitlink preview is not valid JSON") from exc
     if not isinstance(payload, dict) or set(payload) != {
         "files",

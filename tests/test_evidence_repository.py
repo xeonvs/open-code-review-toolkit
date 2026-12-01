@@ -131,6 +131,33 @@ def test_reader_preserves_utf8_paths_and_rejects_control_paths(tmp_path: Path) -
     assert reader.read_blob(head, added_path) == b"added\n"
 
 
+@pytest.mark.parametrize("scope", ["tree", "diff"])
+def test_reader_rejects_bad_path_before_reporting_entry_overflow(
+    tmp_path: Path, scope: str
+) -> None:
+    git(tmp_path, "init", "-q")
+    (tmp_path / "first.txt").write_text("First\n", encoding="utf-8")
+    (tmp_path / "renamed-from.txt").write_text("Rename me\n", encoding="utf-8")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "first.txt").write_text("Changed\n", encoding="utf-8")
+    git(tmp_path, "mv", "--", "renamed-from.txt", "renamed\tto.txt")
+    git(tmp_path, "commit", "-qam", "head")
+    head = git(tmp_path, "rev-parse", "HEAD")
+
+    if scope == "diff":
+        status = git(tmp_path, "diff", "--name-status", "--find-renames", base, head)
+        assert [line.split("\t")[0] for line in status.splitlines()] == ["M", "R100"]
+    reader = GitRepositoryReader(tmp_path)
+    with pytest.raises(RepositoryEvidenceError, match="control syntax") as error:
+        if scope == "tree":
+            reader.list_objects(head, max_entries=1)
+        else:
+            reader.changed_paths(base, head, max_paths=1)
+    assert type(error.value) is RepositoryEvidenceError
+
+
 @pytest.mark.parametrize(
     "path",
     [
