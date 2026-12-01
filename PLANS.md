@@ -124,7 +124,7 @@ Protect dev before admitting any external code. A PR from dev in the same reposi
 
 ### Resume Point
 
-WQ-08 gates release promotion. Keep the validation record with the private corrective PR until coordinated disclosure.
+Review the corrective range from its protected development base to the fix head. Before promotion, validate the entire release diff from protected main to the final dev head and record both SHAs. WQ-08 gates release promotion. Keep the validation record with the private corrective PR until coordinated disclosure.
 
 The maintainer bootstrap merged into protected `dev` in #357. All three environments select only `main`. The site dispatch credential is environment-scoped and the repository Actions secret list is empty. The fork workflow approval policy covers all external contributors. All twelve required checks passed on #354 at `75bedaf` against `ef5f376`. GitHub attributed its verified squash commit `feafbf7` to @ahmedpdf445-stack.
 
