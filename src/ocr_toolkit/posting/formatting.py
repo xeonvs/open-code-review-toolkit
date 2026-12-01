@@ -642,8 +642,9 @@ def format_reviewer_guide(
     outcome_status: str = "success",
     coverage_summary: str = "",
     readback_omitted_count: int = 0,
+    carried_forward_count: int = 0,
 ) -> str:
-    """Build a bounded reviewer guide from already published OCR findings."""
+    """Build a bounded reviewer guide from the current publication's findings."""
 
     if not comments and omitted_count <= 0:
         return ""
@@ -655,7 +656,7 @@ def format_reviewer_guide(
     if security_comments:
         lines.append("## Security review focus")
         lines.append(
-            f"- **Security signal:** {len(security_comments)} published OCR finding(s) explicitly mention security-sensitive terms."
+            f"- **Security signal:** {len(security_comments)} newly published OCR finding(s) explicitly mention security-sensitive terms."
         )
         lines.append(
             "- Prioritize these findings before ordinary reliability or maintainability items."
@@ -677,11 +678,15 @@ def format_reviewer_guide(
 
     if not security_comments and (omitted_count or readback_omitted_count):
         lines.append(
-            "- Security signal: none in published OCR findings; omitted findings were not inspected for this guide."
+            "- Security signal: none in newly published OCR findings. The assessment covers the findings shown here."
         )
     elif not security_comments:
         lines.append(
-            "- Security signal: no security-sensitive findings detected in the published OCR comments."
+            "- Security signal: no security-sensitive findings detected in newly published OCR comments."
+        )
+    if carried_forward_count:
+        lines.append(
+            "- Earlier OCR discussions contain retained findings outside this guide's security assessment."
         )
 
     if omitted_count:

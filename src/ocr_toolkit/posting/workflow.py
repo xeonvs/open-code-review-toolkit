@@ -1329,7 +1329,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     carried_forward_count = 0
     if preserves_previous_findings(outcome, receipt_identity):
         comments, carried_forward_count = filter_previously_published_comments(
-            comments, previous_bot_comment_refs
+            comments, previous_bot_comment_refs, review_comments=approval_comments
         )
         if carried_forward_count:
             print(
@@ -1395,6 +1395,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         outcome_status=summary_status,
         coverage_summary=summary_outcome.coverage_summary,
         readback_omitted_count=readback_omitted,
+        carried_forward_count=carried_forward_count,
     )
 
     if publishable_comment_count == 0:

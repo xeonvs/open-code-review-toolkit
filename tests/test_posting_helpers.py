@@ -360,7 +360,7 @@ class PostingIdentityTests(unittest.TestCase):
                 )
 
     def test_partial_publication_cannot_carry_escalation_across_occurrences(self) -> None:
-        finding = {"path": "src/a.py", "content": "same finding"}
+        finding = {"path": "src/a.py", "content": "same finding", "existing_code": "return 1"}
         prior = [
             {**finding, "line": 7, "severity": "high"},
             {**finding, "line": 9, "severity": "low"},
@@ -377,8 +377,30 @@ class PostingIdentityTests(unittest.TestCase):
             }
         )
 
+        assert markers.comment_fingerprint(prior[0]) == markers.comment_fingerprint(prior[1])
         assert prior[0]["_ocr_fingerprint"] != prior[1]["_ocr_fingerprint"]
         assert snapshot.filter_previously_published_comments(current, previous) == (current, 0)
+
+    def test_partial_publication_declines_carry_forward_when_first_anchor_moves(self) -> None:
+        old = {
+            "path": "src/a.py",
+            "line": 10,
+            "content": "same finding",
+            "existing_code": "return 1",
+            "category": "security",
+        }
+        fingerprint = markers.comment_fingerprint(old)
+        assert fingerprint is not None
+        previous = snapshot.BotCommentRefs(published_finding_counts={(fingerprint, ""): 1})
+        current = [{**old, "line": 5}, dict(old)]
+        markers.annotate_comment_fingerprints(current)
+        assert current[0]["_ocr_fingerprint"] == fingerprint
+        assert current[1]["_ocr_fingerprint"] != fingerprint
+
+        assert snapshot.filter_previously_published_comments(current, previous) == (current, 0)
+        assert snapshot.filter_previously_published_comments(
+            current[:1], previous, review_comments=current
+        ) == (current[:1], 0)
 
     def test_markers_are_parsed_only_from_owned_preamble(self) -> None:
         first = "a" * FINGERPRINT_LEN
@@ -411,7 +433,7 @@ class PostingIdentityTests(unittest.TestCase):
             )
         )
 
-    def test_partial_publication_consumes_one_legacy_marker_per_duplicate(self) -> None:
+    def test_partial_publication_carries_legacy_marker_for_unique_current_finding(self) -> None:
         comments = [
             {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "medium"},
             {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "medium"},
@@ -421,10 +443,8 @@ class PostingIdentityTests(unittest.TestCase):
         self.assertIsNotNone(legacy)
         previous = snapshot.BotCommentRefs(published_finding_counts={(legacy or "", "medium"): 1})
 
-        kept, carried = snapshot.filter_previously_published_comments(comments, previous)
-
-        self.assertEqual(carried, 1)
-        self.assertEqual(kept, [comments[1]])
+        assert snapshot.filter_previously_published_comments(comments[:1], previous) == ([], 1)
+        assert snapshot.filter_previously_published_comments(comments, previous) == (comments, 0)
 
     def test_write_result_rejects_unknown_outcomes_and_malformed_write_ids(self) -> None:
         with self.assertRaises(ValueError):
@@ -1534,12 +1554,12 @@ class PostingIdentityTests(unittest.TestCase):
             "path": "src/old.py",
             "line": 7,
             "content": "Existing safe finding.",
-            "severity": "low",
+            "category": "security",
         }
         new = {"path": "src/new.py", "line": 9, "content": "New safe finding."}
         old_fingerprint = markers.comment_fingerprint(old)
         self.assertIsNotNone(old_fingerprint)
-        previous.published_finding_counts[old_fingerprint or "", "low"] = 1
+        previous.published_finding_counts[old_fingerprint or "", ""] = 1
         publication = {
             "state": "publication-filtered",
             "reason_counts": {
@@ -1628,6 +1648,8 @@ class PostingIdentityTests(unittest.TestCase):
         self.assertNotIn("Existing safe finding.", rendered)
         self.assertIn("<summary>Publication filtering signal</summary>", rendered)
         self.assertIn('"carried_forward_comments":1', rendered)
+        self.assertIn("newly published OCR comments", rendered)
+        self.assertIn("retained findings outside this guide's security assessment", rendered)
 
     def test_present_invalid_receipt_never_reaches_normal_publication(self) -> None:
         notes: list[str] = []
@@ -4188,7 +4210,7 @@ class PostingSummaryTests(unittest.TestCase):
         guide = posting_formatting.format_reviewer_guide(comments, omitted_count=0)
 
         self.assertEqual(comments, original)
-        self.assertIn("**Security signal:** 1 published OCR finding", guide)
+        self.assertIn("**Security signal:** 1 newly published OCR finding", guide)
         self.assertIn("Estimated effort to review: 2/5", guide)
 
     def test_security_signal_accepts_only_closed_injection_classes(self) -> None:

@@ -123,18 +123,31 @@ def filter_suppressed_comments(
 
 
 def filter_previously_published_comments(
-    comments: Sequence[dict[str, Any]], previous_refs: BotCommentRefs | None
+    comments: Sequence[dict[str, Any]],
+    previous_refs: BotCommentRefs | None,
+    *,
+    review_comments: Sequence[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Avoid duplicating prior findings when a partial review preserves old notes."""
 
     if previous_refs is None or not previous_refs.published_finding_counts:
         return list(comments), 0
+    # Occurrence ordinals can move when the current review adds an anchor.
+    # Count before reviewer suppression so it cannot make a repeat look unique.
+    occurrences = Counter(
+        comment_fingerprint(comment)
+        for comment in (comments if review_comments is None else review_comments)
+    )
     available = Counter(previous_refs.published_finding_counts)
     kept: list[dict[str, Any]] = []
     dropped = 0
     for comment in comments:
+        base = comment_fingerprint(comment)
+        if occurrences[base] > 1:
+            kept.append(comment)
+            continue
         severity, _ = finding_metadata(comment)
-        current = comment.get("_ocr_fingerprint") or comment_fingerprint(comment)
+        current = comment.get("_ocr_fingerprint") or base
         ordered_candidates = [current]
         if line_number(comment.get("start_line") or comment.get("line")) > 0:
             ordered_candidates.extend(
