@@ -12,6 +12,7 @@ from mistune import BlockState
 from mistune.renderers.markdown import MarkdownRenderer
 
 from ocr_toolkit.context.contracts import TextBudgets
+from ocr_toolkit.context.dlp.datetimes import dated_anchor_phone_view
 from ocr_toolkit.context.dlp.decoding import RepresentationLimit, _html_decode
 from ocr_toolkit.context.dlp.markup import _PARSER, interpret_markdown
 from ocr_toolkit.context.dlp.presentation import has_unsafe_controls
@@ -167,17 +168,20 @@ def _project_once(value: str, budgets: TextBudgets) -> str:
     assert isinstance(tokens, list)
     stack = list(tokens)
     rewrite = False
-    validated: set[str] = set()
+    validated: dict[str, str] = {}
 
-    def validate(url: str) -> None:
+    def validate(attrs: dict[str, Any]) -> None:
+        url = attrs["url"]
         if url not in validated:
             validate_destination(url)
-            validated.add(url)
+            # Keep equivalent letter spelling through the rendered material recheck.
+            validated[url] = dated_anchor_phone_view(url)
+        attrs["url"] = validated[url]
 
     while stack:
         token = stack.pop()
         if token["type"] in {"link", "image"}:
-            validate(token["attrs"]["url"])
+            validate(token["attrs"])
         rewrite = (
             rewrite
             or token["type"] in {"inline_html", "block_html", "image"}
@@ -193,7 +197,7 @@ def _project_once(value: str, budgets: TextBudgets) -> str:
         stack.extend(token.get("children", ()))
     # Unused definitions are still supplied material, not invisible exceptions.
     for attrs in state.env["ref_links"].values():
-        validate(attrs["url"])
+        validate(attrs)
     if not rewrite:
         # Keep existing harmless syntax and literal carriers exactly. Rewriting
         # them merely to canonicalize Markdown can invent credential material.

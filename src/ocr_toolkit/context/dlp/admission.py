@@ -20,7 +20,9 @@ from ocr_toolkit.common.redaction import (
 )
 from ocr_toolkit.context.code_text import CodeTextContext, TextSink
 from ocr_toolkit.context.contracts import TextBudgets
+from ocr_toolkit.context.dlp.arithmetic import binary_size_phone_view
 from ocr_toolkit.context.dlp.credentials import credential_reference_view
+from ocr_toolkit.context.dlp.datetimes import dated_anchor_phone_view
 from ocr_toolkit.context.dlp.decoding import _html_decode, _mermaid_decode, bounded_nfkc
 from ocr_toolkit.context.dlp.email import contains_email
 from ocr_toolkit.context.dlp.markup import (
@@ -239,14 +241,22 @@ def _literal_contact_view(value: str, *, visible: bool, formatting: bool = True)
     return _source_normalize(normalized)
 
 
-def _markup_phone(value: str, *, literal: bool) -> bool:
+def _markup_phone(value: str, *, literal: bool, publication: bool) -> bool:
     markup = interpret_markdown(phone_markup_view(value, formatting=False))
     # Visible formatting is interpreted by the parser. Hidden HTML material
     # needs an independent sweep; stripping it or joining its digits would
     # silently make an obfuscated contact look like an opaque identifier.
-    return (not literal and _contains_phone(_literal_normalize(markup.contacts))) or any(
-        _contains_phone(phone_markup_view(_literal_normalize(fragment)))
-        for fragment in markup.hidden
+    hidden = (
+        (*markup.hidden_nonlinks, *(dated_anchor_phone_view(link) for link in markup.links))
+        if publication and not literal
+        else markup.hidden
+    )
+    return (
+        not literal
+        and _contains_phone(_literal_normalize(markup.contacts), publication=publication)
+    ) or any(
+        _contains_phone(phone_markup_view(_literal_normalize(fragment)), publication=publication)
+        for fragment in hidden
     )
 
 
@@ -409,6 +419,11 @@ def _check_material(
         seen_secrets.add((candidate, secret_view))
         if has_sensitive_material(candidate, credential_view=secret_view, values=secrets):
             return DLPResult(False, None, "secret", representation)
+    arithmetic_phone = (
+        binary_size_phone_view(normalized, prose=sink == TextSink.PROSE and not literal)
+        if publication and sink != TextSink.DIAGRAM_LABEL
+        else normalized
+    )
     seen_pii: set[str] = set()
     for representation, candidate in (
         ("normalized", normalized),
@@ -432,7 +447,12 @@ def _check_material(
             transform=email_transform,
         ):
             return DLPResult(False, None, "pii", f"email:{representation}")
-        if _contains_phone(candidate) or _markup_phone(candidate, literal=literal):
+        phone_candidate = candidate
+        if representation == "source" and not literal and arithmetic_phone != normalized:
+            phone_candidate = _source_normalize(arithmetic_phone)
+        if _contains_phone(phone_candidate, publication=publication) or _markup_phone(
+            phone_candidate, literal=literal, publication=publication
+        ):
             return DLPResult(False, None, "pii", f"phone:{representation}")
     # Secret/email deobfuscation remains independent of literal rendering.
     # Strong contact signals also retain the stricter arbitrary-format sweep.
@@ -444,6 +464,8 @@ def _check_material(
     if publication and literal:
         context = code_context if allow_opaque_code and sink != TextSink.DIAGRAM_LABEL else None
         phone_original = context.phone_view(normalized) if context is not None else normalized
+        if phone_original == normalized:
+            phone_original = arithmetic_phone
         phone_views = (
             (phone_original, _html_decode(_mermaid_decode(_html_decode(phone_original))))
             if has_mermaid
@@ -456,7 +478,8 @@ def _check_material(
                         candidate,
                         visible=visible,
                         formatting=not (allow_opaque_code and sink == TextSink.LITERAL_CODE),
-                    )
+                    ),
+                    publication=True,
                 ):
                     return DLPResult(False, None, "pii", "phone:literal_markup")
     matcher = forbidden_matcher or ForbiddenMatcher.compile(forbidden)

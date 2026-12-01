@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from ocr_toolkit import ocr_result, review_runner
+from ocr_toolkit.common.git import isolated_git_environment
 from ocr_toolkit.context.ci_outcomes import CIOutcomeSnapshot
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue
@@ -2322,6 +2323,132 @@ def test_publication_dlp_retains_only_safe_local_findings_without_provider_recei
     assert "private discussion sentence" not in rendered
     assert "synthetic@example.invalid" not in rendered
     assert "ocr_toolkit_evidence" in rendered
+
+
+def test_publication_preserves_technical_findings_and_omits_sensitive_neighbors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run real immutable source proof, finalization and local Markdown delivery together."""
+    root = tmp_path.resolve() / "source"
+    root.mkdir()
+    prefix = [
+        "git",
+        "-C",
+        str(root),
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.name=Synthetic Author",
+        "-c",
+        "user.email=author@example.invalid",
+    ]
+    environment = isolated_git_environment()
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            [*prefix, *args], env=environment, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("commit", "--allow-empty", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    product = "MAX_SCAN_BYTES = 16 * 1024 * 1024"
+    date_range = "2026-11-03…2026-11-30"
+    dated_link = "[§8](../../BUDGET.md#8-замер-2026-11-30)"
+    phone = "+1 202 555 0114"
+    secret = "synthetic-private-value"
+    path = "scan.py"
+    (root / path).write_text(
+        product + "\nwindow = None\nguide = None\nowner = None\nconfig = None\n",
+        encoding="utf-8",
+    )
+    git("add", path)
+    git("commit", "-qm", "head")
+    head = git("rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    safe = [
+        {
+            "path": path,
+            "start_line": 1,
+            "end_line": 1,
+            "content": f"Preserve the limit when changing `{product}`.",
+            "existing_code": product,
+        },
+        {"path": path, "line": 2, "content": f"| Period | {date_range} |"},
+        {"path": path, "line": 3, "content": f"Read {dated_link} for the budget."},
+    ]
+    rejected = [
+        {
+            "path": path,
+            "line": 4,
+            "content": f"Window {date_range}. Compare `{product}`. Contact {phone}.",
+        },
+        {"path": path, "line": 5, "content": f'Read {dated_link}. password="{secret}"'},
+    ]
+    result = tmp_path / "result.json"
+    result.write_text(
+        json.dumps(
+            {
+                "status": "complete",
+                "comments": [*safe, *rejected],
+                "warnings": [],
+                "tool_calls": {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}},
+                "manifest": {
+                    "schema_version": "ocr.run-manifest/v1",
+                    "operation": "review",
+                    "terminal_state": "complete",
+                    "input": native_range_input(base, head),
+                    "coverage": {
+                        "selected": [{"item_id": "scan"}],
+                        "completed": [{"item_id": "scan"}],
+                        "reused": [],
+                        "failed": [],
+                        "waived": [],
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    composition = MCPComposition(
+        payload={},
+        capabilities=(MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, True),),
+        external_servers=(),
+        secret_values=(),
+    )
+    local_state = review_runner.ReviewRunState(local=True)
+
+    _, blocked, publication = review_runner._finalize_ocr_result(
+        result,
+        composition,
+        replace(LOCAL_IDENTITY, source_sha=head),
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        report_consumer=local_state.admit_report,
+        state=local_state,
+        expected_range=ReviewRange(base, head),
+        ocr_exit_code=0,
+    )
+
+    assert blocked and publication["state"] == "publication-filtered"
+    assert publication["omitted"] == {"comments": 2, "warnings": 0, "fields": 2}
+    assert publication["reason_counts"]["pii"] == publication["reason_counts"]["secret"] == 1
+    persisted = result.read_text(encoding="utf-8")
+    finalized = json.loads(persisted)
+    assert finalized["status"] == "completed_with_errors"
+    assert finalized["comments"] == safe
+    assert local_state.report is not None
+    assert list(local_state.report.comments) == safe
+    assert local_state.report.outcome.status == "complete"
+    markdown = tmp_path / "review.md"
+    review_runner.publish_local_report(local_state.report, markdown)
+    rendered = markdown.read_text(encoding="utf-8")
+    assert all(value in rendered for value in (product, date_range, dated_link))
+    for private in (phone, secret, "Window", "Contact"):
+        assert private not in persisted and private not in rendered
 
 
 def test_background_preview_advisory_is_atomically_finalized_without_blocking_approval(

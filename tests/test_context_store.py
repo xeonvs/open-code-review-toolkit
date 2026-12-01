@@ -547,3 +547,47 @@ def test_context_store_hostile_read_revalidates_projection_semantics(tmp_path: P
                 expected_policy_digest=POLICY_DIGEST,
                 now=150,
             )
+
+
+@pytest.mark.parametrize("anchor", ({"path": "docs/guide.md", "line": 8}, {"line": 1}))
+def test_context_readback_keeps_admitted_anchor_in_model_projection(tmp_path, anchor):
+    path = tmp_path / "context.json"
+    commit(path)
+    document = json.loads(path.read_text())
+    document["records"][0]["projections"]["model"]["anchor"] = anchor
+    rewrite_hostile_store(path, document)
+
+    store = ContextStore.read(
+        path, expected_run_id=RUN_ID, expected_policy_digest=POLICY_DIGEST, now=150
+    )
+    record = store.get(store.records[0].handle, run_id=RUN_ID, policy_digest=POLICY_DIGEST, now=150)
+    assert record.projections["model"]["anchor"] == anchor
+    assert "anchor" not in record.projections["publish"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    (
+        ("anchor", {"path": "docs/guide.md", "url": "unknown"}, "anchor"),
+        ("anchor", {"path": ""}, "anchor path"),
+        ("anchor", {"line": True}, "anchor line"),
+        ("anchor", {"line": 10_000_001}, "anchor line"),
+        ("resolved", 1, "boolean"),
+        ("count", True, "integer"),
+        ("count", 1_000_000_001, "integer"),
+        ("author_class", "maintainer", "author class"),
+        ("author_pseudonym", "raw-author", "author pseudonym"),
+        ("digest", "unknown", "digest"),
+    ),
+)
+def test_context_readback_revalidates_projection_metadata(tmp_path, field, value, error):
+    path = tmp_path / "context.json"
+    commit(path)
+    document = json.loads(path.read_text())
+    document["records"][0]["projections"]["model"][field] = value
+    rewrite_hostile_store(path, document)
+
+    with pytest.raises(ContextStoreError, match=error):
+        ContextStore.read(
+            path, expected_run_id=RUN_ID, expected_policy_digest=POLICY_DIGEST, now=150
+        )

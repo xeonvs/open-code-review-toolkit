@@ -1,0 +1,375 @@
+"""Verify publication handoffs without native execution or a live provider."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from ocr_toolkit import ocr_result, review_analysis, review_runner
+from ocr_toolkit.context.dlp import ForbiddenValue
+from ocr_toolkit.evidence import source_reader
+from ocr_toolkit.evidence.gitlink_projection import gitlink_selection_proof, make_gitlink_projection
+from ocr_toolkit.evidence.gitlinks import plan_gitlink_input
+from ocr_toolkit.evidence.repository import GitRepositoryReader
+from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
+from ocr_toolkit.posting.approval import toolkit_receipt_is_valid
+from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
+from ocr_toolkit.review_debug import DebugBundle
+from ocr_toolkit.review_range import ReviewRange
+from tests.support import native_range_input
+from tests.test_evidence_repository import git
+from tests.test_gitlinks import _fixture as gitlink_fixture
+from tests.test_review_runner import (
+    BUILTIN_EVIDENCE_TOOLS,
+    DEFAULT_IDENTITY,
+    LOCAL_IDENTITY,
+    SUMMARY_ACTION_COUNTS,
+)
+
+_COMPOSITION = MCPComposition(
+    payload={},
+    capabilities=(MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, True),),
+    external_servers=(),
+    secret_values=(),
+)
+_SAFE = {"path": "main.php", "line": 2, "content": "Preserve the boundary check."}
+_PRIVATE = {"path": "main.php", "line": 2, "content": "Contact +1 202 555 0114."}
+
+
+def _native_result(base: str, head: str) -> dict:
+    item = {"item_id": "completed", "path": "main.php"}
+    return {
+        "status": "complete",
+        "comments": [_SAFE.copy()],
+        "warnings": [],
+        "tool_calls": {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}},
+        "manifest": {
+            "schema_version": "ocr.run-manifest/v1",
+            "operation": "review",
+            "terminal_state": "complete",
+            "input": native_range_input(base, head),
+            "coverage": {
+                "selected": [item.copy()],
+                "completed": [item.copy()],
+                "failed": [],
+                "reused": [],
+                "waived": [],
+            },
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("changes", "exit_code", "message"),
+    [
+        pytest.param(
+            {"analysis_raw": "private trace"}, 0, "unsolicited", id="unsolicited-analysis"
+        ),
+        pytest.param({"status": "unexpected"}, 0, "outcome is invalid", id="unknown-status"),
+        pytest.param({}, 1, "exit does not match", id="successful-result-on-failed-exit"),
+        pytest.param({"warnings": {}}, None, "not valid bounded JSON", id="invalid-warnings"),
+    ],
+)
+def test_unadmitted_native_envelopes_leave_no_publishable_result(
+    tmp_path: Path, changes: dict, exit_code: int | None, message: str
+) -> None:
+    base, head = "b" * 40, "a" * 40
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps({**_native_result(base, head), **changes}), encoding="utf-8")
+    reports = []
+
+    with pytest.raises(review_runner.ReviewRunnerError, match=message):
+        review_runner._finalize_ocr_result(
+            result,
+            _COMPOSITION,
+            LOCAL_IDENTITY,
+            None,
+            SUMMARY_ACTION_COUNTS,
+            forbidden=(),
+            report_consumer=reports.append,
+            ocr_exit_code=exit_code,
+        )
+
+    assert not result.exists()
+    assert not reports
+
+
+@pytest.mark.parametrize("mismatch", ["caller", "native"])
+def test_range_mismatch_discards_only_an_unadmitted_native_result(
+    tmp_path: Path, mismatch: str
+) -> None:
+    base, head, other = "b" * 40, "a" * 40, "c" * 40
+    result = tmp_path / "result.json"
+    payload = _native_result(base, other if mismatch == "native" else head)
+    original = json.dumps(payload)
+    result.write_text(original, encoding="utf-8")
+    expected_range = ReviewRange(base, other if mismatch == "caller" else head)
+    reports = []
+
+    with pytest.raises(review_runner.ReviewRunnerError, match="range"):
+        review_runner._finalize_ocr_result(
+            result,
+            _COMPOSITION,
+            LOCAL_IDENTITY,
+            None,
+            SUMMARY_ACTION_COUNTS,
+            forbidden=(),
+            expected_range=expected_range,
+            report_consumer=reports.append,
+        )
+
+    if mismatch == "caller":
+        assert result.read_text(encoding="utf-8") == original
+    else:
+        assert not result.exists()
+    assert not reports
+
+
+def test_operational_partial_remains_distinct_after_publication_filtering(tmp_path: Path) -> None:
+    base, head = "b" * 40, "a" * 40
+    payload = _native_result(base, head)
+    payload["status"] = payload["manifest"]["terminal_state"] = "partial"
+    coverage = payload["manifest"]["coverage"]
+    failed = {"item_id": "failed", "path": "other.php"}
+    coverage["selected"].append(failed)
+    coverage["failed"].append({**failed, "classification": "provider"})
+    payload["comments"].append(_PRIVATE)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+    reports = []
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        LOCAL_IDENTITY,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        expected_range=ReviewRange(base, head),
+        report_consumer=reports.append,
+        ocr_exit_code=1,
+    )
+
+    assert filtered and publication["original"]["operational_partial"] is True
+    assert publication["original"]["failed"] == 1
+    assert json.loads(result.read_text(encoding="utf-8"))["comments"] == [_SAFE]
+    assert reports[0].outcome.kind == "partial"
+    assert reports[0].outcome.failed_count == 1
+    assert "202 555 0114" not in result.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("damage_manifest", [False, True])
+def test_finalizer_binds_filtered_gitlink_coverage_and_admitted_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage_manifest: bool
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    base, head = gitlink_fixture(repo, "updated")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-approval-token")
+    reader = GitRepositoryReader(repo)
+    plan = plan_gitlink_input(reader, base, head)
+    assert plan is not None
+    projection = make_gitlink_projection(reader, plan)
+    selected = projection.ordinary_diff
+    selection = gitlink_selection_proof(projection, selected)
+    item_id, fingerprint = projection.fingerprints[0]
+    item = {"item_id": item_id, "path": "main.php", "fingerprint": fingerprint}
+    payload = _native_result(base, head)
+    manifest = payload["manifest"]
+    manifest["execution"] = {"ocr_version": f"v{RECOMMENDED_OCR_VERSION}"}
+    manifest["coverage"]["selected"] = [item]
+    manifest["coverage"]["completed"] = [item]
+    manifest["input"]["source_artifact_sha256"] = (
+        "0" * 64 if damage_manifest else selection["source_artifact_sha256"]
+    )
+    payload["comments"].append(_PRIVATE)
+    payload.update(
+        schema_version=review_analysis.COMBINED_SCHEMA,
+        review_status="complete",
+        analysis="Inspect the updated threshold.",
+        analysis_raw="private native trace placeholder",
+        analysis_meta={
+            "schema_version": review_analysis.METADATA_SCHEMA,
+            "execution_status": "completed",
+            "submission_accepted": True,
+            "declared_completion": "complete",
+        },
+        llm={"model": "fixture-model", "provider_trace": "private provider data"},
+    )
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+    reports = []
+
+    def finalize():
+        return review_runner._finalize_ocr_result(
+            result,
+            _COMPOSITION,
+            identity,
+            None,
+            SUMMARY_ACTION_COUNTS,
+            forbidden=(),
+            projection=projection,
+            selected_diff=selected,
+            analysis_requested=True,
+            configured_model="fixture-model",
+            report_consumer=reports.append,
+            ocr_exit_code=0,
+        )
+
+    if damage_manifest:
+        with pytest.raises(review_runner.ReviewRunnerError, match="did not prove selected work"):
+            finalize()
+        assert not result.exists() and not reports
+        return
+
+    _, filtered, _ = finalize()
+    raw = result.read_text(encoding="utf-8")
+    saved = json.loads(raw)
+    receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
+    assert filtered and toolkit_receipt_is_valid(receipt)
+    assert saved[ocr_result.TOOLKIT_GITLINK_SELECTION_KEY] == selection
+    assert reports[0].repository_coverage.payload() == receipt["repository_coverage"]
+    assert receipt["repository_coverage"]["gitlink_updated"] == 1
+    assert receipt["repository_coverage"]["ordinary_completed"] == 1
+    assert saved["comments"] == [_SAFE] and saved["llm"] == {"model": "fixture-model"}
+    admitted_analysis = saved[review_analysis.PRIVATE_RESULT_KEY]
+    assert admitted_analysis["markdown"] == "Inspect the updated threshold."
+    assert receipt["analysis_hmac_sha256"] == review_analysis.publication_digest(
+        admitted_analysis, receipt["review"]
+    )
+    assert "private native trace placeholder" not in raw and "private provider data" not in raw
+
+
+def test_publication_journal_keeps_composition_rejections_value_free(tmp_path: Path) -> None:
+    composed = {"detail": "benign"}
+    payload = _native_result("b" * 40, "a" * 40)
+    payload["comments"].extend(
+        [
+            {"path": "main.php", "line": 3, "content": composed},
+            {"path": "main.php", "line": 4, "content": [None] * 32768},
+            {"path": "main.php", "line": 5, "content": {"reasoning_content": "private trace"}},
+        ]
+    )
+    payload["request"] = {
+        "owner +1 202 555 0114": "private trace",
+        "extra": "owner@example.invalid",
+    }
+    debug = DebugBundle(tmp_path / "debug", other_outputs=())
+    try:
+        projected, publication, filtered = review_runner._publication_projection(
+            payload,
+            forbidden=(ForbiddenValue(str(composed), "external_context"),),
+            allowed_tools=review_runner.PUBLIC_REVIEW_TOOL_CALL_NAMES,
+            debug=debug,
+        )
+    finally:
+        debug.close()
+
+    assert filtered and projected["comments"] == [_SAFE]
+    assert publication["reason_counts"]["limit"] == 1
+    assert publication["source_attribution"]["counts"]["external_context"] == 1
+    assert {
+        (tuple(decision["path"]), decision["reason"])
+        for decision in debug.decisions
+        if decision["action"] == "reject-rendered-prose"
+    } == {(("comments", 1, "content"), "forbidden"), (("comments", 2, "content"), "limit")}
+    journal = json.dumps(debug.decisions)
+    for private in (str(composed), "202 555 0114", "owner@example.invalid", "private trace"):
+        assert private not in journal
+
+
+@pytest.mark.parametrize("source_budget_exhausted", [False, True])
+def test_source_request_budget_never_waives_unproven_optional_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_budget_exhausted: bool
+) -> None:
+    root = tmp_path / "source"
+    root.mkdir()
+    git(root, "init", "-q")
+    git(root, "commit", "--allow-empty", "-qm", "base")
+    base = git(root, "rev-parse", "HEAD")
+    existing = ("List<Entry> value;", "<Widget enabled />")
+    path = "types.txt"
+    (root / path).write_text("\n".join(existing) + "\n", encoding="utf-8")
+    git(root, "add", path)
+    git(root, "commit", "-qm", "head")
+    head = git(root, "rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    if source_budget_exhausted:
+        monkeypatch.setattr(source_reader, "MAX_TEXT_SPANS", 1)
+    findings = [
+        {"path": path, "line": line, "content": "Inspect the declaration."} for line in (1, 2)
+    ]
+    with_code = [
+        {**finding, "existing_code": source}
+        for finding, source in zip(findings, existing, strict=True)
+    ]
+    payload = _native_result(base, head)
+    payload["comments"] = with_code
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        replace(LOCAL_IDENTITY, source_sha=head),
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        expected_range=ReviewRange(base, head),
+    )
+
+    assert filtered is source_budget_exhausted
+    assert json.loads(result.read_text(encoding="utf-8"))["comments"] == (
+        findings if source_budget_exhausted else with_code
+    )
+    if source_budget_exhausted:
+        assert publication["omitted"] == {"comments": 0, "warnings": 0, "fields": 2}
+
+
+def test_disabled_dlp_still_excludes_native_failure_arguments_from_publication(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    payload = _native_result("b" * 40, "a" * 40)
+    payload["tool_calls"] = {
+        "total": 2,
+        "by_tool": {"ocr_toolkit_evidence": 1, "file_read": 1},
+        "failure": 1,
+        "failure_by_tool": {"file_read": 1},
+        "failure_details": [
+            {
+                "tool_call_number": 2,
+                "tool_name": "file_read",
+                "file_path": "main.php",
+                "arguments": "private source arguments placeholder",
+                "error": "Source file unavailable",
+            }
+        ],
+    }
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        LOCAL_IDENTITY,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        dlp_enabled=False,
+    )
+
+    saved = result.read_text(encoding="utf-8")
+    diagnostic = capsys.readouterr().err
+    assert not filtered and publication["state"] == "disabled"
+    assert json.loads(saved)["tool_calls"] == {
+        "total": 2,
+        "by_tool": {"ocr_toolkit_evidence": 1, "file_read": 1},
+        "failure": 1,
+    }
+    assert "private source arguments placeholder" not in saved + diagnostic
+    assert "Source file unavailable" in diagnostic and "Source file unavailable" not in saved

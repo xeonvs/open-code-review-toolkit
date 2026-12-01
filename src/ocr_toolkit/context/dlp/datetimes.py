@@ -5,8 +5,20 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import date, datetime
+from urllib.parse import unquote
 
-CALENDAR_DAY_PATTERN = r"(?:\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})"
+_ISO_DAY = r"\d{4}-\d{2}-\d{2}"
+CALENDAR_DAY_PATTERN = rf"(?:{_ISO_DAY}|\d{{2}}\.\d{{2}}\.\d{{4}})"
+_DATE_RANGE = re.compile(
+    rf"(?P<first>{_ISO_DAY})[ \t]{{0,16}}(?:\.\.\.?|\u2026|\u2013)[ \t]{{0,16}}"
+    rf"(?P<last>{_ISO_DAY})"
+)
+_LOCAL_MARKDOWN_PATH = re.compile(
+    r"/?(?:(?:\.{1,2}|[A-Za-z0-9_-][A-Za-z0-9._-]{0,127})/)*"
+    r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}\.(?:md|markdown)\Z",
+    re.IGNORECASE | re.ASCII,
+)
+_HIGH_PERCENT_BYTE = re.compile(r"%(?:[89a-fA-F][0-9a-fA-F])")
 _DATETIME = re.compile(
     rf"(?P<day>{CALENDAR_DAY_PATTERN})(?:T|[ \t]+)"
     r"(?P<clock>\d{2}:\d{2}(?::\d{2}(?:[.,]\d{1,9})?)?)"
@@ -29,6 +41,69 @@ def calendar_day(value: str) -> str:
 def _word_part(char: str) -> bool:
     """Recognize Unicode word continuations at numeric token boundaries."""
     return char.isalnum() or unicodedata.category(char).startswith("M")
+
+
+def complete_date_range(value: str, start: int, end: int) -> bool:
+    """Prove both ISO days within one closed range around the phone candidate."""
+
+    for block in _DATE_RANGE.finditer(
+        value, max(0, start - _WINDOW), min(len(value), end + _WINDOW)
+    ):
+        if not block.start() <= start < end <= block.end():
+            continue
+        left = value[block.start() - 1] if block.start() else ""
+        tail = value[block.end() : block.end() + 2]
+        right = tail[:1]
+        if left and (_word_part(left) or left in "_.:+/-"):
+            continue
+        if right and (_word_part(right) or right in "_:+/-\u2026\u2013"):
+            continue
+        if right == "." and len(tail) == 2 and (_word_part(tail[1]) or tail[1] in "_.:+/-"):
+            continue
+        try:
+            calendar_day(block["first"])
+            calendar_day(block["last"])
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def dated_anchor_phone_view(value: str) -> str:
+    """Undo UTF-8 letter escaping in a parsed local Markdown date anchor only."""
+
+    if len(value) > 1024 or "%" not in value:
+        return value
+    path, separator, fragment = value.partition("#")
+    if not separator or (path and not _LOCAL_MARKDOWN_PATH.fullmatch(path)):
+        return value
+    # The date and any heading ordinal must be present in their literal form.
+    # Only the preceding word slug can contribute percent-encoded material.
+    raw_date = fragment[-10:]
+    if fragment[-11:-10] != "-" or not re.fullmatch(_ISO_DAY, raw_date):
+        return value
+    raw_slug = fragment[:-11]
+    if "%" in _HIGH_PERCENT_BYTE.sub("", raw_slug):
+        return value
+    try:
+        slug = unquote(raw_slug, errors="strict")
+        calendar_day(raw_date)
+    except ValueError:
+        return value
+    words = slug.split("-")
+    if re.fullmatch(r"[0-9]{1,3}", words[0]):
+        words = words[1:]
+    if not words or any(
+        not word
+        or not word[0].isalpha()
+        or any(
+            not char.isalpha() and not unicodedata.category(char).startswith("M") for char in word
+        )
+        or word.casefold() in {"contact", "phone", "telephone", "tel", "call"}
+        for word in words
+    ):
+        return value
+    return f"{path}#{slug}-{raw_date}"
 
 
 def complete_datetime(value: str, start: int, end: int) -> bool:
