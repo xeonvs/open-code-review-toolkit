@@ -53,7 +53,7 @@ use the example from the tag matching the installed toolkit.
 | [1.14.3](https://github.com/alibaba/open-code-review/releases/tag/v1.14.3) | Native `code_search` gives the model a recovery hint for an invalid Perl regular expression. The model can correct it or retry with literal matching. | OCR updates its embedded OpenTelemetry dependency. Upstream documents the extension override for rule includes and its own GitHub Actions trigger, and adds a French README. |
 | [1.14.4](https://github.com/alibaba/open-code-review/releases/tag/v1.14.4) | Default selection excludes common C and C++ test and benchmark paths, including `src/parser_test.cpp` and headers under `tests/`. Native code search preserves binary matches. OCR trims and validates the configured LLM URL. | Retry reports are stored in the private native session. The upstream GitHub review skill and Vietnamese translation do not change toolkit commands. |
 | [1.14.5](https://github.com/alibaba/open-code-review/releases/tag/v1.14.5) | Native OCR supports an absolute `OCR_HOME` for persistent storage. Local ChatGPT preflight checks the selected auth store. ChatGPT requests gain session affinity for cache routing. | Delegated execution belongs to the OpenCode plugin. Upstream CI reports include file coverage. Toolkit publishes its own MR summary. |
-| [1.14.6](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6) | Native previews retain tracked paths excluded by the committed root `.gitignore` and honor negated directory patterns. The toolkit accepts that exclusion in mixed gitlink reviews, keeping ignored paths out of completed coverage. | The native session viewer distinguishes running sessions from aborted sessions. The upstream `OCR_LANGUAGE` fallback applies when native config leaves the language empty. The toolkit writes its configured review language explicitly. |
+| [1.14.6](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6) | Native previews retain tracked paths excluded by the committed root `.gitignore` and honor negated directory patterns. The production manifest can omit these previewed exclusions. For GitLab and qualified local gitlink review, the toolkit reconciles these exclusions against the preview. Ordinary GitLab posting requires a selection proof when the production manifest omits them. The partial gitlink route independently verifies its effective coverage. The affected review can publish comments and remains ineligible for automatic approval. | The native session viewer distinguishes running sessions from aborted sessions. The upstream `OCR_LANGUAGE` fallback applies when native config leaves the language empty. The toolkit writes its configured review language explicitly. |
 
 ## Qualification lanes
 
@@ -593,8 +593,7 @@ Official Linux amd64 and Darwin arm64 assets pass the current controlled-peer
 contracts. OCR 1.13.9 adds `coverage.excluded`: reasons and unique item identities
 remain separate from selected files and their completed/reused/failed/waived
 partition. Exclusions have no source fingerprint and do not turn a complete
-selected review into a partial one. The list covers files reaching native
-selection, rather than every path the native diff provider may ignore earlier.
+selected review into a partial native result.
 
 Request-scoped tool declarations preserve normal evidence, diagram and federation
 calls. An undeclared tool is rejected; a registered read absent from the restricted

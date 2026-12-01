@@ -11,6 +11,7 @@ import subprocess
 from datetime import date
 
 import pytest
+import yaml
 
 from ocr_toolkit.context.policy import parse_policy
 from ocr_toolkit.evidence.policy import parse_accepted_decisions
@@ -355,10 +356,19 @@ def test_public_bounded_context_recipes_match_runtime_schemas(
         "package",
     ]
     mode_root = PROJECT_ROOT / "examples" / "gitlab" / "modes"
-    direct_recipe = (mode_root / "direct-mcp.gitlab-ci.yml").read_text(encoding="utf-8")
-    direct_json = direct_recipe.split("OCR_MCP_SERVERS_JSON: >-\n", 1)[1].splitlines()[0]
-    monkeypatch.setenv("REVIEW_EVIDENCE_MCP_AUTHORIZATION", "example-test-secret")
-    direct_config = parse_mcp_servers(direct_json.strip(), profile="gitlab_mr")
+    for name in ("identity-only", "metadata", "enriched-discussions"):
+        recipe = yaml.safe_load((mode_root / f"{name}.gitlab-ci.yml").read_text(encoding="utf-8"))
+        assert (
+            parse_mcp_servers(recipe["variables"]["OCR_MCP_SERVERS_JSON"], profile="gitlab_mr")
+            == []
+        )
+
+    direct_recipe = yaml.safe_load(
+        (mode_root / "direct-mcp.gitlab-ci.yml").read_text(encoding="utf-8")
+    )
+    direct_config = parse_mcp_servers(
+        direct_recipe["variables"]["OCR_MCP_SERVERS_JSON"], profile="gitlab_mr"
+    )
     assert direct_config[0].name == "review_evidence"
     assert direct_config[0].transport == "https"
     assert [tool.alias for tool in direct_config[0].tools] == [
@@ -402,13 +412,13 @@ def test_public_docs_describe_current_context_and_federation_boundaries() -> Non
         "ocr.context-store/v2",
         "context_list",
         "context_get",
-        "receipt v13",
+        "ordinary receipt",
         "no migration path",
         "semantic paraphrase",
     ):
         assert contract in normalized_bounded
     for document in (configuration, gitlab, operations, security):
-        assert "receipt v13" in document
+        assert "ordinary receipt" in document
         assert "review-context.md" in document
     for document in (configuration, operations, security):
         assert "OCR_DLP_ENABLED" in document

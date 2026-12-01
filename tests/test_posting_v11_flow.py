@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 
 from ocr_toolkit.ocr_result import load_ocr_result
-from ocr_toolkit.posting import formatting, freshness, gitlab, gitlab_approval, workflow
+from ocr_toolkit.posting import formatting, freshness, gitlab, gitlab_approval, markers, workflow
 from ocr_toolkit.posting.approval import (
     ApprovalEligibility,
     ApprovalResult,
@@ -32,14 +33,27 @@ from ocr_toolkit.providers.gitlab import (
     GitLabProviderError,
 )
 from ocr_toolkit.result_contract import ReviewOutcome
+from ocr_toolkit.review_coverage import parse_review_coverage
 from ocr_toolkit.review_receipt import ReceiptReviewIdentity, validated_review_identity
 from tests.support import gitlab_config, native_range_input, review_receipt_v8
+from tests.test_posting_approval import publishable_receipt_current
 from tests.test_review_receipt_v11 import _receipt_v11
 from tests.test_review_receipt_v13 import CURRENT_RANGE, _receipt_v13
 
 
+@pytest.fixture(autouse=True)
+def isolate_git_coverage(monkeypatch: pytest.MonkeyPatch):
+    """Isolate publication and provider sequencing from verification of synthetic SHAs."""
+
+    verifier = workflow.verified_review_coverage
+    monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_args: None)
+    return verifier
+
+
 def _identity(*, unprotected: bool = False) -> ReceiptReviewIdentity:
-    receipt = _receipt_v13(target_protection="unprotected" if unprotected else "protected")
+    receipt = publishable_receipt_current(
+        target_protection="unprotected" if unprotected else "protected"
+    )
     identity = validated_review_identity(receipt)
     assert identity is not None
     return identity
@@ -83,7 +97,7 @@ def _result(kind: str, *, comments: bool = False) -> dict[str, Any]:
                 "waived": [],
             },
         },
-        "_ocr_toolkit": _receipt_v13(),
+        "_ocr_toolkit": publishable_receipt_current(selected=len(selected)),
     }
 
 
@@ -108,7 +122,7 @@ def _pre_execution_status(reason: str) -> PreExecutionStatus:
     (("clean", False), ("clean", True), ("partial", False), ("failed", False)),
 )
 @pytest.mark.parametrize("drift", ("target_changed", "policy_changed", "diff_changed"))
-def test_stale_v11_result_never_reaches_normal_or_failure_write(
+def test_stale_result_never_reaches_normal_or_failure_write(
     kind: str, has_comments: bool, drift: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Same-H target, policy, or diff drift preserves the previous review."""
@@ -143,7 +157,7 @@ def test_stale_v11_result_never_reaches_normal_or_failure_write(
     assert calls == []
 
 
-def test_invalid_schema_with_valid_v11_receipt_is_job_only(
+def test_invalid_schema_with_valid_current_receipt_is_job_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A valid receipt cannot authorize notes for a malformed result body."""
@@ -325,14 +339,14 @@ def test_receiptless_ci_result_cannot_post_with_same_source_head(
 
 
 @pytest.mark.parametrize("native_model", ("openai/gpt-5.4", "different-run-model", None))
-def test_v11_findings_use_exact_receipt_diff_tuple_and_protected_anchor(
+def test_findings_use_exact_receipt_diff_tuple_and_protected_anchor(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     native_model: str | None,
 ) -> None:
     """Inline positions use the reviewed B/start/H, even when B differs from T."""
 
-    receipt = _receipt_v13(target_protection="unprotected")
+    receipt = publishable_receipt_current(target_protection="unprotected")
     identity = validated_review_identity(receipt)
     assert identity is not None
     observed_refs: list[dict[str, str]] = []
@@ -349,7 +363,7 @@ def test_v11_findings_use_exact_receipt_diff_tuple_and_protected_anchor(
     monkeypatch.setattr(
         workflow,
         "get_diff_refs",
-        lambda _config: pytest.fail("v11 must not choose a version by head SHA alone"),
+        lambda _config: pytest.fail("must not choose a version by head SHA alone"),
     )
 
     def discussion(*_args: Any, **kwargs: Any) -> gitlab.GitLabWriteResult:
@@ -395,15 +409,19 @@ def test_v11_findings_use_exact_receipt_diff_tuple_and_protected_anchor(
     assert identity.policy_branch not in notes[0]
 
 
-@pytest.mark.parametrize("include_analysis", [False, True])
-def test_v11_no_findings_summary_uses_protected_anchor(
+@pytest.mark.parametrize(
+    ("include_analysis", "colliding_analysis_keys"),
+    [(False, False), (True, False), (True, True)],
+)
+def test_no_findings_summary_uses_protected_anchor(
     monkeypatch: pytest.MonkeyPatch,
     include_analysis: bool,
+    colliding_analysis_keys: bool,
     tmp_path: Path,
 ) -> None:
-    """A clean fallback still explains target protection and immutable authority."""
+    """Keep the clean summary and protected anchor when optional Analysis is ambiguous."""
 
-    receipt = _receipt_v13(target_protection="unprotected")
+    receipt = publishable_receipt_current(target_protection="unprotected")
     notes: list[str] = []
     monkeypatch.setattr(workflow, "parse_result_outcome", lambda _result: _outcome("clean"))
     monkeypatch.setattr(
@@ -434,16 +452,19 @@ def test_v11_no_findings_summary_uses_protected_anchor(
     receipt["analysis_hmac_sha256"] = publication_digest(
         result["toolkit_analysis"], receipt["review"]
     )
+    if colliding_analysis_keys:
+        result["toolkit_analysis"]["usage"] = {"input_tokens": 1, "input\u200b_tokens": 2}
     path = tmp_path / "review.json"
     path.write_text(json.dumps(result))
+    loaded = load_ocr_result(path)
+    if colliding_analysis_keys:
+        assert "toolkit_analysis" not in loaded
+    assert workflow.post_results(gitlab_config(), loaded, include_analysis=include_analysis) == 0
+    expected_analysis = include_analysis and not colliding_analysis_keys
+    assert ("The API key is required." in notes[0]) is expected_analysis
     assert (
-        workflow.post_results(
-            gitlab_config(), load_ocr_result(path), include_analysis=include_analysis
-        )
-        == 0
-    )
-    assert ("The API key is required." in notes[0]) is include_analysis
-    assert ("<summary>Behavior/Impact Analysis (partial)</summary>" in notes[0]) is include_analysis
+        "<summary>Behavior/Impact Analysis (partial)</summary>" in notes[0]
+    ) is expected_analysis
     assert len(notes) == 1
     assert "protected policy anchor" in notes[0]
     assert receipt["review"]["policy_sha"] in notes[0]
@@ -451,7 +472,7 @@ def test_v11_no_findings_summary_uses_protected_anchor(
     assert "limited, comment-only mode" not in notes[0]
 
 
-def test_current_partial_v11_posts_summary_without_replacing_old_findings(
+def test_current_partial_posts_summary_without_replacing_old_findings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A current partial review can report coverage while keeping prior findings."""
@@ -481,6 +502,74 @@ def test_current_partial_v11_posts_summary_without_replacing_old_findings(
 
     assert workflow.post_results(gitlab_config(), _result("partial")) == 0
     assert calls == ["summary", "finalize-partial"]
+
+
+@pytest.mark.parametrize("reason", ("excluded", "reused", "waived"))
+def test_unfiltered_partial_coverage_carries_forward_matching_findings(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, reason: str
+) -> None:
+    result = _result("clean", comments=True)
+    result["comments"][0]["severity"] = "low"
+    coverage = result["manifest"]["coverage"]
+    if reason == "excluded":
+        coverage["excluded"] = [
+            {"item_id": "unreviewed", "path": "asset.bin", "exclude_reason": "binary"}
+        ]
+        receipt = result["_ocr_toolkit"]["review_coverage"]
+        receipt.update(state="partial", changed=2, excluded=1)
+        receipt["exclusion_reasons"]["binary"] = 1
+    elif reason == "reused":
+        coverage["reused"] = coverage["completed"]
+        coverage["completed"] = []
+    else:
+        waived = {"item_id": "unreviewed", "path": "waived.py"}
+        coverage["selected"].append(waived)
+        coverage["waived"] = [{**waived, "reason": "Synthetic waiver"}]
+        result["_ocr_toolkit"]["review_coverage"].update(changed=2, selected=2)
+
+    fingerprint = markers.comment_fingerprint(result["comments"][0])
+    assert fingerprint is not None
+    previous = BotCommentRefs(
+        published_finding_counts={(fingerprint, "low"): 1},
+        plain_note_ids=[91, 92],
+        summary_plain_note_ids=[92],
+        discussions_to_resolve=["previous-thread"],
+    )
+    summaries: list[str] = []
+    deleted: list[int] = []
+    monkeypatch.setenv("OCR_POST_MODE", "direct")
+    monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
+    for setting in (workflow.post_mode, workflow.auto_approve):
+        setting.cache_clear()
+        request.addfinalizer(setting.cache_clear)
+    current_coverage = parse_review_coverage(result["_ocr_toolkit"]["review_coverage"])
+    monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_args: current_coverage)
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _config: previous)
+    monkeypatch.setattr(workflow, "finalize_posting", lambda *_args: True)
+    monkeypatch.setattr(
+        workflow, "post_review_discussion", lambda *_args, **_kwargs: pytest.fail("duplicate")
+    )
+    monkeypatch.setattr(workflow, "execute_approval", lambda *_args: pytest.fail("approval"))
+    monkeypatch.setattr(workflow, "resolve_discussion", lambda *_args: pytest.fail("resolution"))
+    monkeypatch.setattr(
+        workflow,
+        "post_review_note_bounded",
+        lambda _config, _title, body, _txn: summaries.append(body) or {"id": 100},
+    )
+    monkeypatch.setattr(
+        workflow.gitlab_api,
+        "delete_plain_note",
+        lambda _config, note_id: deleted.append(note_id) or True,
+    )
+
+    assert workflow.post_results(gitlab_config(), result) == 0
+    assert deleted == [92] and len(summaries) == 1
+    assert "no new findings published from reviewed files" in summaries[0]
+    assert "1 matching previous finding retained" in summaries[0]
+    assert ("1 file not reviewed" in summaries[0]) is (reason != "reused")
+    assert "Automatic approval: `not eligible`" in summaries[0]
+    assert "Publication filtering signal" not in summaries[0]
 
 
 @pytest.mark.parametrize(
@@ -521,7 +610,7 @@ def test_nonzero_result_routes_only_admitted_operational_partial(
     assert bool(calls) == expect_post
 
 
-def test_current_failed_v11_is_job_only_after_freshness(
+def test_current_failed_result_is_job_only_after_freshness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Failed result status is bound to the live tuple and does not collect old notes."""
@@ -721,8 +810,8 @@ def test_unprotected_target_cannot_approve_even_if_eligibility_is_wrong(
     assert "unprotected" in result.result.reason
 
 
-@pytest.mark.parametrize("receipt", (None, review_receipt_v8()))
-def test_eligible_approval_requires_current_v11_identity_before_sync_or_write(
+@pytest.mark.parametrize("receipt", (None, review_receipt_v8(), _receipt_v13()))
+def test_eligible_approval_requires_current_identity_before_sync_or_write(
     receipt: dict[str, Any] | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Legacy receipts and missing identity cannot bypass the adapter directly."""
@@ -730,12 +819,12 @@ def test_eligible_approval_requires_current_v11_identity_before_sync_or_write(
     monkeypatch.setattr(
         gitlab_approval,
         "wait_for_synchronized_approval_state",
-        lambda *_args, **_kwargs: pytest.fail("missing v11 identity must stop before sync"),
+        lambda *_args, **_kwargs: pytest.fail("missing current identity must stop before sync"),
     )
     monkeypatch.setattr(
         gitlab,
         "approve_merge_request",
-        lambda *_args: pytest.fail("missing v11 identity must never approve"),
+        lambda *_args: pytest.fail("missing current identity must never approve"),
     )
     identity = validated_review_identity(receipt)
     result = gitlab_approval.execute_approval(
@@ -860,7 +949,7 @@ def test_late_stale_approval_rolls_back_only_current_run_and_keeps_prior_review(
 def test_mid_publication_drift_stops_next_write_and_rolls_back_current_run(
     next_write: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A live v11 drift between notes cannot publish the rest of an old review."""
+    """A live drift between notes cannot publish the rest of an old review."""
 
     stale = False
     writes: list[str] = []
@@ -1137,7 +1226,7 @@ def test_drift_during_summary_lookup_blocks_final_update_and_old_cleanup(
     assert writes == ["rollback-current"]
 
 
-def test_v11_unconfirmed_summary_update_preserves_previous_review(
+def test_unconfirmed_summary_update_preserves_previous_review(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A final summary write failure cannot certify old-note replacement."""
@@ -1299,11 +1388,16 @@ def test_unconfirmed_previous_cleanup_retains_current_review_and_stops(
     assert "provider did not confirm the mutation" in capsys.readouterr().err
 
 
-def test_confirmed_previous_cleanup_checks_freshness_before_each_mutation(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(("excluded_count", "reused_count"), ((0, 0), (1, 0), (0, 1)))
+def test_confirmed_previous_cleanup_checks_freshness_and_preserves_partial_findings(
+    monkeypatch: pytest.MonkeyPatch, excluded_count: int, reused_count: int
 ) -> None:
     writes: list[str] = []
-    previous = BotCommentRefs(plain_note_ids=[91, 92], discussions_to_resolve=["prior-thread"])
+    previous = BotCommentRefs(
+        plain_note_ids=[91, 92],
+        summary_plain_note_ids=[92],
+        discussions_to_resolve=["prior-thread"],
+    )
     monkeypatch.setattr(
         workflow,
         "validate_review_freshness",
@@ -1322,11 +1416,20 @@ def test_confirmed_previous_cleanup_checks_freshness_before_each_mutation(
     assert workflow.finalize_previous_review_state(
         gitlab_config(),
         previous,
-        _outcome("clean"),
+        replace(
+            _outcome("clean"),
+            excluded_count=excluded_count,
+            completed_count=0 if reused_count else 1,
+            reused_count=reused_count,
+        ),
         review_identity=_identity(),
         transaction=PostingTransaction(),
     )
-    assert writes == ["fresh", "delete-91", "fresh", "delete-92", "fresh", "resolve-prior-thread"]
+    assert writes == (
+        ["fresh", "delete-92"]
+        if excluded_count or reused_count
+        else ["fresh", "delete-91", "fresh", "delete-92", "fresh", "resolve-prior-thread"]
+    )
 
 
 def test_pre_execution_status_requires_full_live_tuple_and_exact_setup_policy(
@@ -1652,12 +1755,14 @@ def test_provider_rejection_of_stale_approval_preserves_previous_review(
     assert result.preserve_previous_review
 
 
+@pytest.mark.parametrize("receipt_factory", (review_receipt_v8, _receipt_v11, _receipt_v13))
 def test_historical_receipt_is_readback_only_for_current_publication(
     monkeypatch: pytest.MonkeyPatch,
+    receipt_factory,
 ) -> None:
-    """A v9 receipt cannot be reinterpreted as a v11 current-review identity."""
+    """A historical receipt is valid for readback but cannot authorize a new write."""
 
-    receipt = review_receipt_v8()
+    receipt = receipt_factory()
     assert validated_review_identity(receipt) is not None
     monkeypatch.setattr(
         workflow,
@@ -1683,21 +1788,98 @@ def test_formatting_only_displays_validated_policy_sha_without_branch_name() -> 
     assert "limited, comment-only mode" not in summary
 
 
-def test_operational_partial_retains_safe_finding_after_publication_filter(tmp_path, monkeypatch):
+@pytest.mark.parametrize("scenario", ("public", "budget", "private-manifest"))
+def test_operational_partial_retains_safe_finding_after_publication_filter(
+    tmp_path, monkeypatch, isolate_git_coverage, scenario
+):
     from ocr_toolkit import review_runner
+    from ocr_toolkit.evidence.gitlink_projection import (
+        PreviewExclusion,
+        gitlink_selection_proof,
+        make_gitlink_projection,
+    )
+    from ocr_toolkit.evidence.gitlinks import plan_review_input
+    from ocr_toolkit.evidence.repository import GitRepositoryReader
     from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
+    from ocr_toolkit.ocr_result import TOOLKIT_REVIEW_SELECTION_KEY
+    from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
+    from tests.test_gitlinks import _git
     from tests.test_review_runner import (
         BUILTIN_EVIDENCE_TOOLS,
         DEFAULT_IDENTITY,
         SUMMARY_ACTION_COUNTS,
     )
 
+    budget = scenario == "budget"
+    private_manifest = scenario == "private-manifest"
+    monkeypatch.setattr(workflow, "verified_review_coverage", isolate_git_coverage)
+    monkeypatch.chdir(tmp_path)
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.name", "Synthetic")
+    _git(tmp_path, "config", "user.email", "synthetic@example.invalid")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    files = ("module.py", "worker.py", "ignored.py")
+    if budget:
+        files += ("budget.py",)
+    for name in files:
+        (tmp_path / name).write_text("value = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", *files)
+    _git(tmp_path, "commit", "-qm", "head")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    selected = tuple(entry for entry in projection.ordinary_diff if entry.path != "ignored.py")
+    ignored = next(entry for entry in projection.ordinary_diff if entry.path == "ignored.py")
+    excluded = (PreviewExclusion(ignored, "user_exclude"),)
+    records = {
+        entry.path: {"item_id": item_id, "path": entry.path, "fingerprint": digest}
+        for entry, (item_id, digest) in zip(
+            projection.ordinary_diff, projection.fingerprints, strict=True
+        )
+    }
+
     result = _result("partial", comments=True)
     result.pop("_ocr_toolkit")
-    result["comments"].append(
-        {"path": "module.py", "line": 2, "content": "hidden synthetic content"}
-    )
+    if not private_manifest:
+        result["comments"].append(
+            {"path": "module.py", "line": 1, "content": "hidden synthetic content"}
+        )
     result["tool_calls"] = {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
+    manifest = result["manifest"]
+    manifest["input"] = {
+        **native_range_input(base, head),
+        "source_artifact_sha256": gitlink_selection_proof(projection, selected)[
+            "source_artifact_sha256"
+        ],
+    }
+    manifest["execution"] = {"ocr_version": f"v{RECOMMENDED_OCR_VERSION}"}
+    manifest["coverage"] = {
+        "selected": [records[entry.path] for entry in selected],
+        "excluded": [
+            {
+                "item_id": records[ignored.path]["item_id"],
+                "path": ignored.path,
+                "exclude_reason": excluded[0].reason,
+            }
+        ],
+        "completed": [records["module.py"]],
+        "failed": [{**records["worker.py"], "classification": "provider"}],
+        "reused": [],
+        "waived": [],
+    }
+    if budget:
+        result["summary"] = {"budget_exceeded": True}
+        manifest["coverage"]["failed"].append({**records["budget.py"], "classification": "budget"})
+    identity = replace(
+        DEFAULT_IDENTITY,
+        source_sha=head,
+        diff_head_sha=head,
+        diff_start_sha=base,
+        diff_base_sha=base,
+        target_sha=base,
+        policy_sha=base,
+    )
     path = tmp_path / "review.json"
     path.write_text(json.dumps(result))
     review_runner._finalize_ocr_result(
@@ -1705,50 +1887,53 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(tmp_p
         MCPComposition(
             {}, (MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, True),), (), ()
         ),
-        DEFAULT_IDENTITY,
+        identity,
         None,
         SUMMARY_ACTION_COUNTS,
-        forbidden=("hidden synthetic content",),
+        forbidden=("ignored.py" if private_manifest else "hidden synthetic content",),
         ocr_exit_code=1,
-        expected_range=CURRENT_RANGE,
+        projection=projection,
+        selected_diff=selected,
+        excluded_diff=excluded,
     )
-    projected = json.loads(path.read_text())
+    projected = load_ocr_result(path)
     receipt = projected["_ocr_toolkit"]
     assert "manifest" not in projected
     assert projected["comments"] == result["comments"][:1]
+    if private_manifest:
+        assert not any(receipt["publication"]["omitted"].values())
+        assert receipt["publication"]["private_sanitization"]["fields"]
+        assert "ignored.py" not in path.read_text()
     assert receipt["publication"]["original"]["operational_partial"] is True
-    assert validated_review_identity(receipt) is not None
+    receipt_identity = validated_review_identity(receipt)
+    assert receipt_identity is not None and receipt_identity.schema_version == 15
+    assert workflow.verified_review_coverage(projected, receipt_identity).excluded == 1
     assert workflow._admitted_operational_partial(projected)
-    receipt["publication"]["original"]["operational_partial"] = 1
-    assert not workflow._admitted_operational_partial(projected)
-    publication = receipt["publication"]
-    publication["original"]["operational_partial"] = True
-    historical = _receipt_v11()
-    historical["publication"] = publication
-    assert validated_review_identity(historical) is None
-    publication["original"].pop("operational_partial")
-    assert validated_review_identity(historical) is not None
+    rejected = deepcopy(projected)
+    publication = rejected["_ocr_toolkit"]["publication"]
+    publication["original"]["operational_partial"] = 1
+    assert not workflow._admitted_operational_partial(rejected)
+    if not private_manifest:
+        historical = _receipt_v11()
+        historical["publication"] = deepcopy(publication)
+        historical_original = historical["publication"]["original"]
+        historical_original.pop("excluded")
+        assert validated_review_identity(historical) is None
+        historical_original.pop("operational_partial")
+        assert validated_review_identity(historical) is not None
     publication["original"]["operational_partial"] = True
     publication["retained"]["comments"] = 0
-    assert not workflow._admitted_operational_partial(projected)
-    publication["retained"]["comments"] = 1
-    projected["status"] = "budget_exceeded"
-    projected["summary"] = {"budget_exceeded": True}
-    assert not workflow._admitted_operational_partial(projected)
-    publication["original"]["failed"] += 1
-    publication["original"]["selected"] += 1
-    assert workflow._admitted_operational_partial(projected)
+    assert not workflow._admitted_operational_partial(rejected)
 
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CI_MERGE_REQUEST_EVENT_TYPE", "detached")
-    monkeypatch.setenv("CI_COMMIT_SHA", CURRENT_RANGE.head)
-    monkeypatch.setenv("CI_MERGE_REQUEST_DIFF_BASE_SHA", CURRENT_RANGE.base)
+    monkeypatch.setenv("CI_COMMIT_SHA", head)
+    monkeypatch.setenv("CI_MERGE_REQUEST_DIFF_BASE_SHA", base)
     monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
     monkeypatch.setenv("OCR_POST_MODE", "direct")
     monkeypatch.setattr(
         workflow,
         "validate_review_freshness",
-        lambda *_: freshness.ReviewFreshnessResult(DEFAULT_IDENTITY.policy_sha, False),
+        lambda *_: freshness.ReviewFreshnessResult(base, False),
     )
     monkeypatch.setattr(
         workflow,
@@ -1775,9 +1960,14 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(tmp_p
         "delete_previous_bot_comments_if_collected",
         lambda *_: pytest.fail("prior findings deleted"),
     )
+    tampered = deepcopy(projected)
+    del tampered[TOOLKIT_REVIEW_SELECTION_KEY]
+    assert workflow.post_results(gitlab_config(), tampered) == 1
+    assert findings == summaries == []
     assert workflow.post_ocr_failure(gitlab_config(), tmp_path / "stderr", 1, path) == 1
     assert len(findings) == len(summaries) == 1
     assert "Review this line." in str(findings) and "hidden synthetic content" not in str(findings)
+    from ocr_toolkit.telemetry.publications import parse_publication
     from ocr_toolkit.telemetry.publications.signals import parse_ocr_publication_dlp_signal
 
     marker = next(
@@ -1785,3 +1975,12 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(tmp_p
     )
     signal, invalid = parse_ocr_publication_dlp_signal(marker)
     assert "operational_partial" not in marker and signal is not None and not invalid
+    assert "; excluded 1." in summaries[0]
+    if private_manifest:
+        assert "Private manifest fields were sanitized." in summaries[0]
+        assert "ignored.py" not in summaries[0]
+    expected_status = "Review stopped at token budget" if budget else "Review incomplete"
+    assert f"**{expected_status} — 1 finding published" in summaries[0]
+    publication_event = parse_publication(summaries[0])
+    assert publication_event and publication_event["coverage"]["excluded"] == 1
+    assert publication_event["outcome"] == ("budget_exceeded" if budget else "incomplete")

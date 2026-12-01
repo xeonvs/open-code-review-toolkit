@@ -22,6 +22,20 @@ OutcomeKind = Literal["clean", "warning", "partial", "failed", "skipped"]
 MANIFEST_SCHEMA = "ocr.run-manifest/v1"
 MAX_COVERAGE_RECORDS = 10_000
 MAX_ITEM_ID_CHARS = 256
+MAX_COVERAGE_PATH_CHARS = 4_096
+EXCLUSION_REASONS = frozenset(
+    {
+        "binary",
+        "default_path",
+        "deleted",
+        "gitignore",
+        "provider_directory",
+        "secret_exclude",
+        "too_large",
+        "unsupported_ext",
+        "user_exclude",
+    }
+)
 FAILURE_CLASSES = {
     "provider",
     "timeout",
@@ -71,6 +85,14 @@ class CoverageFailure:
 
 
 @dataclass(frozen=True, slots=True)
+class CoverageExclusion:
+    """Keep the native exclusion reason and path for local reuse reconciliation."""
+
+    path: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """Expose one validated OCR outcome without provider-specific branching."""
 
@@ -83,7 +105,11 @@ class ReviewOutcome:
     reused_count: int = 0
     failed_count: int = 0
     waived_count: int = 0
+    excluded_count: int = 0
     failed_items: tuple[CoverageFailure, ...] = ()
+    excluded_items: tuple[CoverageExclusion, ...] = ()
+    unreviewed_selected_paths: tuple[str, ...] | None = None
+    publication_incomplete: bool = False
 
     @property
     def operational_partial(self) -> bool:
@@ -107,11 +133,14 @@ class ReviewOutcome:
 
         if not self.manifest_present:
             return ""
-        return (
+        summary = (
             f"Coverage: selected {self.selected_count}; completed {self.completed_count}; "
             f"reused {self.reused_count}; failed {self.failed_count}; "
             f"waived {self.waived_count}."
         )
+        if self.excluded_count:
+            summary = summary[:-1] + f"; excluded {self.excluded_count}."
+        return summary
 
 
 def _budget_exceeded(result: Mapping[str, Any]) -> bool:
@@ -188,6 +217,44 @@ def _validate_waived_records(records: list[Mapping[str, Any]]) -> None:
             )
 
 
+def _validate_excluded_records(
+    records: list[Mapping[str, Any]], selected_records: list[Mapping[str, Any]]
+) -> tuple[CoverageExclusion, ...]:
+    """Require closed reasons and disjoint path identity for native exclusions."""
+
+    selected_paths = {
+        path for record in selected_records if isinstance(path := record.get("path"), str)
+    }
+    excluded_paths: set[str] = set()
+    exclusions: list[CoverageExclusion] = []
+    for index, record in enumerate(records):
+        path = record.get("path")
+        old_path = record.get("old_path")
+        reason = record.get("exclude_reason")
+        if (
+            set(record) - {"old_path"} != {"item_id", "path", "exclude_reason"}
+            or not isinstance(path, str)
+            or not path
+            or len(path) > MAX_COVERAGE_PATH_CHARS
+            or (
+                "old_path" in record
+                and (
+                    not isinstance(old_path, str)
+                    or not 0 < len(old_path) <= MAX_COVERAGE_PATH_CHARS
+                    or old_path == path
+                )
+            )
+            or path in selected_paths
+            or path in excluded_paths
+            or not isinstance(reason, str)
+            or reason not in EXCLUSION_REASONS
+        ):
+            raise OcrResultContractError(f"field 'manifest.coverage.excluded[{index}]' is invalid")
+        excluded_paths.add(path)
+        exclusions.append(CoverageExclusion(path, reason))
+    return tuple(exclusions)
+
+
 def _manifest_outcome(
     status: str, manifest: Mapping[str, Any], budget_exceeded: bool
 ) -> ReviewOutcome:
@@ -207,11 +274,15 @@ def _manifest_outcome(
     if not isinstance(coverage, Mapping):
         raise OcrResultContractError("field 'manifest.coverage' must be an object")
 
-    selected, _selected_records = _coverage_ids(coverage.get("selected"), "selected")
+    selected, selected_records = _coverage_ids(coverage.get("selected"), "selected")
     completed, _completed_records = _coverage_ids(coverage.get("completed"), "completed")
     reused, _reused_records = _coverage_ids(coverage.get("reused"), "reused")
     failed, failed_records = _coverage_ids(coverage.get("failed"), "failed")
     waived, waived_records = _coverage_ids(coverage.get("waived"), "waived")
+    excluded, excluded_records = _coverage_ids(coverage.get("excluded", []), "excluded")
+
+    if selected.intersection(excluded):
+        raise OcrResultContractError("manifest selected and excluded coverage overlap")
 
     terminal_sets = (completed, reused, failed, waived)
     terminal_union: set[str] = set()
@@ -226,6 +297,18 @@ def _manifest_outcome(
 
     budget_failure = _validate_failure_records(failed_records)
     _validate_waived_records(waived_records)
+    exclusions = _validate_excluded_records(excluded_records, selected_records)
+    selected_paths = {
+        record["item_id"]: path
+        for record in selected_records
+        if isinstance(path := record.get("path"), str) and path
+    }
+    unreviewed = failed | waived
+    unreviewed_selected_paths = (
+        tuple(sorted({selected_paths[item_id] for item_id in unreviewed}))
+        if unreviewed <= selected_paths.keys()
+        else None
+    )
 
     run_failure = manifest.get("run_failure")
     if run_failure is not None:
@@ -274,15 +357,18 @@ def _manifest_outcome(
         reused_count=len(reused),
         failed_count=len(failed),
         waived_count=len(waived),
+        excluded_count=len(excluded),
         failed_items=tuple(
             CoverageFailure(
                 item_id=str(record["item_id"]),
-                path=record.get("path"),
+                path=selected_paths.get(record["item_id"], record.get("path")),
                 classification=str(record["classification"]),
                 reason=record.get("reason"),
             )
             for record in failed_records
         ),
+        excluded_items=exclusions,
+        unreviewed_selected_paths=unreviewed_selected_paths,
     )
 
 

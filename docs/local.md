@@ -353,7 +353,7 @@ leave the review and findings usable.
 The mandatory repository-evidence MCP remains enabled. Registry validation and
 the toolkit's self-query do not substitute for the review's completed evidence
 summary call: the result's claimed usage must reconcile with the real action
-record. Operator-configured registry-v2 upstreams remain optional and cannot
+record. Operator-configured registered upstreams remain optional and cannot
 replace mandatory evidence. Local permits reviewed HTTPS and explicit stdio
 transports; their trust boundaries are described in
 [governed MCP federation](configuration.md#governed-mcp-federation-and-trust-boundary).
@@ -381,7 +381,7 @@ Standard output contains shared review health, coverage, warnings, tool/token an
 verified MCP facts, DLP admission status, and every admitted finding. It has no
 posting caps, remote badges, HTML disclosures or platform publication claims.
 Admitted finding prose uses the shared safe Markdown presentation; source code
-stays in literal fences. Raw or DLP-disabled reports also fence finding text.
+stays in literal fences. This presentation also applies with semantic DLP disabled. Unprepared finding text uses a literal fence.
 Diagnostics use standard error; JSON stays in the private `--result` artifact.
 
 The same complete Markdown is published to `--report PATH`, defaulting to the
@@ -431,11 +431,13 @@ host, keep it out of commits and shared artifacts, and remove it after diagnosis
 
 `OCR_DLP_ENABLED=false` is a strict per-run escape hatch. It disables
 context/federation and publication DLP, emits a prominent Markdown and console
-warning, and makes the result approval-ineligible. Local Markdown may then
+warning, and makes the result approval-ineligible. Bounded inert-Markdown
+projection, destination validation, and unsafe-presentation rejection remain
+mandatory. Local Markdown may then
 contain sensitive repository, service, model, or credential-adjacent data. The
 same setting in GitLab can publish such data, and re-enabling DLP cannot retract
 anything already sent or written. Invalid non-boolean values fail before OCR;
-non-DLP schema, size, origin, evidence, cleanup and output-safety gates remain.
+schema, size, origin, cross-server result provenance, evidence, cleanup and output-safety gates remain active.
 
 ## Private debug bundle
 
@@ -548,7 +550,7 @@ environment. Keep the example's stable toolkit pin unchanged until release.
   raw/safe separation, truncation and cleanup. Never publish raw private files.
 - Progress: compare enabled/disabled outcomes and artifact contents. Only bounded
   toolkit phases and heartbeats should be added to stderr.
-- Federation: qualify each registry-v2 upstream through the toolkit gateway.
+- Federation: qualify each registered upstream through the toolkit gateway.
   Local may use explicit HTTPS or stdio; GitLab uses HTTPS only. Verify SDK v1/v2
   peers and negotiated wire revisions independently, bounded cleanup, and
   content-free receipt accounting. The mandatory internal evidence MCP remains

@@ -7,6 +7,7 @@ from typing import Any
 from ocr_toolkit.ocr_result import MAX_TOOLKIT_MCP_USAGE_COUNT
 from ocr_toolkit.result_contract import (
     FORBIDDEN_SOURCE_CLASSES,
+    MAX_COVERAGE_RECORDS,
     OcrResultContractError,
     ReviewOutcome,
 )
@@ -55,9 +56,13 @@ def format_dlp_admission(publication: Any) -> str:
     line = (
         f"- DLP admission: filtered; retained {retained['comments']} finding(s), "
         f"{retained['warnings']} warning(s); omitted {omitted['comments']} finding(s), "
-        f"{omitted['warnings']} warning(s), {field_description}; reasons: {reasons}"
-        + format_forbidden_sources(publication)
+        f"{omitted['warnings']} warning(s), {field_description}"
     )
+    if reasons:
+        line += f"; reasons: {reasons}"
+    else:
+        line += "; native manifest omitted after private field sanitization"
+    line += format_forbidden_sources(publication)
     if versioned:
         private = publication["private_sanitization"]
         line += f"; private-only sanitization: {private['fields']} field(s)"
@@ -92,6 +97,7 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     """Validate closed DLP facts with an explicit coverage-knowledge boundary."""
 
     versioned = isinstance(value, dict) and value.get("schema") == "ocr.publication/v2"
+    private_fields = 0
     if isinstance(value, dict) and "source_attribution" in value:
         attribution = value["source_attribution"]
         if (
@@ -104,7 +110,7 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
                 type(v) is not int or not 0 <= v <= MAX_TOOLKIT_MCP_USAGE_COUNT
                 for v in attribution["counts"].values()
             )
-            or value.get("state") not in {"private-sanitized", "publication-filtered"}
+            or value.get("state") not in ("private-sanitized", "publication-filtered")
         ):
             return None
         private_value = value.get("private_sanitization")
@@ -158,6 +164,7 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
             )
         if value.get("state") != "publication-filtered":
             return None
+        private_fields = private["fields"]
         if set(value) != {
             "schema",
             "state",
@@ -225,7 +232,6 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     original = value.get("original")
     if (
         not _valid_dlp_reason_counts(reason_counts)
-        or not any(reason_counts.values())
         or not isinstance(retained, dict)
         or set(retained) != {"comments", "warnings"}
         or not isinstance(omitted, dict)
@@ -238,8 +244,21 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
             for count in counts.values()
         )
         or not isinstance(original, dict)
-        or set(original) != {"outcome", "selected", "completed", "reused", "failed", "waived"}
-        or original.get("outcome") not in {"clean", "warning", "partial", "failed", "skipped"}
+        or set(original)
+        not in (
+            {"outcome", "selected", "completed", "reused", "failed", "waived"},
+            {
+                "outcome",
+                "selected",
+                "completed",
+                "reused",
+                "failed",
+                "waived",
+                "excluded",
+            },
+        )
+        or not isinstance(original.get("outcome"), str)
+        or original["outcome"] not in {"clean", "warning", "partial", "failed", "skipped"}
         or any(
             not isinstance(original.get(field), int)
             or isinstance(original.get(field), bool)
@@ -248,11 +267,16 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
         )
     ):
         return None
+    if not any(reason_counts.values()) and (not private_fields or any(omitted.values())):
+        return None
     selected = original["selected"]
     completed = original["completed"]
     reused = original["reused"]
     failed = original["failed"]
     waived = original["waived"]
+    excluded = original.get("excluded", 0)
+    if type(excluded) is not int or not 0 <= excluded <= MAX_COVERAGE_RECORDS:
+        return None
     outcome = original["outcome"]
     derived_outcomes = {"failed"} | (
         {"skipped"}
@@ -263,7 +287,10 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
         if failed == selected
         else {"partial"}
     )
-    if allow_unknown_coverage and selected == completed == reused == failed == waived == 0:
+    if (
+        allow_unknown_coverage
+        and selected == completed == reused == failed == waived == excluded == 0
+    ):
         derived_outcomes |= {"clean", "warning", "partial"}
     if selected != completed + reused + failed + waived or outcome not in derived_outcomes:
         return None
@@ -315,7 +342,8 @@ def _original_outcome(outcome: ReviewOutcome, publication: Any) -> ReviewOutcome
     counts = {
         field: original[field] for field in ("selected", "completed", "reused", "failed", "waived")
     }
-    manifest_present = any(counts.values())
+    excluded = original.get("excluded", 0)
+    manifest_present = any(counts.values()) or excluded > 0
     status = {
         "clean": "complete" if manifest_present else "success",
         "warning": "completed_with_warnings",
@@ -333,6 +361,7 @@ def _original_outcome(outcome: ReviewOutcome, publication: Any) -> ReviewOutcome
         reused_count=counts["reused"],
         failed_count=counts["failed"],
         waived_count=counts["waived"],
+        excluded_count=excluded,
     )
 
 

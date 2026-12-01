@@ -278,7 +278,12 @@ def _project_discussions(
             ):
                 omitted += 1
                 continue
-            checked = check_text(note.get("body"), budgets=policy.budgets, forbidden=forbidden)
+            checked = check_text(
+                note.get("body"),
+                budgets=policy.budgets,
+                model_egress=True,
+                forbidden=forbidden,
+            )
             if not checked.admitted or checked.text is None:
                 omitted += 1
                 dlp_rejected += int(checked.reason != "limit")

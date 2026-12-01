@@ -15,7 +15,7 @@ from ocr_toolkit.context.mcp import LIST_TOOL as CONTEXT_LIST_TOOL
 from ocr_toolkit.diagrams.lifecycle import diagram_warning
 from ocr_toolkit.diagrams.mcp import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.mcp import COVERAGE_TOOL_NAME, SEARCH_TOOL_NAME, TOOL_NAME
-from ocr_toolkit.federation.contracts import FederationError, ServerSpec
+from ocr_toolkit.federation.contracts import REGISTRY_VERSION, FederationError, ServerSpec
 from ocr_toolkit.federation.registry import parse_registry
 
 MAX_MCP_CONFIG_BYTES = 64 * 1024
@@ -62,10 +62,12 @@ class MCPContextConfig:
 
 
 def parse_mcp_servers(raw: str | None = None, *, profile: str = "local") -> list[ServerSpec]:
-    """Parse only version-two governed operator configuration."""
+    """Parse the current governed operator configuration."""
 
     if "OCR_MCP_REPLACE" in os.environ:
-        raise MCPConfigError("OCR_MCP_REPLACE was removed; use the governed version 2 registry")
+        raise MCPConfigError(
+            f"OCR_MCP_REPLACE was removed; use the governed version {REGISTRY_VERSION} registry"
+        )
     source = os.environ.get("OCR_MCP_SERVERS_JSON", "") if raw is None else raw
     if not source.strip():
         return []
@@ -73,7 +75,7 @@ def parse_mcp_servers(raw: str | None = None, *, profile: str = "local") -> list
         registry = parse_registry(source, profile=profile)
     except FederationError as exc:
         raise MCPConfigError(
-            "Invalid governed MCP registry; migrate OCR_MCP_SERVERS_JSON to version 2"
+            f"Invalid governed MCP registry; migrate OCR_MCP_SERVERS_JSON to version {REGISTRY_VERSION}"
         ) from exc
     return list(registry.servers)
 
@@ -104,7 +106,7 @@ def compose_mcp_servers(
         name not in {BUILTIN_EVIDENCE_SERVER, FEDERATION_SERVER} for name in current
     ):
         raise MCPConfigError(
-            "Inherited direct MCP configuration was removed; migrate to registry version 2"
+            f"Inherited direct MCP configuration was removed; migrate to registry version {REGISTRY_VERSION}"
         )
     payload: dict[str, dict[str, Any]] = {}
     capabilities: list[MCPCapability] = []

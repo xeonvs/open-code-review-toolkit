@@ -328,7 +328,7 @@ def main(root: Path, cli: Path) -> int:
         "OCR_LLM_URL": "https://provider.example.invalid/v1",
         "OCR_MCP_SERVERS_JSON": json.dumps(
             {
-                "version": 2,
+                "version": 3,
                 "servers": {
                     "synthetic_context": {
                         "transport": {
@@ -339,7 +339,21 @@ def main(root: Path, cli: Path) -> int:
                                 str(Path(__file__).parents[1] / "federation" / "sdk_peer.py"),
                             ],
                         },
-                        "tools": {"echo": {"assurance": "advisory"}},
+                        "tools": {
+                            "echo": {
+                                "assurance": "advisory",
+                                "description": "Echo one operator-authorized synthetic value.",
+                                "input_schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "text": {"type": "string"},
+                                        "delay": {"type": "number"},
+                                    },
+                                    "required": ["text"],
+                                    "additionalProperties": False,
+                                },
+                            }
+                        },
                     }
                 },
             }

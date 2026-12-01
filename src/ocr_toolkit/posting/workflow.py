@@ -32,11 +32,14 @@ from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.gitlink_projection import (
     make_gitlink_projection,
     qualify_gitlink_manifest,
+    qualify_review_manifest,
     selected_gitlink_manifest_entries,
     selected_gitlink_proof_entries,
+    selection_from_manifest,
+    selection_from_review_proof,
     verify_gitlink_projection,
 )
-from ocr_toolkit.evidence.gitlinks import plan_gitlink_input
+from ocr_toolkit.evidence.gitlinks import plan_gitlink_input, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.ocr_result import (
     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
@@ -45,11 +48,13 @@ from ocr_toolkit.ocr_result import (
     TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
     TOOLKIT_RESULT_KEY,
     TOOLKIT_RESULT_SCHEMA_VERSION,
+    TOOLKIT_REVIEW_SELECTION_KEY,
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
     load_ocr_result,
     parse_toolkit_advisory,
+    readback_omitted_findings,
 )
 from ocr_toolkit.posting import gitlab as gitlab_api
 from ocr_toolkit.posting.approval import (
@@ -167,6 +172,12 @@ from ocr_toolkit.repository_coverage import (
     repository_coverage_summary,
 )
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
+from ocr_toolkit.review_coverage import (
+    ReviewCoverage,
+    ReviewCoverageError,
+    coverage_from_selection,
+    parse_review_coverage,
+)
 from ocr_toolkit.review_identity import effective_reviewed_sha, full_sha
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, parse_range_payload
 from ocr_toolkit.review_receipt import (
@@ -993,6 +1004,42 @@ def verified_partial_repository_coverage(
     return actual
 
 
+def verified_review_coverage(
+    result: dict[str, Any], identity: ReceiptReviewIdentity
+) -> ReviewCoverage:
+    """Rebuild the full ordinary diff and selection before any GitLab write."""
+
+    if identity.diff_base_sha is None:
+        raise RepositoryEvidenceError("ordinary review has no original diff identity")
+    reader = GitRepositoryReader(Path.cwd())
+    plan = plan_review_input(reader, identity.diff_base_sha, identity.source_sha)
+    if plan.changes:
+        raise RepositoryEvidenceError("ordinary review receipt contains a changed gitlink")
+    projection = make_gitlink_projection(reader, plan)
+    metadata = result.get(TOOLKIT_RESULT_KEY)
+    publication = metadata.get("publication") if isinstance(metadata, dict) else None
+    filtered = isinstance(publication, dict) and publication.get("state") == "publication-filtered"
+    has_selection_proof = TOOLKIT_REVIEW_SELECTION_KEY in result
+    if filtered or has_selection_proof:
+        selection = selection_from_review_proof(projection, result)
+    else:
+        selection = selection_from_manifest(projection, result)
+    if (
+        not filtered
+        and qualify_review_manifest(projection, selection, result) != has_selection_proof
+    ):
+        raise RepositoryEvidenceError("OCR ordinary selection proof is unexpected")
+    try:
+        actual = coverage_from_selection(projection, selection)
+        claimed = parse_review_coverage(metadata["review_coverage"])
+    except (KeyError, TypeError, ReviewCoverageError) as exc:
+        raise RepositoryEvidenceError("ordinary review coverage is invalid") from exc
+    if claimed != actual:
+        raise RepositoryEvidenceError("ordinary review coverage disagrees with Git and OCR")
+    verify_gitlink_projection(reader, projection)
+    return actual
+
+
 def verified_no_model_repository_coverage(status: PreExecutionStatus) -> RepositoryCoverage:
     """Rebuild a path-free gitlink-only advisory before publishing it."""
 
@@ -1146,6 +1193,20 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 file=sys.stderr,
             )
             return 1
+    ordinary_coverage: ReviewCoverage | None = None
+    if (
+        receipt_identity is not None
+        and receipt_identity.schema_version == TOOLKIT_RESULT_SCHEMA_VERSION
+    ):
+        try:
+            ordinary_coverage = verified_review_coverage(result, receipt_identity)
+        except (RepositoryEvidenceError, OSError) as exc:
+            print(
+                f"Ordinary review coverage could not be revalidated ({exc}); no merge-request "
+                "note was written. Previous review preserved.",
+                file=sys.stderr,
+            )
+            return 1
     constrained_target = unprotected_target_limitation(toolkit_metadata)
     policy_anchor_sha = protected_policy_anchor_sha(toolkit_metadata)
     publication = toolkit_metadata.get("publication") if toolkit_metadata is not None else None
@@ -1191,6 +1252,11 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         outcome = parse_result_outcome(result)
     except OcrResultContractError as exc:
         return invalid_ocr_schema_exit(config, str(exc))
+    if ordinary_coverage is not None and outcome.manifest_present:
+        outcome = replace(outcome, excluded_count=ordinary_coverage.excluded)
+    if readback_omitted := readback_omitted_findings(result):
+        outcome = replace(outcome, publication_incomplete=True)
+        print(f"Omitted {readback_omitted} finding(s) with redacted locations at readback.")
     outcome_message = clean_text(result.get("message"))
 
     if not isinstance(comments_value, list):
@@ -1261,16 +1327,21 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             "suppressed by the reviewer."
         )
     carried_forward_count = 0
-    if publication_state == "publication-filtered":
+    if preserves_previous_findings(outcome, receipt_identity):
         comments, carried_forward_count = filter_previously_published_comments(
-            comments, previous_bot_comment_refs
+            comments, previous_bot_comment_refs, review_comments=approval_comments
         )
         if carried_forward_count:
             print(
                 f"Preserved {carried_forward_count} matching finding(s) from the previous "
                 "OCR review instead of publishing duplicates."
             )
-    dlp_signal = publication_dlp_signal(publication, carried_forward_comments=carried_forward_count)
+    dlp_signal = publication_dlp_signal(
+        publication,
+        carried_forward_comments=(
+            carried_forward_count if publication_state == "publication-filtered" else 0
+        ),
+    )
     dlp_details = format_publication_dlp_details(dlp_signal)
     if dlp_signal is not None:
         print(
@@ -1305,11 +1376,17 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     reviewed_commit = receipt_sha or reviewed_sha()
     publication_lifecycle: GitLabMergeRequestLifecycle | None = None
     summary_status = (
-        "publication-filtered"
-        if publication_state == "publication-filtered"
-        and summary_outcome.kind in {"clean", "warning"}
+        "skipped"
+        if summary_outcome.kind == "skipped"
         else "budget_exceeded"
         if summary_outcome.budget_exceeded
+        else "partial"
+        if summary_outcome.excluded_count
+        or summary_outcome.waived_count
+        or (ordinary_coverage is not None and summary_outcome.reused_count)
+        else "publication-filtered"
+        if publication_state == "publication-filtered"
+        and summary_outcome.kind in {"clean", "warning"}
         else summary_outcome.kind
     )
     reviewer_guide = format_reviewer_guide(
@@ -1317,6 +1394,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         omitted_count,
         outcome_status=summary_status,
         coverage_summary=summary_outcome.coverage_summary,
+        readback_omitted_count=readback_omitted,
+        carried_forward_count=carried_forward_count,
     )
 
     if publishable_comment_count == 0:
@@ -1341,6 +1420,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 inline_count=0,
                 fallback_count=0,
                 warning_count=len(warnings),
+                readback_omitted_count=readback_omitted,
                 comments=(),
                 tool_calls_summary=tool_calls_summary,
                 mcp_usage_summary=mcp_usage_summary,
@@ -1363,8 +1443,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                     else ""
                 ),
                 coverage_diagnostics=coverage_diagnostics,
+                coverage_outcome=summary_outcome,
                 warnings=warnings,
                 suppressed_count=suppressed_count,
+                carried_forward_count=carried_forward_count,
                 approval_result=approval_result,
                 unprotected_target=constrained_target,
                 protected_policy_anchor_sha=policy_anchor_sha,
@@ -1580,6 +1662,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             warning_count=len(warnings),
             comments=comments,
             omitted_count=omitted_count,
+            readback_omitted_count=readback_omitted,
             tool_calls_summary=tool_calls_summary,
             mcp_usage_summary=mcp_usage_summary,
             token_usage_summary=token_usage_summary,
@@ -1602,8 +1685,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 else ""
             ),
             coverage_diagnostics=coverage_diagnostics,
+            coverage_outcome=summary_outcome,
             warnings=warnings,
             suppressed_count=suppressed_count,
+            carried_forward_count=carried_forward_count,
             approval_result=approval_result,
             unprotected_target=constrained_target,
             protected_policy_anchor_sha=policy_anchor_sha,
@@ -1655,6 +1740,26 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     return approval_exit
 
 
+def preserves_previous_findings(
+    outcome: ReviewOutcome, review_identity: ReceiptReviewIdentity | None
+) -> bool:
+    """Share the prior finding policy between carry-forward and cleanup."""
+
+    return (
+        outcome.kind == "partial"
+        or outcome.publication_incomplete
+        or (
+            review_identity is not None
+            and (
+                outcome.excluded_count > 0
+                or outcome.waived_count > 0
+                or outcome.reused_count > 0
+                or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
+            )
+        )
+    )
+
+
 def finalize_previous_review_state(
     config: GitLabConfig,
     previous_refs: BotCommentRefs,
@@ -1667,13 +1772,10 @@ def finalize_previous_review_state(
 ) -> bool:
     """Replace prior notes only after a complete outcome; preserve them for partial coverage."""
 
+    preserve_findings = preserves_previous_findings(outcome, review_identity)
     if review_identity is not None:
         if transaction is None:
             raise ValueError("current-receipt cleanup requires the posting transaction")
-        partial_effective = (
-            outcome.kind == "partial"
-            or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
-        )
         cleanup_started = False
 
         def remove_if_current(delete: Callable[..., bool], *args: object) -> bool:
@@ -1705,7 +1807,7 @@ def finalize_previous_review_state(
                 return False
             return True
 
-        if partial_effective:
+        if preserve_findings:
             note_ids = previous_refs.summary_plain_note_ids
             draft_ids = previous_refs.summary_draft_note_ids
             discussion_refs: list[tuple[str, int]] = []
@@ -1732,17 +1834,17 @@ def finalize_previous_review_state(
         for note_id in draft_ids:
             if not remove_if_current(gitlab_api.delete_draft_note, note_id):
                 return False
-        if partial_effective:
+        if preserve_findings:
             for note_id in previous_refs.terminal_plain_note_ids:
                 if not remove_if_current(gitlab_api.delete_plain_note, note_id):
                     return False
-        if not partial_effective:
+        if not preserve_findings:
             for discussion_id in previous_refs.discussions_to_resolve:
                 if not remove_if_current(resolve_discussion, discussion_id):
                     return False
         return True
 
-    if outcome.kind == "partial":
+    if preserve_findings:
         if publication_dlp_state(publication) == "publication-filtered":
             original = publication["original"]
             coverage = "complete" if original["outcome"] in {"clean", "warning"} else "incomplete"

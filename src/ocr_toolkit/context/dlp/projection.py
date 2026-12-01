@@ -11,9 +11,10 @@ from urllib.parse import unquote, urlsplit
 from mistune import BlockState
 from mistune.renderers.markdown import MarkdownRenderer
 
+from ocr_toolkit.common.value_boundaries import complete_value
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp.datetimes import dated_anchor_phone_view
-from ocr_toolkit.context.dlp.decoding import RepresentationLimit, _html_decode
+from ocr_toolkit.context.dlp.decoding import RepresentationLimit, _html_decode, bounded_nfkc
 from ocr_toolkit.context.dlp.markup import _PARSER, interpret_markdown
 from ocr_toolkit.context.dlp.presentation import has_unsafe_controls
 
@@ -25,31 +26,82 @@ class UnsafeDestination(ValueError):
 _HTML_LITERAL = {ord(c): f"&#{ord(c)};" for c in string.punctuation}
 _HTML_LITERAL.update({ord("<"): "&lt;", ord(">"): "&gt;", ord("&"): "&amp;"})
 _TEXT_LITERAL = {ord(c): f"&#{ord(c)};" for c in "\\[]!`"}
+_BARE_DESTINATION = re.compile(r"(?i)(?<![\w+.-])(?:https?://|mailto:)[^\s<>\"`]+")
+_QUOTED_DESTINATION_SEPARATOR = re.compile(r"'[,;]'")
 
 
-def decoded_markup_material(value: str) -> tuple[str, ...]:
-    """Inspect bounded hidden/link material independently of active-URL admission."""
+def _bare_destinations(source: str) -> Iterable[tuple[str, tuple[str, ...]]]:
+    for match in _BARE_DESTINATION.finditer(source):
+        destination = match[0]
+        start = match.start()
+        if not start or source[start - 1] != "'":
+            yield destination, ()
+            continue
+        address, closing_quote, tail = destination.rpartition("'")
+        if not closing_quote or tail.strip(".,;:!?)]}"):
+            yield destination, ()
+            continue
+        # A bare URL may contain apostrophes. Split only an explicitly
+        # delimited sequence of quoted URLs with a complete outer boundary.
+        parts = _QUOTED_DESTINATION_SEPARATOR.split(address)
+        before_quote = source[start - 2] if start > 1 else " "
+        if (
+            len(parts) > 1
+            and (before_quote.isspace() or before_quote in "([{=:;,")
+            and all(
+                not part.endswith(("\\", "'")) and _BARE_DESTINATION.fullmatch(part) is not None
+                for part in parts
+            )
+            and complete_value(source, match.end())
+        ):
+            yield address, tuple(parts)
+        else:
+            yield address, ()
 
-    if "[" not in value and "<" not in value:
-        return ()
+
+def _decode_destinations(destinations: Iterable[str], maximum: int) -> dict[str, None]:
     views: dict[str, None] = {}
-    maximum = 4 * len(value) + 4096
     used = 0
-    markup = interpret_markdown(value)
-    for url in dict.fromkeys((*markup.links, *markup.hidden)):
+    for material in destinations:
         for _ in range(3):
-            # Replacement retains surrounding material even for malformed byte
-            # escapes. Active URLs separately require strict valid Unicode.
-            decoded = _html_decode(unquote(url))
-            if decoded == url:
+            # Active URLs separately require strict valid Unicode.
+            transformed = _html_decode(unquote(material))
+            if transformed == material:
                 break
-            if decoded not in views:
-                used += len(decoded)
+            if transformed not in views:
+                used += len(transformed)
                 if used > maximum:
                     raise RepresentationLimit("destination material budget")
-                views[decoded] = None
-            url = decoded
-    return tuple(views)
+                views[transformed] = None
+            material = transformed
+        else:
+            if _html_decode(unquote(material)) != material:
+                raise RepresentationLimit("destination material decoding depth")
+    return views
+
+
+def decoded_markup_material(value: str, decoded: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return bounded independent material and joined destinations for registered matches."""
+
+    destinations: dict[str, None] = {}
+    joined: dict[str, None] = {}
+    for source in dict.fromkeys((value, decoded, bounded_nfkc(decoded, original=value))):
+        if "[" in source or "<" in source:
+            markup = interpret_markdown(source)
+            destinations.update(dict.fromkeys((*markup.links, *markup.hidden)))
+        if "%" in source:
+            for destination, parts in _bare_destinations(source):
+                if parts:
+                    destinations.update(dict.fromkeys(parts))
+                    joined[destination] = None
+                else:
+                    destinations[destination] = None
+    maximum = 4 * len(value) + 4096
+    material = _decode_destinations(destinations, maximum)
+    # Reserve separate bounded space for registered matching so retaining the
+    # original separators cannot exhaust the independent material budget.
+    joined_material = _decode_destinations(joined, maximum)
+    return tuple(material), tuple(text for text in joined_material if text not in material)
 
 
 def validate_destination(value: str) -> None:

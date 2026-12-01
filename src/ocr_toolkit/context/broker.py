@@ -100,8 +100,11 @@ def _publish_projection(
             publication=True,
             forbidden=forbidden,
         )
-        if not checked.admitted or checked.text != text:
+        if not checked.admitted or checked.text is None:
             return None
+        if checked.text != text and checked.reason != "disabled":
+            return None
+        projected["text"] = checked.text
     return projected
 
 
@@ -119,7 +122,12 @@ def _normalized_record(
             continue
         value = record[field]
         if field == "text":
-            checked = check_text(value, budgets=budgets, forbidden=forbidden)
+            checked = check_text(
+                value,
+                budgets=budgets,
+                model_egress=True,
+                forbidden=forbidden,
+            )
             if not checked.admitted or checked.text is None:
                 return None
             result[field] = checked.text
@@ -130,6 +138,7 @@ def _normalized_record(
             checked = check_text(
                 normalized,
                 budgets=TextBudgets(max_chars=512, max_bytes=2_048, max_lines=1),
+                model_egress=True,
                 forbidden=forbidden,
             )
             if not checked.admitted:
@@ -166,6 +175,7 @@ def _normalized_record(
                 checked = check_text(
                     path,
                     budgets=TextBudgets(max_chars=512, max_bytes=2_048, max_lines=1),
+                    model_egress=True,
                     forbidden=forbidden,
                 )
                 if not checked.admitted:
@@ -269,7 +279,12 @@ def prepare_remediation_records(
 
     pending: list[PendingContextRecord] = []
     for record in records:
-        root = check_text(record.root_body, budgets=policy.budgets, forbidden=forbidden)
+        root = check_text(
+            record.root_body,
+            budgets=policy.budgets,
+            model_egress=True,
+            forbidden=forbidden,
+        )
         if (
             not root.admitted
             or root.text != record.root_body
@@ -293,7 +308,12 @@ def prepare_remediation_records(
         replies: list[dict[str, object]] = []
         valid = True
         for expected_order, reply in enumerate(record.replies):
-            checked = check_text(reply.body, budgets=policy.budgets, forbidden=forbidden)
+            checked = check_text(
+                reply.body,
+                budgets=policy.budgets,
+                model_egress=True,
+                forbidden=forbidden,
+            )
             if (
                 reply.order != expected_order
                 or reply.author_class not in policy.account_classes

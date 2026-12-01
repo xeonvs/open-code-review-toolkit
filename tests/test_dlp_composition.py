@@ -69,15 +69,18 @@ def rendered_bodies(comments, warnings=()):
         ["`", "`![plot](https://example.invalid/pixel)`"],
     ),
 )
-def test_prepared_prose_stays_image_free_after_real_consumer_composition(contents, tmp_path):
+@pytest.mark.parametrize("dlp_enabled", (True, False))
+def test_prepared_prose_stays_image_free_after_real_consumer_composition(
+    contents, tmp_path, dlp_enabled
+):
     payload = {
         "status": "success",
         "comments": [{"path": "sample", "line": 1, "content": text} for text in contents],
     }
     projected, state, filtered = review_runner._publication_projection(
-        payload, forbidden=(), allowed_tools=frozenset()
+        payload, forbidden=(), allowed_tools=frozenset(), dlp_enabled=dlp_enabled
     )
-    assert state["state"] == "passed" and not filtered
+    assert state["state"] == ("passed" if dlp_enabled else "disabled") and not filtered
     result = tmp_path / "result.json"
     result.write_text(json.dumps({**projected, TOOLKIT_RESULT_KEY: _receipt_v13()}))
     reloaded = load_ocr_result(result)
@@ -309,6 +312,52 @@ def test_decoding_and_compatibility_normalization_compose_without_delimiter_auth
         allowed_tools=frozenset(),
     )
     assert filtered and not projected["comments"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        "reviewer&#64;example.invalid",
+        "reviewer&#x40;example.invalid",
+        "reviewer&amp;#64;example.invalid",
+        "reviewer&#65312;example.invalid",
+        "[review](mailto:reviewer%40example.invalid)",
+        "&#91;review&#93;&#40;mailto:reviewer%40example.invalid&#41;",
+        "&lt;!-- reviewer%40example.invalid --&gt;",
+        "\uff3breview\uff3d\uff08/reviewer%40example.invalid\uff09",
+        "\uff1c\uff01\uff0d\uff0d reviewer%40example.invalid \uff0d\uff0d\uff1e",
+        "Open https://guide.example.invalid/reviewer%40example.invalid for details.",
+        "Open https://guide.example.invalid/editor's/reviewer%40example.invalid for details.",
+        "Open 'https://guide.example.invalid/editor's/reviewer%40example.invalid', please.",
+        "Open https://guide.example.invalid/?owner=editor's&to=reviewer%40example.invalid.",
+        "Contact mailto:reviewer%40example.invalid for details.",
+    ),
+)
+def test_model_egress_checks_decoded_views_without_rewriting(value):
+    checked = check_text(value, budgets=BUDGETS, model_egress=True)
+
+    assert not checked.admitted
+    assert checked.reason == "pii"
+
+    harmless = "Use A &amp; B at https://guide.example.invalid/path%20name."
+    admitted = check_text(harmless, budgets=BUDGETS, model_egress=True)
+    assert admitted.admitted
+    assert admitted.text == harmless
+
+
+def test_model_egress_accepts_stable_quoted_uri_at_decoding_limit():
+    value = "Open 'https://guide.example.invalid/editor's/path%252520name', please."
+    admitted = check_text(value, budgets=BUDGETS, model_egress=True)
+    assert admitted.admitted and admitted.text == value
+
+    deeper = value.replace("%252520", "%25252520")
+    rejected = check_text(deeper, budgets=BUDGETS, model_egress=True)
+    assert (rejected.admitted, rejected.reason, rejected.detector, rejected.text) == (
+        False,
+        "limit",
+        "representation",
+        None,
+    )
 
 
 def test_removed_publication_ancestor_preserves_prepared_quarantine_content(tmp_path):

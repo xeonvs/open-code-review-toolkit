@@ -18,7 +18,7 @@ def configured(mode: str, receipt: Path) -> str:
     """Pass only synthetic mode and controlled private PID evidence to the peer."""
     return json.dumps(
         {
-            "version": 2,
+            "version": 3,
             "servers": {
                 "synthetic": {
                     "transport": {
@@ -26,7 +26,16 @@ def configured(mode: str, receipt: Path) -> str:
                         "command": sys.executable,
                         "args": ["-I", str(PEER), mode, str(receipt)],
                     },
-                    "tools": {"echo": {}},
+                    "tools": {
+                        "echo": {
+                            "description": "Use the operator-authorized process test tool.",
+                            "input_schema": {
+                                "type": "object",
+                                "properties": {},
+                                "additionalProperties": False,
+                            },
+                        }
+                    },
                 }
             },
         }

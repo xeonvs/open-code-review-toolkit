@@ -585,11 +585,12 @@ Apply the [cohesive-module invariant](engineering/project_principles.md#product-
 
 ## Review reporting and provider adapters
 
-`ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION` owns ordinary receipt v13;
+`ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION` owns the current ordinary receipt format;
 `PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION` owns the qualified gitlink partial
 receipt v14. Posting accepts the exact current form for each result route;
-automatic approval accepts only eligible v13 with verified native range.
-The frozen v9-v12 result readback rules, shared tuple parser, and pre-execution
+automatic approval accepts only an eligible ordinary receipt with verified native range and
+complete immutable changed-path coverage. The frozen v9-v13 result readback
+rules, shared tuple parser, and pre-execution
 status v5/v6 with unchanged embedded v11/v12 tuples are separate
 version-specific contracts. Evidence-budget status v7 also binds the existing
 v11 tuple and is not a completed review receipt. When a new receipt version is introduced, preserve
@@ -685,7 +686,7 @@ Parser changes need legacy-format, duplicate-ID, malformed-field, unknown-field,
 
 `src/ocr_toolkit/context/` is independent from `ocr_toolkit.evidence`: contracts and normalization point downward; protected policy and fixed recognizers are pure; `broker.py` composes forge-context authorization, DLP, limits, and admission; `store.py` owns separate atomic hostile-read persistence and handle binding; `mcp.py` serves only the committed local store. `providers/gitlab_discussions.py` owns forge pagination, stable repeated snapshots, provider account classification, and run-local pseudonyms. Optional model-directed external tools belong to the separate governed `federation/` package, never the context store. `review_runner.py` is the sole orchestration owner that combines repository evidence, bounded forge context and federation into one OCR execution.
 
-A new forge-context source must keep provider acquisition before OCR and enter the same broker/store/handle/MCP/publication/cleanup lifecycle. Do not restore executable adapters or policy-selected endpoints. A model-directed external read belongs in operator registry v2 behind the federation gateway, with an explicit allowlist, schema/origin/DLP/budget controls and content-free accounting. Neither path may add arbitrary link retrieval, a second store budget charged to evidence, or a second OCR/model pass. Schema discriminators on policy, store, registry, status and receipt boundaries prevent cross-contract interpretation; ephemeral M5/M7 state has no migration path.
+A new forge-context source must keep provider acquisition before OCR and enter the same broker/store/handle/MCP/publication/cleanup lifecycle. Do not restore executable adapters or policy-selected endpoints. A model-directed external read belongs in operator registry behind the federation gateway, with an explicit allowlist, operator-owned interface, schema/origin/DLP/budget controls and content-free accounting. Neither path may add arbitrary link retrieval, a second store budget charged to evidence, or a second OCR/model pass. Schema discriminators on policy, store, registry, status and receipt boundaries prevent cross-contract interpretation; ephemeral M5/M7 state has no migration path.
 
 Boundary evidence must cross the production owner with a real Git repository, child process, local TLS peer, atomic file, stdio MCP client, installed artifact, or actual OCR as appropriate. Keep unavailable outcomes uniform across denial/not-found/foreign-tenant cases, and preserve explicit non-claims for adapter truth, broader service credentials, host compromise, semantic paraphrase, and model judgment. Update the public [bounded-context contract](review-context.md), threat model, test-evidence matrix, strategy, roadmap status, and Towncrier fragments whenever this lifecycle changes.
 

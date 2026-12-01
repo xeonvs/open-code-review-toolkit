@@ -96,7 +96,13 @@ def prepare_ci_outcome_records(
             continue
         values = (record.check, *record.path_prefixes)
         checked = [
-            check_text(value, budgets=CI_IDENTITY_BUDGETS, forbidden=forbidden) for value in values
+            check_text(
+                value,
+                budgets=CI_IDENTITY_BUDGETS,
+                model_egress=True,
+                forbidden=forbidden,
+            )
+            for value in values
         ]
         if any(
             not value.admitted or value.text != original for value, original in zip(checked, values)

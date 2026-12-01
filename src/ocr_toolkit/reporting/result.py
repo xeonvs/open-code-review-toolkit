@@ -79,6 +79,22 @@ class CoverageDiagnostics:
 
         return self.unique_file_count if self.unique_file_count > 0 and self.invalid == 0 else None
 
+    def unreviewed_file_count(self, outcome: ReviewOutcome) -> int | None:
+        """Count excluded, failed, and waived files when their paths are known."""
+
+        if not (outcome.waived_count or outcome.excluded_count):
+            return self.file_count
+        selected_paths = outcome.unreviewed_selected_paths
+        if selected_paths is None:
+            return (
+                None
+                if outcome.failed_count or outcome.waived_count or self.failed_total
+                else outcome.excluded_count
+            )
+        if any(not _safe_repository_path(path) for path in selected_paths):
+            return None
+        return len(selected_paths) + outcome.excluded_count
+
 
 def _safe_repository_path(value: object) -> str:
     """Return one normalized repository-relative path or an empty value."""
@@ -90,6 +106,8 @@ def _safe_repository_path(value: object) -> str:
     if path.is_absolute() or any(part in {"", ".", ".."} for part in parts):
         return ""
     if any(character == "\x7f" or ord(character) < 32 for character in value):
+        return ""
+    if redact_sensitive(value) != value:
         return ""
     return path.as_posix()
 

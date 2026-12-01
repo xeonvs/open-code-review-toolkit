@@ -48,7 +48,7 @@ RUNTIME_DEFAULTS = {
     "OCR_TELEMETRY_OTLP_ENDPOINT": "Unset",
     "OCR_REVIEW_CONTEXT_MODE": "off",
     "OCR_REVIEW_CONTEXT_ADAPTERS_JSON": "Removed; setting it is an error",
-    "OCR_MCP_SERVERS_JSON": "Empty version 2 registry",
+    "OCR_MCP_SERVERS_JSON": "Unset or blank",
     "OCR_MCP_REPLACE": "Removed; setting it is an error",
     "OCR_DLP_ENABLED": "true",
     "OCR_POST_MODE": "draft",

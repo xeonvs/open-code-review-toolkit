@@ -21,6 +21,7 @@ from ocr_toolkit.context.ci_outcomes import (
     CIOutcomeSnapshot,
     prepare_ci_outcome_records,
 )
+from ocr_toolkit.context.dlp import dlp_mode
 from ocr_toolkit.context.policy import parse_policy
 from tests.test_context_policy import (
     ci_policy_value,
@@ -117,7 +118,11 @@ def test_common_discussion_projection_uses_explicit_provider_origin_and_rechecks
     origin = ContextOrigin(source="forge:codehost_discussions", adapter="codehost", tenant="repo")
 
     records = prepare_discussion_records(
-        (Discussion(), Discussion(body="private adapter value", digest="c" * 64)),
+        (
+            Discussion(),
+            Discussion(body="private adapter value", digest="c" * 64),
+            Discussion(body="contact reviewer&#64;example.invalid", digest="d" * 64),
+        ),
         policy=policy,
         origin=origin,
         expiry=200,
@@ -165,6 +170,30 @@ def test_common_discussion_publish_text_gets_publication_specific_dlp() -> None:
     )
 
 
+def test_disabled_discussion_dlp_retains_only_inert_publish_text() -> None:
+    value = policy_value()
+    projection = value["forge_discussions"]["projections"]  # type: ignore[index]
+    projection["publish"] = ["descriptor", "state", "text"]
+    policy = parse_policy(encoded_policy(value)).forge_discussions
+    assert policy is not None
+    origin = ContextOrigin(source="forge:codehost_discussions", adapter="codehost", tenant="repo")
+    body = "synthetic@example.invalid ![plot](https://example.invalid/pixel)"
+
+    with dlp_mode(False):
+        records = prepare_discussion_records(
+            (Discussion(body=body),),
+            policy=policy,
+            origin=origin,
+            expiry=200,
+        )
+
+    prepared = records[0].projections["publish"]["text"]
+    assert isinstance(prepared, str)
+    assert "synthetic@example.invalid" in prepared
+    assert "![plot]" not in prepared
+    assert "[plot](https://example.invalid/pixel)" in prepared
+
+
 def test_common_remediation_projection_is_fixed_model_only_and_rechecks_every_text() -> None:
     policy = parse_policy(encoded_policy(remediation_policy_value())).remediation_threads
     assert policy is not None
@@ -174,7 +203,7 @@ def test_common_remediation_projection_is_fixed_model_only_and_rechecks_every_te
         tenant="repo",
     )
     rejected = RemediationThread(
-        replies=(RemediationReply(body="contact reviewer@example.invalid"),),
+        replies=(RemediationReply(body="contact reviewer&amp;#64;example.invalid"),),
         digest="c" * 64,
     )
 
@@ -194,7 +223,7 @@ def test_common_remediation_projection_is_fixed_model_only_and_rechecks_every_te
     )
     assert set(record.projections["model"]) == {"descriptor", "remediation_thread"}
     assert record.projections["publish"] == {"descriptor": "remediation_thread"}
-    assert "reviewer@example.invalid" not in repr(records)
+    assert "reviewer&amp;#64;example.invalid" not in repr(records)
 
 
 def test_common_ci_projection_is_provider_neutral_scoped_and_dlp_checked() -> None:

@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 from typing import ParamSpec
 
@@ -54,7 +54,8 @@ MARKDOWN_ESCAPE_RE = re.compile(r"\\([\\`*{}\[\]()#+\-.!_>~|])")
 MARKDOWN_FORMAT_RE = re.compile(r"[`*_~]")
 DISPLAY_WHITESPACE_RE = re.compile(r"\s+")
 MIN_EXACT_EXCERPT_CHARS = 24
-MAX_EXCERPT_SEARCH_COST = 50_000_000
+MAX_FORBIDDEN_MATCH_WORK = 50_000_000
+EXCERPT_INDEX_WINDOWS = 128 * 1024
 DLP_ENV_NAME = "OCR_DLP_ENABLED"
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -130,6 +131,7 @@ class ForbiddenValue:
 
     value: str
     source_class: str
+    structural_key: bool = False
 
     def __post_init__(self) -> None:
         if self.source_class not in FORBIDDEN_SOURCE_CLASSES:
@@ -140,34 +142,75 @@ class ForbiddenValue:
 class ForbiddenMatcher:
     """Compile protected values and their closed provenance once."""
 
-    exact: tuple[str, ...]
-    sources: tuple[frozenset[str], ...] = ()
     limited: bool = False
+    short: dict[tuple[int, bool], dict[str, frozenset[str]]] = field(default_factory=dict)
+    long: tuple[tuple[str, frozenset[str]], ...] = ()
+    long_windows: int = 0
 
     @classmethod
     def compile(cls, values: tuple[str | ForbiddenValue, ...]) -> ForbiddenMatcher:
-        registered: dict[str, set[str]] = {}
+        registered: dict[tuple[str, bool], set[str]] = {}
         for item in values:
             value = item.value if isinstance(item, ForbiddenValue) else item
             source = item.source_class if isinstance(item, ForbiddenValue) else "other"
+            structural_key = isinstance(item, ForbiddenValue) and item.structural_key
             candidate = normalize_text(value, allow_horizontal_tabs=True)
             if not candidate:
                 continue
             try:
                 representations = (_display_normalize(candidate), _source_normalize(candidate))
             except (RepresentationLimit, TimeoutError):
-                return cls((), (), limited=True)
+                return cls(limited=True)
             for representation in representations:
                 if representation:
-                    registered.setdefault(representation, set()).add(source)
-        return cls(tuple(registered), tuple(frozenset(v) for v in registered.values()))
+                    short_key = structural_key and len(representation) < MIN_EXACT_EXCERPT_CHARS
+                    registered.setdefault((representation, short_key), set()).add(source)
+        short: dict[tuple[int, bool], dict[str, frozenset[str]]] = {}
+        long: list[tuple[str, frozenset[str]]] = []
+        long_windows = 0
+        for (text, short_key), classes in registered.items():
+            if len(text) < MIN_EXACT_EXCERPT_CHARS:
+                short.setdefault((len(text), short_key), {})[text] = frozenset(classes)
+            else:
+                long.append((text, frozenset(classes)))
+                long_windows += len(text) - MIN_EXACT_EXCERPT_CHARS + 1
+        return cls(short=short, long=tuple(long), long_windows=long_windows)
+
+    def _match_short(self, value: str, matched: set[str]) -> None:
+        for (width, tokens), rules in self.short.items():
+            if len(rules) <= 4:
+                for candidate, classes in rules.items():
+                    found = candidate in value
+                    if found and tokens:
+                        found = (
+                            re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", value) is not None
+                        )
+                    if found:
+                        matched.update(classes)
+                continue
+            for start in range(len(value) - width + 1):
+                end = start + width
+                classes = rules.get(value[start:end])
+                if classes and (not tokens or _token_boundaries(value, start, end)):
+                    matched.update(classes)
+
+    def _match_long(self, value: str, windows: int, matched: set[str]) -> None:
+        width = MIN_EXACT_EXCERPT_CHARS
+        for start in range(0, windows, EXCERPT_INDEX_WINDOWS):
+            end = min(windows, start + EXCERPT_INDEX_WINDOWS)
+            excerpts = {value[i : i + width] for i in range(start, end)}
+            for candidate, classes in self.long:
+                if not classes <= matched and any(
+                    candidate[i : i + width] in excerpts for i in range(len(candidate) - width + 1)
+                ):
+                    matched.update(classes)
 
     def match_details(self, value: str) -> tuple[str | None, tuple[str, ...]]:
         """Return rejection and aggregate classes without retaining rejected content."""
 
         if self.limited:
             return "limit", ()
-        if not self.exact:
+        if not self.short and not self.long:
             return None, ()
         matched: set[str] = set()
         try:
@@ -175,28 +218,18 @@ class ForbiddenMatcher:
         except (RepresentationLimit, TimeoutError):
             return "limit", ()
         for normalized in representations:
-            comparison_cost = max(1, len(normalized)) * sum(
-                max(1, len(candidate)) for candidate in self.exact
+            windows = max(0, len(normalized) - MIN_EXACT_EXCERPT_CHARS + 1) if self.long else 0
+            chunks = (windows + EXCERPT_INDEX_WINDOWS - 1) // EXCERPT_INDEX_WINDOWS
+            work = (
+                windows
+                + chunks * self.long_windows
+                + len(normalized)
+                * sum(len(rules) if len(rules) <= 4 else 1 for rules in self.short.values())
             )
-            if comparison_cost > MAX_EXCERPT_SEARCH_COST:
+            if work > MAX_FORBIDDEN_MATCH_WORK:
                 return "limit", ()
-            long_indices = tuple(
-                i
-                for i, candidate in enumerate(self.exact)
-                if len(candidate) >= MIN_EXACT_EXCERPT_CHARS
-            )
-            windows = max(0, len(normalized) - MIN_EXACT_EXCERPT_CHARS + 1)
-            if windows * sum(len(self.exact[i]) for i in long_indices) > MAX_EXCERPT_SEARCH_COST:
-                return "limit", ()
-            for i, candidate in enumerate(self.exact):
-                found = candidate == normalized or candidate in normalized
-                if not found and windows and len(candidate) >= MIN_EXACT_EXCERPT_CHARS:
-                    found = normalized in candidate or any(
-                        normalized[j : j + MIN_EXACT_EXCERPT_CHARS] in candidate
-                        for j in range(windows)
-                    )
-                if found:
-                    matched.update(self.sources[i] if self.sources else {"other"})
+            self._match_short(normalized, matched)
+            self._match_long(normalized, windows, matched)
         return ("forbidden", tuple(sorted(matched))) if matched else (None, ())
 
     def match_reason(self, value: str) -> str | None:
@@ -204,6 +237,12 @@ class ForbiddenMatcher:
 
     def matches(self, value: str) -> bool:
         return self.match_reason(value) is not None
+
+
+def _token_boundaries(value: str, start: int, end: int) -> bool:
+    before = value[start - 1] if start else ""
+    after = value[end] if end < len(value) else ""
+    return not (before == "_" or before.isalnum() or after == "_" or after.isalnum())
 
 
 def normalize_text(value: object, *, allow_horizontal_tabs: bool = False) -> str | None:
@@ -280,6 +319,7 @@ def _check_material(
     *,
     budgets: TextBudgets,
     publication: bool = False,
+    model_egress: bool = False,
     forbidden: tuple[str | ForbiddenValue, ...] = (),
     forbidden_matcher: ForbiddenMatcher | None = None,
     allow_horizontal_tabs: bool = False,
@@ -331,17 +371,22 @@ def _check_material(
     literal = sink != TextSink.PROSE or allow_opaque_code
     display_transform = _literal_normalize if literal else _display_normalize
     source_transform = _literal_normalize if literal else _source_normalize
-    decoded = _html_decode(normalized) if publication else normalized
-    decoded_semantic = _semantic_secret_text(_html_decode(semantic)) if publication else semantic
+    interpret_security_views = publication or model_egress
+    decoded = _html_decode(normalized) if interpret_security_views else normalized
+    decoded_semantic = (
+        _semantic_secret_text(_html_decode(semantic)) if interpret_security_views else semantic
+    )
     if (
         decoded.replace("\r\n", "\n").replace("\r", "\n").strip().count("\n") + 1
         > budgets.max_lines
     ):
         return DLPResult(False, None, "limit", "lines")
-    displayed = display_transform(normalized) if publication else normalized
-    source = source_transform(normalized) if publication else normalized
+    displayed = display_transform(normalized) if interpret_security_views else normalized
+    source = source_transform(normalized) if interpret_security_views else normalized
     views = []
-    if publication:
+    markup_material: tuple[str, ...] = ()
+    joined_destinations: tuple[str, ...] = ()
+    if interpret_security_views:
         views.extend(
             (
                 ("decoded", decoded, decoded_semantic),
@@ -349,7 +394,8 @@ def _check_material(
                 ("source", source, source_transform(decoded_semantic)),
             )
         )
-        for text in decoded_markup_material(normalized):
+        markup_material, joined_destinations = decoded_markup_material(normalized, decoded)
+        for text in markup_material:
             views.append(("decoded_markup", text, _semantic_secret_text(text)))
             compatible_markup = bounded_nfkc(text)
             if compatible_markup != text:
@@ -373,11 +419,11 @@ def _check_material(
             return DLPResult(False, None, "limit", "lines")
         if redact_env_secret_values(mermaid_original, values=secrets) != mermaid_original:
             return DLPResult(False, None, "secret", "mermaid")
-        if publication and has_unsafe_controls(mermaid, display=True):
+        if interpret_security_views and has_unsafe_controls(mermaid, display=True):
             return DLPResult(False, None, "laundering", "display_control")
         mermaid_semantic = _semantic_secret_text(_html_decode(_mermaid_decode(decoded_semantic)))
         views.append(("mermaid", mermaid, mermaid_semantic))
-        if publication:
+        if interpret_security_views:
             views.extend(
                 (
                     (
@@ -393,7 +439,7 @@ def _check_material(
                 )
             )
     security_views = []
-    if publication and literal:
+    if interpret_security_views and literal:
         literal_views = [("literal", normalized, semantic)]
         if has_mermaid:
             literal_views.append(("literal_mermaid", mermaid, mermaid_semantic))
@@ -419,6 +465,16 @@ def _check_material(
         seen_secrets.add((candidate, secret_view))
         if has_sensitive_material(candidate, credential_view=secret_view, values=secrets):
             return DLPResult(False, None, "secret", representation)
+    if secrets:
+        # A registered value can span the original separators between URLs.
+        for candidate in joined_destinations:
+            if has_sensitive_material(candidate, values=secrets, known_only=True):
+                return DLPResult(False, None, "secret", "decoded_markup")
+            compatible_destination = bounded_nfkc(candidate)
+            if compatible_destination != candidate and has_sensitive_material(
+                compatible_destination, values=secrets, known_only=True
+            ):
+                return DLPResult(False, None, "secret", "compatible_markup")
     arithmetic_phone = (
         binary_size_phone_view(normalized, prose=sink == TextSink.PROSE and not literal)
         if publication and sink != TextSink.DIAGRAM_LABEL
@@ -484,11 +540,10 @@ def _check_material(
                     return DLPResult(False, None, "pii", "phone:literal_markup")
     matcher = forbidden_matcher or ForbiddenMatcher.compile(forbidden)
     matcher_reason, source_classes = matcher.match_details(normalized)
-    for name, candidate, _secret in views:
-        if name == "decoded_markup":
-            reason, classes = matcher.match_details(candidate)
-            matcher_reason = matcher_reason or reason
-            source_classes = tuple(sorted(set(source_classes) | set(classes)))
+    for candidate in (*markup_material, *joined_destinations):
+        reason, classes = matcher.match_details(candidate)
+        matcher_reason = matcher_reason or reason
+        source_classes = tuple(sorted(set(source_classes) | set(classes)))
     if has_mermaid:
         mermaid_reason, mermaid_sources = matcher.match_details(mermaid)
         matcher_reason = matcher_reason or mermaid_reason
@@ -496,7 +551,7 @@ def _check_material(
     if matcher_reason:
         return DLPResult(False, None, matcher_reason, "forbidden_matcher", source_classes)
     if (
-        publication
+        interpret_security_views
         and not (allow_opaque_code and sink == TextSink.LITERAL_CODE)
         and has_unsafe_controls(decoded, display=True)
     ):
@@ -527,6 +582,7 @@ def check_text(
     *,
     budgets: TextBudgets,
     publication: bool = False,
+    model_egress: bool = False,
     forbidden: tuple[str | ForbiddenValue, ...] = (),
     forbidden_matcher: ForbiddenMatcher | None = None,
     allow_horizontal_tabs: bool = False,
@@ -535,12 +591,13 @@ def check_text(
     sink: TextSink = TextSink.PROSE,
     enabled: bool | None = None,
 ) -> DLPResult:
-    """Admit all material, prepare prose, and independently admit the prepared text."""
+    """Admit semantic material when enabled and always prepare publication prose."""
 
     checked = _check_material(
         value,
         budgets=budgets,
         publication=publication,
+        model_egress=model_egress,
         forbidden=forbidden,
         forbidden_matcher=forbidden_matcher,
         allow_horizontal_tabs=allow_horizontal_tabs,
@@ -549,12 +606,7 @@ def check_text(
         sink=sink,
         enabled=enabled,
     )
-    if (
-        not checked.admitted
-        or checked.reason == "disabled"
-        or not publication
-        or sink != TextSink.PROSE
-    ):
+    if not checked.admitted or not publication or sink != TextSink.PROSE:
         return checked
     assert checked.text is not None
     try:
@@ -566,6 +618,7 @@ def check_text(
             prepared,
             budgets=budgets,
             publication=True,
+            model_egress=model_egress,
             forbidden=forbidden,
             forbidden_matcher=forbidden_matcher,
             allow_horizontal_tabs=allow_horizontal_tabs,

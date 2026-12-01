@@ -106,9 +106,10 @@ def test_protected_target_v11_binds_independent_diff_and_policy_identities(
     assert identity.project_id == identity.policy_project_id == "1"
     assert identity.target_branch == identity.policy_branch == "main"
     assert identity.protection_mode == protection_mode
-    assert evaluate_approval_policy(
-        BooleanSetting(True), _clean_outcome(), [], [], 0, receipt
-    ).eligible
+    assert automatic_approval_metadata_reason(receipt) == ""
+    approval = evaluate_approval_policy(BooleanSetting(True), _clean_outcome(), [], [], 0, receipt)
+    assert not approval.eligible
+    assert approval.result.reason == "a current ordinary review receipt is required"
 
 
 @pytest.mark.parametrize("job_id", ("0", "01", "", 11, None, "a" * 1000))

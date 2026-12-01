@@ -770,6 +770,39 @@ def test_generic_projection_rejects_hostile_shapes_before_store_admission() -> N
     assert "blocked-adapter-secret" not in serialized
 
 
+@pytest.mark.parametrize(
+    "body",
+    (
+        "Contact reviewer&#64;example.invalid",
+        "Contact reviewer&#x40;example.invalid",
+        "Contact reviewer&amp;#64;example.invalid",
+    ),
+)
+def test_generic_projection_rejects_html_decoded_model_contacts(body: str) -> None:
+    """Reject reversible contact encodings before discussion model admission."""
+
+    raw = RawGitLabSnapshot(
+        identity=GitLabUserIdentity(user_id=99, username="OCR_Bot"),
+        threads=({"notes": [note(1, body)]},),
+        pagination_omitted=0,
+        digest="d" * 64,
+    )
+
+    snapshot = _project_discussions(
+        raw,
+        source_sha=SOURCE_SHA,
+        run_id="bounded_run_0001",
+        policy=discussion_policy(),
+        now=1_787_209_200,
+        forbidden=(),
+    )
+
+    assert snapshot.records == ()
+    assert snapshot.state == "partial"
+    assert snapshot.omitted == 1
+    assert snapshot.dlp_rejected == 1
+
+
 def test_remediation_projection_keeps_only_valid_noncommand_replies() -> None:
     """Admit safe remediation replies while excluding lifecycle commands."""
 
@@ -794,7 +827,7 @@ def test_remediation_projection_keeps_only_valid_noncommand_replies() -> None:
                         "author": {"id": 41, "state": "unknown"},
                     },
                     note(4, "@OCR_Bot resolve"),
-                    note(5, "Contact reviewer@example.invalid"),
+                    note(5, "Contact reviewer&#64;example.invalid"),
                     invalid_timestamp,
                     note(8, "The current code still needs verification."),
                 ],
@@ -845,7 +878,7 @@ def test_remediation_projection_keeps_only_valid_noncommand_replies() -> None:
     serialized = repr((snapshot, verified))
     for rejected in (
         "raw-thread-private",
-        "reviewer@example.invalid",
+        "reviewer&#64;example.invalid",
         "@OCR_Bot resolve",
         "@OCR_Bot suppress",
         "Forged human root",

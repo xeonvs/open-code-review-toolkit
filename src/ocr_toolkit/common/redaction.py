@@ -413,8 +413,9 @@ def has_sensitive_material(
     *,
     credential_view: str | None = None,
     values: tuple[str, ...] | None = None,
+    known_only: bool = False,
 ) -> bool:
-    """Classify publication material using shared rules, not diagnostic rewrites."""
+    """Check configured values and, by default, structural credential patterns."""
 
     values = environment_secret_values() if values is None else values
     # A decoded passphrase may itself contain words rewritten by token-name
@@ -422,6 +423,10 @@ def has_sensitive_material(
     if redact_env_secret_values(text, values=values) != text:
         return True
     prepared = normalize_redaction_tokens(strip_redaction_bypass_controls(text))
+    if redact_env_secret_values(prepared, values=values) != prepared:
+        return True
+    if known_only:
+        return False
     view = text if credential_view is None else credential_view
     credential = (
         prepared
@@ -429,8 +434,7 @@ def has_sensitive_material(
         else normalize_redaction_tokens(strip_redaction_bypass_controls(view))
     )
     return bool(
-        redact_env_secret_values(prepared, values=values) != prepared
-        or redact_url_userinfo_only(prepared) != prepared
+        redact_url_userinfo_only(prepared) != prepared
         or _query_has_material(credential)
         or _BEARER_RE.search(prepared)
         or _JWT_RE.search(prepared)
@@ -469,13 +473,18 @@ def redact_sensitive(text: str) -> str:
     return _JWT_RE.sub("***", redacted)
 
 
+class RedactedKeyCollision(ValueError):
+    """Two different object keys normalize to the same sanitized key."""
+
+
 def sanitize_ocr_value(value: Any) -> Any:
     """Recursively redact OCR-controlled strings before MR publication.
 
     OCR JSON is model/provider-controlled output. Treat every string as
     publishable until proven otherwise: comments, warnings, tool metadata,
     and future fields all pass through this sanitizer before any formatting,
-    fingerprinting, or GitLab posting logic consumes them.
+    fingerprinting, or GitLab posting logic consumes them. Reject ambiguous
+    keys so the sanitized result preserves each member's source identity.
     """
 
     if isinstance(value, str):
@@ -485,7 +494,9 @@ def sanitize_ocr_value(value: Any) -> Any:
     if isinstance(value, dict):
         sanitized: dict[Any, Any] = {}
         for key, item in value.items():
-            sanitized_key = sanitize_ocr_value(key) if isinstance(key, str) else key
+            sanitized_key = redact_sensitive(key) if isinstance(key, str) else key
+            if sanitized_key in sanitized:
+                raise RedactedKeyCollision("OCR result keys collide during redaction")
             sanitized[sanitized_key] = sanitize_ocr_value(item)
         return sanitized
     return value

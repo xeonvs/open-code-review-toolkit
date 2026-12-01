@@ -120,10 +120,10 @@ def changed_gitlinks(
     return _changes_from_maps(before, after)
 
 
-def plan_gitlink_input(
+def plan_review_input(
     reader: GitRepositoryReader, base_sha: str, head_sha: str
-) -> GitlinkInputPlan | None:
-    """Qualify changed pure pointers and retain every ordinary original delta.
+) -> GitlinkInputPlan:
+    """Qualify the complete immutable delta, including any changed pure pointers.
 
     No submodule target object is opened. Unsafe transitions and ambiguous move
     pairing fail before any OCR preview or model call can use the plan.
@@ -134,8 +134,6 @@ def plan_gitlink_input(
     before = _entries_by_path(reader.list_objects(base_sha))
     after = _entries_by_path(reader.list_objects(head_sha))
     changes = _changes_from_maps(before, after)
-    if not changes:
-        return None
     for change in changes:
         if change.kind == "transition":
             raise RepositoryEvidenceError("gitlink type transition is unsupported")
@@ -158,8 +156,8 @@ def plan_gitlink_input(
             raise RepositoryEvidenceError("gitlink move pairing is ambiguous")
         moves.append((deletions[oid][0], additions[oid][0]))
 
-    before_modules = reader.gitmodules_paths(base_sha)
-    after_modules = reader.gitmodules_paths(head_sha)
+    before_modules = reader.gitmodules_paths(base_sha) if changes else {}
+    after_modules = reader.gitmodules_paths(head_sha) if changes else {}
     changed_paths = {change.path for change in changes}
     names = {
         name
@@ -186,3 +184,12 @@ def plan_gitlink_input(
         tuple(sorted(before_modules.items())),
         tuple(sorted(after_modules.items())),
     )
+
+
+def plan_gitlink_input(
+    reader: GitRepositoryReader, base_sha: str, head_sha: str
+) -> GitlinkInputPlan | None:
+    """Return the complete review plan only when the range changes a gitlink."""
+
+    plan = plan_review_input(reader, base_sha, head_sha)
+    return plan if plan.changes else None

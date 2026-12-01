@@ -142,7 +142,12 @@ def project_remediation_threads(
         root_anchor, outdated, anchor_invalid = anchor(root.get("position"), source_sha=source_sha)
         resolved = root.get("resolved") is True
         body = root.get("body")
-        checked_root = check_text(body, budgets=policy.budgets, forbidden=forbidden)
+        checked_root = check_text(
+            body,
+            budgets=policy.budgets,
+            model_egress=True,
+            forbidden=forbidden,
+        )
         visible_root = (
             _visible_root_text(checked_root.text)
             if checked_root.admitted and isinstance(checked_root.text, str)
@@ -151,6 +156,7 @@ def project_remediation_threads(
         visible_checked = check_text(
             visible_root,
             budgets=policy.budgets,
+            model_egress=True,
             forbidden=forbidden,
         )
         root_dlp_rejected = not checked_root.admitted or not visible_checked.admitted
@@ -216,7 +222,12 @@ def project_remediation_threads(
                 note.get("position"), source_sha=source_sha
             )
             reply_resolved = note.get("resolved") is True
-            checked = check_text(note_body, budgets=policy.budgets, forbidden=forbidden)
+            checked = check_text(
+                note_body,
+                budgets=policy.budgets,
+                model_egress=True,
+                forbidden=forbidden,
+            )
             if (
                 reply_created is None
                 or reply_updated is None

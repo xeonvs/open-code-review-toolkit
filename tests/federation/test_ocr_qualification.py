@@ -30,7 +30,9 @@ from ocr_toolkit.evidence.review_context import (
 )
 from ocr_toolkit.evidence.store import EvidenceStore
 from ocr_toolkit.federation import parse_registry, start_gateway
+from ocr_toolkit.federation.contracts import REGISTRY_VERSION
 from ocr_toolkit.mcp_config import MCPCapability
+from tests.federation.test_gateway import tool_policy
 from tests.test_ocr_compat import load_script
 
 
@@ -57,7 +59,7 @@ def test_local_incremental_uses_normal_federation_and_reports_fallback(
     (repo / "ocr_toolkit.py").write_text("raise RuntimeError('repository shadow')\n")
 
     registry = {
-        "version": 2,
+        "version": REGISTRY_VERSION,
         "servers": {
             "tracker": {
                 "transport": {
@@ -65,7 +67,7 @@ def test_local_incremental_uses_normal_federation_and_reports_fallback(
                     "command": sys.executable,
                     "args": ["-I", str(Path(__file__).with_name("sdk_peer.py").resolve())],
                 },
-                "tools": {"echo": {"assurance": "review_read"}},
+                "tools": {"echo": {**tool_policy("echo"), "assurance": "review_read"}},
             }
         },
     }
@@ -200,7 +202,7 @@ server.run()
         encoding="utf-8",
     )
     registry = {
-        "version": 2,
+        "version": REGISTRY_VERSION,
         "servers": {
             "tracker": {
                 "transport": {
@@ -208,7 +210,18 @@ server.run()
                     "command": sys.executable,
                     "args": ["-I", str(tracker_peer), tracker_key, str(tracker_calls)],
                 },
-                "tools": {"read_issue": {"assurance": "review_read"}},
+                "tools": {
+                    "read_issue": {
+                        "assurance": "review_read",
+                        "description": "Read one operator-authorized issue by its exact key.",
+                        "input_schema": {
+                            "type": "object",
+                            "properties": {"key": {"type": "string", "maxLength": 64}},
+                            "required": ["key"],
+                            "additionalProperties": False,
+                        },
+                    }
+                },
             }
         },
     }
@@ -422,4 +435,4 @@ server.run()
     actions = read_action_receipt(artifacts.action_receipt)
     assert actions is not None and actions["completed"]["summary"] >= 1
     assert actions["completed"]["get"] >= 1 and actions["attempted"]["list"] == 0
-    assert tracker_key in " ".join(gateway.forbidden_publication)
+    assert tracker_key in " ".join(item.value for item in gateway.forbidden_publication)

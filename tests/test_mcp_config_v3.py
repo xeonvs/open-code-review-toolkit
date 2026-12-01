@@ -1,4 +1,4 @@
-"""Shared composition checks for governed federation registry v2."""
+"""Shared composition checks for governed federation registry v3."""
 
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -8,11 +8,20 @@ import pytest
 from ocr_toolkit import mcp_config
 
 REGISTRY = """{
-  "version": 2,
+  "version": 3,
   "servers": {
     "docs": {
       "transport": {"type": "https", "url": "https://docs.example.invalid/mcp"},
-      "tools": {"read": {"assurance": "review_read"}}
+      "tools": {"read": {
+        "assurance": "review_read",
+        "description": "Read operator-authorized documentation by exact identifier.",
+        "input_schema": {
+          "type": "object",
+          "properties": {"id": {"type": "string", "maxLength": 128}},
+          "required": ["id"],
+          "additionalProperties": false
+        }
+      }}
     }
   }
 }"""

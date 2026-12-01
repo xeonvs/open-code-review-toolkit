@@ -14,7 +14,7 @@ tools. Configuration parses the registry; federation owns schema validation,
 transport, dispatch, cache and lifecycle; review_runner coordinates admission;
 shared receipt/reporting owners interpret content-free results.
 
-For GitLab, the current `auto` profile may use an already configured registry-v2
+For GitLab, the current `auto` profile may use an already configured federation
 gateway when the actual MR target T is unprotected and the same project's
 captured default branch P is protected. The registry and the gateway retain
 their independent operator/tenant/object/origin/DLP/budget gates; P does not
@@ -24,8 +24,9 @@ retains its historical limited profile without federation. Local review keeps
 its own explicit configuration and does not initiate GitLab policy selection.
 
 Before OCR starts, an owned background async worker connects to configured
-upstreams, discovers and freezes their allowlisted tools, validates schemas and
-metadata, and reports readiness. The same sessions remain alive for execution.
+upstreams, discovers and freezes their allowlisted tool names, validates the
+operator-owned schemas and metadata, and reports readiness. The same sessions
+remain alive for execution.
 OCR connects through a minimal fixed stdio relay to a private Unix socket. The
 socket directory is owner-only and the session accepts one bound client. No
 upstream secrets are serialized into OCR configuration or relay arguments.
@@ -36,21 +37,24 @@ cleanup permits finalized receipt admission. Unknown cleanup blocks publication.
 This is process ownership, not a sandbox against an operator executable escaping
 its process group or a compromised host.
 
-## Registry version 2
+## Registry version 3
 
-`OCR_MCP_SERVERS_JSON` is a strict object with `version: 2` and a `servers` object.
+`OCR_MCP_SERVERS_JSON` is a strict object with `version: 3` and a `servers` object.
 Each server has `transport`, `tools`, optional HTTPS `auth` and `headers_from`.
 HTTPS transport is `{type: https, url: ...}`. Local-only stdio transport is
 `{type: stdio, command: ..., args: [...], env_from: {...}}`; the executable is an
 absolute operator-selected path and env_from maps child names to source names.
 GitLab accepts only HTTPS. An empty registry configures no external services.
 
-Tool keys are upstream tool names; values hold optional `assurance` (default
-`advisory`, or explicit `review_read`) and `resource_origins`. Origins default to
-the configured HTTPS endpoint origin; explicit additional origins authorize only
-URL-shaped arguments, never toolkit link retrieval. Registry fields contain no
-credential values. Auth uses scheme `Bearer` and token_from naming an environment
-variable; headers_from maps header names to variable names.
+Tool keys are upstream tool names; values require an operator-authored `description`
+and closed `input_schema`, and hold optional `assurance` (default `advisory`, or
+explicit `review_read`) and `resource_origins`. The gateway exports and validates
+only that operator interface; a live upstream description or input schema has no
+model or argument authority. Origins default to the configured HTTPS endpoint
+origin; explicit additional origins authorize only URL-shaped arguments, never
+toolkit link retrieval. Registry fields contain no credential values. Auth uses
+scheme `Bearer` and token_from naming an environment variable; headers_from maps
+header names to variable names.
 
 Server/tool components start with an ASCII letter, contain ASCII letters, digits,
 underscore or hyphen, and cannot contain `__`. Exported `server__tool` aliases are
@@ -84,9 +88,12 @@ process cleanup; the stock unbounded line reader is not an admission boundary.
 
 Initial limits are fixed, named product defaults: 16 servers, 128 exported tools,
 64 KiB registry, 16 KiB per schema, schema depth 12, 512 nodes, 64 object properties,
-32 enum values and eight combinator branches. Reject references, regex constraints,
-dynamic/executable schema extensions and unsupported keywords rather than ignoring
-them. Validate the admitted JSON Schema profile before model execution.
+32 enum values and eight combinator branches for response schemas. Reject references,
+regex constraints, dynamic/executable schema extensions and unsupported keywords
+rather than ignoring them. Operator input schemas additionally require an explicit
+top-level object, `additionalProperties: false` on every object, explicit item
+schemas for arrays, and one concrete JSON type per node; combinators cannot broaden
+argument data classes. Validate this profile before model execution.
 
 Arguments have 32 KiB, depth 16 and 1,024-node bounds. Responses have 256 KiB,
 128K-character and 128-item limits, with 2 MiB admitted run aggregate. There are
@@ -94,12 +101,34 @@ Arguments have 32 KiB, depth 16 and 1,024-node bounds. Responses have 256 KiB,
 deadline. Wire traffic is independently bounded to 256 requests and 8 MiB. Cache
 holds at most 32 entries and 1 MiB. Metadata totals at most 128 KiB.
 
-Every argument crosses schema/origin/outbound DLP before upstream dispatch. Every
-response crosses content-kind/bounds/inbound DLP before delivery. Descriptions
-are external data too. Rejected, truncated or incomplete content is never returned
-partially. Returned links remain inert. Reuse context.dlp rather than another
-secret/PII detector; fixed authority instructions and lifecycle code prevent
-external text from becoming policy or publication authority.
+Every argument crosses the operator schema, origin policy and outbound DLP before
+upstream dispatch. Every response crosses content-kind/bounds/inbound DLP before
+delivery. The gateway validates every operator description and input schema before
+opening any upstream connection, with DLP applied when enabled. Live upstream
+descriptions and input schemas are never exported. Rejected, truncated or incomplete
+content is never returned partially. Returned links remain inert. Reuse context.dlp
+rather than another secret/PII detector; fixed authority instructions and lifecycle
+code prevent external text from becoming policy or publication authority.
+
+Every delivered result string is also bound to its source server, including text
+content and structured keys and values. Before dispatch, a destination rejects raw
+exact matches, normalized exact matches and bounded long excerpts from both forms
+learned from every other server. Excerpt matching requires at least one non-whitespace
+character. The closed argument schema authorizes the argument keys, and the
+provenance check applies to model-selected values. A queued call
+checks again when it can dispatch to the upstream. Tools on the source server
+may reuse their own results. The gateway registers provenance when delivering both
+cached and shared-flight results.
+
+Every selected description and model-visible input-schema string is also registered
+as external publication provenance before OCR starts. The bounded schema projection
+exempts fixed JSON Schema keywords and type names at schema-node positions; dynamic
+property names and keys inside defaults, examples and other data remain external.
+Every delivered result registers text plus structured keys and values. Final
+publication DLP matches short structural keys as whole tokens and attributes the
+private material to `external_context`. The long-excerpt scan budget counts indexed
+windows and source-corpus passes. A scan that exceeds its independent work or
+representation limits fails closed. The federation receipt remains content-free.
 
 Cache only fully admitted successes, using server/tool/canonical arguments within
 one run. Each caller, including a cache hit or shared-flight waiter, gets its own
@@ -120,9 +149,9 @@ this receipt. Historical v1 receipts remain readable, but their aggregate
 `dlp_rejected` count cannot identify a gate or reason and must not be
 retrospectively attributed.
 
-Toolkit receipt v13/v14 binds federation reconciliation to the authenticated
-B/H/T/P review identity and independently admitted native range. Frozen v9-v12
-remain historical readback and cannot authorize a current-result publication. External
+The applicable toolkit receipt binds federation reconciliation to the authenticated
+B/H/T/P review identity and independently admitted native range. Historical receipts
+remain readable and cannot authorize a current-result publication. External
 gateway counts cannot prove source, target or protected-policy freshness;
 those checks occur separately before provider writes.
 
@@ -153,7 +182,7 @@ Technical-details warning are emitted per accepted legacy policy.
 
 `OCR_REVIEW_CONTEXT_ADAPTERS_JSON`, its request/response protocol,
 `OCR_MCP_REPLACE`, inherited direct OCR MCP entries and legacy registry shapes
-fail closed. Operators migrate reviewed external tools into registry v2 and
+fail closed. Operators migrate reviewed external tools into registry v3 and
 reassess schemas, origins, assurance and credentials; federation is model-directed
 and is not a field-for-field conversion of pre-OCR adapter records.
 
@@ -162,11 +191,12 @@ and is not a field-for-field conversion of pre-OCR adapter records.
 `OCR_DLP_ENABLED` is resolved once before acquisition and defaults to enabled.
 The strict boolean families are `true|1|yes|on` and `false|0|no|off`,
 case-insensitively; another value fails before OCR. False bypasses context and
-federation ingress/egress DLP plus publication DLP only. Schema, size, time,
-origin, identity, evidence, cleanup and posting-transaction gates remain active.
+federation ingress/egress DLP plus publication DLP only. Cross-server result
+provenance, schema, size, time, origin, identity, evidence, cleanup and
+posting-transaction gates remain active.
 
 Disabled mode emits a prominent private warning and bounded Technical-details
-warning, records the effective state in current receipt v13/v14, and is always comment-only.
+warning, records the effective state in current ordinary or partial receipt, and is always comment-only.
 It may expose sensitive material through service/model egress, local Markdown or
 GitLab publication, and later re-enablement cannot retract prior disclosure.
 Operators should use the complete [local debug invocation](../local.md#private-debug-bundle) before this

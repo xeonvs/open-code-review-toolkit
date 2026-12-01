@@ -11,22 +11,35 @@ import pytest
 from ocr_toolkit import ocr_result, review_analysis, review_runner
 from ocr_toolkit.context.dlp import ForbiddenValue
 from ocr_toolkit.evidence import source_reader
-from ocr_toolkit.evidence.gitlink_projection import gitlink_selection_proof, make_gitlink_projection
-from ocr_toolkit.evidence.gitlinks import plan_gitlink_input
-from ocr_toolkit.evidence.repository import GitRepositoryReader
+from ocr_toolkit.evidence.gitlink_projection import (
+    PreviewExclusion,
+    gitlink_selection_proof,
+    make_gitlink_projection,
+)
+from ocr_toolkit.evidence.gitlinks import plan_gitlink_input, plan_review_input
+from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
-from ocr_toolkit.posting.approval import toolkit_receipt_is_valid
+from ocr_toolkit.posting import gitlab, snapshot, workflow
+from ocr_toolkit.posting.approval import evaluate_approval_policy, toolkit_receipt_is_valid
+from ocr_toolkit.posting.settings import BooleanSetting
+from ocr_toolkit.posting.workflow import verified_review_coverage
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
+from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_debug import DebugBundle
 from ocr_toolkit.review_range import ReviewRange
-from tests.support import native_range_input
+from ocr_toolkit.review_receipt import validated_review_identity
+from ocr_toolkit.telemetry.publications import parse_publication
+from tests.support import gitlab_config, native_range_input
 from tests.test_evidence_repository import git
 from tests.test_gitlinks import _fixture as gitlink_fixture
+from tests.test_gitlinks import _ordinary_exclusion_fixture
 from tests.test_review_runner import (
     BUILTIN_EVIDENCE_TOOLS,
     DEFAULT_IDENTITY,
     LOCAL_IDENTITY,
     SUMMARY_ACTION_COUNTS,
+    _bind_ordinary_native_manifest,
+    _ordinary_review_refs,
 )
 
 _COMPOSITION = MCPComposition(
@@ -53,6 +66,7 @@ def _native_result(base: str, head: str) -> dict:
             "input": native_range_input(base, head),
             "coverage": {
                 "selected": [item.copy()],
+                "excluded": [],
                 "completed": [item.copy()],
                 "failed": [],
                 "reused": [],
@@ -222,7 +236,7 @@ def test_finalizer_binds_filtered_gitlink_coverage_and_admitted_analysis(
         )
 
     if damage_manifest:
-        with pytest.raises(review_runner.ReviewRunnerError, match="did not prove selected work"):
+        with pytest.raises(review_runner.ReviewRunnerError, match="did not prove the immutable"):
             finalize()
         assert not result.exists() and not reports
         return
@@ -243,6 +257,256 @@ def test_finalizer_binds_filtered_gitlink_coverage_and_admitted_analysis(
         admitted_analysis, receipt["review"]
     )
     assert "private native trace placeholder" not in raw and "private provider data" not in raw
+
+
+@pytest.mark.parametrize("filter_publication", [False, True])
+def test_preview_only_gitignore_remains_partial_on_posting_readback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filter_publication: bool
+) -> None:
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    base, head = _ordinary_exclusion_fixture(repo)
+    monkeypatch.chdir(repo)
+    reader = GitRepositoryReader(repo)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    ignored, reviewed = projection.ordinary_diff
+    selected = (reviewed,)
+    selected_id, fingerprint = projection.fingerprints[1]
+    record = {"item_id": selected_id, "path": reviewed.path, "fingerprint": fingerprint}
+    payload = _native_result(base, head)
+    payload["comments"] = [dict(_PRIVATE, path=reviewed.path)] if filter_publication else []
+    manifest = payload["manifest"]
+    manifest["execution"] = {"ocr_version": "v1.14.6"}
+    manifest["coverage"].update(selected=[record], completed=[record])
+    manifest["input"]["source_artifact_sha256"] = gitlink_selection_proof(projection, selected)[
+        "source_artifact_sha256"
+    ]
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        identity,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        projection=projection,
+        selected_diff=selected,
+        excluded_diff=(PreviewExclusion(ignored, "gitignore"),),
+        ocr_exit_code=0,
+    )
+
+    assert filtered is filter_publication
+    if filtered:
+        assert publication["original"]["excluded"] == 1
+    saved = json.loads(result.read_text(encoding="utf-8"))
+    receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
+    review_identity = validated_review_identity(receipt)
+    assert review_identity is not None
+    assert verified_review_coverage(saved, review_identity).state == "partial"
+    assert not evaluate_approval_policy(
+        BooleanSetting(True), parse_result_outcome(saved), [], [], 0, receipt
+    ).eligible
+    del saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
+    with pytest.raises(RepositoryEvidenceError, match=r"omitted an immutable|proof is invalid"):
+        verified_review_coverage(saved, review_identity)
+
+
+@pytest.mark.parametrize("remove_finding_path", [False, True])
+def test_manifest_identity_dlp_retains_only_bound_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remove_finding_path: bool
+) -> None:
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    withheld_path = "src/fixture-context-only.py"
+    safe = dict(_SAFE, path="src/safe.py")
+    base, head = _ordinary_review_refs(repo, withheld_path, safe["path"])
+    monkeypatch.chdir(repo)
+    reader = GitRepositoryReader(repo)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    payload = _native_result(base, head)
+    payload["comments"] = [safe]
+    manifest = _bind_ordinary_native_manifest(payload, projection)
+    if remove_finding_path:
+        forbidden = withheld_path
+        payload["comments"].append(dict(_SAFE, path=withheld_path))
+    else:
+        forbidden = manifest["coverage"]["selected"][0]["fingerprint"]
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        identity,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(forbidden,),
+        projection=projection,
+        selected_diff=projection.ordinary_diff,
+        ocr_exit_code=0,
+    )
+
+    raw = result.read_text(encoding="utf-8")
+    saved = ocr_result.load_ocr_result(result)
+    assert filtered and "manifest" not in saved
+    assert publication["retained"]["comments"] == 1
+    assert publication["omitted"]["comments"] == int(remove_finding_path)
+    assert publication["private_sanitization"]["reason_counts"]["forbidden"] > 0
+    assert saved["comments"] == [safe] and forbidden not in raw
+    receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
+    review_identity = validated_review_identity(receipt)
+    assert review_identity is not None
+    assert verified_review_coverage(saved, review_identity).state == "complete"
+    assert not evaluate_approval_policy(
+        BooleanSetting(True), parse_result_outcome(saved), saved["comments"], [], 0, receipt
+    ).eligible
+
+
+@pytest.mark.parametrize(
+    ("exclude_file", "include_safe"), ((False, True), (True, True), (False, False))
+)
+def test_disabled_readback_keeps_private_git_identity_and_drops_redacted_anchors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude_file: bool, include_safe: bool
+) -> None:
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    private_path = "src/password=synthetic-selected.py"
+    excluded_path = "src/password=synthetic-excluded.py"
+    safe_path = "src/safe.py"
+    base, head = _ordinary_review_refs(repo, private_path, excluded_path, safe_path)
+    monkeypatch.chdir(repo)
+    reader = GitRepositoryReader(repo)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    excluded = next(entry for entry in projection.ordinary_diff if entry.path == excluded_path)
+    selected = tuple(
+        entry for entry in projection.ordinary_diff if not exclude_file or entry != excluded
+    )
+    exclusion = (PreviewExclusion(excluded, "user_exclude"),) if exclude_file else ()
+    safe_finding = dict(_SAFE, path=safe_path, line=1)
+    findings = [safe_finding] if include_safe else []
+    private_findings = [dict(_SAFE, path=private_path)]
+    if not include_safe:
+        private_findings.append(dict(_SAFE, path=excluded_path))
+    payload = _native_result(base, head)
+    payload["comments"] = [*findings, *private_findings]
+    payload["internal"] = "password=synthetic-provider-trace"
+    manifest = _bind_ordinary_native_manifest(payload, projection)
+    coverage = manifest["coverage"]
+    if exclude_file:
+        (excluded_record,) = [row for row in coverage["selected"] if row["path"] == excluded_path]
+        coverage["selected"].remove(excluded_record)
+        coverage["completed"].remove(excluded_record)
+        coverage["excluded"] = [
+            {
+                "item_id": excluded_record["item_id"],
+                "path": excluded_path,
+                "exclude_reason": "user_exclude",
+            }
+        ]
+    manifest["input"]["source_artifact_sha256"] = gitlink_selection_proof(projection, selected)[
+        "source_artifact_sha256"
+    ]
+    identity = replace(
+        DEFAULT_IDENTITY,
+        source_sha=head,
+        diff_head_sha=head,
+        diff_base_sha=base,
+        diff_start_sha=base,
+        policy_sha=base,
+        target_sha=base,
+    )
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        identity,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        dlp_enabled=False,
+        projection=projection,
+        selected_diff=selected,
+        excluded_diff=exclusion,
+        ocr_exit_code=0,
+    )
+
+    saved = ocr_result.load_ocr_result(result)
+    assert not filtered and publication["state"] == "disabled"
+    assert saved["comments"] == findings
+    assert ocr_result.readback_omitted_findings(saved) == len(private_findings)
+    assert ocr_result.readback_omitted_findings(json.loads(result.read_text())) == 0
+    assert "synthetic-provider-trace" not in saved["internal"]
+    receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
+    review_identity = validated_review_identity(receipt)
+    assert review_identity is not None
+    assert verified_review_coverage(saved, review_identity).excluded == int(exclude_file)
+    assert not evaluate_approval_policy(
+        BooleanSetting(True), parse_result_outcome(saved), saved["comments"], [], 0, receipt
+    ).eligible
+
+    bodies: list[str] = []
+    deleted: list[int] = []
+    previous = snapshot.BotCommentRefs(
+        plain_note_ids=[20, 21],
+        summary_plain_note_ids=[20],
+        discussion_note_refs=[("old-finding", 22)],
+    )
+    monkeypatch.setenv("OCR_POST_MODE", "direct")
+    monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: previous)
+    monkeypatch.setattr(workflow, "finalize_posting", lambda *_args: True)
+    monkeypatch.setattr(
+        workflow,
+        "post_review_discussion",
+        lambda *_args, **kwargs: (
+            bodies.append(kwargs["body"]) or gitlab.GitLabWriteResult("posted")
+        ),
+    )
+    monkeypatch.setattr(
+        workflow,
+        "post_review_note_bounded",
+        lambda _cfg, title, body, _txn: bodies.append(title + body) or {"id": 30},
+    )
+    monkeypatch.setattr(
+        workflow.gitlab_api, "delete_plain_note", lambda _cfg, note: deleted.append(note) or True
+    )
+    monkeypatch.setattr(
+        workflow.gitlab_api,
+        "delete_discussion_note",
+        lambda _cfg, _thread, note: deleted.append(note) or True,
+    )
+
+    assert workflow.post_results(gitlab_config(), saved) == 0
+    assert len(bodies) == 1 + len(findings)
+    if include_safe:
+        assert safe_finding["content"] in bodies[0]
+        assert "1 finding published" in bodies[-1]
+        assert "1 finding withheld after location redaction" in bodies[-1]
+    else:
+        assert "no findings published; 2 findings withheld after location redaction" in bodies[-1]
+    assert ("OCR reported partial coverage" in bodies[-1]) is exclude_file
+    assert (
+        "Review incomplete" if exclude_file else "Review complete; output incomplete"
+    ) in bodies[-1]
+    event = parse_publication(bodies[-1])
+    assert event and event["outcome"] == "incomplete"
+    assert event["coverage"]["completed"] == len(selected)
+    assert event["posting"]["omitted"] == 0
+    assert not any("synthetic-selected" in body or "synthetic-excluded" in body for body in bodies)
+    assert deleted == [20]
+
+    tampered = json.loads(result.read_text())
+    tampered["comments"][-1]["path"] = "src/password=synthetic-unselected.py"
+    result.write_text(json.dumps(tampered))
+    with pytest.raises(ocr_result.OcrResultMalformed, match="outside native selected coverage"):
+        ocr_result.load_ocr_result(result)
 
 
 def test_publication_journal_keeps_composition_rejections_value_free(tmp_path: Path) -> None:

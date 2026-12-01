@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from ocr_toolkit.ocr_result import TOOLKIT_RESULT_SCHEMA_VERSION
 from ocr_toolkit.posting.settings import BooleanSetting
 from ocr_toolkit.result_contract import ReviewOutcome
 from ocr_toolkit.review_receipt import (
@@ -83,14 +84,18 @@ def evaluate_approval_policy(
     metadata_reason = automatic_approval_metadata_reason(toolkit_metadata)
     if metadata_reason:
         reason = metadata_reason
+    elif toolkit_metadata["schema_version"] != TOOLKIT_RESULT_SCHEMA_VERSION:
+        reason = "a current ordinary review receipt is required"
     elif toolkit_metadata["evidence"]["mandatory"] is not outcome.requires_evidence_mcp:
         reason = "the review-time approval receipt is missing or invalid"
     elif not outcome.manifest_present:
         reason = "the OCR result has no authoritative coverage manifest"
     elif outcome.kind != "clean" or outcome.budget_exceeded:
         reason = "the OCR review did not complete cleanly"
-    elif outcome.failed_count or outcome.waived_count:
-        reason = "coverage contained failed or waived items"
+    elif outcome.failed_count or outcome.waived_count or outcome.excluded_count:
+        reason = "coverage contained failed, waived, or excluded items"
+    elif outcome.reused_count:
+        reason = "coverage reused items without a verified prior GitLab review"
     elif warnings:
         reason = "the OCR review reported warnings"
     elif omitted_count:

@@ -26,12 +26,13 @@ def _summary_outcome(status_text: str, layout: str) -> tuple[str, bool]:
     """Distinguish an explicit historical outcome from the shared current filtering heading."""
 
     outcome_match = re.search(
-        r"\*\*(?:Review (complete with publication filtering|complete with warnings|complete|incomplete|stopped at token budget|skipped|failed)\b|(Analysis complete; output incomplete) — )",
+        r"\*\*(?:Review (complete; output incomplete|complete with publication filtering|complete with warnings|complete|incomplete|stopped at token budget|skipped|failed)\b|(Analysis complete; output incomplete) — )",
         status_text,
         re.IGNORECASE,
     )
     outcome = {
         "complete": "complete",
+        "complete; output incomplete": "incomplete",
         "complete with warnings": "complete_with_warnings",
         "complete with publication filtering": "complete_publication_filtered",
         "incomplete": "incomplete",

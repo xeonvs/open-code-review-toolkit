@@ -39,6 +39,11 @@ def response_probe(kind: str) -> types.CallToolResult:
         return types.CallToolResult(
             content=[types.ImageContent(type="image", data="AA==", mime_type="image/png")]
         )
+    if kind == "structured":
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text="controlled structured response")],
+            structured_content={"controlled structured key": "controlled structured value"},
+        )
     text = (
         "x" * (128 * 1024 + 1)
         if kind == "oversized"

@@ -5,7 +5,8 @@ from urllib.parse import quote
 import pytest
 
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenValue, check_text
+from ocr_toolkit.context.dlp import ForbiddenValue, admission, check_text
+from ocr_toolkit.context.dlp.projection import decoded_markup_material
 
 _BUDGETS = TextBudgets(10_000, 40_000, 100)
 
@@ -66,10 +67,114 @@ def test_percent_decoding_and_unicode_compatibility_cannot_hide_a_credential():
     )
 
 
-def test_forbidden_comparison_budget_fails_closed_before_publication():
+@pytest.mark.parametrize("sink", ("publication", "model_egress"))
+@pytest.mark.parametrize(
+    "value",
+    (
+        "('https://one.invalid/?%70assword=','https://two.invalid/?%74oken=')",
+        "['https://one.invalid/?%70assword=','https://two.invalid/?%74oken=']",
+        "'https://one.invalid/?%70assword=';'mailto:guide%252520name'",
+    ),
+)
+def test_adjacent_quoted_urls_are_decoded_independently(value, sink):
+    checked = check_text(value, budgets=_BUDGETS, enabled=True, **{sink: True})
+    assert checked.admitted and checked.text == value
+
+
+def test_adjacent_quoted_url_material_retains_apostrophes_inside_each_destination():
+    value = "('https://one.invalid/reader's%20guide','https://two.invalid/editor's%20guide')"
+    individual, joined = decoded_markup_material(value, value)
+    assert individual == (
+        "https://one.invalid/reader's guide",
+        "https://two.invalid/editor's guide",
+    )
+    assert joined == ("https://one.invalid/reader's guide','https://two.invalid/editor's guide",)
+
+
+def test_adjacent_quoted_urls_keep_whole_view_for_forbidden_attribution():
+    value = "('https://one.invalid/sample-%65nd','https://two.invalid/guide%20name')"
+    checked = check_text(
+        value,
+        budgets=_BUDGETS,
+        publication=True,
+        forbidden=(
+            ForbiddenValue("end','https://two", "external_context"),
+            ForbiddenValue("guide name", "forge_discussions"),
+        ),
+        enabled=True,
+    )
+    assert (checked.admitted, checked.reason, checked.detector, checked.source_classes) == (
+        False,
+        "forbidden",
+        "forbidden_matcher",
+        ("external_context", "forge_discussions"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("encoded", "detector"), (("%65nd", "decoded_markup"), ("%EF%BD%85nd", "compatible_markup"))
+)
+def test_adjacent_quoted_urls_keep_whole_view_for_known_secrets(monkeypatch, encoded, detector):
+    monkeypatch.setenv("OCR_LLM_TOKEN", "end','https://two")
+    value = f"('https://one.invalid/sample-{encoded}','https://two.invalid/guide%20name')"
+    checked = check_text(value, budgets=_BUDGETS, model_egress=True, enabled=True)
+    assert (checked.admitted, checked.reason, checked.detector, checked.text) == (
+        False,
+        "secret",
+        detector,
+        None,
+    )
+    harmless = "('https://one.invalid/?%70assword=','https://two.invalid/?%74oken=')"
+    admitted = check_text(harmless, budgets=_BUDGETS, model_egress=True, enabled=True)
+    assert admitted.admitted and admitted.text == harmless
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "reason", "detector"),
+    (
+        ("contact%40example.invalid", "guide%20name", "pii", "email:decoded_markup"),
+        ("guide%20name", "contact%40example.invalid", "pii", "email:decoded_markup"),
+        ("guide%20name", "guide%25252520name", "limit", "representation"),
+    ),
+)
+def test_adjacent_quoted_urls_keep_each_decoded_material_check(first, second, reason, detector):
+    value = f"('https://one.invalid/{first}','https://two.invalid/{second}')"
+    checked = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
+    assert (checked.admitted, checked.reason, checked.detector, checked.text) == (
+        False,
+        reason,
+        detector,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        "('https://one.invalid/?%70assword=','not-a-url')",
+        "('https://one.invalid/?%70assword=','https://two.invalid/guide%20name','not-a-url')",
+        "('https://one.invalid/?%70assword=\\','https://two.invalid/guide%20name')",
+        "('https://one.invalid/?%70assword=''https://two.invalid/guide%20name')",
+        "('https://one.invalid/?%70assword=','https://two.invalid/guide%20name)[0]",
+        "('https://one.invalid/?%70assword=','https://two.invalid/guide%20name' + tail)",
+    ),
+)
+def test_ambiguous_adjacent_url_material_remains_conservatively_checked(value):
+    checked = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
+    assert (checked.admitted, checked.reason, checked.text) == (False, "secret", None)
+
+
+def test_forbidden_comparison_budget_fails_closed_before_publication(monkeypatch):
     candidate = "a" * 8000
+    forbidden = ("b" * 8000,)
+    admitted = check_text(
+        candidate, budgets=_BUDGETS, publication=True, forbidden=forbidden, enabled=True
+    )
+    assert admitted.admitted and admitted.text == candidate
+
+    monkeypatch.setattr(admission, "MAX_FORBIDDEN_MATCH_WORK", 100)
     result = check_text(
-        candidate, budgets=_BUDGETS, publication=True, forbidden=("b" * 8000,), enabled=True
+        candidate, budgets=_BUDGETS, publication=True, forbidden=forbidden, enabled=True
     )
     assert (result.admitted, result.reason, result.detector, result.text) == (
         False,
