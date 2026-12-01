@@ -186,3 +186,8 @@ showcontent = true
 directory = "removal"
 name = "Removals"
 showcontent = true
+
+[[tool.towncrier.type]]
+directory = "contributor"
+name = "Contributors"
+showcontent = true

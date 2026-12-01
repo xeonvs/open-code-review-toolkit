@@ -31,7 +31,12 @@ if [ "${1:-}" = --staged ] || [ "${1:-}" = --tree ]; then
   exec python3 "$script_dir/public_content.py"
 fi
 
-repository_root=$(git rev-parse --show-toplevel)
+export GIT_NO_REPLACE_OBJECTS=1
+git_dir=$(git rev-parse --absolute-git-dir)
+if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+  echo "gitleaks history scan requires a complete Git history" >&2
+  exit 2
+fi
 head_ref=${2:-HEAD}
 
 if [ "$#" -ge 1 ]; then
@@ -39,7 +44,7 @@ if [ "$#" -ge 1 ]; then
 else
   base_ref=
   for candidate in origin/main main; do
-    if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null; then
+    if git rev-parse --verify --quiet --end-of-options "${candidate}^{commit}" >/dev/null; then
       base_ref=$candidate
       break
     fi
@@ -50,8 +55,8 @@ else
   fi
 fi
 
-base_commit=$(git rev-parse --verify "${base_ref}^{commit}")
-head_commit=$(git rev-parse --verify "${head_ref}^{commit}")
+base_commit=$(git rev-parse --verify --end-of-options "${base_ref}^{commit}")
+head_commit=$(git rev-parse --verify --end-of-options "${head_ref}^{commit}")
 
 if ! git merge-base --is-ancestor "$base_commit" "$head_commit"; then
   echo "gitleaks base ref must be an ancestor of the head ref" >&2
@@ -69,15 +74,25 @@ if [ "$installed_version" != "$GITLEAKS_VERSION" ]; then
   exit 2
 fi
 
-# Match the pinned GitHub Action's pull-request scan: first-parent, no-merge
-# patches beginning with the first feature commit. The Action receives that
-# first commit as baseRef and expands it to baseRef^..headRef.
-first_commit=$(git rev-list --first-parent --no-merges --reverse "${base_commit}..${head_commit}" | sed -n '1p')
-if [ -n "$first_commit" ]; then
-  log_opts="--no-merges --first-parent ${first_commit}^..${head_commit}"
-else
-  log_opts="--no-merges --first-parent -1 ${head_commit}"
-fi
+# Gitleaks reads both config and ignore files from its source directory.
+# Present only the base's policy while reading candidate history as Git objects.
+policy_dir=$(mktemp -d "${TMPDIR:-/tmp}/ocr-gitleaks.XXXXXXXX")
+trap 'rm -r -- "$policy_dir"' EXIT
+trap 'exit 1' HUP INT TERM
+for policy_file in .gitleaks.toml .gitleaksignore; do
+  policy_entry=$(git ls-tree "$base_commit" -- "$policy_file")
+  case "$policy_entry" in
+    '') ;;
+    '100644 blob '*|'100755 blob '*)
+      git cat-file blob "${base_commit}:${policy_file}" >"$policy_dir/$policy_file"
+      ;;
+    *) echo "gitleaks base policy must be a regular file: $policy_file" >&2; exit 2 ;;
+  esac
+done
 
-cd "$repository_root"
-exec gitleaks detect --redact --exit-code=1 --log-level=warn --log-opts="$log_opts"
+unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+log_opts="--no-ext-diff --no-textconv --diff-merges=first-parent ${base_commit}..${head_commit}"
+cd "$policy_dir"
+GIT_DIR="$git_dir" GIT_WORK_TREE="$policy_dir" \
+  gitleaks git --redact=100 --exit-code=1 --log-level=warn --ignore-gitleaks-allow \
+  --log-opts="$log_opts" .

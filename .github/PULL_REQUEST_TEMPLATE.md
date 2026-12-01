@@ -1,6 +1,10 @@
 ## Summary
 
+Link the issue and summarize the change. If AI materially assisted the submission, briefly identify its role and who verified the result.
+
 ## Validation
+
+For a bug fix, confirm the result for the synthetic case in the linked issue. Identify checks still pending.
 
 - [ ] Applicable validation from `docs/development.md` completed; list commands and results below (`scripts/quality.sh check` for implementation/release work, affected existing contracts and semantic review for documentation-only work)
 - [ ] User-visible change has a Towncrier fragment, or this is classified `no-release` with the reason below

@@ -1,0 +1,31 @@
+{
+  "runs": [
+    {
+      "executable": {
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "24d043eefd63dadfbf64b1dcc49eb3430bf63c518d6b4d7627985a4e5f0c87a8",
+        "size": 61029138
+      },
+      "native_handoffs": {
+        "local_review_continuation": {
+          "consumer": "toolkit-local",
+          "requested": 14,
+          "reused": 3,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        },
+        "local_review_incremental": {
+          "analysis_seeds_primary_review": true,
+          "consumer": "toolkit-local",
+          "native_source_dependencies_requalify": true,
+          "requested": 2,
+          "reused": 15,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        }
+      }
+    }
+  ],
+  "schema_version": 1,
+  "version": "1.14.6"
+}

@@ -14,6 +14,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "release_authorization.py"
 WORKFLOW = Path(__file__).parents[1] / ".github" / "workflows" / "release.yml"
@@ -281,6 +282,18 @@ def test_required_checks_must_succeed_from_the_exact_ruleset_app() -> None:
         authorize(checks=wrong_app)
 
 
+@pytest.mark.parametrize("conclusion", ["skipped", "neutral"])
+def test_draft_or_skipped_checks_are_not_release_authorization(conclusion: str) -> None:
+    checks = check_runs()
+    checks["check_runs"][0]["conclusion"] = conclusion
+    with pytest.raises(release.AuthorizationError, match="unsuccessful required check"):
+        authorize(checks=checks)
+
+    checks["check_runs"][0].update(name="draft-quality", conclusion="success")
+    with pytest.raises(release.AuthorizationError, match="missing required checks"):
+        authorize(checks=checks)
+
+
 def test_duplicate_or_incomplete_latest_check_response_fails_closed() -> None:
     checks = check_runs()
     checks["check_runs"].append(
@@ -327,6 +340,97 @@ def test_release_workflow_classifies_ordinary_merges_before_authorization() -> N
     assert '[[ "${PR_HEAD_REF}" == release/v* ]]' in workflow
     assert "needs: classify" in workflow
     assert "needs.classify.outputs.release == 'true'" in workflow
+
+
+@pytest.mark.parametrize(
+    "scenario", ["matched", "wrong_base", "wrong_parent", "fork", "retired", "side_parent"]
+)
+def test_manual_recovery_verifies_protected_policy_before_checkout(
+    tmp_path: Path, scenario: str
+) -> None:
+    job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["authorize"]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    trusted_checkout, gate, checkout = job["steps"][:3]
+    assert trusted_checkout["if"] == "github.event_name == 'workflow_dispatch'"
+    assert trusted_checkout["with"] == {
+        "ref": "${{ github.sha }}",
+        "path": "dispatch-main",
+        "fetch-depth": 0,
+        "persist-credentials": False,
+    }
+    assert gate["if"] == "github.event_name == 'workflow_dispatch'"
+    assert checkout["uses"].startswith("actions/checkout@")
+
+    history = tmp_path / "dispatch-main"
+    history.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=history, text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Synthetic User")
+    git("config", "user.email", "synthetic@example.invalid")
+    git("commit", "--allow-empty", "-qm", "historical policy")
+    base = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-qm", "squash release")
+    merge = git("rev-parse", "HEAD")
+    if scenario in {"retired", "side_parent"}:
+        git("switch", "-qc", "restored-main", base)
+    git("commit", "--allow-empty", "-qm", "current policy")
+    if scenario == "side_parent":
+        git("merge", "--no-ff", "-qm", "merge old history as a side parent", merge)
+        git("merge-base", "--is-ancestor", merge, "HEAD")
+    dispatch_sha = git("rev-parse", "HEAD")
+
+    repository = "example/open-code-review-toolkit"
+    pr = release_pr()
+    pr["base"]["repo"] = {"full_name": repository}
+    pr["base"]["sha"] = base
+    pr["merge_commit_sha"] = merge
+    if scenario == "fork":
+        pr["head"]["repo"]["full_name"] = "fork/open-code-review-toolkit"
+    parent = dispatch_sha if scenario == "wrong_parent" else base
+    (tmp_path / "pr.json").write_text(json.dumps(pr))
+    (tmp_path / "merge.json").write_text(json.dumps(commit_payload(merge, "e" * 40, [parent])))
+    fake_curl = tmp_path / "curl"
+    fake_curl.write_text(
+        "#!/bin/sh\n"
+        'case " $* " in\n'
+        '  *" --max-time 30 --max-filesize 1048576 "*) ;;\n'
+        "  *) exit 1 ;;\n"
+        "esac\n"
+        "for url do :; done\n"
+        'case "$url" in\n'
+        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER") cat pr.json ;;\n'
+        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$MERGE") cat merge.json ;;\n'
+        "  *) exit 1 ;;\n"
+        "esac\n"
+    )
+    fake_curl.chmod(0o700)
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": repository,
+        "GITHUB_SHA": dispatch_sha,
+        "GH_TOKEN": "synthetic-token",
+        "PR_NUMBER": "5",
+        "VERSION": "0.1.0",
+        "HEAD": "c" * 40,
+        "MERGE": merge,
+        "BASE": dispatch_sha if scenario == "wrong_base" else base,
+    }
+    completed = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", gate["run"]],
+        cwd=tmp_path,
+        env=environment,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert (completed.returncode == 0) is (scenario == "matched"), completed.stderr
+    if scenario in {"retired", "side_parent"}:
+        assert "outside the dispatch main first-parent history" in completed.stderr
 
 
 def test_release_workflow_keeps_strict_release_authorization() -> None:

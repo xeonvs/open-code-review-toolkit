@@ -20,6 +20,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 from ocr_toolkit import preflight
 from tests.support import PROJECT_ROOT, patched_attr, patched_env
@@ -909,6 +910,76 @@ def test_issue_body_uses_stable_marker_and_safe_release_changes() -> None:
     assert "/compare/v1.7.17...v1.7.18" in body
     assert "current tested baseline: `v1.7.16`" in body
 
+    run_url = "https://github.com/example/toolkit/actions/runs/42"
+    assert "dispatch **OCR compatibility**" not in module.delivery.render_workflow_issue(
+        evidence, run_url
+    )
+    evidence["classification"] = "automatic-safe"
+    workflow_body = module.delivery.render_workflow_issue(evidence, run_url)
+    assert "`ocr-chain-assessment.json`" in workflow_body
+    assert (
+        "`assess-complete-chain` job summary records the aggregate classification" in workflow_body
+    )
+    assert "candidate jobs succeed, the complete observed chain is automatic-safe" in workflow_body
+    assert "and `qualification_only` is off" in workflow_body
+    assert workflow_body.index(
+        "still unseen above the current `monitoring_floor`"
+    ) < workflow_body.index("dispatch **OCR compatibility**")
+    assert "Set `through_tag` to the final release" in workflow_body
+
+
+@pytest.mark.parametrize(
+    ("classification", "candidate_status", "qualification_only", "patch", "artifact"),
+    [
+        ("automatic-safe", "success", "false", "success", "success"),
+        ("automatic-safe", "success", "true", "skipped", "success"),
+        ("incomplete", "failure", "false", "skipped", "success"),
+        ("", "failure", "false", "skipped", "failure"),
+    ],
+)
+def test_chain_summary_reports_patch_preparation_and_upload_independently(
+    tmp_path: Path,
+    classification: str,
+    candidate_status: str,
+    qualification_only: str,
+    patch: str,
+    artifact: str,
+) -> None:
+    workflow = PROJECT_ROOT / ".github/workflows/ocr-compatibility.yml"
+    steps = yaml.safe_load(workflow.read_text())["jobs"]["aggregate"]["steps"]
+    summary = steps[-1]
+    assert summary["if"] == "${{ !cancelled() }}"
+    assert summary["env"]["CHAIN_OUTCOME"] == "${{ steps.chain.outcome }}"
+    chain = "success" if classification else "skipped"
+    assert summary["env"]["CHAIN_CLASSIFICATION"] == "${{ steps.chain.outputs.classification }}"
+    assert summary["env"]["PATCH_OUTCOME"] == "${{ steps.patch.outcome }}"
+    assert summary["env"]["ARTIFACT_OUTCOME"] == "${{ steps.upload_chain.outcome }}"
+    output = tmp_path / "summary.md"
+    subprocess.run(
+        ["bash", "-eu", "-c", summary["run"]],
+        env={
+            **os.environ,
+            "GITHUB_STEP_SUMMARY": str(output),
+            "CHAIN_CLASSIFICATION": classification,
+            "CHAIN_OUTCOME": chain,
+            "CANDIDATE_OUTCOME": candidate_status,
+            "QUALIFICATION_ONLY": qualification_only,
+            "PATCH_OUTCOME": patch,
+            "ARTIFACT_OUTCOME": artifact,
+        },
+        cwd=tmp_path,
+        check=True,
+        timeout=10,
+    )
+    assert output.read_text().splitlines()[-6:] == [
+        f"- Chain assessment: `{chain}`",
+        f"- Aggregate classification: `{classification or 'unavailable'}`",
+        f"- Candidate jobs: `{candidate_status}`",
+        f"- Qualification only: `{qualification_only}`",
+        f"- Patch generation: `{patch}`",
+        f"- Chain artifact upload: `{artifact}`",
+    ]
+
 
 def test_failed_qualification_status_is_closed_and_consistent() -> None:
     """Public failure status accepts only reviewed enum values and exact keys."""
@@ -1201,7 +1272,13 @@ def test_issue_upsert_updates_the_canonical_issue() -> None:
     assert calls[0][1] == "PATCH"
     assert calls[0][2] is not None
     assert calls[0][2]["state"] == "open"
-    assert "fix: synthetic parser correction" in calls[0][2]["body"]
+    body = calls[0][2]["body"]
+    assert "fix: synthetic parser correction" in body
+    assert "`ocr-compatibility-chain`" in body
+    assert "`ocr-chain-update.patch`" in body
+    assert "dispatch **OCR compatibility** from `main`" in body
+    assert "Leave `tag` and `after_tag` empty" in body
+    assert "update bot credential" not in body
 
 
 def test_failed_qualification_upsert_updates_the_canonical_issue() -> None:

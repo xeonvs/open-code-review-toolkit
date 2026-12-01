@@ -6,6 +6,51 @@ from dataclasses import dataclass
 from typing import Any
 
 RESULT_KEY = "toolkit_incremental"
+BASELINE_REASONS = frozenset(
+    {
+        "comment_attribution",
+        "diagram",
+        "diff_read",
+        "evidence_action",
+        "evidence_counters",
+        "failed_tool_call",
+        "finding_admission",
+        "group_partition",
+        "invalid_arguments",
+        "llm_error",
+        "missing_main_request",
+        "narrowed_context",
+        "native_counters",
+        "native_trace",
+        "no_evidence_summary",
+        "read_verification",
+        "search_tool",
+        "unsupported_tool",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class BaselineGroups:
+    """Count each reason once per affected group."""
+
+    total: int
+    qualified: int
+    reasons: tuple[tuple[str, int], ...]
+
+    def payload(self) -> dict[str, object]:
+        return {
+            "total": self.total,
+            "qualified": self.qualified,
+            "reasons": dict(self.reasons),
+        }
+
+    def lines(self) -> tuple[str, ...]:
+        summary = f"Incremental baseline: {self.total} groups, {self.qualified} qualified."
+        if not self.reasons:
+            return (summary,)
+        reasons = ", ".join(f"{reason} {count}" for reason, count in self.reasons)
+        return summary, f"Unqualified groups by reason: {reasons}."
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +76,7 @@ class IncrementalReport:
     full_reason: str = ""
     baseline_qualified_files: int | None = None
     unconfirmed_files: tuple[ReusedFile, ...] = ()
+    baseline_groups: BaselineGroups | None = None
 
     @property
     def incomplete(self) -> bool:
@@ -42,6 +88,7 @@ class IncrementalReport:
             "reused_count": len(self.files),
             "dropped_findings": self.dropped_findings,
             "details_in_report": True,
+            **({"full_reason": self.full_reason} if self.full_reason else {}),
             **({"status": "incomplete"} if self.incomplete or native_findings_omitted else {}),
             **(
                 {"native_findings_omitted": native_findings_omitted}
@@ -62,6 +109,11 @@ class IncrementalReport:
             "dropped_findings": self.dropped_findings,
             "full_reason": self.full_reason or None,
             "baseline_qualified_files": self.baseline_qualified_files,
+            **(
+                {"baseline_groups": self.baseline_groups.payload()}
+                if self.baseline_groups is not None
+                else {}
+            ),
             "reused": [file.payload() for file in self.files],
             **(
                 {

@@ -239,7 +239,7 @@ def authorize_release(
     commit = _full_commit(commit, "release merge commit")
     base_sha = _full_commit(base.get("sha"), "release base commit")
     head_sha = _full_commit(head.get("sha"), "reviewed release head")
-    if not isinstance(number, int) or number < 1:
+    if type(number) is not int or number < 1:
         raise AuthorizationError("release pull request number is invalid")
     if requested_version and requested_version != version:
         raise AuthorizationError("requested version does not match the release pull request")

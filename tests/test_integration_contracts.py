@@ -439,10 +439,10 @@ def test_security_workflow_pins_the_local_gitleaks_version() -> None:
 
     workflow = (PROJECT_ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
     wrapper = (PROJECT_ROOT / "scripts" / "gitleaks.sh").read_text(encoding="utf-8")
-    assert "Load pinned Gitleaks version" in workflow
-    assert "./scripts/gitleaks.sh --version" in workflow
-    assert "GITLEAKS_VERSION:" not in workflow
-    assert wrapper.count("GITLEAKS_VERSION=") == 1
+    version = re.findall(r"^GITLEAKS_VERSION=([0-9.]+)$", wrapper, re.MULTILINE)
+    assert len(version) == 1
+    assert re.search(rf"\b{re.escape(version[0])}\) digest=[0-9a-f]{{64}} ;;", workflow)
+    assert "gitleaks-action" not in workflow
 
 
 def test_release_workflows_do_not_duplicate_the_security_gitleaks_job() -> None:

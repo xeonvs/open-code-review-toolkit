@@ -146,9 +146,14 @@ flowchart TD
     selected -- No --> continuation{Opted-in local continuation<br/>with a matching checkpoint?}
     continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
     reconstruct -- Accepted --> review[Run OCR against exact from/to refs<br/>with internal MCP plus fixed relay;<br/>guide summary and direct MR intent read,<br/>then relevant allowlisted tools when useful]
-    continuation -- No --> incremental{Opted-in local incremental review<br/>with independently reusable files<br/>and no full-range diagram or Analysis?}
-    incremental -- Yes --> incremental_preview[Qualify a second preview with exact exclusions;<br/>use original selection if qualification fails]
-    incremental_preview --> review
+    continuation -- No --> federated_incremental{Opted-in local incremental review<br/>with a governed external MCP registry?}
+    federated_incremental -- Yes --> incremental_federation_fallback[Use the full native review and real gateway;<br/>record why incremental reuse is unavailable]
+    incremental_federation_fallback --> review
+    federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with independently reusable files<br/>and no full-range diagram or Analysis?}
+    incremental -- Yes --> incremental_preview[Verify unchanged group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
+    incremental_preview -- Verified exclusions --> review
+    incremental_preview -- No eligible groups or preview mismatch --> incremental_federation_free[Keep full native selection]
+    incremental_federation_free --> review
     incremental -- No --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     reconstruct -- Native input mismatch --> review
@@ -181,7 +186,7 @@ flowchart TD
     dlp_state -- publication-filtered --> partial[Safe partial output; analysis stays complete<br/>only when native coverage proves it]
     publishable --> mode{Execution profile}
     partial --> mode
-    mode -- Local --> local_result[Validated receipt-less local result;<br/>revalidate and label carried incremental findings]
+    mode -- Local --> local_result[Validated receipt-less local result;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
@@ -217,8 +222,8 @@ flowchart TD
     class local auxiliary;
     class preflight_error,terminal_strict_error,preview_error,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
-    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,preview,review,diagram_snapshot,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,preview,incremental_federation_fallback,review,diagram_snapshot,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
+    class auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or
