@@ -80,9 +80,11 @@ async def _exercise(running: Any) -> None:
             if len(listing.tools) != 1 or listing.tools[0].name != "synthetic__schema_probe":
                 raise RuntimeError("installed gateway exported an unexpected tool inventory")
             expected = json.loads(_registry())["servers"]["synthetic"]["tools"]["schema_probe"]
+            exported_schema = json.dumps(listing.tools[0].input_schema, sort_keys=True)
+            expected_schema = json.dumps(expected["input_schema"], sort_keys=True)
             if (
                 listing.tools[0].description != expected["description"]
-                or listing.tools[0].input_schema != expected["input_schema"]
+                or exported_schema != expected_schema
             ):
                 raise RuntimeError("installed gateway exported an unexpected tool schema")
             result = await client.call_tool("synthetic__schema_probe", {"value": "controlled"})
