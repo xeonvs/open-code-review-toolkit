@@ -409,13 +409,17 @@ def test_findings_use_exact_receipt_diff_tuple_and_protected_anchor(
     assert identity.policy_branch not in notes[0]
 
 
-@pytest.mark.parametrize("include_analysis", [False, True])
+@pytest.mark.parametrize(
+    ("include_analysis", "colliding_analysis_keys"),
+    [(False, False), (True, False), (True, True)],
+)
 def test_no_findings_summary_uses_protected_anchor(
     monkeypatch: pytest.MonkeyPatch,
     include_analysis: bool,
+    colliding_analysis_keys: bool,
     tmp_path: Path,
 ) -> None:
-    """A clean fallback still explains target protection and immutable authority."""
+    """Keep the clean summary and protected anchor when optional Analysis is ambiguous."""
 
     receipt = publishable_receipt_current(target_protection="unprotected")
     notes: list[str] = []
@@ -448,16 +452,19 @@ def test_no_findings_summary_uses_protected_anchor(
     receipt["analysis_hmac_sha256"] = publication_digest(
         result["toolkit_analysis"], receipt["review"]
     )
+    if colliding_analysis_keys:
+        result["toolkit_analysis"]["usage"] = {"input_tokens": 1, "input\u200b_tokens": 2}
     path = tmp_path / "review.json"
     path.write_text(json.dumps(result))
+    loaded = load_ocr_result(path)
+    if colliding_analysis_keys:
+        assert "toolkit_analysis" not in loaded
+    assert workflow.post_results(gitlab_config(), loaded, include_analysis=include_analysis) == 0
+    expected_analysis = include_analysis and not colliding_analysis_keys
+    assert ("The API key is required." in notes[0]) is expected_analysis
     assert (
-        workflow.post_results(
-            gitlab_config(), load_ocr_result(path), include_analysis=include_analysis
-        )
-        == 0
-    )
-    assert ("The API key is required." in notes[0]) is include_analysis
-    assert ("<summary>Behavior/Impact Analysis (partial)</summary>" in notes[0]) is include_analysis
+        "<summary>Behavior/Impact Analysis (partial)</summary>" in notes[0]
+    ) is expected_analysis
     assert len(notes) == 1
     assert "protected policy anchor" in notes[0]
     assert receipt["review"]["policy_sha"] in notes[0]

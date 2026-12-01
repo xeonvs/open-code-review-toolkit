@@ -398,6 +398,29 @@ def _disabled_coverage_readback(
     return _RedactedPathResult(sanitized, len(comments) - len(retained))
 
 
+def _sanitize_receipted_result(raw: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Keep ambiguous optional Analysis separate from required review data."""
+
+    from ocr_toolkit.review_analysis import PRIVATE_RESULT_KEY
+
+    if "analysis_hmac_sha256" not in metadata or PRIVATE_RESULT_KEY not in raw:
+        return sanitize_ocr_value(raw)
+    # Keep the canonical top-level key in collision detection while handling
+    # the optional subtree independently of the primary review.
+    placeholder = object()
+    sanitized = sanitize_ocr_value({**raw, PRIVATE_RESULT_KEY: placeholder})
+    # A configured secret can redact the key itself, so locate it by identity.
+    del sanitized[next(key for key, value in sanitized.items() if value is placeholder)]
+    analysis = raw[PRIVATE_RESULT_KEY]
+    try:
+        sanitize_ocr_value(analysis)
+    except RedactedKeyCollision:
+        return sanitized
+    # Posting verifies the exact candidate by HMAC and rechecks publication DLP.
+    sanitized[PRIVATE_RESULT_KEY] = analysis
+    return sanitized
+
+
 def load_ocr_result(path: Path) -> Any:
     """Load and sanitize one bounded OCR JSON result from disk."""
 
@@ -485,15 +508,10 @@ def load_ocr_result(path: Path) -> Any:
                         )
                         if not checked.admitted or (not warning and checked.text != text):
                             raise OcrResultMalformed("OCR publication prose is not prepared")
-                # Preserve the exact canonical optional candidate. Generic
-                # redaction could turn a legitimate empty/template credential
-                # into a different branch condition. The publication owner
-                # revalidates the entire original diagram text and source proof,
-                # omitting the whole optional channel on admission failure.
-                sanitized = sanitize_ocr_value(raw)
+                sanitized = _sanitize_receipted_result(raw, metadata)
+                # Preserve exact diagram conditions for source-proof and DLP
+                # validation by the publication owner.
                 sanitized[TOOLKIT_RESULT_KEY] = metadata
-                if "analysis_hmac_sha256" in metadata and "toolkit_analysis" in raw:
-                    sanitized["toolkit_analysis"] = raw["toolkit_analysis"]
                 if not enabled and metadata["schema_version"] in {
                     TOOLKIT_RESULT_SCHEMA_VERSION,
                     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
