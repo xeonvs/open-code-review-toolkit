@@ -470,14 +470,16 @@ formatted numbers retain conservative phone checks; arithmetic syntax alone
 does not establish an executable-source role. Publication recognizes a range
 when both ISO dates are calendar-valid and the entire phone candidate falls
 inside the range. The separator can be two or three periods, an ellipsis, or
-an en dash, with up to 16 spaces or tabs on either side. A dated local Markdown heading can retain Unicode letters in
-its destination. A complete assignment such as `size = 16 * 1024 * 1024`
-preserves its multiplication operators during phone checks, including when
-quoted in a supported inline code span. This form accepts two to four
-power-of-two factors of up to five decimal digits, including at least two
-factors of 1024 or greater, with spaces or tabs around `*` or `**`.
-Explicit contact context, adjacent
-phone numbers and credential checks still apply. Literal code
+an en dash, with up to 16 spaces or tabs on either side. A parsed link to a
+fragment in the current document or a local `.md` or `.markdown` file can retain
+Unicode letters in its heading. This requires a letter-based slug followed by a
+literal ISO date and a destination without a query.
+A standalone assignment such as `size = 16 * 1024 * 1024`, or that exact text
+inside a supported inline code span, preserves its multiplication operators
+during phone checks. This form accepts two to four power-of-two operands of up
+to five decimal digits without leading zeros. At least two must be 1024 or
+greater. Each `*` or `**` takes one to eight spaces or tabs on each side.
+Explicit contact context, adjacent phone numbers and credential checks still apply. Literal code
 does not activate its markup, while its obfuscated sensitive material remains
 subject to checks. Diagnostic substitutions never establish credential material;
 complete empty/masked query values stay empty/masked in surrounding syntax.
