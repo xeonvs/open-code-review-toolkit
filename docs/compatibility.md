@@ -8,17 +8,17 @@ requires its own qualification before installation.
 
 ## Upgrading the toolkit and OCR
 
-Upgrade the wheel in the toolkit virtual environment and check its installed version.
+Upgrade the wheel in the toolkit virtual environment and check its installed
+version. Use the support manifest from that toolkit release to select the
+matching OCR binary.
 
 ```sh
 python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-Toolkit 0.16.0 uses OCR 1.14.5. The 1.14.6 instructions below apply to builds containing the 0.16.1 qualification. Match the manifest from the installed toolkit release before changing the binary.
-
-On Linux amd64, verify the
-download in a private directory before installing the executable:
+On Linux amd64, verify the download in a private directory before installing
+the executable.
 
 ```sh
 (
@@ -32,13 +32,11 @@ download in a private directory before installing the executable:
 )
 ```
 
-Put `$HOME/.local/bin` on `PATH`. For another platform
-use the matching asset and SHA-256 in the same release entry. After installing
-the wheel, check `ocr --version` and run `ocr-ci preflight --local` in the
-configured local environment or `ocr-ci preflight` in GitLab CI. Preflight
-rejects the former 1.13.x binary. The GitLab example verifies both downloads;
-use the example from the tag matching the installed toolkit.
-[OCR 1.14.6 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6)
+Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset and
+SHA-256 in the same release entry. Check `ocr --version` and run
+`ocr-ci preflight --local` in the configured local environment or
+`ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
+release tag to verify the downloads in CI. [OCR 1.14.6 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6)
 
 ## Changes in OCR 1.13.11 through 1.14.6
 

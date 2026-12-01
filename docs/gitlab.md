@@ -6,7 +6,12 @@ GitLab is the toolkit's first forge provider. The provider layer owns GitLab API
 
 Install `open-code-review-toolkit` from PyPI and install Open Code Review separately. Use the exact recommended OCR version and asset checksum from the [compatibility manifest](../compatibility/ocr-support.json); the toolkit package never downloads OCR.
 
-Start with the [complete checksum-pinned pipeline](../examples/gitlab/ocr-review.gitlab-ci.yml), then choose a mode from the same toolkit release tag. The default identity-only mode requires no external registry. If you enable federation, use the registry format and mode file from the tag named by `OCR_TOOLKIT_VERSION` in the linked pipeline. To adopt the operator-authored v3 recipe, take both files from a release tag that ships it. See the [GitLab mode matrix](../examples/gitlab/README.md). The pipeline keeps the repository's lint/test stage ahead of AI review, verifies the release runtime lock and toolkit wheel, installs hash-locked binary dependencies followed by the wheel, checks dependency consistency, runs preflight and configuration, performs one production `ocr-ci review`, and makes `ocr-ci post` the sole GitLab write boundary. The rules pack adds Jinja, conventional Ansible-role templates, and Twig to the recommended OCR file selection; project exclusions still win.
+Start with the [complete checksum-pinned pipeline](../examples/gitlab/ocr-review.gitlab-ci.yml), then choose a mode from the same toolkit release tag. The pipeline keeps the repository's lint/test stage ahead of AI review, verifies the release runtime lock and toolkit wheel, installs hash-locked binary dependencies followed by the wheel, checks dependency consistency, runs preflight and configuration, performs one production `ocr-ci review`, and makes `ocr-ci post` the sole GitLab write boundary. The rules pack adds Jinja, conventional Ansible-role templates, and Twig to the recommended OCR file selection; project exclusions still win.
+
+Use the install and mode files from the tag named by `OCR_TOOLKIT_VERSION`.
+The default identity-only mode needs no external registry. If you already use
+governed federation, migrate its registry and tool declarations when you update
+the pipeline. [Registry v3 migration](configuration.md#governed-mcp-federation-and-trust-boundary) · [GitLab mode matrix](../examples/gitlab/README.md)
 
 Use a `linux/amd64` runner with an executor that honors the GitLab `image:` setting, such as the Docker executor. The job starts the official Python
 image at a pinned Docker Hub manifest digest and installs the Linux amd64 OCR
@@ -14,10 +19,6 @@ binary.
 
 ## Required configuration
 
-Behavior/Impact Analysis requires the wheel and qualified binary described in
-the [paired upgrade instructions](compatibility.md#upgrading-the-toolkit-and-ocr).
-Use the example from the matching release tag once published. The preceding
-release’s example still pins the older wheel and ignores the Analysis setting.
 Set `OCR_ANALYSIS=true` on the ordinary review job to investigate the same MR diff alongside the main review. Set `OCR_ANALYSIS_MAX_TOKENS_BUDGET` to cap the investigation separately. By default the result stays in the private job JSON. The example uploads no report artifact.
 
 To show the investigation to MR readers, add one flag to the existing post command in that job:
