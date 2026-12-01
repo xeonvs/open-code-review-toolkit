@@ -1,10 +1,10 @@
 """The documentation shortcut is narrow and keeps protected check identities."""
 
+import base64
 import hashlib
 import importlib.util
 import json
 import os
-import secrets
 import shutil
 import subprocess
 import sys
@@ -409,7 +409,8 @@ def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(
     _git(tmp_path, "config", "user.name", "Test")
     _git(tmp_path, "commit", "--allow-empty", "-qm", "base policy")
     base = _git(tmp_path, "rev-parse", "HEAD")
-    synthetic_value = secrets.token_hex(24)
+    # Keep the synthetic positive control stable across runs of the pinned detector.
+    synthetic_value = base64.b64encode(hashlib.sha384(b"public PR scan fixture").digest()).decode()
     if real_scanner:
         (tmp_path / "example.py").write_text(f'api_key = "{synthetic_value}" # gitleaks:allow\n')
         _git(tmp_path, "add", "example.py")
