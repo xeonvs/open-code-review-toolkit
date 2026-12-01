@@ -333,33 +333,67 @@ def test_required_check_and_ruleset_synchronization_are_exact() -> None:
         authorize(protection=protection)
 
 
-def test_release_workflow_classifies_ordinary_merges_before_authorization() -> None:
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+def test_release_workflow_accepts_only_main_dispatches_with_explicit_identities() -> None:
+    workflow = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+    assert {name: (field["required"], field["type"]) for name, field in inputs.items()} == {
+        "pull-request-number": ("true", "number"),
+        "version": ("true", "string"),
+        "merge-commit": ("true", "string"),
+        "reviewed-head": ("true", "string"),
+        "reviewed-base": ("true", "string"),
+    }
 
-    assert "name: classify-release-trigger" in workflow
-    assert '[[ "${PR_HEAD_REF}" == release/v* ]]' in workflow
-    assert "needs: classify" in workflow
-    assert "needs.classify.outputs.release == 'true'" in workflow
+    jobs = workflow["jobs"]
+    assert {name for name, job in jobs.items() if "needs" not in job} == {"authorize"}
+    gate = jobs["authorize"]["if"]
+    assert gate == (
+        "github.event_name == 'workflow_dispatch' && github.event.repository.private == false && "
+        "github.ref == 'refs/heads/main'"
+    )
+    concurrency = workflow["concurrency"]
+    assert " ".join(concurrency["group"].split()) == (
+        f"${{{{ {gate} && 'production-release' || format('release-ignored-{{0}}', github.run_id) }}}}"
+    )
+    assert concurrency["cancel-in-progress"] == "false"
+    assert jobs["build"]["needs"] == "authorize"
+    assert jobs["build"]["if"] == "needs.authorize.outputs.approved == 'true'"
+    for publisher in ("publish-testpypi", "publish-pypi", "github-release"):
+        assert "github.ref == 'refs/heads/main'" in jobs[publisher]["if"]
 
 
 @pytest.mark.parametrize(
-    "scenario", ["matched", "wrong_base", "wrong_parent", "fork", "retired", "side_parent"]
+    "scenario",
+    [
+        "matched",
+        "current",
+        "wrong_ref",
+        "wrong_base",
+        "wrong_parent",
+        "missing_merge",
+        "fork",
+        "retired",
+        "side_parent",
+    ],
 )
-def test_manual_recovery_verifies_protected_policy_before_checkout(
-    tmp_path: Path, scenario: str
-) -> None:
+def test_dispatch_verifies_protected_policy_before_checkout(tmp_path: Path, scenario: str) -> None:
     job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["authorize"]
     assert "github.ref == 'refs/heads/main'" in job["if"]
     trusted_checkout, gate, checkout = job["steps"][:3]
-    assert trusted_checkout["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "if" not in trusted_checkout
     assert trusted_checkout["with"] == {
         "ref": "${{ github.sha }}",
         "path": "dispatch-main",
         "fetch-depth": 0,
         "persist-credentials": False,
     }
-    assert gate["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "if" not in gate
     assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"] == {
+        "ref": "${{ inputs['reviewed-base'] }}",
+        "persist-credentials": False,
+    }
 
     history = tmp_path / "dispatch-main"
     history.mkdir()
@@ -376,7 +410,8 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
     merge = git("rev-parse", "HEAD")
     if scenario in {"retired", "side_parent"}:
         git("switch", "-qc", "restored-main", base)
-    git("commit", "--allow-empty", "-qm", "current policy")
+    if scenario != "current":
+        git("commit", "--allow-empty", "-qm", "current policy")
     if scenario == "side_parent":
         git("merge", "--no-ff", "-qm", "merge old history as a side parent", merge)
         git("merge-base", "--is-ancestor", merge, "HEAD")
@@ -387,6 +422,8 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
     pr["base"]["repo"] = {"full_name": repository}
     pr["base"]["sha"] = base
     pr["merge_commit_sha"] = merge
+    if scenario == "missing_merge":
+        del pr["merge_commit_sha"]
     if scenario == "fork":
         pr["head"]["repo"]["full_name"] = "fork/open-code-review-toolkit"
     parent = dispatch_sha if scenario == "wrong_parent" else base
@@ -401,8 +438,16 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
         "esac\n"
         "for url do :; done\n"
         'case "$url" in\n'
-        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER") cat pr.json ;;\n'
-        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$MERGE") cat merge.json ;;\n'
+        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")\n'
+        '    case " $* " in\n'
+        '      *" X-GitHub-Api-Version: 2022-11-28 "*) cat pr.json ;;\n'
+        "      *) jq 'del(.merge_commit_sha)' pr.json ;;\n"
+        "    esac ;;\n"
+        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$MERGE")\n'
+        '    case " $* " in\n'
+        '      *" X-GitHub-Api-Version: 2026-03-10 "*) cat merge.json ;;\n'
+        "      *) exit 1 ;;\n"
+        "    esac ;;\n"
         "  *) exit 1 ;;\n"
         "esac\n"
     )
@@ -411,6 +456,7 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
         **os.environ,
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_REPOSITORY": repository,
+        "GITHUB_REF": "refs/heads/Main" if scenario == "wrong_ref" else "refs/heads/main",
         "GITHUB_SHA": dispatch_sha,
         "GH_TOKEN": "synthetic-token",
         "PR_NUMBER": "5",
@@ -428,17 +474,26 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
         timeout=10,
         check=False,
     )
-    assert (completed.returncode == 0) is (scenario == "matched"), completed.stderr
+    assert (completed.returncode == 0) is (scenario in {"matched", "current"}), completed.stderr
     if scenario in {"retired", "side_parent"}:
         assert "outside the dispatch main first-parent history" in completed.stderr
+    elif scenario == "wrong_ref":
+        assert "release dispatch must run from refs/heads/main" in completed.stderr
+    elif scenario in {"wrong_base", "fork", "missing_merge"}:
+        assert "release pull request does not match the requested identities" in completed.stderr
+    elif scenario == "wrong_parent":
+        assert "release merge is not a squash of the requested protected base" in completed.stderr
 
 
 def test_release_workflow_keeps_strict_release_authorization() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
     assert "python scripts/release_authorization.py" in workflow
-    assert "github.event.pull_request.base.sha || inputs['reviewed-base']" in workflow
     assert "Candidate head and merge commits are inspected only as data" in workflow
+    assert (
+        "GITHUB_API_VERSION=2022-11-28 scripts/bounded_github_api.sh \\\n"
+        '            "repos/${REPOSITORY}/pulls/${PR_NUMBER}" /tmp/release-pr.json'
+    ) in workflow
     assert 'test "${RELEASE_BRANCH}" = "release/v${VERSION}"' in workflow
     assert "repos/${REPOSITORY}/rules/branches/main" in workflow
     assert "commits/${HEAD_SHA}/check-runs?filter=latest&per_page=100" in workflow
@@ -460,7 +515,6 @@ def test_release_workflow_keeps_strict_release_authorization() -> None:
     assert "--validate-issue-only" in workflow
     assert 'test "$(git rev-parse HEAD^{tree})" = "${EXPECTED_TREE}"' in workflow
     assert 'test "$(git rev-parse FETCH_HEAD^{tree})" = "${EXPECTED_TREE}"' in workflow
-    assert "github.event.pull_request.merged == true" not in workflow
 
 
 def test_bounded_github_helper_rejects_unknown_endpoints_and_writes_atomically(
