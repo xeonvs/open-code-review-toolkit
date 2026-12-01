@@ -11,17 +11,26 @@ import pytest
 from ocr_toolkit import ocr_result, review_analysis, review_runner
 from ocr_toolkit.context.dlp import ForbiddenValue
 from ocr_toolkit.evidence import source_reader
-from ocr_toolkit.evidence.gitlink_projection import gitlink_selection_proof, make_gitlink_projection
-from ocr_toolkit.evidence.gitlinks import plan_gitlink_input
-from ocr_toolkit.evidence.repository import GitRepositoryReader
+from ocr_toolkit.evidence.gitlink_projection import (
+    PreviewExclusion,
+    gitlink_selection_proof,
+    make_gitlink_projection,
+)
+from ocr_toolkit.evidence.gitlinks import plan_gitlink_input, plan_review_input
+from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
-from ocr_toolkit.posting.approval import toolkit_receipt_is_valid
+from ocr_toolkit.posting.approval import evaluate_approval_policy, toolkit_receipt_is_valid
+from ocr_toolkit.posting.settings import BooleanSetting
+from ocr_toolkit.posting.workflow import verified_review_coverage
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
+from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_debug import DebugBundle
 from ocr_toolkit.review_range import ReviewRange
+from ocr_toolkit.review_receipt import validated_review_identity
 from tests.support import native_range_input
 from tests.test_evidence_repository import git
 from tests.test_gitlinks import _fixture as gitlink_fixture
+from tests.test_gitlinks import _ordinary_exclusion_fixture
 from tests.test_review_runner import (
     BUILTIN_EVIDENCE_TOOLS,
     DEFAULT_IDENTITY,
@@ -53,6 +62,7 @@ def _native_result(base: str, head: str) -> dict:
             "input": native_range_input(base, head),
             "coverage": {
                 "selected": [item.copy()],
+                "excluded": [],
                 "completed": [item.copy()],
                 "failed": [],
                 "reused": [],
@@ -222,7 +232,7 @@ def test_finalizer_binds_filtered_gitlink_coverage_and_admitted_analysis(
         )
 
     if damage_manifest:
-        with pytest.raises(review_runner.ReviewRunnerError, match="did not prove selected work"):
+        with pytest.raises(review_runner.ReviewRunnerError, match="did not prove the immutable"):
             finalize()
         assert not result.exists() and not reports
         return
@@ -243,6 +253,61 @@ def test_finalizer_binds_filtered_gitlink_coverage_and_admitted_analysis(
         admitted_analysis, receipt["review"]
     )
     assert "private native trace placeholder" not in raw and "private provider data" not in raw
+
+
+@pytest.mark.parametrize("filter_publication", [False, True])
+def test_preview_only_gitignore_remains_partial_on_posting_readback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filter_publication: bool
+) -> None:
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    base, head = _ordinary_exclusion_fixture(repo)
+    monkeypatch.chdir(repo)
+    reader = GitRepositoryReader(repo)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    ignored, reviewed = projection.ordinary_diff
+    selected = (reviewed,)
+    selected_id, fingerprint = projection.fingerprints[1]
+    record = {"item_id": selected_id, "path": reviewed.path, "fingerprint": fingerprint}
+    payload = _native_result(base, head)
+    payload["comments"] = [dict(_PRIVATE, path=reviewed.path)] if filter_publication else []
+    manifest = payload["manifest"]
+    manifest["execution"] = {"ocr_version": "v1.14.6"}
+    manifest["coverage"].update(selected=[record], completed=[record])
+    manifest["input"]["source_artifact_sha256"] = gitlink_selection_proof(projection, selected)[
+        "source_artifact_sha256"
+    ]
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        identity,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        projection=projection,
+        selected_diff=selected,
+        excluded_diff=(PreviewExclusion(ignored, "gitignore"),),
+        ocr_exit_code=0,
+    )
+
+    assert filtered is filter_publication
+    if filtered:
+        assert publication["original"]["excluded"] == 1
+    saved = json.loads(result.read_text(encoding="utf-8"))
+    receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
+    review_identity = validated_review_identity(receipt)
+    assert review_identity is not None
+    assert verified_review_coverage(saved, review_identity).state == "partial"
+    assert not evaluate_approval_policy(
+        BooleanSetting(True), parse_result_outcome(saved), [], [], 0, receipt
+    ).eligible
+    del saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
+    with pytest.raises(RepositoryEvidenceError, match=r"omitted an immutable|proof is invalid"):
+        verified_review_coverage(saved, review_identity)
 
 
 def test_publication_journal_keeps_composition_rejections_value_free(tmp_path: Path) -> None:

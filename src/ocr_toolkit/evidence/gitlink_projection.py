@@ -14,11 +14,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ocr_toolkit.common.git import read_only_git_prefix
-from ocr_toolkit.evidence.gitlinks import GitlinkInputPlan
+from ocr_toolkit.evidence.gitlinks import GitlinkInputPlan, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
-from ocr_toolkit.native_capabilities import supports_native_capability
-from ocr_toolkit.ocr_result import TOOLKIT_GITLINK_SELECTION_KEY
-from ocr_toolkit.result_contract import OcrResultContractError
+from ocr_toolkit.native_capabilities import (
+    native_omits_gitignore_exclusions,
+    supports_native_capability,
+)
+from ocr_toolkit.ocr_result import TOOLKIT_GITLINK_SELECTION_KEY, TOOLKIT_REVIEW_SELECTION_KEY
+from ocr_toolkit.result_contract import (
+    EXCLUSION_REASONS,
+    OcrResultContractError,
+    parse_result_outcome,
+)
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
 
 _SAFE_CONFIG_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,127}\Z")
@@ -33,21 +40,9 @@ _DIFF_OUTPUT_LIMIT = 8_000_000
 _GIT_TIMEOUT_SECONDS = 30
 _DIFF_ENTRY_LIMIT = 20_000
 _GITLINK_SELECTION_SCHEMA = "ocr.gitlink-selection/v1"
+_REVIEW_SELECTION_SCHEMA = "ocr.review-selection/v1"
 _LOCAL_INPUTS = (".gitignore", ".gitmodules", ".gitattributes")
 _GIT_METADATA_INPUTS = ("config", "config.worktree", "info/attributes", "info/exclude")
-_PREVIEW_REASONS = frozenset(
-    {
-        "user_exclude",
-        "unsupported_ext",
-        "default_path",
-        "secret_exclude",
-        "provider_directory",
-        "gitignore",
-        "deleted",
-        "binary",
-        "too_large",
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +77,7 @@ class RawDiffEntry:
 
 @dataclass(frozen=True, slots=True)
 class GitlinkProjection:
-    """Frozen original identity, projected ordinary diff and consulted inputs."""
+    """Frozen review identity, complete ordinary diff and consulted Git inputs."""
 
     plan: GitlinkInputPlan
     original_diff: tuple[RawDiffEntry, ...]
@@ -95,6 +90,22 @@ class GitlinkProjection:
 
     def child_environment(self) -> dict[str, str]:
         return dict(self.environment)
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewExclusion:
+    """One preview-excluded immutable diff entry and its closed native reason."""
+
+    entry: RawDiffEntry
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewSelection:
+    """Exact disjoint selected/excluded partition of the immutable ordinary diff."""
+
+    selected: tuple[RawDiffEntry, ...]
+    excluded: tuple[PreviewExclusion, ...]
 
 
 def _read_input(path: Path) -> bytes | None:
@@ -138,7 +149,8 @@ def _input_digest(root: Path, plan: GitlinkInputPlan) -> str:
     for change in plan.ordinary:
         parts = change.path.split("/")[:-1]
         for depth in range(1, len(parts) + 1):
-            paths.add(root.joinpath(*parts[:depth], ".gitattributes"))
+            directory = root.joinpath(*parts[:depth])
+            paths.update((directory / ".gitignore", directory / ".gitattributes"))
     digest = hashlib.sha256()
     for path in sorted(paths):
         payload = _read_input(path)
@@ -376,6 +388,135 @@ def gitlink_selection_proof(
     }
 
 
+def review_selection_digest(projection: GitlinkProjection, selection: ReviewSelection) -> str:
+    """Digest immutable item identities, fingerprints and every selection decision."""
+
+    selected = [_manifest_id(entry) for entry in selection.selected]
+    excluded = [_manifest_id(exclusion.entry) for exclusion in selection.excluded]
+    if (
+        len(selected) != len(set(selected))
+        or len(excluded) != len(set(excluded))
+        or set(selected).intersection(excluded)
+    ):
+        raise RepositoryEvidenceError("OCR review selection is not disjoint")
+    decisions = dict.fromkeys(selected, "selected")
+    decisions.update(
+        {
+            item_id: exclusion.reason
+            for item_id, exclusion in zip(excluded, selection.excluded, strict=True)
+        }
+    )
+    fingerprints = dict(projection.fingerprints)
+    if set(decisions) != set(fingerprints):
+        raise RepositoryEvidenceError("OCR review selection digest lacks a full partition")
+    digest = hashlib.sha256()
+    for item_id in sorted(decisions):
+        for field in (item_id, fingerprints[item_id], decisions[item_id]):
+            raw = field.encode("utf-8")
+            digest.update(len(raw).to_bytes(8, "big"))
+            digest.update(raw)
+    return digest.hexdigest()
+
+
+def review_selection_proof(
+    projection: GitlinkProjection, selection: ReviewSelection
+) -> dict[str, object]:
+    """Carry a path-free full partition across a publication-filtered result."""
+
+    digest = review_selection_digest(projection, selection)
+    return {
+        "schema_version": _REVIEW_SELECTION_SCHEMA,
+        "selected_item_ids": sorted(_manifest_id(entry) for entry in selection.selected),
+        "excluded": sorted(
+            (
+                {
+                    "item_id": _manifest_id(exclusion.entry),
+                    "exclude_reason": exclusion.reason,
+                }
+                for exclusion in selection.excluded
+            ),
+            key=lambda record: record["item_id"],
+        ),
+        "selection_sha256": digest,
+    }
+
+
+def selection_from_review_proof(
+    projection: GitlinkProjection, result: dict[str, object]
+) -> ReviewSelection:
+    """Rebuild a full ordinary selection when native result records are insufficient."""
+
+    proof = result.get(TOOLKIT_REVIEW_SELECTION_KEY)
+    metadata = result.get("_ocr_toolkit")
+    publication = metadata.get("publication") if isinstance(metadata, dict) else None
+    state = publication.get("state") if isinstance(publication, dict) else None
+    filtered = state == "publication-filtered"
+    if (
+        state not in ("publication-filtered", "passed", "private-sanitized", "disabled")
+        or (filtered and result.get("status") not in ("completed_with_errors", "budget_exceeded"))
+        or (filtered and result.get("manifest") is not None)
+        or not isinstance(proof, dict)
+        or set(proof) != {"schema_version", "selected_item_ids", "excluded", "selection_sha256"}
+        or proof.get("schema_version") != _REVIEW_SELECTION_SCHEMA
+        or not isinstance(proof.get("selected_item_ids"), list)
+        or not isinstance(proof.get("excluded"), list)
+    ):
+        raise RepositoryEvidenceError("OCR review selection proof is invalid")
+    expected = {_manifest_id(entry): entry for entry in projection.ordinary_diff}
+    selected_ids = proof["selected_item_ids"]
+    excluded_records = proof["excluded"]
+    if len(selected_ids) + len(excluded_records) != len(expected):
+        raise RepositoryEvidenceError("OCR filtered selection is not a full partition")
+    if any(
+        not isinstance(item_id, str) or item_id not in expected for item_id in selected_ids
+    ) or selected_ids != sorted(set(selected_ids)):
+        raise RepositoryEvidenceError("OCR filtered selected identities are invalid")
+    excluded: list[PreviewExclusion] = []
+    excluded_ids: set[str] = set()
+    for record in excluded_records:
+        if (
+            not isinstance(record, dict)
+            or set(record) != {"item_id", "exclude_reason"}
+            or not isinstance(record.get("item_id"), str)
+            or record["item_id"] not in expected
+            or record["item_id"] in excluded_ids
+            or not isinstance(record.get("exclude_reason"), str)
+            or record.get("exclude_reason") not in EXCLUSION_REASONS
+        ):
+            raise RepositoryEvidenceError("OCR filtered excluded identities are invalid")
+        excluded_ids.add(record["item_id"])
+        excluded.append(PreviewExclusion(expected[record["item_id"]], record["exclude_reason"]))
+    if set(selected_ids).intersection(excluded_ids) or set(selected_ids) | excluded_ids != set(
+        expected
+    ):
+        raise RepositoryEvidenceError("OCR filtered selection is not a full partition")
+    selection = ReviewSelection(
+        tuple(expected[item_id] for item_id in selected_ids), tuple(excluded)
+    )
+    if proof != review_selection_proof(projection, selection):
+        raise RepositoryEvidenceError("OCR filtered selection proof differs from Git")
+    if filtered:
+        original = publication.get("original") if isinstance(publication, dict) else None
+        if not isinstance(original, dict) or any(
+            type(original.get(field)) is not int or original[field] != count
+            for field, count in (
+                ("selected", len(selection.selected)),
+                ("excluded", len(selection.excluded)),
+            )
+        ):
+            raise RepositoryEvidenceError("OCR filtered original coverage is invalid")
+    comments = result.get("comments")
+    selected_paths = {entry.path for entry in selection.selected}
+    if not isinstance(comments, list) or any(
+        not isinstance(comment, dict)
+        or not isinstance(comment.get("path"), str)
+        or comment["path"] not in selected_paths
+        for comment in comments
+    ):
+        raise RepositoryEvidenceError("OCR filtered finding is outside selected files")
+    return selection
+
+
 def selected_gitlink_proof_entries(
     projection: GitlinkProjection, result: dict[str, object]
 ) -> tuple[RawDiffEntry, ...]:
@@ -557,9 +698,7 @@ def make_gitlink_projection(
 def verify_gitlink_projection(reader: GitRepositoryReader, projection: GitlinkProjection) -> None:
     """Recheck every original endpoint, consulted input and projected record."""
 
-    from ocr_toolkit.evidence.gitlinks import plan_gitlink_input
-
-    current = plan_gitlink_input(reader, projection.plan.base_sha, projection.plan.head_sha)
+    current = plan_review_input(reader, projection.plan.base_sha, projection.plan.head_sha)
     if (
         current != projection.plan
         or _input_digest(reader.root, projection.plan) != projection.input_digest
@@ -583,8 +722,8 @@ def verify_gitlink_projection(reader: GitRepositoryReader, projection: GitlinkPr
         raise RepositoryEvidenceError("OCR projected Git patch changed")
 
 
-def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[RawDiffEntry, ...]:
-    """Verify native preview records against the independently proven Git diff."""
+def qualify_review_preview(projection: GitlinkProjection, raw: bytes) -> ReviewSelection:
+    """Accept an exact reason-closed preview partition of the independently proven diff."""
 
     try:
         payload = json.loads(raw)
@@ -609,6 +748,7 @@ def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[
     if len(expected) != len(projection.ordinary_diff):
         raise RepositoryEvidenceError("OCR gitlink projection has a duplicate path")
     selected: list[RawDiffEntry] = []
+    excluded: list[PreviewExclusion] = []
     seen: set[str] = set()
     insertions = 0
     deletions = 0
@@ -659,8 +799,10 @@ def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[
                     "OCR gitlink preview selection conflicts with exclusion"
                 )
             selected.append(entry)
-        elif reason not in _PREVIEW_REASONS:
+        elif reason not in EXCLUSION_REASONS:
             raise RepositoryEvidenceError("OCR gitlink preview has an unknown exclusion")
+        else:
+            excluded.append(PreviewExclusion(entry, reason))
     if seen != set(expected):
         raise RepositoryEvidenceError("OCR gitlink preview omitted an ordinary path")
     for field, value in (
@@ -672,7 +814,206 @@ def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[
     ):
         if type(payload[field]) is not int or payload[field] != value:
             raise RepositoryEvidenceError("OCR gitlink preview totals are inconsistent")
-    return tuple(selected)
+    return ReviewSelection(tuple(selected), tuple(excluded))
+
+
+def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[RawDiffEntry, ...]:
+    """Compatibility wrapper returning the selected part of a qualified preview."""
+
+    return qualify_review_preview(projection, raw).selected
+
+
+def _selected_record_matches(
+    record: dict[str, object], entry: RawDiffEntry, fingerprints: dict[str, str]
+) -> bool:
+    item_id = _manifest_id(entry)
+    return bool(
+        record.get("item_id") == item_id
+        and record.get("path") == entry.path
+        and record.get("old_path", "") == (entry.old_path if entry.status == "R" else "")
+        and record.get("fingerprint") == fingerprints.get(item_id)
+    )
+
+
+def _native_manifest_version(manifest: dict[str, object]) -> str | None:
+    execution = manifest.get("execution")
+    version = execution.get("ocr_version") if isinstance(execution, dict) else None
+    return version[1:] if isinstance(version, str) and version.startswith("v") else None
+
+
+def selection_from_manifest(
+    projection: GitlinkProjection,
+    result: dict[str, object],
+    *,
+    allow_partial_gitlink_readback: bool = False,
+) -> ReviewSelection:
+    """Recover an exact full-diff selection partition from native manifest records."""
+
+    manifest = result.get("manifest")
+    coverage = manifest.get("coverage") if isinstance(manifest, dict) else None
+    selected_records = coverage.get("selected") if isinstance(coverage, dict) else None
+    excluded_records = coverage.get("excluded") if isinstance(coverage, dict) else None
+    if not isinstance(selected_records, list) or not isinstance(excluded_records, list):
+        raise RepositoryEvidenceError("OCR review manifest selection is unavailable")
+    expected = {_manifest_id(entry): entry for entry in projection.ordinary_diff}
+    if len(expected) != len(projection.ordinary_diff):
+        raise RepositoryEvidenceError("OCR review identities are ambiguous")
+    selected: list[RawDiffEntry] = []
+    excluded: list[PreviewExclusion] = []
+    seen: set[str] = set()
+    for record in selected_records:
+        item_id = record.get("item_id") if isinstance(record, dict) else None
+        if not isinstance(item_id, str) or item_id not in expected or item_id in seen:
+            raise RepositoryEvidenceError("OCR review manifest selected item is invalid")
+        seen.add(item_id)
+        selected.append(expected[item_id])
+    for record in excluded_records:
+        item_id = record.get("item_id") if isinstance(record, dict) else None
+        reason = record.get("exclude_reason") if isinstance(record, dict) else None
+        if (
+            not isinstance(item_id, str)
+            or item_id not in expected
+            or item_id in seen
+            or not isinstance(reason, str)
+            or reason not in EXCLUSION_REASONS
+        ):
+            raise RepositoryEvidenceError("OCR review manifest excluded item is invalid")
+        seen.add(item_id)
+        excluded.append(PreviewExclusion(expected[item_id], reason))
+    missing = expected.keys() - seen
+    if missing:
+        # A gitlink receipt proves only the selected ordinary subset and always
+        # remains partial. Ordinary receipts need the actual preview witness.
+        if not (
+            allow_partial_gitlink_readback
+            and projection.gitlink_diff
+            and isinstance(manifest, dict)
+            and native_omits_gitignore_exclusions(_native_manifest_version(manifest))
+        ):
+            raise RepositoryEvidenceError("OCR review manifest omitted an immutable diff item")
+        excluded.extend(
+            PreviewExclusion(expected[item_id], "gitignore") for item_id in sorted(missing)
+        )
+    return ReviewSelection(tuple(selected), tuple(excluded))
+
+
+def qualify_review_manifest(
+    projection: GitlinkProjection,
+    selection: ReviewSelection,
+    result: dict[str, object],
+    *,
+    require_fresh_complete: bool = False,
+) -> bool:
+    """Check native coverage and return whether omitted Git ignores need the preview proof."""
+
+    manifest = result.get("manifest")
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != "ocr.run-manifest/v1":
+        raise RepositoryEvidenceError("OCR review result lacks the qualified manifest")
+    try:
+        parse_result_outcome(result)
+    except OcrResultContractError as exc:
+        raise RepositoryEvidenceError("OCR review manifest has an invalid contract") from exc
+    try:
+        admit_native_range(result, ReviewRange(projection.plan.base_sha, projection.plan.head_sha))
+    except OcrResultContractError as exc:
+        raise RepositoryEvidenceError(
+            "OCR review manifest has a different review identity"
+        ) from exc
+    native_input = manifest.get("input")
+    native_version = _native_manifest_version(manifest)
+    if not isinstance(native_input, dict) or not supports_native_capability(
+        native_version, "gitlink_projection"
+    ):
+        raise RepositoryEvidenceError("OCR review manifest has an unsupported binary version")
+    coverage = manifest.get("coverage")
+    if not isinstance(coverage, dict):
+        raise RepositoryEvidenceError("OCR review manifest coverage is invalid")
+    expected_selected = {_manifest_id(entry): entry for entry in selection.selected}
+    expected_excluded = {
+        _manifest_id(exclusion.entry): exclusion for exclusion in selection.excluded
+    }
+    if (
+        len(expected_selected) != len(selection.selected)
+        or len(expected_excluded) != len(selection.excluded)
+        or set(expected_selected).intersection(expected_excluded)
+        or set(expected_selected) | set(expected_excluded)
+        != {_manifest_id(entry) for entry in projection.ordinary_diff}
+    ):
+        raise RepositoryEvidenceError("OCR review selection is not a full disjoint partition")
+    fingerprints = dict(projection.fingerprints)
+    proof = gitlink_selection_proof(projection, selection.selected)
+    if native_input.get("source_artifact_sha256") != proof["source_artifact_sha256"]:
+        raise RepositoryEvidenceError("OCR review source artifact differs from the Git patch")
+    selected_records = coverage.get("selected")
+    if not isinstance(selected_records, list) or len(selected_records) != len(expected_selected):
+        raise RepositoryEvidenceError("OCR review manifest omitted selected work")
+    seen: set[str] = set()
+    for record in selected_records:
+        item_id = record.get("item_id") if isinstance(record, dict) else None
+        if (
+            not isinstance(record, dict)
+            or not isinstance(item_id, str)
+            or item_id not in expected_selected
+            or item_id in seen
+            or not _selected_record_matches(record, expected_selected[item_id], fingerprints)
+        ):
+            raise RepositoryEvidenceError("OCR review selected item disagrees with Git")
+        seen.add(item_id)
+    excluded_records = coverage.get("excluded")
+    if not isinstance(excluded_records, list) or len(excluded_records) > len(expected_excluded):
+        raise RepositoryEvidenceError("OCR review manifest omitted excluded work")
+    seen.clear()
+    for record in excluded_records:
+        item_id = record.get("item_id") if isinstance(record, dict) else None
+        exclusion = expected_excluded.get(item_id) if isinstance(item_id, str) else None
+        if (
+            not isinstance(record, dict)
+            or set(record) != {"item_id", "path", "exclude_reason"}
+            or not isinstance(item_id, str)
+            or exclusion is None
+            or item_id in seen
+            or record.get("path") != exclusion.entry.path
+            or record.get("exclude_reason") != exclusion.reason
+        ):
+            raise RepositoryEvidenceError("OCR review excluded item disagrees with preview")
+        seen.add(item_id)
+    missing_exclusions = expected_excluded.keys() - seen
+    if missing_exclusions and (
+        not native_omits_gitignore_exclusions(native_version)
+        or any(expected_excluded[item_id].reason != "gitignore" for item_id in missing_exclusions)
+    ):
+        raise RepositoryEvidenceError("OCR review manifest omitted excluded work")
+    comments = result.get("comments")
+    selected_paths = {entry.path for entry in selection.selected}
+    if not isinstance(comments, list) or any(
+        not isinstance(comment, dict)
+        or not isinstance(comment.get("path"), str)
+        or comment["path"] not in selected_paths
+        for comment in comments
+    ):
+        raise RepositoryEvidenceError("OCR review result has a finding outside selected files")
+    completed = coverage.get("completed")
+    if not isinstance(completed, list) or any(
+        not isinstance(record, dict)
+        or not isinstance(record.get("item_id"), str)
+        or record["item_id"] not in expected_selected
+        or not _selected_record_matches(record, expected_selected[record["item_id"]], fingerprints)
+        for record in completed
+    ):
+        raise RepositoryEvidenceError("OCR review completed item disagrees with Git")
+    if require_fresh_complete:
+        if len(completed) != len(expected_selected):
+            raise RepositoryEvidenceError("OCR gitlink completed coverage does not match preview")
+        if any(coverage.get(key) != [] for key in ("reused", "failed", "waived")):
+            raise RepositoryEvidenceError("OCR gitlink manifest contains unreviewed work")
+        if (
+            result.get("status") != "complete"
+            or manifest.get("terminal_state") != "complete"
+            or manifest.get("run_failure") is not None
+            or manifest.get("parent_run_id")
+        ):
+            raise RepositoryEvidenceError("OCR gitlink result is not a fresh complete review")
+    return bool(missing_exclusions)
 
 
 def qualify_gitlink_manifest(
@@ -680,74 +1021,12 @@ def qualify_gitlink_manifest(
     selected: tuple[RawDiffEntry, ...],
     result: dict[str, object],
 ) -> None:
-    """Bind native completed coverage to every preview-selected ordinary item."""
+    """Bind qualified gitlink coverage while preserving the historical call surface."""
 
-    manifest = result.get("manifest")
-    if not isinstance(manifest, dict) or manifest.get("schema_version") != "ocr.run-manifest/v1":
-        raise RepositoryEvidenceError("OCR gitlink result lacks the qualified manifest")
-    if result.get("status") != "complete" or manifest.get("terminal_state") != "complete":
-        raise RepositoryEvidenceError("OCR gitlink result is not native complete")
-    try:
-        admit_native_range(result, ReviewRange(projection.plan.base_sha, projection.plan.head_sha))
-    except OcrResultContractError as exc:
-        raise RepositoryEvidenceError(
-            "OCR gitlink manifest has a different review identity"
-        ) from exc
-    native_input = manifest.get("input")
-    assert isinstance(native_input, dict)
-    execution = manifest.get("execution")
-    native_version = execution.get("ocr_version") if isinstance(execution, dict) else None
-    if (
-        not isinstance(native_version, str)
-        or not native_version.startswith("v")
-        or not supports_native_capability(native_version[1:], "gitlink_projection")
-    ):
-        raise RepositoryEvidenceError("OCR gitlink manifest has an unsupported binary version")
-    coverage = manifest.get("coverage")
-    if not isinstance(coverage, dict):
-        raise RepositoryEvidenceError("OCR gitlink manifest coverage is invalid")
-    expected = {_manifest_id(entry): entry for entry in selected}
-    fingerprints = dict(projection.fingerprints)
-    if len(expected) != len(selected):
-        raise RepositoryEvidenceError("OCR gitlink selected identities are ambiguous")
-    proof = gitlink_selection_proof(projection, selected)
-    if native_input.get("source_artifact_sha256") != proof["source_artifact_sha256"]:
-        raise RepositoryEvidenceError("OCR gitlink source artifact differs from the Git patch")
-    for key in ("selected", "completed"):
-        records = coverage.get(key)
-        if not isinstance(records, list) or len(records) != len(expected):
-            raise RepositoryEvidenceError("OCR gitlink manifest omitted selected work")
-        seen: set[str] = set()
-        for record in records:
-            if not isinstance(record, dict):
-                raise RepositoryEvidenceError("OCR gitlink manifest item is invalid")
-            item_id = record.get("item_id")
-            if not isinstance(item_id, str) or item_id not in expected or item_id in seen:
-                raise RepositoryEvidenceError("OCR gitlink manifest item is unexpected")
-            seen.add(item_id)
-            entry = expected[item_id]
-            if (
-                record.get("path") != entry.path
-                or record.get("old_path", "") != (entry.old_path if entry.status == "R" else "")
-                or record.get("fingerprint") != fingerprints.get(item_id)
-            ):
-                raise RepositoryEvidenceError("OCR gitlink manifest item disagrees with Git")
-    for key in ("reused", "failed", "waived"):
-        if coverage.get(key) != []:
-            raise RepositoryEvidenceError("OCR gitlink manifest contains unreviewed work")
-    if manifest.get("run_failure") is not None or manifest.get("parent_run_id"):
-        raise RepositoryEvidenceError("OCR gitlink result is not a fresh complete review")
-    comments = result.get("comments")
-    if not isinstance(comments, list):
-        raise RepositoryEvidenceError("OCR gitlink result comments are invalid")
-    selected_paths = {entry.path for entry in selected}
-    for comment in comments:
-        if (
-            not isinstance(comment, dict)
-            or not isinstance(comment.get("path"), str)
-            or comment["path"] not in selected_paths
-        ):
-            raise RepositoryEvidenceError("OCR gitlink result has a finding outside selected files")
+    selection = selection_from_manifest(projection, result, allow_partial_gitlink_readback=True)
+    if len(selection.selected) != len(selected) or set(selection.selected) != set(selected):
+        raise RepositoryEvidenceError("OCR gitlink manifest selected work changed")
+    qualify_review_manifest(projection, selection, result, require_fresh_complete=True)
 
 
 def selected_gitlink_manifest_entries(

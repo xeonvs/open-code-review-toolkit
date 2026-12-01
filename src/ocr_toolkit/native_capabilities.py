@@ -59,6 +59,12 @@ def supports_native_capability(version: str | None, capability: NativeCapability
     return isinstance(version, str) and capability in _QUALIFIED_HANDOFFS.get(version, ())
 
 
+def native_omits_gitignore_exclusions(version: str | None) -> bool:
+    """Recognize the qualified version reporting Git-ignored paths only in preview."""
+
+    return version == "1.14.6" and supports_native_capability(version, "gitlink_projection")
+
+
 def supports_incremental_selection(version: str | None) -> bool:
     """Check the version's incremental eligibility after executable qualification."""
 
