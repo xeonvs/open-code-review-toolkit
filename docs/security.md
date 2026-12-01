@@ -467,7 +467,13 @@ Unicode matches fail closed as `limit`. Source text and
 applicable normalized/decoded views are checked independently. A formatting
 boundary cannot silently join a contact into a bare identifier. Unproved
 formatted numbers retain conservative phone checks; arithmetic syntax alone
-does not establish an executable-source role. Literal code
+does not establish an executable-source role. Publication recognizes a range
+when both ISO dates are calendar-valid and the entire phone candidate falls
+inside the range. A dated local Markdown heading can retain Unicode letters in
+its destination. A complete assignment such as `size = 16 * 1024 * 1024`
+preserves its multiplication operators during phone checks, including when
+quoted in a supported inline code span. Explicit contact context, adjacent
+phone numbers and credential checks still apply. Literal code
 does not activate its markup, while its obfuscated sensitive material remains
 subject to checks. Diagnostic substitutions never establish credential material;
 complete empty/masked query values stay empty/masked in surrounding syntax.
