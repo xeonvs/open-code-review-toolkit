@@ -588,8 +588,85 @@ def test_pr_cannot_replace_trusted_classifier(tmp_path: Path) -> None:
         **os.environ,
         "BASE": base,
         "HEAD": _git(tmp_path, "rev-parse", "HEAD"),
+        "BASE_REF": "dev",
+        "HEAD_REF": "topic",
+        "HEAD_REPO": "owner/toolkit",
+        "GITHUB_REPOSITORY": "owner/toolkit",
         "RUNNER_TEMP": str(tmp_path),
         "GITHUB_OUTPUT": str(output),
     }
     subprocess.run(["bash", "-e", "-c", classifier], cwd=tmp_path, env=environment, check=True)
-    assert output.read_text() == "docs_only=false\n"
+    assert output.read_text() == "docs_only=false\nskip_macos=false\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "target", "source", "same_repo", "uncertainty", "docs", "skipped"),
+    [
+        ("README.md", "dev", "topic", True, "", True, True),
+        ("README.md", "dev", "topic", False, "", True, False),
+        ("runtime.py", "dev", "topic", True, "", False, False),
+        ("runtime.py", "main", "dev", True, "", False, True),
+        ("runtime.py", "main", "dev", False, "", False, False),
+        ("runtime.py", "dev", "dev", True, "", False, False),
+        (".release-version", "main", "release/v1.2.3", True, "", False, False),
+        ("runtime.py", "main", "dev", True, "missing-script", False, False),
+        ("runtime.py", "main", "dev", True, "script-exit", False, False),
+        ("runtime.py", "main", "dev", True, "unknown-output", False, False),
+        ("runtime.py", "main", "dev", True, "missing-head", False, False),
+        ("runtime.py", "main", "dev", True, "empty-delta", False, False),
+    ],
+)
+def test_advisory_runner_skip_requires_positive_same_repository_evidence(
+    tmp_path: Path,
+    path: str,
+    target: str,
+    source: str,
+    same_repo: bool,
+    uncertainty: str,
+    docs: bool,
+    skipped: bool,
+) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    script = tmp_path / "scripts" / "docs_only.py"
+    script.parent.mkdir()
+    if uncertainty != "missing-script":
+        code = {
+            "script-exit": "raise SystemExit(2)\n",
+            "unknown-output": 'print("docs_only=false\\nskip_macos=true")\n',
+        }.get(uncertainty, SCRIPT.read_text())
+        script.write_text(code)
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    if uncertainty != "empty-delta":
+        (tmp_path / path).write_text("changed\n")
+        _git(tmp_path, "add", path)
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "head")
+    head = "0" * 40 if uncertainty == "missing-head" else _git(tmp_path, "rev-parse", "HEAD")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    classifier = workflow["jobs"]["classify"]["steps"][-1]
+    output = tmp_path / "github-output"
+    subprocess.run(
+        ["bash", "-e", "-c", classifier["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "BASE": base,
+            "HEAD": head,
+            "BASE_REF": target,
+            "HEAD_REF": source,
+            "HEAD_REPO": "owner/toolkit" if same_repo else "contributor/toolkit",
+            "GITHUB_REPOSITORY": "owner/toolkit",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
+    assert output.read_text().splitlines() == [
+        f"docs_only={str(docs).lower()}",
+        f"skip_macos={str(skipped).lower()}",
+    ]
