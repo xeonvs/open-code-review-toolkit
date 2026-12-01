@@ -8,6 +8,7 @@ import re
 import selectors
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -114,6 +115,66 @@ class BoundedBlobRead:
     diagnostics: tuple[str, ...]
 
 
+class _NulRecordBudget:
+    """Reject excess NUL-delimited records while Git is still producing them."""
+
+    def __init__(self, limit: int, message: str) -> None:
+        """Configure one typed entry ceiling and its existing public diagnostic."""
+
+        self.limit = limit
+        self.message = message
+        self.count = 0
+
+    def consume(self, chunk: bytes) -> None:
+        """Count complete records in one stdout chunk and fail at the first overflow."""
+
+        self.count += chunk.count(b"\0")
+        if self.count > self.limit:
+            raise RepositoryEvidenceBudgetError(
+                self.count,
+                self.limit,
+                "entries",
+                message=self.message,
+            )
+
+
+class _ChangedPathBudget:
+    """Track unique paths from streamed name-status fields before retaining all output."""
+
+    def __init__(self, limit: int) -> None:
+        """Configure the changed-path ceiling and incremental field state."""
+
+        self.limit = limit
+        self.partial = bytearray()
+        self.remaining_paths = 0
+        self.paths: set[bytes] = set()
+
+    def consume(self, chunk: bytes) -> None:
+        """Parse complete NUL fields and fail when one more unique path crosses the limit."""
+
+        self.partial.extend(chunk)
+        start = 0
+        while (end := self.partial.find(b"\0", start)) >= 0:
+            field = bytes(self.partial[start:end])
+            start = end + 1
+            if self.remaining_paths == 0:
+                if not field:
+                    raise RepositoryEvidenceError("Git returned an invalid name-status record")
+                self.remaining_paths = 2 if field[:1] in {b"R", b"C"} else 1
+                continue
+            self.paths.add(field)
+            if len(self.paths) > self.limit:
+                raise RepositoryEvidenceBudgetError(
+                    len(self.paths),
+                    self.limit,
+                    "entries",
+                    message="changed path count exceeds the bounded limit",
+                )
+            self.remaining_paths -= 1
+        if start:
+            del self.partial[:start]
+
+
 def normalize_repo_path(value: str) -> str:
     """Return one safe repository-relative path accepted by Git plumbing."""
 
@@ -204,15 +265,23 @@ class GitRepositoryReader:
         return completed
 
     def _run(
-        self, args: list[str], *, timeout: int = 15, text: bool = True, local_only: bool = False
+        self,
+        args: list[str],
+        *,
+        timeout: int = 15,
+        text: bool = True,
+        local_only: bool = False,
+        stdout_observer: Callable[[bytes], None] | None = None,
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Run a bounded Git plumbing command at this reader's fixed root."""
 
-        if self.command_timeout is not None or local_only or self._local_only:
-            return self._run_streamed(
-                args, timeout=self._timeout(timeout), text=text, local_only=local_only
-            )
-        return self._run_at(self.root, args, timeout=self._timeout(timeout), text=text)
+        return self._run_streamed(
+            args,
+            timeout=self._timeout(timeout),
+            text=text,
+            local_only=local_only,
+            stdout_observer=stdout_observer,
+        )
 
     def _run_streamed(
         self,
@@ -222,6 +291,7 @@ class GitRepositoryReader:
         text: bool,
         local_only: bool = False,
         max_bytes: int | None = None,
+        stdout_observer: Callable[[bytes], None] | None = None,
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Bound audit metadata while consuming it, including enormous Git trees."""
 
@@ -253,6 +323,8 @@ class GitRepositoryReader:
                                     raise RepositoryEvidenceError(
                                         "Git plumbing output exceeds the bounded byte limit"
                                     )
+                                if key.data is output and stdout_observer is not None:
+                                    stdout_observer(part)
                                 key.data.extend(part)
                 process.wait(timeout=max(0.001, deadline - time.monotonic()))
             finally:
@@ -480,11 +552,17 @@ class GitRepositoryReader:
         """List bounded tree entries without following symlinks or submodules."""
 
         sha = self.resolve_commit(ref, local_only=local_only)
+        sha = self.resolve_commit(ref)
+        budget = _NulRecordBudget(
+            max_entries,
+            "repository tree exceeds the bounded entry limit",
+        )
         result = self._run(
             ["ls-tree", "-z", "-r", "--full-tree", sha],
             timeout=30,
             text=False,
             local_only=local_only,
+            stdout_observer=budget.consume,
         )
         assert isinstance(result.stdout, bytes)
         if result.returncode != 0:
@@ -867,9 +945,11 @@ class GitRepositoryReader:
 
         base = self.resolve_commit(base_ref)
         head = self.resolve_commit(head_ref)
+        budget = _ChangedPathBudget(max_paths)
         result = self._run(
             ["diff", "--name-status", "-z", "--find-renames", "--no-ext-diff", base, head],
             text=False,
+            stdout_observer=budget.consume,
         )
         assert isinstance(result.stdout, bytes)
         if result.returncode != 0:
