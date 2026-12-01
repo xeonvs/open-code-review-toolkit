@@ -26,6 +26,21 @@ class _Links(HTMLParser):
             self.links.append(dict(attrs)["href"])
 
 
+def test_rendered_coverage_exclusions_reach_technical_totals():
+    note = summarize_result(
+        0,
+        0,
+        0,
+        0,
+        outcome_status="partial",
+        coverage_summary="Coverage: selected 1; completed 1; reused 0; failed 0; waived 0; excluded 2.",
+    )
+    publication = parse_publication(build_marked_note_body(summary_with_run_marker(note, "a" * 32)))
+    assert publication and publication["coverage"]["excluded"] == 2
+    totals = technical_summary([publication], {}, prices={}, costs=False)["counts"]
+    assert totals["coverage"]["excluded"] == 2
+
+
 def _snapshot():
     parsed = parse_publication(
         "## Open Code Review\n\n"

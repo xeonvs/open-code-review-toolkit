@@ -15,7 +15,7 @@ limited comment-only mode and does not acquire enriched policy context:
 Current policy v4 does not accept `references`. Legacy v1-v3 references are parsed
 but never executed: optional references are skipped, and required references make
 the run comment-only. Configure any reviewed external tools separately through
-the governed registry-v2 example in
+the governed registry example in
 [`modes/direct-mcp.gitlab-ci.yml`](../modes/direct-mcp.gitlab-ci.yml). Do not copy
 old adapter commands or endpoints into a policy. See
 [Bounded review context](../../../docs/review-context.md) for migration behavior.

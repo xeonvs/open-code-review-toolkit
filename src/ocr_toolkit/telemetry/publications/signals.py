@@ -189,7 +189,6 @@ def normalize_dlp_v4(signal: dict[str, Any], counts: Any) -> tuple[dict[str, Any
         coverage_keys = {"selected", "completed", "reused", "failed", "waived"}
         if (
             not counts(reasons, OCR_PUBLICATION_DLP_REASON_KEYS)
-            or not any(reasons.values())
             or not counts(signal.get("retained"), {"comments", "warnings"})
             or not counts(signal.get("omitted"), {"comments", "warnings", "fields"})
             or not counts({"count": signal.get("carried_forward_comments")}, {"count"})
@@ -198,6 +197,8 @@ def normalize_dlp_v4(signal: dict[str, Any], counts: Any) -> tuple[dict[str, Any
             or not isinstance(original["outcome"], str)
             or not counts({key: original[key] for key in coverage_keys}, coverage_keys)
         ):
+            return None, True
+        if not any(reasons.values()) and (not private["fields"] or any(signal["omitted"].values())):
             return None, True
         selected, failed = original["selected"], original["failed"]
         allowed = {"failed"} | (

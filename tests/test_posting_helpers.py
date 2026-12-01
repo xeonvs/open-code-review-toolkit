@@ -67,8 +67,8 @@ from tests.support import (
     patched_env,
     review_receipt_v8,
 )
+from tests.test_posting_approval import publishable_receipt_current
 from tests.test_review_receipt_v11 import _receipt_v11
-from tests.test_review_receipt_v13 import _receipt_v13
 
 
 def failed_receipt_v11() -> dict[str, Any]:
@@ -307,18 +307,100 @@ class PostingIdentityTests(unittest.TestCase):
         )
 
     def test_partial_publication_reuses_previous_fingerprint_without_duplicate(self) -> None:
-        previous = snapshot.BotCommentRefs()
         comments = [
-            {"path": "src/a.py", "line": 7, "content": "same finding"},
+            {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "low"},
             {"path": "src/b.py", "line": 9, "content": "new finding"},
         ]
         markers.annotate_comment_fingerprints(comments)
-        previous.published_fingerprints.add(comments[0]["_ocr_fingerprint"])
+        for badge_mode in ("plain", "shields"):
+            finding = comments[0]
+            body = gitlab.build_marked_note_body(
+                posting_formatting.format_inline_comment(finding, badge_mode=badge_mode),
+                fingerprint=finding["_ocr_fingerprint"],
+                write_id="d" * 32,
+            )
+            previous = snapshot.BotCommentRefs()
+            snapshot.process_discussion_for_refs(
+                gitlab_config(), previous, "thread", [{"id": 9, "author": {"id": 7}, "body": body}]
+            )
 
-        kept, carried = snapshot.filter_previously_published_comments(comments, previous)
+            kept, carried = snapshot.filter_previously_published_comments(comments, previous)
+            self.assertEqual(carried, 1)
+            self.assertEqual(kept, [comments[1]])
 
-        self.assertEqual(carried, 1)
-        self.assertEqual(kept, [comments[1]])
+            raised = {**finding, "severity": "high"}
+            self.assertEqual(
+                markers.comment_fingerprint(raised), markers.comment_fingerprint(finding)
+            )
+            self.assertEqual(
+                snapshot.filter_previously_published_comments([raised], previous),
+                ([raised], 0),
+            )
+
+    def test_partial_publication_carries_forward_canonical_category_only_findings(self) -> None:
+        finding = {"path": "src/a.py", "line": 7, "content": "same finding", "category": "style"}
+        fingerprint = markers.comment_fingerprint(finding)
+        raised = {**finding, "severity": "high"}
+        for badge_mode in ("plain", "shields"):
+            with self.subTest(badge_mode=badge_mode):
+                rendered = posting_formatting.format_inline_comment(finding, badge_mode=badge_mode)
+                body = gitlab.build_marked_note_body(rendered, fingerprint=fingerprint)
+                previous = snapshot.BotCommentRefs()
+                snapshot.process_discussion_for_refs(
+                    gitlab_config(),
+                    previous,
+                    "thread",
+                    [{"id": 9, "author": {"id": 7}, "body": body}],
+                )
+                self.assertEqual(
+                    snapshot.filter_previously_published_comments([finding], previous), ([], 1)
+                )
+                self.assertEqual(
+                    snapshot.filter_previously_published_comments([raised], previous), ([raised], 0)
+                )
+
+    def test_partial_publication_cannot_carry_escalation_across_occurrences(self) -> None:
+        finding = {"path": "src/a.py", "content": "same finding", "existing_code": "return 1"}
+        prior = [
+            {**finding, "line": 7, "severity": "high"},
+            {**finding, "line": 9, "severity": "low"},
+        ]
+        current = [
+            {**finding, "line": 7, "severity": "low"},
+            {**finding, "line": 9, "severity": "high"},
+        ]
+        markers.annotate_comment_fingerprints(prior)
+        markers.annotate_comment_fingerprints(current)
+        previous = snapshot.BotCommentRefs(
+            published_finding_counts={
+                (comment["_ocr_fingerprint"], comment["severity"]): 1 for comment in prior
+            }
+        )
+
+        assert markers.comment_fingerprint(prior[0]) == markers.comment_fingerprint(prior[1])
+        assert prior[0]["_ocr_fingerprint"] != prior[1]["_ocr_fingerprint"]
+        assert snapshot.filter_previously_published_comments(current, previous) == (current, 0)
+
+    def test_partial_publication_declines_carry_forward_when_first_anchor_moves(self) -> None:
+        old = {
+            "path": "src/a.py",
+            "line": 10,
+            "content": "same finding",
+            "existing_code": "return 1",
+            "category": "security",
+        }
+        fingerprint = markers.comment_fingerprint(old)
+        assert fingerprint is not None
+        previous = snapshot.BotCommentRefs(published_finding_counts={(fingerprint, ""): 1})
+        current = [{**old, "line": 5}, dict(old)]
+        markers.annotate_comment_fingerprints(current)
+        assert current[0]["_ocr_fingerprint"] == fingerprint
+        assert current[1]["_ocr_fingerprint"] != fingerprint
+
+        assert snapshot.filter_previously_published_comments(current, previous) == (current, 0)
+        assert snapshot.filter_previously_published_comments(
+            current[:1], previous, review_comments=current
+        ) == (current[:1], 0)
 
     def test_markers_are_parsed_only_from_owned_preamble(self) -> None:
         first = "a" * FINGERPRINT_LEN
@@ -351,20 +433,18 @@ class PostingIdentityTests(unittest.TestCase):
             )
         )
 
-    def test_partial_publication_consumes_one_legacy_marker_per_duplicate(self) -> None:
+    def test_partial_publication_carries_legacy_marker_for_unique_current_finding(self) -> None:
         comments = [
-            {"path": "src/a.py", "line": 7, "content": "same finding"},
-            {"path": "src/a.py", "line": 7, "content": "same finding"},
+            {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "medium"},
+            {"path": "src/a.py", "line": 7, "content": "same finding", "severity": "medium"},
         ]
         markers.annotate_comment_fingerprints(comments)
         legacy = markers.line_based_comment_fingerprint(comments[0])
         self.assertIsNotNone(legacy)
-        previous = snapshot.BotCommentRefs(published_fingerprints={legacy or ""})
+        previous = snapshot.BotCommentRefs(published_finding_counts={(legacy or "", "medium"): 1})
 
-        kept, carried = snapshot.filter_previously_published_comments(comments, previous)
-
-        self.assertEqual(carried, 1)
-        self.assertEqual(kept, [comments[1]])
+        assert snapshot.filter_previously_published_comments(comments[:1], previous) == ([], 1)
+        assert snapshot.filter_previously_published_comments(comments, previous) == (comments, 0)
 
     def test_write_result_rejects_unknown_outcomes_and_malformed_write_ids(self) -> None:
         with self.assertRaises(ValueError):
@@ -1001,7 +1081,7 @@ class PostingIdentityTests(unittest.TestCase):
 
         inline_bodies: list[str] = []
         notes: list[tuple[str, str]] = []
-        receipt = _receipt_v13()
+        receipt = publishable_receipt_current()
         receipt["tool_execution"] = {"state": "invalid", "failed": None}
         result_data = {
             "status": "complete",
@@ -1066,6 +1146,7 @@ class PostingIdentityTests(unittest.TestCase):
                 lambda _config: snapshot.BotCommentRefs(),
             ),
             patched_attr(workflow, "validate_review_freshness", lambda *_args: None),
+            patched_attr(workflow, "verified_review_coverage", lambda *_args: None),
             patched_attr(workflow, "post_review_discussion", capture_discussion),
             patched_attr(workflow, "post_review_note_bounded", capture_note),
             patched_attr(workflow, "finalize_posting", lambda *_args: True),
@@ -1469,11 +1550,16 @@ class PostingIdentityTests(unittest.TestCase):
         notes: list[str] = []
         cleanup_calls: list[str] = []
         previous = snapshot.BotCommentRefs()
-        old = {"path": "src/old.py", "line": 7, "content": "Existing safe finding."}
+        old = {
+            "path": "src/old.py",
+            "line": 7,
+            "content": "Existing safe finding.",
+            "category": "security",
+        }
         new = {"path": "src/new.py", "line": 9, "content": "New safe finding."}
         old_fingerprint = markers.comment_fingerprint(old)
         self.assertIsNotNone(old_fingerprint)
-        previous.published_fingerprints.add(old_fingerprint or "")
+        previous.published_finding_counts[old_fingerprint or "", ""] = 1
         publication = {
             "state": "publication-filtered",
             "reason_counts": {
@@ -1493,6 +1579,7 @@ class PostingIdentityTests(unittest.TestCase):
                 "reused": 0,
                 "failed": 0,
                 "waived": 0,
+                "excluded": 0,
             },
         }
 
@@ -1508,6 +1595,7 @@ class PostingIdentityTests(unittest.TestCase):
             ),
             patched_attr(workflow, "collect_previous_bot_comment_refs", lambda _config: previous),
             patched_attr(workflow, "validate_review_freshness", lambda *_args: None),
+            patched_attr(workflow, "verified_review_coverage", lambda *_args: None),
             patched_attr(workflow, "get_diff_refs", lambda _config: None),
             patched_attr(
                 workflow,
@@ -1533,7 +1621,7 @@ class PostingIdentityTests(unittest.TestCase):
                     "comments": [old, new],
                     "warnings": [],
                     "_ocr_toolkit": {
-                        **_receipt_v13(),
+                        **publishable_receipt_current(selected=3),
                         "publication": {
                             "schema": "ocr.publication/v2",
                             **publication,
@@ -1560,6 +1648,8 @@ class PostingIdentityTests(unittest.TestCase):
         self.assertNotIn("Existing safe finding.", rendered)
         self.assertIn("<summary>Publication filtering signal</summary>", rendered)
         self.assertIn('"carried_forward_comments":1', rendered)
+        self.assertIn("newly published OCR comments", rendered)
+        self.assertIn("retained findings outside this guide's security assessment", rendered)
 
     def test_present_invalid_receipt_never_reaches_normal_publication(self) -> None:
         notes: list[str] = []
@@ -4120,7 +4210,7 @@ class PostingSummaryTests(unittest.TestCase):
         guide = posting_formatting.format_reviewer_guide(comments, omitted_count=0)
 
         self.assertEqual(comments, original)
-        self.assertIn("**Security signal:** 1 published OCR finding", guide)
+        self.assertIn("**Security signal:** 1 newly published OCR finding", guide)
         self.assertIn("Estimated effort to review: 2/5", guide)
 
     def test_security_signal_accepts_only_closed_injection_classes(self) -> None:
@@ -5497,7 +5587,13 @@ class GitLabSnapshotTests(unittest.TestCase):
             {"id": 30, "note": "human", "author_id": 8},
             {
                 "id": 31,
-                "note": build_marker(pending_fingerprint) + "\nbot",
+                "note": gitlab.build_marked_note_body(
+                    posting_formatting.format_inline_comment(
+                        {"content": "Pending synthetic finding", "severity": "low"},
+                        badge_mode="plain",
+                    ),
+                    fingerprint=pending_fingerprint,
+                ),
                 "author_id": 7,
             },
         ]
@@ -5538,7 +5634,9 @@ class GitLabSnapshotTests(unittest.TestCase):
         self.assertEqual(refs.discussion_note_refs, [])
         self.assertEqual(refs.all_draft_note_ids, [30, 31])
         self.assertEqual(refs.draft_note_ids, [31])
-        self.assertNotIn(pending_fingerprint, refs.published_fingerprints)
+        self.assertFalse(
+            any(value == pending_fingerprint for value, _ in refs.published_finding_counts)
+        )
 
     def test_rollback_collection_keeps_current_run_bot_notes_with_human_reply(self) -> None:
         refs = snapshot.BotCommentRefs()

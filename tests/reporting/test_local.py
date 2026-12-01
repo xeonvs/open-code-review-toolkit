@@ -8,9 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.test_result_contract import manifest_result
 
 from ocr_toolkit.evidence.actions import EVIDENCE_ACTIONS
 from ocr_toolkit.providers.local import local_summary, write_local_report
+from ocr_toolkit.reporting.incremental import IncrementalReport, ReusedFile
 from ocr_toolkit.reporting.model import ExecutionFacts, failed_report, report_from_result
 from ocr_toolkit.result_contract import OcrResultContractError
 
@@ -61,6 +63,86 @@ def test_local_outcome_matrix(status: str, expected: str) -> None:
     assert "Posting:" not in summary
     assert "GitLab" not in summary
     assert "approval" not in summary.lower()
+
+
+@pytest.mark.parametrize("selected_path", ("failed.py", None))
+def test_local_combines_disjoint_exclusions_and_known_failed_paths(selected_path) -> None:
+    result = manifest_result(
+        "partial", selected=["good", "failure"], completed=["good"], failed=[("failure", "input")]
+    )
+    coverage = result["manifest"]["coverage"]
+    coverage["selected"][1]["path"] = selected_path
+    coverage["failed"][0]["path"] = "excluded.bin"
+    coverage["excluded"] = [
+        {"item_id": "excluded", "path": "excluded.bin", "exclude_reason": "binary"}
+    ]
+
+    summary = local_summary(report_from_result(result, execution=execution_facts()))
+    headline = next(line for line in summary.splitlines() if line.startswith("**Review"))
+    assert "Review incomplete" in headline
+    if selected_path is None:
+        assert "file not reviewed" not in headline and "files not reviewed" not in headline
+    else:
+        assert "2 files not reviewed" in headline
+        assert "`failed.py`" in summary and "`excluded.bin`" not in summary
+    assert "; failed 1; waived 0; excluded 1." in summary
+
+
+@pytest.mark.parametrize("waived_path", ("waived.py", None))
+def test_local_waived_files_join_exclusions_only_with_known_paths(waived_path) -> None:
+    result = manifest_result(
+        "complete", selected=["good", "waived"], completed=["good"], waived=["waived"]
+    )
+    coverage = result["manifest"]["coverage"]
+    coverage["selected"][1]["path"] = waived_path
+    coverage["excluded"] = [
+        {"item_id": "excluded", "path": "excluded.bin", "exclude_reason": "binary"}
+    ]
+
+    summary = local_summary(report_from_result(result, execution=execution_facts()))
+    assert "Review incomplete" in summary
+    assert ("2 files not reviewed" in summary) is (waived_path is not None)
+    assert "1 file not reviewed" not in summary
+    assert "; waived 1; excluded 1." in summary
+
+
+@pytest.mark.parametrize("native_status", ("complete", "skipped"))
+@pytest.mark.parametrize("additional_exclusion", (False, True))
+def test_local_incremental_coverage_reconciles_matching_native_exclusions(
+    native_status, additional_exclusion
+) -> None:
+    fresh = ["fresh"] if native_status == "complete" else []
+    result = manifest_result(native_status, selected=fresh, completed=fresh)
+    exclusions = [{"item_id": "prior", "path": "prior.py", "exclude_reason": "user_exclude"}]
+    if additional_exclusion:
+        exclusions.append({"item_id": "asset", "path": "asset.bin", "exclude_reason": "binary"})
+    result["manifest"]["coverage"]["excluded"] = exclusions
+    report = report_from_result(result, execution=execution_facts())
+    report = replace(
+        report,
+        incremental=IncrementalReport((ReusedFile("prior.py", "a" * 40, "synthetic", ()),), 0),
+    )
+
+    stream = io.StringIO()
+    write_local_report(report, stream)
+    summary = stream.getvalue()
+    expected = "Review incomplete" if additional_exclusion else "Review complete"
+    assert expected in summary
+    assert ("1 file not reviewed" in summary) is additional_exclusion
+    assert f"; excluded {len(exclusions)}." in summary
+    assert "Toolkit coverage: reused 1." in summary
+
+
+def test_local_native_skipped_review_retains_excluded_coverage_details() -> None:
+    result = manifest_result("skipped", selected=[])
+    result["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "excluded", "path": "excluded.bin", "exclude_reason": "binary"}
+    ]
+
+    summary = local_summary(report_from_result(result, execution=execution_facts()))
+    assert "Review skipped — no supported files changed" in summary
+    assert "Review incomplete" not in summary
+    assert "; excluded 1." in summary
 
 
 def test_all_findings_ignore_posting_environment(monkeypatch: pytest.MonkeyPatch) -> None:

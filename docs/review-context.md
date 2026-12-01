@@ -105,7 +105,7 @@ itself. New policy documents use
 `ocr.review-context-policy/v4`. V4 retains the bounded aggregate budgets,
 `forge_discussions`, `remediation_threads`, and `ci_outcomes` selectors from the
 established contracts. It does not accept `references`: external acquisition is
-now governed by operator registry v2 rather than policy-selected executable
+now governed by operator registry rather than policy-selected executable
 adapters.
 
 Discussion selectors define account classes, resolved/outdated selection, age,
@@ -144,7 +144,7 @@ for an accepted legacy policy.
 
 Legacy `references` are never executed. No command, endpoint, adapter protocol,
 credential, candidate identifier, or legacy result is passed to OCR or converted
-implicitly into registry v2.
+implicitly into registry.
 
 - Optional legacy references are marked unavailable and skipped. Other safe
   selectors can still produce a review, subject to their normal gates.
@@ -155,7 +155,7 @@ implicitly into registry v2.
   the run. It never restores legacy execution.
 
 Migrate by moving reviewed external services into the operator-owned
-`OCR_MCP_SERVERS_JSON` registry v2 and then removing `references` while advancing
+`OCR_MCP_SERVERS_JSON` [registry](configuration.md#governed-mcp-federation-and-trust-boundary) and then removing `references` while advancing
 the protected policy to v4. Registry tools are model-directed federation tools;
 they are not a field-for-field replacement for the old pre-OCR adapter records.
 Reassess schemas, origins, assurance and credentials rather than copying an old
@@ -192,10 +192,16 @@ DLP. Private retention is checked separately. Publication filtering does not
 rewrite OCR coverage: a complete OCR manifest remains complete while omitted
 public fields and findings are reported as publication omissions.
 
-Publication prepares admitted prose as bounded inert Markdown after checking
-original, hidden and decoded material. The same prepared values reach local and
-GitLab presentation; safe escaping alone is not an omission. Literal source and
-typed diagram labels keep their separate sink contracts. The
+Model-egress admission independently inspects bounded HTML-decoded, nested
+decoded-markup, display/source, compatibility and reversible renderer views.
+Those views are enforced during acquisition, hostile store readback and again
+immediately before `context_get` returns the complete model projection; unlike
+publication preparation, they do not rewrite harmless entity spelling.
+
+Publication always prepares prose as bounded inert Markdown. With semantic DLP
+enabled, it first checks original, hidden and decoded material. The same prepared
+values reach local and GitLab presentation; safe escaping alone is not an omission.
+Literal source and typed diagram labels keep their separate sink contracts. The
 [security contract](security.md#dlp-and-publication) owns destination validation,
 representation bounds and hostile current-receipt readback.
 
@@ -210,27 +216,29 @@ Previous review comments are preserved with the actual incomplete publication
 reason. Posting counters describe admitted findings only; DLP omissions are shown
 separately. Publication `ocr.publication/v2` separates public omitted fields and
 reasons from private-only sanitized fields and reasons. The
-`ocr.publication-dlp-signal/v4` marker and receipt v13 carry only closed counts
+`ocr.publication-dlp-signal/v4` marker and the receipt’s publication-accounting fields carry only closed counts
 and state, never protected content, paths, identifiers, URLs, or raw errors.
 Historical v3 aggregates do not establish this public/private split.
 
 `OCR_DLP_ENABLED=false` is a strict operator escape hatch. It disables context,
 federation and publication DLP for that run, adds a prominent local/GitLab warning,
-and always blocks automatic approval. Sensitive data may leave through service
-egress, local Markdown, or GitLab publication, and enabling DLP later cannot
+and always blocks automatic approval. It does not disable bounded inert-Markdown
+projection or destination validation; unsafe presentation fails result admission.
+Sensitive data may leave through service egress, local Markdown, or GitLab
+publication, and enabling DLP later cannot
 retract it. Use the complete [local debug invocation](local.md#private-debug-bundle) before considering
 this setting; non-DLP schema, size, origin, identity, cleanup, evidence and posting
 transaction gates remain enforced.
 
 ## Receipt and cleanup
 
-Receipt v13 binds the current MR diff/version and source H, actual target
+The ordinary receipt binds the current MR diff/version and source H, actual target
 branch/T/protection, selected policy project/branch/P/protection/mode, context
 mode and per-source state, legacy policy state, DLP mode, stage-aware publication
 accounting, mandatory evidence, governed federation reconciliation, and cleanup.
 Context/evidence/federation accounting remains content-free. The separately
 admitted optional typed diagram may carry bounded labels and source references;
-see [diagram admission and delivery](diagrams.md). Exact v9-v12 receipts retain
+see [diagram admission and delivery](diagrams.md). Exact v9-v13 receipts retain
 their frozen historical invariants but cannot publish a current result; v1-v8
 remain unsupported. Ephemeral results have no migration path.
 

@@ -43,6 +43,7 @@ def test_towncrier_categories_preserve_conditional_release_contract() -> None:
         "security": "Security",
         "deprecation": "Deprecations",
         "removal": "Removals",
+        "contributor": "Contributors",
     }
 
 

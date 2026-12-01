@@ -3,7 +3,8 @@ name: Build artifacts
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -15,6 +16,7 @@ concurrency:
 jobs:
   classify:
     name: classify-documentation
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -42,8 +44,11 @@ jobs:
           echo "$result" >> "$GITHUB_OUTPUT"
 
   build:
-    name: build-distributions
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'manual-build-distributions' ||
+      github.event.pull_request.draft && 'draft-deferred-build-distributions' || 'build-distributions' }}
     needs: classify
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,10 +57,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.classify.outputs.docs_only != 'true'
         with:
-          version: "0.13.8"
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          enable-cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          save-cache: false
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked
       - if: needs.classify.outputs.docs_only != 'true'
@@ -87,7 +96,9 @@ jobs:
           /tmp/sdist-smoke/bin/python -m pip check
           (cd /tmp && env -u PYTHONPATH /tmp/sdist-smoke/bin/python -I "${GITHUB_WORKSPACE}/scripts/installed_runtime_smoke.py")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.classify.outputs.docs_only != 'true'
+        if: >-
+          needs.classify.outputs.docs_only != 'true' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           name: distributions
           path: dist/

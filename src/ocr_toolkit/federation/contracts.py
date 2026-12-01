@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 REGISTRY_BYTES = 64 * 1024
+REGISTRY_VERSION = 3
 SCHEMA_BYTES = 16 * 1024
 ARGUMENT_BYTES = 32 * 1024
 RESPONSE_BYTES = 256 * 1024
@@ -74,12 +75,14 @@ class FederationError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ToolPolicy:
-    """Bind a single selected upstream tool to operator-only authority."""
+    """Bind one tool to an immutable operator-authored model interface."""
 
     name: str
     alias: str
     assurance: str = "advisory"
     resource_origins: tuple[str, ...] = ()
+    description: str = ""
+    input_schema: bytes = b""
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +102,7 @@ class ServerSpec:
 
 @dataclass(frozen=True, slots=True)
 class Registry:
-    """Represent one exact version-two operator registry."""
+    """Represent the validated and versioned operator registry."""
 
     servers: tuple[ServerSpec, ...]
-    version: int = 2
+    version: int = REGISTRY_VERSION

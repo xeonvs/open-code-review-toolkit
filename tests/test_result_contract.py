@@ -98,6 +98,7 @@ def manifest_result(
             "selected": [{"item_id": item} for item in selected],
             "completed": [{"item_id": item} for item in completed],
             "reused": [{"item_id": item} for item in reused],
+            "excluded": [],
             "failed": [
                 {"item_id": item, "classification": classification}
                 for item, classification in failed
@@ -150,6 +151,39 @@ def test_manifest_complete_exposes_bounded_coverage_summary() -> None:
     assert outcome.coverage_summary == (
         "Coverage: selected 3; completed 1; reused 1; failed 0; waived 1."
     )
+
+
+def test_manifest_exclusions_are_disjoint_and_visible() -> None:
+    result = manifest_result("complete", selected=["a"], completed=["a"])
+    result["manifest"]["coverage"]["selected"][0]["path"] = "selected.py"
+    result["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "b", "path": "hidden.py", "exclude_reason": "default_path"}
+    ]
+    outcome = parse_result_outcome(result)
+    assert outcome.excluded_count == 1
+    assert outcome.coverage_summary.endswith("waived 0; excluded 1.")
+
+    result["manifest"]["coverage"]["excluded"][0]["item_id"] = "a"
+    with pytest.raises(OcrResultContractError, match="overlap"):
+        parse_result_outcome(result)
+
+
+@pytest.mark.parametrize("old_path", ["src/old.py", None, [], "", "src/new.py"])
+def test_manifest_excluded_rename_allows_only_a_distinct_bounded_old_path(old_path: object) -> None:
+    result = manifest_result("complete", selected=["a"], completed=["a"])
+    result["manifest"]["coverage"]["excluded"] = [
+        {
+            "item_id": "b",
+            "path": "src/new.py",
+            "old_path": old_path,
+            "exclude_reason": "user_exclude",
+        }
+    ]
+    if old_path == "src/old.py":
+        assert parse_result_outcome(result).excluded_count == 1
+    else:
+        with pytest.raises(OcrResultContractError, match=r"coverage\.excluded\[0\]"):
+            parse_result_outcome(result)
 
 
 def test_manifest_partial_and_budget_failure_are_supported() -> None:

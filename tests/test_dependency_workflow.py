@@ -1,6 +1,7 @@
 """Committed dependency graphs and reviewed action pins are execution inputs."""
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -9,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).parents[1]
 
@@ -109,13 +111,56 @@ def test_workflows_consume_locked_environments_without_implicit_resolution() -> 
         text = (ROOT / ".github/workflows" / name).read_text()
         assert "uv sync --frozen" not in text, name
         assert not re.search(r"uv run (?!\-\-no-sync\b)", text), name
-        for pin in re.findall(r"uses: astral-sh/setup-uv@(\S+)", text):
-            assert re.fullmatch(r"[0-9a-f]{40}", pin), (name, pin)
     release = (ROOT / ".github/workflows/release.yml").read_text()
     assert release.index("uv sync --locked") < release.index("uv run --no-sync")
     updater = (ROOT / ".github/dependabot.yml").read_text()
     assert "package-ecosystem: uv" in updater
     assert "package-ecosystem: pip" not in updater
+
+
+def test_hosted_uv_installs_match_the_audit_pin_and_require_runner_checksums() -> None:
+    audit = (ROOT / "scripts/dependency-audit.sh").read_text()
+    pin = re.search(r"^UV_VERSION=([0-9.]+)$", audit, re.MULTILINE)
+    assert pin is not None
+    linux_checksums = set()
+    saw_matrix = False
+
+    for workflow in (ROOT / ".github/workflows").glob("*.yml"):
+        for job in yaml.safe_load(workflow.read_text())["jobs"].values():
+            for step in job.get("steps", []):
+                action = step.get("uses", "")
+                if not action.startswith("astral-sh/setup-uv@"):
+                    continue
+                assert re.fullmatch(r"astral-sh/setup-uv@[0-9a-f]{40}", action)
+                inputs = step["with"]
+                assert inputs["version"] == pin.group(1), workflow.name
+                assert inputs["require-checksums"] is True, workflow.name
+                checksum = inputs["checksum"]
+                if job["runs-on"] == "${{ matrix.os }}":
+                    saw_matrix = True
+                    selector = re.fullmatch(
+                        r"\$\{\{ fromJSON\('(\{.*\})'\)\[runner\.os\]\[runner\.arch\] \}\}",
+                        checksum,
+                        re.DOTALL,
+                    )
+                    assert selector is not None
+                    by_runner = json.loads(selector.group(1))
+                    assert by_runner.keys() == {"Linux", "macOS"}
+                    assert by_runner["Linux"].keys() == {"X64"}
+                    assert by_runner["macOS"].keys() == {"ARM64", "X64"}
+                    assert all(
+                        re.fullmatch(r"[0-9a-f]{64}", digest)
+                        for architectures in by_runner.values()
+                        for digest in architectures.values()
+                    )
+                    checksum = by_runner["Linux"]["X64"]
+                else:
+                    assert job["runs-on"].startswith("ubuntu-"), workflow.name
+                assert re.fullmatch(r"[0-9a-f]{64}", checksum), workflow.name
+                linux_checksums.add(checksum)
+
+    assert saw_matrix
+    assert len(linux_checksums) == 1
 
 
 def test_stale_manifest_fails_before_commands_and_checked_run_preserves_lock(

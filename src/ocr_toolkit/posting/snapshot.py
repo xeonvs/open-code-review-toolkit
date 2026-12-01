@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ocr_toolkit.posting.comments import comment_line, line_number
+from ocr_toolkit.posting.formatting import rendered_finding_severity
 from ocr_toolkit.posting.gitlab import (
     GitLabConfig,
     api_get_paginated,
@@ -25,7 +26,6 @@ from ocr_toolkit.posting.markers import (
     author_id_from_note,
     comment_fingerprint,
     comment_fingerprint_candidates,
-    finding_fingerprints_from_marked_body,
     fingerprint_from_marker,
     has_setup_pending_marker,
     has_summary_run_marker,
@@ -36,9 +36,11 @@ from ocr_toolkit.posting.markers import (
     line_based_comment_fingerprint,
     note_review_revision,
     reviewer_command_from_body,
+    write_id_from_body,
 )
 from ocr_toolkit.posting.settings import post_mode, strict_posting
 from ocr_toolkit.posting.transaction import PostingTransaction
+from ocr_toolkit.reporting.metadata import finding_metadata
 
 
 @dataclass
@@ -60,10 +62,8 @@ class BotCommentRefs:
     # Fingerprints from past resolved, human-touched, or explicitly suppressed
     # comments. Matching findings are dropped regardless of ordinary line shifts.
     suppressed_fingerprints: set[str] = field(default_factory=set)
-    # Every finding already visible in the previous OCR review. A partial
-    # publication preserves those notes and suppresses matching duplicates.
-    published_fingerprints: set[str] = field(default_factory=set)
-    published_fingerprint_counts: dict[str, int] = field(default_factory=dict)
+    # Carry-forward requires the same rendered severity as well as the stable finding identity.
+    published_finding_counts: dict[tuple[str, str], int] = field(default_factory=dict)
     summary_plain_note_ids: list[int] = field(default_factory=list)
     summary_draft_note_ids: list[int] = field(default_factory=list)
     setup_plain_note_ids: list[int] = field(default_factory=list)
@@ -123,32 +123,41 @@ def filter_suppressed_comments(
 
 
 def filter_previously_published_comments(
-    comments: Sequence[dict[str, Any]], previous_refs: BotCommentRefs | None
+    comments: Sequence[dict[str, Any]],
+    previous_refs: BotCommentRefs | None,
+    *,
+    review_comments: Sequence[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Avoid duplicating prior findings when a partial review preserves old notes."""
 
-    if previous_refs is None or (
-        not previous_refs.published_fingerprints and not previous_refs.published_fingerprint_counts
-    ):
+    if previous_refs is None or not previous_refs.published_finding_counts:
         return list(comments), 0
-    available = Counter(previous_refs.published_fingerprint_counts)
-    for fingerprint in previous_refs.published_fingerprints:
-        if available[fingerprint] == 0:
-            available[fingerprint] = 1
+    # Occurrence ordinals can move when the current review adds an anchor.
+    # Count before reviewer suppression so it cannot make a repeat look unique.
+    occurrences = Counter(
+        comment_fingerprint(comment)
+        for comment in (comments if review_comments is None else review_comments)
+    )
+    available = Counter(previous_refs.published_finding_counts)
     kept: list[dict[str, Any]] = []
     dropped = 0
     for comment in comments:
-        ordered_candidates = (
-            comment.get("_ocr_fingerprint"),
-            comment_fingerprint(comment),
-            line_based_comment_fingerprint(comment),
-            legacy_comment_fingerprint(comment),
-        )
+        base = comment_fingerprint(comment)
+        if occurrences[base] > 1:
+            kept.append(comment)
+            continue
+        severity, _ = finding_metadata(comment)
+        current = comment.get("_ocr_fingerprint") or base
+        ordered_candidates = [current]
+        if line_number(comment.get("start_line") or comment.get("line")) > 0:
+            ordered_candidates.extend(
+                (line_based_comment_fingerprint(comment), legacy_comment_fingerprint(comment))
+            )
         matched = next(
             (
-                fingerprint
+                (fingerprint, severity)
                 for fingerprint in ordered_candidates
-                if isinstance(fingerprint, str) and available[fingerprint] > 0
+                if isinstance(fingerprint, str) and available[fingerprint, severity] > 0
             ),
             None,
         )
@@ -158,6 +167,20 @@ def filter_previously_published_comments(
         else:
             kept.append(comment)
     return kept, dropped
+
+
+def _record_published_finding(refs: BotCommentRefs, fingerprint: str, body: str) -> None:
+    """Record carry-forward only when the owned note has recognizable visible metadata."""
+
+    lines = body.split("\n", 4)
+    start = 2 if write_id_from_body(body) is not None else 1
+    if len(lines) > start + 1 and not lines[start + 1].rstrip("\r"):
+        severity = rendered_finding_severity(lines[start].rstrip("\r"))
+        if severity is not None:
+            identity = (fingerprint, severity)
+            refs.published_finding_counts[identity] = (
+                refs.published_finding_counts.get(identity, 0) + 1
+            )
 
 
 def discussion_inline_key(discussion: dict[str, Any]) -> tuple[str, int] | None:
@@ -260,17 +283,15 @@ def process_discussion_for_refs(
             continue
 
         bot_notes.append(note)
-        fingerprint = fingerprint_from_marker(str(note.get("body") or ""))
+        body = str(note.get("body") or "")
+        fingerprint = fingerprint_from_marker(body)
         if fingerprint:
             fingerprints.append(fingerprint)
             if not scope_review or (
                 REVIEW_REVISION.get() is not None
                 and note_review_revision(note["body"]) == REVIEW_REVISION.get()
             ):
-                refs.published_fingerprints.add(fingerprint)
-                refs.published_fingerprint_counts[fingerprint] = (
-                    refs.published_fingerprint_counts.get(fingerprint, 0) + 1
-                )
+                _record_published_finding(refs, fingerprint, body)
 
     if not bot_notes:
         return
@@ -402,12 +423,9 @@ def collect_previous_bot_comment_refs(
                 refs.terminal_plain_note_ids.append(note_id)
             if not replaceable(note, "body"):
                 continue
-            fingerprints = finding_fingerprints_from_marked_body(str(note.get("body") or ""))
-            refs.published_fingerprints.update(fingerprints)
-            for fingerprint in fingerprints:
-                refs.published_fingerprint_counts[fingerprint] = (
-                    refs.published_fingerprint_counts.get(fingerprint, 0) + 1
-                )
+            body = str(note.get("body") or "")
+            if fingerprint := fingerprint_from_marker(body):
+                _record_published_finding(refs, fingerprint, body)
 
     draft_notes: list[Any] = []
     if post_mode() == "draft":

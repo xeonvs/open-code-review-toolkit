@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common.filesystem import fsync_directory
-from ocr_toolkit.common.redaction import sanitize_ocr_value
+from ocr_toolkit.common.redaction import RedactedKeyCollision, sanitize_ocr_value
 
 DEFAULT_MAX_RESULT_BYTES = 2_000_000
 MAX_RESULT_BYTES_HARD_LIMIT = 20_000_000
@@ -22,9 +22,10 @@ ANALYSIS_INPUT_HEADROOM_BYTES = 2_000_000
 TOOLKIT_RESULT_KEY = "_ocr_toolkit"
 TOOLKIT_PRIVATE_DIAGNOSTIC_KEY = "_ocr_toolkit_private_diagnostic"
 TOOLKIT_GITLINK_SELECTION_KEY = "_ocr_toolkit_gitlink_selection"
-TOOLKIT_RESULT_SCHEMA_VERSION = 13
+TOOLKIT_REVIEW_SELECTION_KEY = "_ocr_toolkit_review_selection"
+TOOLKIT_RESULT_SCHEMA_VERSION = 15
 PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION = 14
-HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS = frozenset({9, 10, 11, 12})
+HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS = frozenset({9, 10, 11, 12, 13})
 SUPPORTED_TOOLKIT_RESULT_SCHEMA_VERSIONS = HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS | {
     TOOLKIT_RESULT_SCHEMA_VERSION,
     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
@@ -306,8 +307,8 @@ def _read_descriptor(descriptor: int, *, limit: int) -> bytes:
     return data
 
 
-def _decode_result(data: bytes) -> Any:
-    """Decode one bounded UTF-8 JSON result payload."""
+def decode_ocr_json(data: bytes) -> Any:
+    """Decode bounded native OCR JSON with unique keys and controlled errors."""
 
     try:
         text = data.decode("utf-8")
@@ -330,18 +331,113 @@ def _decode_result(data: bytes) -> Any:
         raise OcrResultMalformed(str(exc)) from exc
 
 
+class _RedactedPathResult(dict[str, Any]):
+    """Keep loader-owned omission accounting outside the artifact schema."""
+
+    def __init__(self, value: dict[str, Any], omitted_findings: int) -> None:
+        super().__init__(value)
+        self.omitted_findings = omitted_findings
+
+
+def readback_omitted_findings(result: object) -> int:
+    """Return the number of findings whose native path was redacted on readback."""
+
+    return result.omitted_findings if isinstance(result, _RedactedPathResult) else 0
+
+
+def _disabled_coverage_readback(
+    original: dict[str, Any], sanitized: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep only private Git identity exact and omit any finding whose path changed."""
+
+    manifest = original.get("manifest")
+    safe_manifest = sanitized.get("manifest")
+    selected_paths: set[str] = set()
+    if isinstance(manifest, dict) and isinstance(safe_manifest, dict):
+        coverage = manifest.get("coverage")
+        safe_coverage = safe_manifest.get("coverage")
+        if isinstance(coverage, dict) and isinstance(safe_coverage, dict):
+            for kind in ("selected", "completed", "excluded", "reused", "failed", "waived"):
+                records = coverage.get(kind)
+                sanitized_records = safe_coverage.get(kind)
+                if not isinstance(records, list) or not isinstance(sanitized_records, list):
+                    continue
+                fields = (
+                    ("item_id", "path", "old_path", "fingerprint")
+                    if kind in {"selected", "completed", "excluded"}
+                    else ("item_id",)
+                )
+                for record, safe_record in zip(records, sanitized_records, strict=True):
+                    if isinstance(record, dict) and isinstance(safe_record, dict):
+                        for field in fields:
+                            value = record.get(field)
+                            if isinstance(value, str):
+                                safe_record[field] = value
+                        if kind == "selected" and isinstance(path := record.get("path"), str):
+                            selected_paths.add(path)
+
+    comments = original.get("comments")
+    safe_comments = sanitized.get("comments")
+    if not isinstance(comments, list) or not isinstance(safe_comments, list):
+        return sanitized
+    retained: list[object] = []
+    for comment, safe_comment in zip(comments, safe_comments, strict=True):
+        if (
+            isinstance(comment, dict)
+            and isinstance(safe_comment, dict)
+            and any(comment.get(field) != safe_comment.get(field) for field in ("path", "old_path"))
+        ):
+            path = comment.get("path")
+            if not isinstance(path, str) or path not in selected_paths:
+                raise OcrResultMalformed("OCR redacted finding is outside native selected coverage")
+            continue
+        retained.append(safe_comment)
+    if len(retained) == len(comments):
+        return sanitized
+    sanitized["comments"] = retained
+    return _RedactedPathResult(sanitized, len(comments) - len(retained))
+
+
+def _sanitize_receipted_result(raw: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Keep optional Analysis redaction failures separate from required review data."""
+
+    from ocr_toolkit.review_analysis import PRIVATE_RESULT_KEY
+
+    if "analysis_hmac_sha256" not in metadata or PRIVATE_RESULT_KEY not in raw:
+        return sanitize_ocr_value(raw)
+    # Keep the canonical top-level key in collision detection while handling
+    # the optional subtree independently of the primary review.
+    placeholder = object()
+    sanitized = sanitize_ocr_value({**raw, PRIVATE_RESULT_KEY: placeholder})
+    # A configured secret can redact the key itself, so locate it by identity.
+    del sanitized[next(key for key, value in sanitized.items() if value is placeholder)]
+    analysis = raw[PRIVATE_RESULT_KEY]
+    try:
+        sanitize_ocr_value(analysis)
+    except (RecursionError, RedactedKeyCollision):
+        return sanitized
+    # Posting verifies the exact candidate by HMAC and rechecks publication DLP.
+    sanitized[PRIVATE_RESULT_KEY] = analysis
+    return sanitized
+
+
 def load_ocr_result(path: Path) -> Any:
     """Load and sanitize one bounded OCR JSON result from disk."""
 
     descriptor = _open_result(path)
     try:
         try:
-            raw = _decode_result(_read_descriptor(descriptor, limit=max_result_bytes()))
+            raw = decode_ocr_json(_read_descriptor(descriptor, limit=max_result_bytes()))
             metadata = raw.get(TOOLKIT_RESULT_KEY) if isinstance(raw, dict) else None
             if (
                 isinstance(metadata, dict)
                 and type(metadata.get("schema_version")) is int
-                and metadata["schema_version"] in {13, 14}
+                and metadata["schema_version"]
+                in {
+                    13,
+                    TOOLKIT_RESULT_SCHEMA_VERSION,
+                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+                }
             ):
                 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
 
@@ -370,7 +466,10 @@ def load_ocr_result(path: Path) -> Any:
 
                 dlp = metadata.get("dlp")
                 enabled = not isinstance(dlp, dict) or dlp.get("enabled") is not False
-                if enabled:
+                if enabled or metadata["schema_version"] in {
+                    TOOLKIT_RESULT_SCHEMA_VERSION,
+                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+                }:
                     prose_budgets = TextBudgets(2_000_000, 8_000_000, 100_000)
                     # Bound complete consumer slots before leaf admission or
                     # generic recursive sanitization traverses their contents.
@@ -385,7 +484,7 @@ def load_ocr_result(path: Path) -> Any:
                         checked = check_text(
                             text,
                             publication=True,
-                            enabled=True,
+                            enabled=enabled,
                             budgets=prose_budgets,
                         )
                         if not checked.admitted or (
@@ -405,23 +504,23 @@ def load_ocr_result(path: Path) -> Any:
                         if not text:
                             continue
                         checked = check_text(
-                            text, publication=True, enabled=True, budgets=prose_budgets
+                            text, publication=True, enabled=enabled, budgets=prose_budgets
                         )
                         if not checked.admitted or (not warning and checked.text != text):
                             raise OcrResultMalformed("OCR publication prose is not prepared")
-                # Preserve the exact canonical optional candidate. Generic
-                # redaction could turn a legitimate empty/template credential
-                # into a different branch condition. The publication owner
-                # revalidates the entire original diagram text and source proof,
-                # omitting the whole optional channel on admission failure.
-                sanitized = sanitize_ocr_value(raw)
+                sanitized = _sanitize_receipted_result(raw, metadata)
+                # Preserve exact diagram conditions for source-proof and DLP
+                # validation by the publication owner.
                 sanitized[TOOLKIT_RESULT_KEY] = metadata
-                if "analysis_hmac_sha256" in metadata and "toolkit_analysis" in raw:
-                    sanitized["toolkit_analysis"] = raw["toolkit_analysis"]
+                if not enabled and metadata["schema_version"] in {
+                    TOOLKIT_RESULT_SCHEMA_VERSION,
+                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+                }:
+                    sanitized = _disabled_coverage_readback(raw, sanitized)
             else:
                 sanitized = sanitize_ocr_value(raw)
             return sanitized
-        except RecursionError as exc:
+        except (RecursionError, RedactedKeyCollision) as exc:
             raise OcrResultMalformed(str(exc)) from exc
     finally:
         os.close(descriptor)
@@ -438,7 +537,7 @@ def inspect_ocr_result(path: Path, *, analysis_input: bool = False) -> Any:
     descriptor = _open_result(path)
     try:
         limit = max_result_bytes()
-        return _decode_result(
+        return decode_ocr_json(
             _read_descriptor(
                 descriptor, limit=_analysis_input_limit(limit) if analysis_input else limit
             )
@@ -478,7 +577,7 @@ def transform_ocr_result(
         descriptor = _open_result_at(parent_descriptor, path)
         opened = os.fstat(descriptor)
         input_limit = _analysis_input_limit(limit) if optional_field is not None else limit
-        result = _decode_result(_read_descriptor(descriptor, limit=input_limit))
+        result = decode_ocr_json(_read_descriptor(descriptor, limit=input_limit))
         if not isinstance(result, dict):
             raise OcrResultMalformed("OCR result JSON must be an object")
         try:

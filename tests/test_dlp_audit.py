@@ -222,6 +222,46 @@ def test_real_worker_proof_projection_and_no_source_in_report(state) -> None:
     assert "parts" not in json.dumps(result)
 
 
+def test_publication_literal_corpus_preserves_independent_protection(state) -> None:
+    """Track false positives and inverse controls through the offline audit worker."""
+    technical = (
+        "MAX_SCAN_BYTES = 16 * 1024 * 1024",
+        "x = 1024 * 1024",
+        "2026-11-03…2026-11-30",
+        "2026-11-03..2026-11-30",
+        "2026-11-03 \u2013 2026-11-30",
+        "[Budget](../../BUDGET.md#8-замер-2026-11-30)",
+        "[Budget](../../BUDGET.md#8-measured-2026-11-30)",
+    )
+    phone = "+1 202 555 0114"
+    secret = "synthetic-private-value"
+    cases = (
+        *((item, None) for item in technical),
+        *((f"{item}; contact {phone}", "pii") for item in technical),
+        *((f'password="{secret}"; {item}', "secret") for item in technical),
+        ("8-2026-11-30", "pii"),
+        ("[Budget](../../BUDGET.md#8-2026-11-30)", "pii"),
+        ("Contact 202 **555** 0114", "pii"),
+    )
+    identity = captured(state, "\n".join(text for text, _reason in cases))
+    result = scanner.supervised(request(state, identity), 30)
+
+    assert result["units"] == len(cases) + 1
+    text_rejections = {
+        hit["unit"]: hit["reason"]
+        for hit in result["hits"]
+        if hit["role"] == "text" and hit["unit"] > 0
+    }
+    expected_rejections = {
+        number: reason for number, (_text, reason) in enumerate(cases, 1) if reason is not None
+    }
+    assert text_rejections == expected_rejections
+    assert not any(
+        hit["unit"] in (1, 2) and hit["role"] == "existing_code" for hit in result["hits"]
+    )
+    assert all(value not in json.dumps(result) for value in (technical[0], phone, secret))
+
+
 @pytest.mark.parametrize("secret", ["source", "Inspect", "excerpt"])
 def test_real_worker_wrapper_text_cannot_turn_benign_input_into_failure(state, monkeypatch, secret):
     monkeypatch.setenv("OCR_LLM_TOKEN", secret)

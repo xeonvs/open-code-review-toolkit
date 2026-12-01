@@ -14,6 +14,7 @@ from ocr_toolkit.context.dlp.datetimes import (
     CALENDAR_DAY_PATTERN,
     _word_part,
     calendar_day,
+    complete_date_range,
     complete_datetime,
 )
 from ocr_toolkit.context.dlp.decoding import _technical_decode, bounded_nfkc
@@ -122,7 +123,7 @@ def _complete_technical_block(value: str, start: int, end: int) -> bool:
     return False
 
 
-def _contains_phone(value: str) -> bool:
+def _contains_phone(value: str, *, publication: bool = False) -> bool:
     """Recognize formatted phone-like values without classifying bare identifiers."""
 
     return any(
@@ -132,7 +133,7 @@ def _contains_phone(value: str) -> bool:
             or any(separator in match.group(0) for separator in " .()/-")
         )
         and _phone_shape(value, match)
-        and not _technical_number(value, match)
+        and not _technical_number(value, match, publication=publication)
         for match in PHONE_RE.finditer(value)
     )
 
@@ -220,7 +221,7 @@ def _decimal_partition(value: str, start: int, end: int) -> bool:
     return found and all(char in " ()" for char in value[cursor:end])
 
 
-def _technical_number(value: str, match: re.Match[str]) -> bool:
+def _technical_number(value: str, match: re.Match[str], *, publication: bool = False) -> bool:
     """Exclude only bounded, parsed technical syntax from phone candidates."""
 
     candidate = match.group(0)
@@ -230,8 +231,10 @@ def _technical_number(value: str, match: re.Match[str]) -> bool:
         or _explicit_context(value, match.start())
     ):
         return False
-    if complete_datetime(value, *match.span()) or _complete_technical_block(
-        value, match.start(), match.end()
+    if (
+        complete_datetime(value, *match.span())
+        or (publication and complete_date_range(value, *match.span()))
+        or _complete_technical_block(value, *match.span())
     ):
         return True
     # All contextual grammars below are bounded. Do not copy the complete

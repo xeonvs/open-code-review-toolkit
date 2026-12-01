@@ -22,7 +22,7 @@ This index routes maintainers to canonical engineering owners without duplicatin
 ## Contracts and evidence
 
 - [Historical review-context design checkpoint](execution_history/review_context_design_checkpoint.md) — M5 foundation and its M7 supersession boundary.
-- [Governed federation contracts](governed_federation_contracts.md) — current registry-v2 gateway, protocol, DLP, accounting, and approval boundaries.
+- [Governed federation contracts](governed_federation_contracts.md) — current federation gateway, protocol, DLP, accounting, and approval boundaries.
 - [Historical evidence migration matrix](execution_history/evidence_migration_matrix.md) — completed evidence-contract replacement and parity record.
 - [Test evidence matrix](test_evidence_matrix.md) — coverage ownership for evidence domains and installed behavior.
 

@@ -8,6 +8,7 @@ import re
 import selectors
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -37,21 +38,26 @@ OBJECT_RECORD_RE = re.compile(
     rb"^(?P<mode>[0-7]{6}) (?P<type>blob|tree|commit) (?P<sha>[0-9a-f]{40})\t(?P<path>.*)$",
     re.DOTALL,
 )
+_NAME_STATUS_RE = re.compile(rb"(?:[ADTUXB]|[CR][0-9]{1,3}|M[0-9]{0,3})")
 BATCH_HEADER_RE = re.compile(
     rb"^(?P<sha>[0-9a-f]{40}) (?P<type>blob|tree|commit) (?P<size>[0-9]+)\n$"
 )
 MAX_BATCH_BLOB_BYTES = 32_000_000
 MAX_GIT_TEXT_BYTES = 8_000_000
+MAX_GIT_GREP_BYTES = 512_000
 MAX_ANCESTRY_FETCH_DEPTH = 128
 MAX_GITMODULES_BYTES = 128_000
 MAX_GITMODULES_ENTRIES = 256
 MAX_SUBMODULE_NAME_BYTES = 256
 
 
-def _git_environment() -> dict[str, str]:
+def _git_environment(*, local_only: bool = False) -> dict[str, str]:
     """Return a Git environment without caller-injected configuration entries."""
 
-    return isolated_git_environment()
+    environment = isolated_git_environment()
+    if local_only:
+        environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
+    return environment
 
 
 def _git_prefix(root: Path) -> list[str]:
@@ -110,6 +116,67 @@ class BoundedBlobRead:
     diagnostics: tuple[str, ...]
 
 
+class _NulFields:
+    """Yield complete Git fields to one parser as bounded stdout arrives."""
+
+    def __init__(self, receive: Callable[[bytes], None]) -> None:
+        self.receive = receive
+        self.partial = bytearray()
+
+    def consume(self, chunk: bytes) -> None:
+        search_from = len(self.partial)
+        self.partial.extend(chunk)
+        start = 0
+        while (end := self.partial.find(b"\0", search_from)) >= 0:
+            self.receive(bytes(self.partial[start:end]))
+            start = end + 1
+            search_from = start
+        if start:
+            del self.partial[:start]
+
+
+def _decode_git_path(raw_path: bytes, *, label: str) -> str:
+    try:
+        value = raw_path.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RepositoryEvidenceError(f"{label} is not valid UTF-8") from exc
+    return normalize_repo_path(value)
+
+
+class _ChangedPaths:
+    """Admit unique normalized paths only after their full record is valid."""
+
+    def __init__(self, limit: int) -> None:
+        """Configure the changed-path ceiling and incremental field state."""
+
+        self.limit = limit
+        self.remaining_paths = 0
+        self.record_paths: list[str] = []
+        self.paths: set[str] = set()
+
+    def receive(self, field: bytes) -> None:
+        if self.remaining_paths == 0:
+            if _NAME_STATUS_RE.fullmatch(field) is None:
+                raise RepositoryEvidenceError("Git returned an invalid name-status record")
+            self.remaining_paths = 2 if field[:1] in {b"R", b"C"} else 1
+            return
+
+        self.record_paths.append(_decode_git_path(field, label="changed path"))
+        self.remaining_paths -= 1
+        if self.remaining_paths:
+            return
+        for path in self.record_paths:
+            self.paths.add(path)
+            if len(self.paths) > self.limit:
+                raise RepositoryEvidenceBudgetError(
+                    len(self.paths),
+                    self.limit,
+                    "entries",
+                    message="changed path count exceeds the bounded limit",
+                )
+        self.record_paths.clear()
+
+
 def normalize_repo_path(value: str) -> str:
     """Return one safe repository-relative path accepted by Git plumbing."""
 
@@ -138,6 +205,7 @@ class GitRepositoryReader:
         max_file_bytes: int = 256_000,
         deadline: float | None = None,
         command_timeout: float | None = None,
+        local_only: bool = False,
     ) -> None:
         """Resolve the repository root and constrain every subsequent Git command."""
 
@@ -149,6 +217,7 @@ class GitRepositoryReader:
             raise RepositoryEvidenceError("repository command timeout must be finite and positive")
         self.deadline = deadline
         self.command_timeout = command_timeout
+        self._local_only = local_only
         resolved = root.resolve(strict=True)
         probe = self._run_at(resolved, ["rev-parse", "--show-toplevel"], timeout=self._timeout(15))
         if probe.returncode != 0 or Path(probe.stdout.strip()).resolve() != resolved:
@@ -198,24 +267,43 @@ class GitRepositoryReader:
         return completed
 
     def _run(
-        self, args: list[str], *, timeout: int = 15, text: bool = True
+        self,
+        args: list[str],
+        *,
+        timeout: int = 15,
+        text: bool = True,
+        local_only: bool = False,
+        stdout_observer: Callable[[bytes], None] | None = None,
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Run a bounded Git plumbing command at this reader's fixed root."""
 
-        if self.command_timeout is not None:
-            return self._run_streamed(args, timeout=self._timeout(timeout), text=text)
-        return self._run_at(self.root, args, timeout=self._timeout(timeout), text=text)
+        return self._run_streamed(
+            args,
+            timeout=self._timeout(timeout),
+            text=text,
+            local_only=local_only,
+            stdout_observer=stdout_observer,
+        )
 
     def _run_streamed(
-        self, args: list[str], *, timeout: float, text: bool
+        self,
+        args: list[str],
+        *,
+        timeout: float,
+        text: bool,
+        local_only: bool = False,
+        max_bytes: int | None = None,
+        stdout_observer: Callable[[bytes], None] | None = None,
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Bound audit metadata while consuming it, including enormous Git trees."""
 
+        limit = MAX_GIT_TEXT_BYTES if max_bytes is None else max_bytes
         command = [*_git_prefix(self.root), *args]
+        environment = _git_environment(local_only=local_only or self._local_only)
         output, errors = bytearray(), bytearray()
         deadline = time.monotonic() + timeout
         with subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_git_environment()
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment
         ) as process:
             assert process.stdout is not None and process.stderr is not None
             try:
@@ -229,14 +317,16 @@ class GitRepositoryReader:
                                 "Git metadata acquisition deadline exceeded"
                             )
                         for key, _events in selector.select(remaining):
-                            part = os.read(key.fd, 65536)
+                            part = os.read(key.fd, min(65_536, limit - len(key.data) + 1))
                             if not part:
                                 selector.unregister(key.fileobj)
                             else:
-                                if len(key.data) + len(part) > MAX_GIT_TEXT_BYTES:
+                                if len(key.data) + len(part) > limit:
                                     raise RepositoryEvidenceError(
                                         "Git plumbing output exceeds the bounded byte limit"
                                     )
+                                if key.data is output and stdout_observer is not None:
+                                    stdout_observer(part)
                                 key.data.extend(part)
                 process.wait(timeout=max(0.001, deadline - time.monotonic()))
             finally:
@@ -250,6 +340,92 @@ class GitRepositoryReader:
         return subprocess.CompletedProcess(
             command, process.returncode, bytes(output), bytes(errors)
         )
+
+    def grep_tree(
+        self,
+        sha: str,
+        query: str,
+        patterns: tuple[str, ...],
+        *,
+        case_sensitive: bool,
+    ) -> bytes:
+        """Return bounded, NUL-addressed immutable tree matches, without text converters."""
+
+        if not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise RepositoryEvidenceError("Git grep requires an immutable commit")
+        args = [
+            "-c",
+            "core.quotepath=false",
+            "-c",
+            "grep.threads=1",
+            "grep",
+            "-I",
+            "--no-recurse-submodules",
+        ]
+        if not case_sensitive:
+            args.append("-i")
+        args.extend(
+            [
+                "-F",
+                "-n",
+                "-z",
+                "--no-color",
+                "--no-textconv",
+                "--max-count=101",
+                "-e",
+                query,
+                sha,
+                "--",
+                *patterns,
+            ]
+        )
+        result = self._run_streamed(
+            args,
+            timeout=self._timeout(10),
+            text=False,
+            local_only=True,
+            max_bytes=MAX_GIT_GREP_BYTES,
+        )
+        assert isinstance(result.stdout, bytes)
+        if (
+            result.returncode not in (0, 1)
+            or result.stderr
+            or (result.returncode == 0) != bool(result.stdout)
+        ):
+            raise RepositoryEvidenceError("Git grep did not return a complete immutable result")
+        return result.stdout
+
+    def review_patch(self, base: str, head: str) -> bytes:
+        """Read a bounded native-style patch with external diff drivers disabled."""
+
+        if any(not re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (base, head)):
+            raise RepositoryEvidenceError("Git patch requires immutable commits")
+        result = self._run_streamed(
+            [
+                "-c",
+                "core.quotepath=false",
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=all",
+                "--find-renames",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                "--no-color",
+                "-U3",
+                "--end-of-options",
+                base,
+                head,
+                "--",
+            ],
+            timeout=self._timeout(10),
+            text=False,
+            local_only=True,
+        )
+        assert isinstance(result.stdout, bytes)
+        if result.returncode or result.stderr:
+            raise RepositoryEvidenceError("Git diff did not return a complete immutable result")
+        return result.stdout
 
     def has_commit(self, sha: str) -> bool:
         """Return whether one exact lowercase commit object is available locally."""
@@ -280,6 +456,8 @@ class GitRepositoryReader:
             raise RepositoryEvidenceError("only the runner-owned origin remote is supported")
 
     def _fetch_commit(self, sha: str, *, depth: int) -> None:
+        if self._local_only:
+            raise RepositoryEvidenceError("remote acquisition is disabled for this reader")
         try:
             completed = subprocess.run(
                 [
@@ -344,12 +522,12 @@ class GitRepositoryReader:
             raise ShallowAncestryUnavailable("Git ancestry is unverifiable in a shallow repository")
         return False
 
-    def resolve_commit(self, ref: str) -> str:
+    def resolve_commit(self, ref: str, *, local_only: bool = False) -> str:
         """Resolve an explicit ref to an existing commit without fetching objects."""
 
         if not ref or ref.startswith("-") or any(char in ref for char in ("\x00", "\n", " ")):
             raise RepositoryEvidenceError("Git ref contains unsupported syntax")
-        result = self._run(["rev-parse", "--verify", f"{ref}^{{commit}}"])
+        result = self._run(["rev-parse", "--verify", f"{ref}^{{commit}}"], local_only=local_only)
         assert isinstance(result.stdout, str)
         sha = result.stdout.strip() if result.returncode == 0 else ""
         if len(sha) != 40 or not all(char in "0123456789abcdef" for char in sha):
@@ -371,42 +549,45 @@ class GitRepositoryReader:
         return None
 
     def list_objects(
-        self, ref: str, *, max_entries: int = MAX_TREE_ENTRIES
+        self, ref: str, *, max_entries: int = MAX_TREE_ENTRIES, local_only: bool = False
     ) -> tuple[RepositoryObject, ...]:
         """List bounded tree entries without following symlinks or submodules."""
 
-        sha = self.resolve_commit(ref)
-        result = self._run(["ls-tree", "-z", "-r", "--full-tree", sha], timeout=30, text=False)
-        assert isinstance(result.stdout, bytes)
-        if result.returncode != 0:
-            raise RepositoryEvidenceError("failed to enumerate repository tree")
-        records = result.stdout.split(b"\0")
-        if records and records[-1] == b"":
-            records.pop()
-        if len(records) > max_entries:
-            raise RepositoryEvidenceBudgetError(
-                len(records),
-                max_entries,
-                "entries",
-                message="repository tree exceeds the bounded entry limit",
-            )
-        entries = []
-        for record in records:
+        sha = self.resolve_commit(ref, local_only=local_only)
+        entries: list[RepositoryObject] = []
+
+        def receive(record: bytes) -> None:
             match = OBJECT_RECORD_RE.fullmatch(record)
             if match is None:
                 raise RepositoryEvidenceError("Git returned an unsupported tree entry")
-            try:
-                raw_path = match.group("path").decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise RepositoryEvidenceError("repository path is not valid UTF-8") from exc
             entries.append(
                 RepositoryObject(
-                    path=normalize_repo_path(raw_path),
+                    path=_decode_git_path(match.group("path"), label="repository path"),
                     mode=match.group("mode").decode("ascii"),
                     object_type=match.group("type").decode("ascii"),
                     object_sha=match.group("sha").decode("ascii"),
                 )
             )
+            if len(entries) > max_entries:
+                raise RepositoryEvidenceBudgetError(
+                    len(entries),
+                    max_entries,
+                    "entries",
+                    message="repository tree exceeds the bounded entry limit",
+                )
+
+        fields = _NulFields(receive)
+        result = self._run(
+            ["ls-tree", "-z", "-r", "--full-tree", sha],
+            timeout=30,
+            text=False,
+            local_only=local_only,
+            stdout_observer=fields.consume,
+        )
+        if result.returncode != 0:
+            raise RepositoryEvidenceError("failed to enumerate repository tree")
+        if fields.partial:
+            raise RepositoryEvidenceError("Git returned a truncated tree entry")
         return tuple(entries)
 
     def object_at(self, ref: str, path: str) -> RepositoryObject | None:
@@ -566,7 +747,7 @@ class GitRepositoryReader:
         try:
             return consume_text_metadata(
                 [*_git_prefix(self.root), "cat-file", "blob", entry.object_sha],
-                environment=_git_environment(),
+                environment=_git_environment(local_only=self._local_only),
                 object_sha=entry.object_sha,
                 size=size,
                 timeout=self._timeout(30),
@@ -612,7 +793,7 @@ class GitRepositoryReader:
 
         request = self._batch_request(entries)
 
-        environment = _git_environment()
+        environment = _git_environment(local_only=self._local_only)
         command_prefix = [*_git_prefix(self.root), "cat-file"]
         try:
             size_result = subprocess.run(
@@ -650,7 +831,7 @@ class GitRepositoryReader:
         if len(entries) != len(sizes):
             raise RepositoryEvidenceError("batch blob size count does not match request")
         request = self._batch_request(entries)
-        environment = _git_environment()
+        environment = _git_environment(local_only=self._local_only)
         command_prefix = [*_git_prefix(self.root), "cat-file"]
         try:
             result = subprocess.run(
@@ -758,39 +939,18 @@ class GitRepositoryReader:
 
         base = self.resolve_commit(base_ref)
         head = self.resolve_commit(head_ref)
+        changed = _ChangedPaths(max_paths)
+        fields = _NulFields(changed.receive)
         result = self._run(
             ["diff", "--name-status", "-z", "--find-renames", "--no-ext-diff", base, head],
             text=False,
+            stdout_observer=fields.consume,
         )
-        assert isinstance(result.stdout, bytes)
         if result.returncode != 0:
             raise RepositoryEvidenceError("failed to compare immutable repository refs")
-        paths: set[str] = set()
-        fields = result.stdout.split(b"\0")
-        if fields and fields[-1] == b"":
-            fields.pop()
-        index = 0
-        while index < len(fields):
-            status = fields[index]
-            index += 1
-            path_count = 2 if status[:1] in {b"R", b"C"} else 1
-            if not status or index + path_count > len(fields):
-                raise RepositoryEvidenceError("Git returned an invalid name-status record")
-            for raw_path in fields[index : index + path_count]:
-                try:
-                    decoded_path = raw_path.decode("utf-8")
-                except UnicodeDecodeError as exc:
-                    raise RepositoryEvidenceError("changed path is not valid UTF-8") from exc
-                paths.add(normalize_repo_path(decoded_path))
-                if len(paths) > max_paths:
-                    raise RepositoryEvidenceBudgetError(
-                        len(paths),
-                        max_paths,
-                        "entries",
-                        message="changed path count exceeds the bounded limit",
-                    )
-            index += path_count
-        return tuple(sorted(paths))
+        if fields.partial or changed.remaining_paths:
+            raise RepositoryEvidenceError("Git returned an invalid name-status record")
+        return tuple(sorted(changed.paths))
 
 
 def build_file_snapshot(

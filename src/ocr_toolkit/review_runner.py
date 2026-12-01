@@ -99,14 +99,17 @@ from ocr_toolkit.evidence.budgets import EvidenceBudgetExceeded
 from ocr_toolkit.evidence.collect import collect_repository_evidence
 from ocr_toolkit.evidence.gitlink_projection import (
     GitlinkProjection,
+    PreviewExclusion,
     RawDiffEntry,
+    ReviewSelection,
     gitlink_selection_proof,
     make_gitlink_projection,
-    qualify_gitlink_manifest,
-    qualify_gitlink_preview,
+    qualify_review_manifest,
+    qualify_review_preview,
+    review_selection_proof,
     verify_gitlink_projection,
 )
-from ocr_toolkit.evidence.gitlinks import changed_gitlinks, plan_gitlink_input
+from ocr_toolkit.evidence.gitlinks import changed_gitlinks, plan_gitlink_input, plan_review_input
 from ocr_toolkit.evidence.invocation import collect_invocation_evidence
 from ocr_toolkit.evidence.mcp import (
     COVERAGE_TOOL_NAME,
@@ -152,6 +155,7 @@ from ocr_toolkit.ocr_result import (
     TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
     TOOLKIT_RESULT_KEY,
     TOOLKIT_RESULT_SCHEMA_VERSION,
+    TOOLKIT_REVIEW_SELECTION_KEY,
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
@@ -212,6 +216,7 @@ from ocr_toolkit.providers.local import (
 from ocr_toolkit.providers.local_config import validate_local_context
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
+from ocr_toolkit.reporting.incremental import IncrementalReport
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
 from ocr_toolkit.reporting.model import (
     ExecutionFacts,
@@ -224,6 +229,7 @@ from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_pr
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
 from ocr_toolkit.result_diagnostics import ResultDiagnostic, result_diagnostic
 from ocr_toolkit.result_usage import normalize_token_usage, token_usage_mapping
+from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
 from ocr_toolkit.review_model import admitted_model
@@ -285,6 +291,9 @@ MAX_TOOL_FAILURE_ERROR_CHARS = 32_768
 MAX_TOOL_FAILURE_ARGUMENT_CHARS = 32_768
 MAX_TOOL_FAILURE_ARGUMENT_BYTES = 131_072
 MAX_TOOL_FAILURE_LOG_FIELD_CHARS = 500
+FEDERATED_INCREMENTAL_REASON = (
+    "Incremental reuse is unavailable while governed external MCP tools are configured."
+)
 
 
 class ReviewRunnerError(Exception):
@@ -379,6 +388,7 @@ class BackgroundQualification:
     advisory: OcrToolkitAdvisory | None = None
     operator_notices: tuple[str, ...] = ()
     selected_diff: tuple[RawDiffEntry, ...] = ()
+    excluded_diff: tuple[PreviewExclusion, ...] = ()
     preview_stdout: bytes = b""
 
 
@@ -937,6 +947,7 @@ def _dlp_reasons(
     allow_opaque_code: bool = False,
     code_context: CodeTextContext | None = None,
     sink: TextSink = TextSink.PROSE,
+    enabled: bool = True,
     debug: DebugBundle | None = None,
     path: tuple[object, ...] = (),
     action: str = "detect-sink",
@@ -976,7 +987,7 @@ def _dlp_reasons(
                 allow_opaque_code=allow_opaque_code,
                 code_context=code_context,
                 sink=sink,
-                enabled=True,
+                enabled=enabled,
             )
             unsafe_key = (
                 is_key
@@ -1010,6 +1021,84 @@ def _dlp_reasons(
                 assert checked.text is not None
                 prepared[nested_path] = checked.text
     return reasons
+
+
+def _project_disabled_publication_prose(
+    payload: dict[str, object],
+    *,
+    budgets: TextBudgets,
+    debug: DebugBundle | None = None,
+) -> dict[str, object]:
+    """Apply mandatory inert presentation without semantic material rejection."""
+
+    matcher = ForbiddenMatcher.compile(())
+    prepared: dict[tuple[object, ...], str] = {}
+    for path, value in prose_slots(payload):
+        try:
+            bounded_prose_text(value, budgets)
+        except (RepresentationLimit, UnicodeError, ValueError) as exc:
+            if debug is not None:
+                debug.decision(
+                    path=path,
+                    action="reject-rendered-prose",
+                    reason="invalid_text" if isinstance(exc, UnicodeError) else "limit",
+                    detector="rendered_representation",
+                    value=None,
+                )
+            raise ReviewRunnerError(
+                "OCR result prose exceeds mandatory safe-presentation bounds"
+            ) from exc
+
+    for sink, allow_horizontal_tabs, sink_path in _publication_sinks(payload):
+        reasons = _dlp_reasons(
+            sink,
+            budgets=budgets,
+            matcher=matcher,
+            allow_horizontal_tabs=allow_horizontal_tabs,
+            sink=TextSink.LITERAL_CODE if allow_horizontal_tabs else TextSink.PROSE,
+            enabled=False,
+            debug=debug,
+            path=sink_path,
+            action="reject-unsafe-presentation",
+            prepared=prepared,
+        )
+        if reasons:
+            raise ReviewRunnerError("OCR result prose failed mandatory safe presentation")
+
+    for path, value in prose_slots(prepared_copy(payload, prepared)):
+        try:
+            text = bounded_prose_text(value, budgets)
+            if path[0] == "warnings":
+                text = ocr_warning_text(value)
+        except (RepresentationLimit, UnicodeError, ValueError) as exc:
+            if debug is not None:
+                debug.decision(
+                    path=path,
+                    action="reject-rendered-prose",
+                    reason="invalid_text" if isinstance(exc, UnicodeError) else "limit",
+                    detector="rendered_representation",
+                    value=None,
+                )
+            raise ReviewRunnerError(
+                "OCR result prose exceeds mandatory safe-presentation bounds"
+            ) from exc
+        if isinstance(value, str) or not text:
+            continue
+        checked = check_text(text, budgets=budgets, publication=True, enabled=False)
+        if not checked.admitted:
+            if debug is not None:
+                debug.decision(
+                    path=path,
+                    action="reject-rendered-prose",
+                    reason=checked.reason,
+                    detector=checked.detector,
+                    value=text,
+                )
+            raise ReviewRunnerError("OCR result prose failed mandatory safe presentation")
+        if path[0] != "warnings":
+            assert checked.text is not None
+            prepared[path] = checked.text
+    return prepared_copy(payload, prepared) if prepared else payload
 
 
 def _code_field_allows_horizontal_tabs(path: tuple[object, ...]) -> bool:
@@ -1212,8 +1301,9 @@ def _safe_publication_comments(
     debug: DebugBundle | None = None,
     prepared_comments: object = None,
     unsafe_rendered: frozenset[tuple[object, ...]] = frozenset(),
+    require_bound_path: bool = False,
 ) -> tuple[list[dict[str, object]], int, int]:
-    """Retain safe finding fields and omit only findings with unsafe content."""
+    """Retain safe findings and any path required by the immutable proof."""
 
     if not isinstance(value, list):
         return [], 0, 0
@@ -1251,13 +1341,21 @@ def _safe_publication_comments(
                 if isinstance(prepared_comments, list)
                 else field_value
             )
-        if projected and not content_unsafe:
+        path_missing = require_bound_path and "path" not in projected
+        if projected and not content_unsafe and not path_missing:
             retained.append(projected)
         elif debug is not None:
+            reason = (
+                "unsafe_content"
+                if content_unsafe
+                else "unsafe_path"
+                if path_missing
+                else "empty_projection"
+            )
             debug.decision(
                 path=("comments", index),
                 action="omit-finding",
-                reason="unsafe_content" if content_unsafe else "empty_projection",
+                reason=reason,
                 detector=None,
                 value=None,
             )
@@ -1509,6 +1607,7 @@ def _canonical_result_projection(
             "reused": outcome.reused_count,
             "failed": outcome.failed_count,
             "waived": outcome.waived_count,
+            "excluded": outcome.excluded_count,
             "failed_items": [
                 {
                     "item_id": failure.item_id,
@@ -1539,21 +1638,22 @@ def _publication_projection(
     allowed_tools: frozenset[str],
     dlp_enabled: bool = True,
     code_proof: Callable[[dict[str, object]], OpaqueCodeProof] | None = None,
+    review_manifest_check: Callable[[dict[str, object]], bool] | None = None,
     debug: DebugBundle | None = None,
 ) -> tuple[dict[str, object], dict[str, object], bool]:
     """Return a DLP-safe result plus one disjoint v2 publication state."""
 
     failures = _tool_failure_telemetry(payload.get("tool_calls"))
+    budgets = TextBudgets(max_chars=2_000_000, max_bytes=8_000_000, max_lines=100_000)
     if not dlp_enabled:
-        projected = payload
+        projected = _project_disabled_publication_prose(payload, budgets=budgets, debug=debug)
         if failures.present:
-            projected = dict(payload)
+            projected = dict(projected)
             projected["tool_calls"] = _closed_tool_calls(
                 payload.get("tool_calls"), allowed_tools=allowed_tools, failures=failures
             )
         return projected, {"schema": "ocr.publication/v2", "state": "disabled"}, False
 
-    budgets = TextBudgets(max_chars=2_000_000, max_bytes=8_000_000, max_lines=100_000)
     matcher = ForbiddenMatcher.compile(forbidden)
     sink_reasons: Counter[str] = Counter()
     unsafe_rendered: set[tuple[object, ...]] = set()
@@ -1727,7 +1827,11 @@ def _publication_projection(
             publication_changed = original_projection != _canonical_result_projection(
                 sanitized, failures=failures
             )
-        except OcrResultContractError:
+            if not publication_changed and review_manifest_check is not None:
+                # The native manifest backs the current receipt at posting time.
+                # Preserve safe findings if sanitization invalidates that proof.
+                review_manifest_check(sanitized)
+        except (OcrResultContractError, RepositoryEvidenceError):
             publication_changed = True
     if publication_changed:
         publication_prepared = prepared_copy(bounded_payload, prepared)
@@ -1740,6 +1844,7 @@ def _publication_projection(
             debug=debug,
             prepared_comments=publication_prepared.get("comments"),
             unsafe_rendered=frozenset(unsafe_rendered),
+            require_bound_path=review_manifest_check is not None,
         )
         warnings, omitted_warnings = _safe_publication_warnings(
             payload.get("warnings"),
@@ -1821,6 +1926,7 @@ def _publication_projection(
             "reused": outcome.reused_count,
             "failed": outcome.failed_count,
             "waived": outcome.waived_count,
+            "excluded": outcome.excluded_count,
         },
     }
     return projected, publication, True
@@ -1835,14 +1941,14 @@ def _discard_unadmitted_result(result_path: Path) -> None:
         pass
 
 
-def _verify_gitlink_after_execution(result_path: Path, projection: GitlinkProjection) -> None:
-    """Reject drift and dispose of raw model output before any publication DLP work."""
+def _verify_projection_after_execution(result_path: Path, projection: GitlinkProjection) -> None:
+    """Reject review-input drift before any publication DLP work."""
 
     try:
         verify_gitlink_projection(GitRepositoryReader(Path.cwd()), projection)
     except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
         _discard_unadmitted_result(result_path)
-        raise ReviewRunnerError("OCR gitlink inputs drifted during model execution") from exc
+        raise ReviewRunnerError("OCR review inputs drifted during model execution") from exc
 
 
 def _finalize_ocr_result(
@@ -1859,6 +1965,7 @@ def _finalize_ocr_result(
     state: ReviewRunState | None = None,
     projection: GitlinkProjection | None = None,
     selected_diff: tuple[RawDiffEntry, ...] = (),
+    excluded_diff: tuple[PreviewExclusion, ...] = (),
     expected_range: ReviewRange | None = None,
     diagram_execution: DiagramExecution | None = None,
     ocr_exit_code: int | None = None,
@@ -1911,6 +2018,7 @@ def _finalize_ocr_result(
             TOOLKIT_ADVISORY_KEY,
             TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
             TOOLKIT_GITLINK_SELECTION_KEY,
+            TOOLKIT_REVIEW_SELECTION_KEY,
             INCREMENTAL_RESULT_KEY,
         ):
             if reserved in payload:
@@ -1939,11 +2047,24 @@ def _finalize_ocr_result(
                 incremental.verify_native(payload, evidence_actions=evidence_action_counts)
             except IncrementalError as exc:
                 raise ReviewRunnerError(str(exc)) from exc
+
+        def check_review_manifest(candidate: dict[str, object]) -> bool:
+            assert projection is not None
+            return qualify_review_manifest(
+                projection,
+                ReviewSelection(selected_diff, excluded_diff),
+                candidate,
+                require_fresh_complete=bool(projection.gitlink_diff),
+            )
+
+        missing_gitignore_exclusions = False
         if projection is not None:
             try:
-                qualify_gitlink_manifest(projection, selected_diff, payload)
+                missing_gitignore_exclusions = check_review_manifest(payload)
             except RepositoryEvidenceError as exc:
-                raise ReviewRunnerError("OCR gitlink manifest did not prove selected work") from exc
+                raise ReviewRunnerError(
+                    "OCR manifest did not prove the immutable selected/excluded partition"
+                ) from exc
         failure_telemetry = _tool_failure_telemetry(payload.get("tool_calls"))
         if state is not None:
             state.enter("mcp-use")
@@ -2033,6 +2154,7 @@ def _finalize_ocr_result(
             allowed_tools=allowed_tools,
             dlp_enabled=dlp_enabled,
             code_proof=lambda comment: proofs.get(id(comment), OpaqueCodeProof()),
+            review_manifest_check=check_review_manifest if projection is not None else None,
             **({"debug": state.debug} if state is not None and state.debug is not None else {}),
         )
         if state is not None:
@@ -2042,22 +2164,42 @@ def _finalize_ocr_result(
                 facts={"dlp_state": publication["state"]},
             )
             state.enter("result-validation")
-        if filtered and ocr_exit_code == 1:
-            # The native operational partial was validated before its manifest was filtered.
+        if filtered and (ocr_exit_code == 1 or missing_gitignore_exclusions):
             original = publication["original"]
             assert isinstance(original, dict)
-            original["operational_partial"] = True
+            if ocr_exit_code == 1:
+                # The native operational partial was validated before its manifest was filtered.
+                original["operational_partial"] = True
+            if (
+                missing_gitignore_exclusions
+                and projection is not None
+                and not projection.gitlink_diff
+            ):
+                original["excluded"] = len(excluded_diff)
+        provider_receipt = identity.target_protection in {"protected", "unprotected"}
+        if provider_receipt and projection is None and filtered:
+            original = publication["original"]
+            assert isinstance(original, dict)
+            original.pop("excluded")
         metadata["publication"] = publication
         effective_coverage: RepositoryCoverage | None = None
-        if projection is not None:
+        if projection is not None and projection.gitlink_diff:
             effective_coverage = coverage_from_projection(
                 projection, selected_diff, state="partial"
             )
             metadata["repository_coverage"] = effective_coverage.payload()
             metadata["schema_version"] = PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
-        else:
+        elif projection is not None:
+            try:
+                metadata["review_coverage"] = coverage_from_selection(
+                    projection, ReviewSelection(selected_diff, excluded_diff)
+                ).payload()
+            except ReviewCoverageError as exc:
+                raise ReviewRunnerError("immutable review coverage could not be receipted") from exc
             metadata["schema_version"] = TOOLKIT_RESULT_SCHEMA_VERSION
-        provider_receipt = identity.target_protection in {"protected", "unprotected"}
+        else:
+            # Historical receipts carry no proof of the complete changed-path set.
+            metadata["schema_version"] = 13
         if provider_receipt:
             if analysis_result is not None and (
                 signature := review_analysis.publication_digest(analysis_result, metadata["review"])
@@ -2085,10 +2227,15 @@ def _finalize_ocr_result(
         finalized = {**projected, TOOLKIT_RESULT_KEY: metadata} if provider_receipt else projected
         if analysis_result is not None:
             finalized[review_analysis.PRIVATE_RESULT_KEY] = analysis_result
-        if projection is not None and filtered and provider_receipt:
-            finalized[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(
-                projection, selected_diff
-            )
+        if projection is not None and provider_receipt:
+            if filtered and projection.gitlink_diff:
+                finalized[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(
+                    projection, selected_diff
+                )
+            elif not projection.gitlink_diff and (filtered or missing_gitignore_exclusions):
+                finalized[TOOLKIT_REVIEW_SELECTION_KEY] = review_selection_proof(
+                    projection, ReviewSelection(selected_diff, excluded_diff)
+                )
         if toolkit_advisory is not None and provider_receipt:
             finalized[TOOLKIT_ADVISORY_KEY] = toolkit_advisory_payload(toolkit_advisory)
         if report_consumer is not None:
@@ -2108,7 +2255,7 @@ def _finalize_ocr_result(
                         effective_coverage,
                         review_range=admitted_range,
                         diagram=admitted_diagram,
-                        prepared_prose=dlp_enabled,
+                        prepared_prose=True,
                     ),
                     reviewed_sha=identity.source_sha,
                 )
@@ -2121,6 +2268,10 @@ def _finalize_ocr_result(
                     raise ReviewRunnerError(
                         "carried findings could not be safely revalidated"
                     ) from exc
+            elif state is not None and state.incremental and composition.external_servers:
+                full_review = IncrementalReport((), 0, full_reason=FEDERATED_INCREMENTAL_REASON)
+                finalized = local_incremental.bounded_incremental_result(finalized, full_review)
+                report = replace(report, incremental=full_review)
         return finalized
 
     try:
@@ -2447,12 +2598,16 @@ def _qualify_review_background(
             qualification = replace(qualification, preview_stdout=stdout)
         if projection is not None:
             try:
-                selected = qualify_gitlink_preview(projection, stdout)
+                selection = qualify_review_preview(projection, stdout)
             except RepositoryEvidenceError as exc:
                 raise ReviewRunnerError(
-                    "OCR gitlink preview did not match the ordinary diff"
+                    "OCR preview did not exactly partition the immutable ordinary diff"
                 ) from exc
-            return replace(qualification, selected_diff=selected)
+            return replace(
+                qualification,
+                selected_diff=selection.selected,
+                excluded_diff=selection.excluded,
+            )
         return qualification
     finally:
         active_error = sys.exception()
@@ -2580,6 +2735,7 @@ def _run_background_qualified_review(
                     narrowed_args,
                     ocr_binary=ocr_binary,
                     session_home=session_home,
+                    projection=projection,
                     retain_preview=True,
                     child_environment=incremental.child_environment,
                 )
@@ -2601,7 +2757,7 @@ def _run_background_qualified_review(
     if state is not None:
         state.observe("preview", "degraded" if qualification.advisory is not None else "passed")
     if projection is not None:
-        if not qualification.selected_diff:
+        if projection.gitlink_diff and not qualification.selected_diff:
             coverage = coverage_from_projection(projection, (), state="not_started")
             if state is not None:
                 state.repository_coverage = coverage
@@ -2632,7 +2788,7 @@ def _run_background_qualified_review(
         try:
             verify_gitlink_projection(GitRepositoryReader(Path.cwd()), projection)
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
-            raise ReviewRunnerError("OCR gitlink inputs drifted before model execution") from exc
+            raise ReviewRunnerError("OCR review inputs drifted before model execution") from exc
     if state is not None:
         state.enter("subprocess")
     continuation = state.continuation if state is not None else None
@@ -3882,7 +4038,7 @@ def _run_evidence_review(
     evidence_action_counts: dict[str, dict[str, int]] | None = None
     background_qualification = BackgroundQualification()
     gateway = None
-    federation_forbidden: tuple[str, ...] = ()
+    federation_forbidden: tuple[ForbiddenValue, ...] = ()
     diagram_execution: DiagramExecution | None = None
     previous_handlers = _install_termination_handlers()
     try:
@@ -4060,11 +4216,12 @@ def _run_evidence_review(
         ocr_binary = native_binary or _resolve_ocr_binary()
         projection: GitlinkProjection | None = None
         gitlink_detected = False
-        gitlink_plan = None
+        review_plan = None
         try:
             reader = GitRepositoryReader(Path.cwd())
-            gitlink_plan = plan_gitlink_input(reader, refs.base, refs.head)
-            if gitlink_plan is not None:
+            plan_input = plan_gitlink_input if state.local else plan_review_input
+            review_plan = plan_input(reader, refs.base, refs.head)
+            if review_plan is not None and review_plan.changes:
                 if native_version is None:
                     try:
                         native_version = preflight.validate_ocr_binary(
@@ -4073,21 +4230,21 @@ def _run_evidence_review(
                     except preflight.PreflightError as exc:
                         raise ReviewRunnerError(str(exc)) from exc
                 if supports_native_capability(native_version, "gitlink_projection"):
-                    projection = make_gitlink_projection(reader, gitlink_plan)
+                    projection = make_gitlink_projection(reader, review_plan)
                 else:
                     gitlink_detected = True
+            elif review_plan is not None:
+                projection = make_gitlink_projection(reader, review_plan)
         except RepositoryEvidenceError as exc:
-            if gitlink_plan is not None:
+            if review_plan is not None and review_plan.changes:
                 gitlink_detected = True
             else:
                 try:
                     gitlink_detected = bool(changed_gitlinks(reader, refs.base, refs.head))
                 except RepositoryEvidenceError:
-                    raise ReviewRunnerError(
-                        "changed gitlink evidence could not be qualified"
-                    ) from exc
+                    pass
             if not gitlink_detected:
-                raise ReviewRunnerError("changed gitlink evidence could not be qualified") from exc
+                raise ReviewRunnerError("immutable review coverage could not be qualified") from exc
             print(
                 "OCR gitlink qualification: immutable changed pointer is outside the "
                 "qualified subset; model review did not run",
@@ -4101,7 +4258,7 @@ def _run_evidence_review(
             and not servers
             and (not state.continue_local or not local_diagram)
             and not gitlink_detected
-            and projection is None
+            and (projection is None or not projection.gitlink_diff)
         ):
             reuse_binary = preflight.stage_local_review_executable(
                 ocr_binary,
@@ -4134,7 +4291,9 @@ def _run_evidence_review(
                         "Local continuation could not bind the inputs. Starting a full review.",
                         file=sys.stderr,
                     )
-        if state.incremental and reuse_binary is None:
+        if state.incremental and servers:
+            print(f"{FEDERATED_INCREMENTAL_REASON} Starting a full review.", file=sys.stderr)
+        elif state.incremental and reuse_binary is None:
             print(
                 "Local incremental review is unavailable for these inputs. Starting a full review.",
                 file=sys.stderr,
@@ -4273,15 +4432,13 @@ def _run_evidence_review(
                 forbidden: tuple[str | ForbiddenValue, ...] = tuple(
                     ForbiddenValue(v, "operator_secret") for v in composition.secret_values
                 )
-                forbidden += tuple(
-                    ForbiddenValue(v, "external_context") for v in federation_forbidden
-                )
+                forbidden += federation_forbidden
                 if enrichment is not None:
                     forbidden += enrichment.forbidden_sources or tuple(
                         ForbiddenValue(v, "other") for v in enrichment.forbidden_publication
                     )
                 if projection is not None:
-                    _verify_gitlink_after_execution(result_path, projection)
+                    _verify_projection_after_execution(result_path, projection)
                 usage, publication_filtered, publication = _finalize_ocr_result(
                     result_path,
                     composition,
@@ -4300,6 +4457,7 @@ def _run_evidence_review(
                         {
                             "projection": projection,
                             "selected_diff": background_qualification.selected_diff,
+                            "excluded_diff": background_qualification.excluded_diff,
                         }
                         if projection is not None
                         else {}
@@ -4433,6 +4591,7 @@ def _failed_review_result_is_partial(
                 TOOLKIT_ADVISORY_KEY,
                 TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
                 TOOLKIT_GITLINK_SELECTION_KEY,
+                TOOLKIT_REVIEW_SELECTION_KEY,
                 INCREMENTAL_RESULT_KEY,
                 review_analysis.PRIVATE_RESULT_KEY,
             )

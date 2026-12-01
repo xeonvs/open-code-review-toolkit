@@ -396,7 +396,7 @@ def test_canonical_decision_flow_has_stable_palette_and_runtime_boundaries() -> 
         "not a local-mode exception",
         "not an automatic-approval feature",
         "publication owns review-signal delivery",
-        "receipt v13",
+        "ordinary receipt",
         "OCR_REVIEW_PROGRESS",
         "Blocking pipe or unavailable",
         "Review continues unchanged",
@@ -580,7 +580,7 @@ def test_context_receipt_and_mcp_profile_contracts_are_public() -> None:
         assert "`metadata`" in document
         assert "`enriched`" in document
     assert 'OCR_REVIEW_CONTEXT_MODE: "off"' in example
-    assert "receipt v13" in configuration
+    assert "ordinary receipt" in configuration
     assert "v1-v8 results remain unsupported" in configuration
     assert "v1-v8 remains unsupported" in operations
     assert "complete `metadata` context" in operations.lower()
@@ -612,7 +612,7 @@ def test_builtin_search_coverage_and_receipt_v11_boundaries_are_public() -> None
         "absence_authoritative=true",
         "Stop once the required evidence is sufficient",
         "action receipt v3",
-        "Receipt v13",
+        "The ordinary receipt",
     ):
         assert phrase in configuration
     assert "DLP-admitted store" in security
@@ -648,7 +648,7 @@ def test_production_bot_modes_and_current_contract_are_public() -> None:
         "forge_discussions",
         "remediation_threads",
         "CI outcomes select exact job names",
-        "external acquisition is now governed by operator registry v2",
+        "external acquisition is now governed by operator registry",
         "required: false",
         "zero selected records is complete",
     ):
@@ -727,7 +727,7 @@ def test_unprotected_target_contract_is_complete_and_fail_closed() -> None:
         assert "required" in document
         assert "unprotected" in document
     for document in (configuration, gitlab, security, bounded):
-        assert "receipt v13" in document
+        assert "receipt" in document.lower() and "comment-only" in document.lower()
     for phrase in (
         "Explicit empty strings",
         "context `off` or bounded `metadata`",
@@ -893,10 +893,9 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     assert 'SECURITY_DOC = ROOT / "docs" / "security.md"' not in qualifier
     assert "public version references" not in policy
     assert "MAX_QUALIFICATION_CHAIN = 10" in settings
-    assert "OCR_UPDATE_BOT_TOKEN" in workflow
-    assert "gh auth setup-git" in workflow
-    assert "git switch -C" in workflow
-    assert "git push --force-with-lease" in workflow
+    assert "OCR_UPDATE_BOT_TOKEN" not in workflow
+    assert "gh pr create" not in workflow
+    assert "git push" not in workflow
     assert workflow.count("issues: write") == 1
     assert "continue-on-error: true" in workflow
     qualify_job = workflow.split("  qualify:\n", 1)[1].split("  aggregate:\n", 1)[0]
@@ -909,6 +908,12 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     )
     assert "PYTHONPATH=src .venv/bin/python scripts/ocr_compat.py qualify" in qualify_job
     config = yaml.safe_load(workflow)
+    reject_ref = config["jobs"]["reject-ref"]
+    assert reject_ref["if"] == (
+        "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'"
+    )
+    assert reject_ref["permissions"] == {}
+    assert "Run OCR compatibility from the main branch." in reject_ref["steps"][0]["run"]
     for name in ("discover", "qualify"):
         permissions = config["jobs"][name].get("permissions", config["permissions"])
         assert permissions == "read-all" or (
@@ -920,7 +925,7 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     assert "issues: write" in aggregate and "--issue-repository" in aggregate
     assert "--status-output /tmp/ocr-compat/status.json" in workflow
     assert "/tmp/ocr-compat/incompatibility.json" in qualify_job
-    assert workflow.count("github.ref == 'refs/heads/main' && !inputs.qualification_only") == 2
+    assert workflow.count("github.ref == 'refs/heads/main' && !inputs.qualification_only") == 1
     assert "if: ${{ always() && !cancelled() }}" in workflow
     assert "if: steps.qualify.outcome == 'failure'" in workflow
     assert "run: exit 1" in workflow

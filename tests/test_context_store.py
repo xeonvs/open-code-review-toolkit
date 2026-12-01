@@ -195,6 +195,38 @@ def test_context_readback_rejects_non_string_ci_states(tmp_path, field, value) -
         )
 
 
+@pytest.mark.parametrize("field", ["descriptor", "source", "completeness"])
+def test_listing_metadata_is_admitted_even_without_a_model_descriptor(tmp_path, field):
+    path = tmp_path / "context.json"
+    commit(path)
+    document = json.loads(path.read_text())
+    record = document["records"][0]
+    for projection in record["projections"].values():
+        projection.pop("descriptor", None)
+    if field == "completeness":
+        document[field] = {"member&#64;example.invalid": "complete"}
+    else:
+        record[field] = "member&#64;example.invalid"
+    rewrite_hostile_store(path, document)
+    with pytest.raises(ContextStoreError):
+        ContextStore.read(
+            path, expected_run_id=RUN_ID, expected_policy_digest=POLICY_DIGEST, now=150
+        )
+
+
+@pytest.mark.parametrize("source", [" forge", "forge\n", " " * 513 + "forge"])
+def test_listing_rejects_noncanonical_source_names(tmp_path, source):
+    path = tmp_path / "context.json"
+    commit(path)
+    document = json.loads(path.read_text())
+    document["completeness"] = {source: "complete"}
+    rewrite_hostile_store(path, document)
+    with pytest.raises(ContextStoreError, match="completeness"):
+        ContextStore.read(
+            path, expected_run_id=RUN_ID, expected_policy_digest=POLICY_DIGEST, now=150
+        )
+
+
 def test_context_store_commits_owner_only_and_resolves_only_minted_handle(tmp_path: Path) -> None:
     path = tmp_path / "context-store.json"
     store = commit(path)
@@ -529,6 +561,9 @@ def test_context_store_hostile_read_revalidates_projection_semantics(tmp_path: P
         lambda record: record["projections"]["model"].update(  # type: ignore[index,union-attr]
             {"text": "synthetic@example.invalid"}
         ),
+        lambda record: record["projections"]["model"].update(  # type: ignore[index,union-attr]
+            {"text": "synthetic&#64;example.invalid"}
+        ),
         lambda record: record["projections"]["retain"].update(  # type: ignore[index,union-attr]
             {"expiry": 199}
         ),
@@ -547,3 +582,47 @@ def test_context_store_hostile_read_revalidates_projection_semantics(tmp_path: P
                 expected_policy_digest=POLICY_DIGEST,
                 now=150,
             )
+
+
+@pytest.mark.parametrize("anchor", ({"path": "docs/guide.md", "line": 8}, {"line": 1}))
+def test_context_readback_keeps_admitted_anchor_in_model_projection(tmp_path, anchor):
+    path = tmp_path / "context.json"
+    commit(path)
+    document = json.loads(path.read_text())
+    document["records"][0]["projections"]["model"]["anchor"] = anchor
+    rewrite_hostile_store(path, document)
+
+    store = ContextStore.read(
+        path, expected_run_id=RUN_ID, expected_policy_digest=POLICY_DIGEST, now=150
+    )
+    record = store.get(store.records[0].handle, run_id=RUN_ID, policy_digest=POLICY_DIGEST, now=150)
+    assert record.projections["model"]["anchor"] == anchor
+    assert "anchor" not in record.projections["publish"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    (
+        ("anchor", {"path": "docs/guide.md", "url": "unknown"}, "anchor"),
+        ("anchor", {"path": ""}, "anchor path"),
+        ("anchor", {"line": True}, "anchor line"),
+        ("anchor", {"line": 10_000_001}, "anchor line"),
+        ("resolved", 1, "boolean"),
+        ("count", True, "integer"),
+        ("count", 1_000_000_001, "integer"),
+        ("author_class", "maintainer", "author class"),
+        ("author_pseudonym", "raw-author", "author pseudonym"),
+        ("digest", "unknown", "digest"),
+    ),
+)
+def test_context_readback_revalidates_projection_metadata(tmp_path, field, value, error):
+    path = tmp_path / "context.json"
+    commit(path)
+    document = json.loads(path.read_text())
+    document["records"][0]["projections"]["model"][field] = value
+    rewrite_hostile_store(path, document)
+
+    with pytest.raises(ContextStoreError, match=error):
+        ContextStore.read(
+            path, expected_run_id=RUN_ID, expected_policy_digest=POLICY_DIGEST, now=150
+        )

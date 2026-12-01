@@ -6,8 +6,7 @@ No input becomes safe merely because a trusted pipeline acquired it.
 
 One runner-owned immutable B/H range is proved before range-dependent evidence
 and independently matched to native requested/resolved/exact-range fields at
-admission. Complete coverage does not prove range identity. Current result
-receipts v13/v14 bind that claim; frozen v9-v12 remain historical readback and
+admission. Complete coverage does not prove range identity. Current ordinary and partial result receipts bind that claim; frozen v9-v13 remain historical readback and
 pre-execution v5/v6 keep their unchanged embedded review tuples. The v7 hard-evidence
 budget status uses the existing v11 review tuple and carries only closed numeric
 resource facts, without a review result or approval authority.
@@ -37,11 +36,12 @@ qualification issues and existing qualification evidence or changelog fragments.
 A contributor can control repository content, merge-request metadata and
 discussion text, including tool-like instructions and crafted references. Public
 issue authors can copy qualification markers; their text cannot authorize a
-privileged workflow to edit or reopen their issue. An MCP
-upstream controls its descriptions, schemas and responses. An operator controls
-the reviewed registry, credentials and selected protected policy. A compromised
-runner or same-user process remains a host-level threat outside the toolkit's
-process-isolation guarantees.
+privileged workflow to edit or reopen their issue. An MCP upstream controls its
+live descriptions, schemas and responses, but its description and input schema
+are not authority: the operator-owned registry supplies the model-facing interface.
+An operator controls the reviewed registry, credentials and selected protected
+policy. A compromised runner or same-user process remains a host-level threat
+outside the toolkit's process-isolation guarantees.
 
 The main trust transitions are:
 
@@ -51,7 +51,7 @@ The main trust transitions are:
    merge commit cannot stand in for either.
 2. Optional metadata and protected-policy discussions/remediation/CI outcomes
    cross normalization, stage-specific DLP and owner-only storage.
-3. Repository evidence enters the mandatory internal MCP. Operator registry v2
+3. Repository evidence enters the mandatory internal MCP. Operator registry
    cannot remove, replace, rename or shadow that server.
 4. Optional external tools cross the toolkit-owned federation gateway. OCR sees
    only frozen `server__tool` aliases through a fixed private relay; upstream
@@ -76,6 +76,30 @@ The main trust transitions are:
    verified Actions bot. Membership associations and marker text alone grant no
    authority. Generated promotion outputs reject conflicting existing content
    before any pin is changed; exclusive creation protects new destinations.
+
+### Runtime trust boundaries
+
+The following checks also apply when changing a parser, transport, renderer or
+approval adapter. Each row describes a property to preserve across upgrades.
+
+| Untrusted input or decision | Required protection |
+| --- | --- |
+| Git tree and diff size | Bound bytes and records while consuming the stream. Stop and reap the child on overflow or timeout. |
+| Review selection and exclusions | Compare selected and excluded entries to the immutable diff. Excluded or unaccounted changes prevent automatic approval. Recheck the reviewed identity at posting. |
+| MCP tool discovery | Bind the exposed description and argument contract to operator policy. Live server metadata cannot add a model-facing capability. |
+| Results from multiple MCP servers | Track the origin of delivered material, including cached replies. Check arguments before dispatch to a different destination. |
+| Structured results and tool metadata | Apply publication checks to external keys, values and exposed metadata, including material absent from the visible prose. |
+| Destination hostnames | Use one unambiguous host identity for registry admission and transport authorization. Reject names whose interpretation can change between the two. |
+| External context sent to the model | Check bounded decoded representations at acquisition, store readback and delivery. A harmless display transformation cannot confer disclosure authority. |
+| Rendering with semantic DLP disabled | Keep destination validation, inert Markdown and presentation bounds active. Retain the disabled-mode warning and block automatic approval. |
+
+### External contributions and the software supply chain
+
+A fork author controls the proposed tests, build backend, workflow steps and scripts they invoke. Read-only token permissions limit GitHub API operations. The job can still read its checkout, accessible base caches and inherited data, write logs and artifacts, and contact the network. Keep base caches free of private packages and credentials. Review the exact revision before approving hosted fork CI. Privileged jobs build from reviewed source and bind downloads to their own authorized run. Release authorization, registry environments and the site dispatch credential have separate owners.
+
+Merging a contributor's change into a branch in the main repository changes its trust context. Before introducing a protected intake branch, restrict each publishing environment explicitly to `main` and isolate cross-repository dispatch credentials. A deployment rule permitting every protected branch would also permit a newly protected `dev`. Check the ruleset, required checks and actual token permissions on a fork PR and on promotion to `main`.
+
+The GitLab example pins the official Python image from Docker Hub by its multi-platform manifest digest. The runner starts that image before verifying the OCR binary or toolkit package, so protected job credentials still depend on the trusted image publisher and runner. The example uses an OCR binary for `linux/amd64` and requires a runner with that image platform. The maintainer checks the digest monthly and when a security fix is available, verifies the official `linux/amd64` manifest, and exercises the installed toolkit before changing the pin. The configured Dependabot ecosystems do not update this GitLab YAML pin. [Docker image pinning](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions).
 
 ### Local GitLab telemetry
 
@@ -161,6 +185,20 @@ requires fresh identity, contains no paths or source text, and preserves old
 findings without approval or thread cleanup. Corruption and unknown failures do
 not become budget diagnoses.
 
+Ordinary GitLab review coverage is independently bound to the same immutable range.
+The toolkit derives every changed path from Git, freezes repository selection
+inputs, and requires native preview-selected and preview-excluded records to form
+an exact disjoint partition with closed reasons. Native manifest identities and
+reasons must reproduce that partition. If a qualified native version omits a
+previewed gitignore exclusion, posting requires a separate selection proof and
+counts the excluded path. The ordinary receipt carries only path-free counts,
+reason totals, and a digest; posting rebuilds them before writing. Any exclusion,
+including committed ignore rules, unsupported files, binaries, deletions, size
+limits, secrets, provider directories, defaults, or user exclusions, blocks
+automatic approval while preserving publication of the safely reviewed subset.
+Any reused native work blocks a new automatic GitLab approval and preserves
+prior finding threads.
+
 Changed Git submodule pointers are a separate repository-coverage boundary.
 For an exact capability-qualified OCR version, the toolkit compares complete before/after Git
 trees, the explicit unfiltered diff, and the ordinary-file projection before
@@ -188,8 +226,12 @@ If publication DLP removes a finding or warning, the filtered handoff omits
 the native manifest. Only after validating that manifest, the toolkit carries
 a path-free selection proof made of item digests and the source-artifact digest;
 `post` checks it against immutable Git changes and the original complete
-coverage before publishing any retained finding. A missing or altered proof
-stops publication. Git diff output is also bounded while the child runs, so
+coverage before publishing any retained finding. A missing proof or a mismatch
+with independently checked Git data stops publication. The producer owns the
+claim about what OCR observed. The selection digest provides consistency within
+the job’s private handoff; the digest cannot authenticate a replacement from a
+compromised runner. Filtered results cannot grant approval or remove prior
+finding threads. Git diff output is also bounded while the child runs, so
 an oversized patch cannot fill temporary storage before the limit is checked.
 
 The `auto` fallback is sensitive to wrong-project source substitution,
@@ -197,7 +239,7 @@ retargeting, default-branch or protection changes, stale diff versions,
 cross-job handoff replacement, and policy object replacement. It requires
 authenticated same-project IDs and bounded provider/Git reads; a locally
 available SHA or CI declaration alone is
-not authority. A forged persisted receipt cannot fill missing v13 authority
+not authority. A forged persisted receipt cannot fill missing review authority
 fields from older versions. Configured federation still carries
 confused-deputy and object/tenant authorization risk: DLP and origin checks do
 not repair an overprivileged upstream service. These controls do not secure an
@@ -237,21 +279,35 @@ comparisons remain diagnostic evidence rather than review receipts.
 
 ## Governed federation boundary
 
-`OCR_MCP_SERVERS_JSON` accepts only a closed version-2 registry. Unknown fields,
-legacy passthrough shapes, ambiguous aliases, missing environment-backed secrets,
-unsupported schemas, missing allowlisted tools and collisions fail before model
-execution. GitLab permits HTTPS upstreams only. Local review may also use an
-absolute operator-selected stdio executable with bounded arguments and an
-allowlisted environment; there is no shell or setup hook.
+`OCR_MCP_SERVERS_JSON` accepts only a closed operator registry. Every tool requires
+an operator-authored description and closed input schema; undeclared object fields,
+open nested objects, untyped array items and argument combinators are rejected.
+Unknown fields, legacy passthrough shapes, ambiguous aliases, missing
+environment-backed secrets, unsupported schemas, missing allowlisted tools and
+collisions fail before model execution. GitLab permits HTTPS upstreams only.
+Local review may also use an absolute operator-selected stdio executable with
+bounded arguments and an allowlisted environment; there is no shell or setup hook.
 
-The gateway discovers and freezes the inventory before OCR, validates the
-admitted JSON Schema profile, URL-shaped argument origins, arguments, response
-kinds, and all byte/item/depth/time/call/run bounds. Outbound arguments and
-inbound descriptions, schemas and results cross DLP when enabled. HTTPS disables
+The gateway validates all operator descriptions and input schemas before opening
+any upstream connection. It discovers and freezes the inventory before OCR and
+exports only the operator interfaces. Live upstream definitions cannot add fields,
+solicit repository data or alter model-facing instructions. The gateway validates
+arguments, their URL-shaped origins, response kinds, and all
+byte/item/depth/time/call/run bounds. Outbound arguments and
+inbound output schemas and results cross DLP when enabled; operator interface text
+crosses DLP before export. HTTPS disables
 redirects, cookies and ambient proxy trust; stdio uses toolkit-owned bounded
 framing and child-process cleanup. Returned links remain inert. Sampling, roots,
 elicitation, OAuth, server-directed headers, generic link retrieval, writes and
 resource/media projection are unsupported.
+
+Delivered result strings, including structured keys and values, retain their
+source-server provenance. Raw and normalized exact matches and bounded long
+excerpts cannot be sent as model-selected values to a different configured server.
+The operator schema authorizes the keys in destination arguments. Same-server reuse
+remains available. This isolation also applies when generic DLP is explicitly
+disabled and follows cache hits and shared-flight delivery. Publication DLP checks
+short external structural keys at token boundaries.
 
 The official Python MCP SDK v2 is the primary integration boundary, while the
 wire protocol is negotiated independently for OCR and each upstream. Explicitly
@@ -267,7 +323,7 @@ and OCR-session retention.
 The content-free `ocr.federation/v2` receipt records closed per-alias counts,
 argument/result DLP gate and reason counts, and cleanup state. Legacy v1
 receipts remain readable but do not identify the rejection boundary or reason.
-Receipt v13 reconciles OCR attempts independently with gateway
+The ordinary receipt reconciles OCR attempts independently with gateway
 attempts and terminal outcomes. Used advisory tools, known denied/failed calls,
 or accounting mismatch make the run comment-only. Missing, malformed,
 unfinalized or cleanup-uncertain federation evidence blocks normal publication.
@@ -318,6 +374,15 @@ is resolved once before acquisition and is shared by local and GitLab execution.
 With DLP enabled, context and federation ingress/egress plus publication sinks
 cross the shared detector. Private retention is checked separately.
 
+Context model egress uses bounded HTML-decoded, nested decoded-markup,
+display/source, compatibility and renderer-derived security views. Markup and
+bare HTTP(S) or `mailto` destinations share one bounded sweep across original,
+HTML-decoded and compatibility-normalized text. The sweep reads text only and
+preserves the original presentation. Provider and broker admission,
+hostile store readback and the final complete `context_get` projection each
+enforce those views, so a reversible entity spelling cannot defer disclosure to
+the model boundary.
+
 Publication classifies sensitive material independently of diagnostic redaction:
 a redactor changing formatting alone does not prove that text contains a secret.
 Literal source can preserve operators only when exact full-source proof establishes
@@ -332,8 +397,9 @@ Unicode, configured secret values, credential literals, contacts and forbidden
 source text. Configured values are checked before whitespace/NFC normalization
 as well as afterwards. An exact code match does not exempt sensitive material.
 
-Admitted publication prose has a separate safe presentation step. HTTP/HTTPS,
-relative and anchor Markdown links remain links after destination validation;
+Publication prose has a separate safe presentation step that remains mandatory when
+semantic DLP is disabled. HTTP/HTTPS, relative and anchor Markdown links remain links
+after destination validation;
 unsafe schemes, user information, controls, malformed authorities and excessive
 decoding are rejected without network access. Leading whitespace cannot hide an
 encoded scheme-relative authority. Images become ordinary links.
@@ -467,7 +533,24 @@ Unicode matches fail closed as `limit`. Source text and
 applicable normalized/decoded views are checked independently. A formatting
 boundary cannot silently join a contact into a bare identifier. Unproved
 formatted numbers retain conservative phone checks; arithmetic syntax alone
-does not establish an executable-source role. Literal code
+does not establish an executable-source role. Publication recognizes a range
+when both ISO dates are calendar-valid and the entire phone candidate falls
+inside the range. The range must have a clear token boundary on each side.
+A colon immediately after the final date still prevents recognition.
+The separator can be two or three periods, an ellipsis, or
+an en dash, with up to 16 spaces or tabs on either side. A parsed link to a
+fragment in the current document or a local `.md` or `.markdown` file can retain
+Unicode letters in its heading. This requires a letter-based slug followed by a
+literal ISO date and a destination without a query. An optional one- to
+three-digit ordinal can precede the slug.
+A standalone assignment such as `size = 16 * 1024 * 1024`, or that exact text
+inside a supported inline code span, preserves its multiplication operators
+during phone checks. This form accepts two to four power-of-two operands of up
+to five decimal digits without leading zeros. At least two must be 1024 or
+greater. Each `*` or `**` takes one to eight spaces or tabs on each side.
+Text that also requires Mermaid entity decoding can still be withheld during
+the independent check of the decoded representation.
+Explicit contact context, adjacent phone numbers and credential checks still apply. Literal code
 does not activate its markup, while its obfuscated sensitive material remains
 subject to checks. Diagnostic substitutions never establish credential material;
 complete empty/masked query values stay empty/masked in surrounding syntax.
@@ -537,8 +620,11 @@ six-digit layouts retain their previous conservative classification. Explicit
 contact labels/plus prefixes remain conservative. Underscores
 inside numeric identifiers do not activate Markdown emphasis.
 
-A parsed false value bypasses those DLP checks for one run, emits a prominent warning in
-private logs and bounded Technical details, and always blocks automatic approval.
+A parsed false value bypasses semantic material checks for one run, emits a prominent
+warning in private logs and bounded Technical details, and always blocks automatic
+approval. Bounded inert Markdown projection remains mandatory: images become links,
+HTML stays literal, fences use the neutral text renderer, and an unsafe destination or
+presentation limit rejects result admission.
 Schema, byte/item/time/origin, identity, evidence, cleanup and posting-transaction
 gates remain active. Disabling DLP can expose sensitive data to an upstream MCP,
 the model, local Markdown, or GitLab. Re-enabling it cannot retract prior egress
@@ -556,7 +642,7 @@ rejection: `forge_discussions`, `remediation_threads`, `ci_outcomes`,
 `external_context`, `operator_secret`, or `other`. Each rejected item counts each
 matching class once. Counts may overlap and need not sum to total omitted items.
 Rejected text is not retained or reprocessed later to infer attribution.
-`ocr.publication-dlp-signal/v4`, Technical details and receipt v13 expose only
+`ocr.publication-dlp-signal/v4`, Technical details and the ordinary receipt expose only
 bounded states and counts. Publication `ocr.publication/v2` separates omitted
 public fields and reasons from private-only sanitized fields and reasons; OCR
 coverage and provider posting counts remain independent.
@@ -621,14 +707,14 @@ projects supply neither executable code nor exclusion policy to the audit.
   Definition provenance does not assert provider wire observation. See the
   [debug containment contract](local.md#private-debug-bundle).
 - Automatic approval binds exact source, actual target/diff, policy authority,
-  protection and author identity, skips self-approval, and accepts only exact
-  receipt v13 with enabled DLP and every existing eligibility gate satisfied.
+  protection and author identity, skips self-approval, and requires a current ordinary
+  receipt with enabled DLP and every existing eligibility gate satisfied.
   The toolkit never removes an existing approval; a prior bot approval may
   remain after retargeting under GitLab's approval-reset policy.
 - Provider identity, diff, authority and lifecycle are revalidated before normal
   publication and again before an eligible approval. Code-tuple movement and
   changed or unverifiable authority stop the write. Only a proven same protected
-  default-policy branch fast-forward may finish against captured P. A v13 result
+  default-policy branch fast-forward may finish against captured P. A current result
   whose MR became terminal is not newly published; the prior review remains.
 - Ambiguous inline creates use one author-bound readback without retry. Rollback deletes only recorded IDs absent from the baseline; marker text cannot claim
   ownership of another note.

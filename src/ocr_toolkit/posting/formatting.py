@@ -82,6 +82,7 @@ from ocr_toolkit.reporting.usage import format_verified_mcp_usage
 from ocr_toolkit.reporting.usage import nonnegative_int as nonnegative_int
 from ocr_toolkit.reporting.usage import tool_call_counts_from_items as tool_call_counts_from_items
 from ocr_toolkit.reporting.usage import tool_call_name as tool_call_name
+from ocr_toolkit.result_contract import ReviewOutcome
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
@@ -150,6 +151,37 @@ def format_finding_tags(
     if category:
         tags.append(f"**Category:** {inline_code(category)}")
     return " · ".join(tags)
+
+
+def rendered_finding_severity(line: str) -> str | None:
+    """Read known severity or its explicit absence from a canonical tag."""
+
+    text = re.fullmatch(
+        r"(?:\*\*Severity:\*\* `([a-z]+)`(?: · )?)?(?:\*\*Category:\*\* `([a-z]+)`)?",
+        line,
+    )
+    if text is not None and line:
+        severity, category = text.groups()
+        return (
+            severity or ""
+            if line
+            == format_finding_tags({"severity": severity, "category": category}, badge_mode="plain")
+            else None
+        )
+    badge = re.match(r"!\[(?:([a-z]+) · )?([a-z]+)\]\(", line)
+    if badge is not None:
+        category, severity = badge.groups()
+        if category is None and severity in OCR_FINDING_CATEGORIES:
+            category, severity = severity, ""
+        return (
+            severity
+            if line
+            == format_finding_tags(
+                {"severity": severity, "category": category}, badge_mode="shields"
+            )
+            else None
+        )
+    return None
 
 
 def format_suggestion_block(decision: SuggestionDecision) -> str:
@@ -439,6 +471,8 @@ def format_publication_dlp_details(signal: dict[str, Any] | None) -> str:
         "One or more public projection units were omitted. OCR coverage is reported "
         "separately, and automatic approval remains unavailable."
         if omitted["comments"] or omitted["warnings"]
+        else "Private manifest fields were sanitized. Automatic approval remains unavailable."
+        if not any(signal["reason_counts"].values())
         else "The public projection changed, so automatic approval remains unavailable."
     )
     return "\n".join(
@@ -607,8 +641,10 @@ def format_reviewer_guide(
     *,
     outcome_status: str = "success",
     coverage_summary: str = "",
+    readback_omitted_count: int = 0,
+    carried_forward_count: int = 0,
 ) -> str:
-    """Build a bounded reviewer guide from already published OCR findings."""
+    """Build a bounded reviewer guide from the current publication's findings."""
 
     if not comments and omitted_count <= 0:
         return ""
@@ -620,7 +656,7 @@ def format_reviewer_guide(
     if security_comments:
         lines.append("## Security review focus")
         lines.append(
-            f"- **Security signal:** {len(security_comments)} published OCR finding(s) explicitly mention security-sensitive terms."
+            f"- **Security signal:** {len(security_comments)} newly published OCR finding(s) explicitly mention security-sensitive terms."
         )
         lines.append(
             "- Prioritize these findings before ordinary reliability or maintainability items."
@@ -640,13 +676,17 @@ def format_reviewer_guide(
     if coverage_summary:
         lines.append(f"- Review coverage: {coverage_summary}")
 
-    if not security_comments and omitted_count:
+    if not security_comments and (omitted_count or readback_omitted_count):
         lines.append(
-            "- Security signal: none in published OCR findings; omitted findings were not inspected for this guide."
+            "- Security signal: none in newly published OCR findings. The assessment covers the findings shown here."
         )
     elif not security_comments:
         lines.append(
-            "- Security signal: no security-sensitive findings detected in the published OCR comments."
+            "- Security signal: no security-sensitive findings detected in newly published OCR comments."
+        )
+    if carried_forward_count:
+        lines.append(
+            "- Earlier OCR discussions contain retained findings outside this guide's security assessment."
         )
 
     if omitted_count:
@@ -686,23 +726,30 @@ def _review_outcome_line(
     *,
     total: int,
     omitted_count: int,
+    readback_omitted_count: int,
     suppressed_count: int,
+    carried_forward_count: int,
     warning_count: int,
     outcome_status: str,
     outcome_message: str,
-    diagnostics: CoverageDiagnostics,
+    unreviewed_file_count: int | None,
     emoji: bool,
 ) -> str:
     """Combine review health and finding publication into one visible status."""
 
     return review_outcome_line(
         findings=FindingVisibility(
-            count=total, published=True, omitted=omitted_count, suppressed=suppressed_count
+            count=total,
+            published=True,
+            omitted=omitted_count,
+            readback_omitted=readback_omitted_count,
+            suppressed=suppressed_count,
+            carried_forward=carried_forward_count,
         ),
         warning_count=warning_count,
         outcome_status=outcome_status,
         outcome_message=outcome_message,
-        unreviewed_file_count=diagnostics.file_count,
+        unreviewed_file_count=unreviewed_file_count,
         emoji=emoji,
     )
 
@@ -715,6 +762,7 @@ def summarize_result(
     *,
     comments: Sequence[dict[str, Any]] = (),
     omitted_count: int = 0,
+    readback_omitted_count: int = 0,
     tool_calls_summary: str = "",
     mcp_usage_summary: str = "",
     token_usage_summary: str = "",
@@ -733,8 +781,10 @@ def summarize_result(
     coverage_summary: str = "",
     repository_coverage_summary: str = "",
     coverage_diagnostics: CoverageDiagnostics | None = None,
+    coverage_outcome: ReviewOutcome | None = None,
     warnings: Sequence[Any] = (),
     suppressed_count: int = 0,
+    carried_forward_count: int = 0,
     approval_result: ApprovalResult | None = None,
     unprotected_target: bool = False,
     protected_policy_anchor_sha: str = "",
@@ -753,11 +803,17 @@ def summarize_result(
     outcome_line = _review_outcome_line(
         total=total,
         omitted_count=omitted_count,
+        readback_omitted_count=readback_omitted_count,
         suppressed_count=suppressed_count,
+        carried_forward_count=carried_forward_count,
         warning_count=warning_count,
         outcome_status=outcome_status,
         outcome_message=outcome_message,
-        diagnostics=diagnostics,
+        unreviewed_file_count=(
+            diagnostics.unreviewed_file_count(coverage_outcome)
+            if coverage_outcome is not None
+            else diagnostics.file_count
+        ),
         emoji=use_emoji,
     )
     lines = ["## Open Code Review", "", outcome_line]

@@ -30,14 +30,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  reject-ref:
+    name: Reject compatibility dispatch outside main
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: |
+          echo "Run OCR compatibility from the main branch." >&2
+          exit 1
+
   discover:
     name: discover-stable-releases
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       count: ${{ steps.matrix.outputs.count }}
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
+      - name: Require the exact main ref
+        run: |
+          if [ "${GITHUB_REF}" != refs/heads/main ]; then
+            echo "Run OCR compatibility from the main branch." >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -121,10 +139,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: setup_uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         continue-on-error: true
         with:
-          version: "0.13.8"
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
           enable-cache: true
           save-cache: false
       - id: setup_python
@@ -181,7 +201,7 @@ jobs:
       issues: write
     name: assess-complete-chain
     needs: [discover, qualify]
-    if: ${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -206,15 +226,21 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           printf '%s\n' "${EXPECTED_MATRIX}" > /tmp/ocr-matrix.json
+          assessment_status=0
           PYTHONPATH=src python scripts/ocr_compat.py assess-matrix \
             --matrix /tmp/ocr-matrix.json --artifacts /tmp/ocr-chain --head "${GITHUB_SHA}" \
             --after-tag "${AFTER_TAG}" --issue-repository "${GITHUB_REPOSITORY}" --run-url "${RUN_URL}" \
-            --output /tmp/ocr-chain-assessment.json | tee -a "${GITHUB_STEP_SUMMARY}"
+            --output /tmp/ocr-chain-assessment.json | tee -a "${GITHUB_STEP_SUMMARY}" || assessment_status=$?
+          if [ "${assessment_status}" -ne 0 ] && [ ! -s /tmp/ocr-chain-assessment.json ]; then
+            exit "${assessment_status}"
+          fi
           classification=$(python -c 'import json; print(json.load(open("/tmp/ocr-chain-assessment.json"))["classification"])')
           target=$(python -c 'import json; print(json.load(open("/tmp/ocr-chain-assessment.json"))["target_version"])')
           echo "classification=${classification}" >>"${GITHUB_OUTPUT}"
           echo "target=${target}" >>"${GITHUB_OUTPUT}"
+          exit "${assessment_status}"
       - name: Prepare one cumulative automatic-safe patch
+        id: patch
         if: needs.qualify.result == 'success' && github.ref == 'refs/heads/main' && !inputs.qualification_only && steps.chain.outputs.classification == 'automatic-safe'
         env:
           TARGET_VERSION: ${{ steps.chain.outputs.target }}
@@ -238,6 +264,7 @@ jobs:
           git diff --binary >"/tmp/ocr-chain-update.patch"
           test -s /tmp/ocr-chain-update.patch
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload_chain
         if: ${{ !cancelled() && steps.chain.outcome != 'skipped' }}
         with:
           name: ocr-compatibility-chain
@@ -246,40 +273,22 @@ jobs:
             /tmp/ocr-chain-update.patch
           if-no-files-found: error
           retention-days: 2
-      - name: Open automatic-safe compatibility PR when bot credential is configured
-        if: needs.qualify.result == 'success' && github.ref == 'refs/heads/main' && !inputs.qualification_only && steps.chain.outputs.classification == 'automatic-safe'
+      - name: Summarize chain and patch outcomes
+        if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ secrets.OCR_UPDATE_BOT_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-          TARGET_VERSION: ${{ steps.chain.outputs.target }}
+          CHAIN_OUTCOME: ${{ steps.chain.outcome }}
+          CHAIN_CLASSIFICATION: ${{ steps.chain.outputs.classification }}
+          CANDIDATE_OUTCOME: ${{ needs.qualify.result }}
+          QUALIFICATION_ONLY: ${{ inputs.qualification_only || false }}
+          PATCH_OUTCOME: ${{ steps.patch.outcome }}
+          ARTIFACT_OUTCOME: ${{ steps.upload_chain.outcome }}
         run: |
-          if [ -z "${GH_TOKEN}" ]; then
-            echo "OCR_UPDATE_BOT_TOKEN is not configured; patch artifact and issue are the resume path."
-            exit 0
-          fi
-          version=${TARGET_VERSION}
-          branch="automation/ocr-${version}"
-          bot_login=$(gh api user --jq .login)
-          if [ "${bot_login}" = "github-actions[bot]" ]; then
-            echo "OCR_UPDATE_BOT_TOKEN must identify a non-Actions bot so PR workflows run." >&2
-            exit 1
-          fi
-          git config user.name "OCR compatibility automation"
-          git config user.email "ocr-compatibility@users.noreply.github.com"
-          gh auth setup-git
-          git fetch origin "${branch}" || true
-          git switch -C "${branch}" "${GITHUB_SHA}"
-          git add compatibility/ocr-support.json compatibility/evidence/ \
-            src/ocr_toolkit/preflight.py src/ocr_toolkit/_qualified_handoffs.json examples/gitlab/ocr-review.gitlab-ci.yml \
-            changelog.d/
-          git commit -m "Target OCR ${version}"
-          git push --force-with-lease="${branch}" origin "${branch}"
-          existing=$(gh pr list --repo "${REPOSITORY}" --state open --head "${branch}" --json number --jq '.[0].number // empty')
-          if [ -z "${existing}" ]; then
-            gh pr create --repo "${REPOSITORY}" \
-              --base main \
-              --head "${branch}" \
-              --title "Target OCR ${version}" \
-              --label dependencies \
-              --body "Checksum-verified automatic-safe OCR compatibility update. Machine evidence and the exact generated patch are attached to workflow run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. This PR does not publish a release; merge remains subject to every protected check and the separate stable release workflow."
-          fi
+          {
+            printf '\n### Release chain and patch\n\n'
+            printf -- '- Chain assessment: `%s`\n' "${CHAIN_OUTCOME}"
+            printf -- '- Aggregate classification: `%s`\n' "${CHAIN_CLASSIFICATION:-unavailable}"
+            printf -- '- Candidate jobs: `%s`\n' "${CANDIDATE_OUTCOME}"
+            printf -- '- Qualification only: `%s`\n' "${QUALIFICATION_ONLY}"
+            printf -- '- Patch generation: `%s`\n' "${PATCH_OUTCOME}"
+            printf -- '- Chain artifact upload: `%s`\n' "${ARTIFACT_OUTCOME}"
+          } >> "${GITHUB_STEP_SUMMARY}"

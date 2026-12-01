@@ -48,7 +48,7 @@ RUNTIME_DEFAULTS = {
     "OCR_TELEMETRY_OTLP_ENDPOINT": "Unset",
     "OCR_REVIEW_CONTEXT_MODE": "off",
     "OCR_REVIEW_CONTEXT_ADAPTERS_JSON": "Removed; setting it is an error",
-    "OCR_MCP_SERVERS_JSON": "Empty version 2 registry",
+    "OCR_MCP_SERVERS_JSON": "Unset or blank",
     "OCR_MCP_REPLACE": "Removed; setting it is an error",
     "OCR_DLP_ENABLED": "true",
     "OCR_POST_MODE": "draft",
@@ -356,6 +356,8 @@ def test_example_manual_self_test_inherits_install_without_model_call() -> None:
             encoding="utf-8"
         )
     )
+    image = workflow["default"]["image"]
+    assert re.fullmatch(r"docker\.io/library/python:3\.12-slim@sha256:[0-9a-f]{64}", image)
     install = workflow[".ocr_install"]
     assert set(install) == {"before_script"}
     install_commands = install["before_script"]
@@ -371,6 +373,8 @@ def test_example_manual_self_test_inherits_install_without_model_call() -> None:
         assert job["extends"] == ".ocr_install"
         assert "before_script" not in job
         composed = {**install, **job}
+        assert "image" not in composed
+        assert job.get("inherit", {}).get("default", True) is True
         assert composed["before_script"] == install_commands
         assert composed["script"][:2] == ["ocr-ci preflight", "ocr-ci configure"]
 

@@ -51,8 +51,9 @@ def test_benign_markup_is_prepared_and_idempotent(value):
         "[guide]: javascript:hello\n\nordinary text",
     ),
 )
-def test_unsafe_destinations_are_rejected(value):
-    assert not check_text(value, budgets=BUDGETS, publication=True).admitted
+@pytest.mark.parametrize("enabled", (True, False))
+def test_unsafe_destinations_are_rejected(value, enabled):
+    assert not check_text(value, budgets=BUDGETS, publication=True, enabled=enabled).admitted
 
 
 @pytest.mark.parametrize(
@@ -94,10 +95,22 @@ def test_html_and_images_are_visible_but_inert():
     assert check_text(checked.text, budgets=BUDGETS, publication=True).text == checked.text
 
 
-def test_projection_expansion_has_an_independent_budget():
+@pytest.mark.parametrize("enabled", (True, False))
+def test_projection_expansion_has_an_independent_budget(enabled):
     value = "<b>" * 8
-    checked = check_text(value, budgets=TextBudgets(len(value), 1000, 10), publication=True)
+    checked = check_text(
+        value, budgets=TextBudgets(len(value), 1000, 10), publication=True, enabled=enabled
+    )
     assert not checked.admitted and checked.reason == "limit"
+
+
+def test_disabled_runner_rejects_presentation_expansion_with_controlled_error():
+    value = "<b>" * 8
+    payload = {"comments": [{"path": "file.py", "content": value}]}
+    with pytest.raises(review_runner.ReviewRunnerError, match="mandatory safe presentation"):
+        review_runner._project_disabled_publication_prose(
+            payload, budgets=TextBudgets(len(value), 1000, 10)
+        )
 
 
 def test_finalization_prepares_prose_without_filtering_or_mutating_input():
@@ -159,31 +172,46 @@ def test_html_literal_projection_cannot_activate_its_inner_markdown(value):
     assert "<code" not in rendered
 
 
-def test_actual_persisted_current_result_rechecks_prepared_prose(tmp_path):
+@pytest.mark.parametrize(("version", "enabled"), ((15, True), (15, False), (14, False)))
+def test_actual_persisted_current_result_rechecks_prepared_prose(tmp_path, version, enabled):
     import json
 
     from ocr_toolkit.ocr_result import TOOLKIT_RESULT_KEY, OcrResultMalformed, load_ocr_result
-    from tests.test_review_receipt_v13 import _receipt_v13
+    from tests.test_posting_approval import publishable_receipt_current
+    from tests.test_repository_coverage import _coverage
 
     raw = "<!-- marker -->"
-    prepared = check_text(raw, budgets=BUDGETS, publication=True).text
+    prepared = check_text(raw, budgets=BUDGETS, publication=True, enabled=enabled).text
+    receipt = publishable_receipt_current()
+    if version == 14:
+        del receipt["review_coverage"]
+        receipt.update(schema_version=14, repository_coverage=_coverage())
+    receipt["dlp"]["enabled"] = enabled
+    if not enabled:
+        receipt["publication"]["state"] = "disabled"
     payload = {
         "status": "success",
         "comments": [{"path": "sample", "line": 1, "content": prepared}],
-        TOOLKIT_RESULT_KEY: _receipt_v13(),
+        TOOLKIT_RESULT_KEY: receipt,
     }
     result = tmp_path / "result.json"
     result.write_text(json.dumps(payload))
     assert load_ocr_result(result)["comments"][0]["content"] == prepared
-    for hostile in (
-        raw,
-        "[guide](javascript:hello)",
-        "author@example.invalid",
-        "password=synthetic-value",
-    ):
+    hostile_values = (raw, "[guide](javascript:hello)")
+    if enabled:
+        hostile_values += ("author@example.invalid", "password=synthetic-value")
+    for hostile in hostile_values:
         payload["comments"][0]["content"] = hostile
         result.write_text(json.dumps(payload))
         with pytest.raises(OcrResultMalformed, match="prose is not prepared"):
+            load_ocr_result(result)
+    if not enabled:
+        payload["comments"][0]["content"] = "author@example.invalid"
+        result.write_text(json.dumps(payload))
+        assert load_ocr_result(result)["comments"][0]["content"] == "author@example.invalid"
+        payload["comments"][0]["content"] = "x\n" * 100_001
+        result.write_text(json.dumps(payload))
+        with pytest.raises(OcrResultMalformed, match="prose exceeds its bounds"):
             load_ocr_result(result)
 
 
@@ -433,14 +461,11 @@ def test_real_finalizer_transfers_prose_authority_to_local_report(tmp_path, enab
         report_consumer=reports.append,
     )
     report = reports[0]
-    assert report.prepared_prose is enabled
+    assert report.prepared_prose
     body = "".join(local_report_parts(report))
     saved = json.loads(result.read_text())
     assert saved["comments"][0]["content"] in body
-    if enabled:
-        assert "<b>" not in body and "```" not in body
-    else:
-        assert "<b>" in body and "```" in body
+    assert "<b>" not in body and "```" not in body
 
 
 def test_explicit_publication_mode_owns_prepared_prose_authority():

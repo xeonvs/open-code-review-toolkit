@@ -5,7 +5,11 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from ocr_toolkit.reporting.dlp import format_dlp_admission, publication_dlp_state
+from ocr_toolkit.reporting.dlp import (
+    admission_dlp_state,
+    format_dlp_admission,
+    publication_dlp_state,
+)
 
 
 def _reasons(*, secret: int = 0) -> dict[str, int]:
@@ -90,3 +94,18 @@ def test_malformed_disjoint_counts_fail_closed() -> None:
     malformed = deepcopy(valid)
     malformed["private_sanitization"]["reason_counts"]["secret"] = True
     assert publication_dlp_state(malformed) is None
+
+
+def test_positive_exclusions_require_a_manifest_compatible_outcome() -> None:
+    receipt = _filtered(public_fields=1, private_fields=0)
+    original = receipt["original"]
+    original.update(selected=0, completed=0, excluded=0)
+    assert admission_dlp_state(receipt) == "publication-filtered"
+    original["excluded"] = 1
+    for kind in ("clean", "warning", "partial"):
+        original["outcome"] = kind
+        assert admission_dlp_state(receipt) is None
+    original["outcome"] = "skipped"
+    assert admission_dlp_state(receipt) == "publication-filtered"
+    original["excluded"] = 10_001
+    assert admission_dlp_state(receipt) is None

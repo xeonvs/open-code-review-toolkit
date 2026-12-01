@@ -5,14 +5,17 @@ from __future__ import annotations
 import ast
 import hashlib
 import hmac
+import posixpath
 import re
 import sys
-from collections.abc import Collection, Sequence
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from subprocess import TimeoutExpired
 from time import monotonic
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from ocr_toolkit import __version__
 from ocr_toolkit.common.git import isolated_git_environment
@@ -20,6 +23,7 @@ from ocr_toolkit.config_writer import OCRConfigError, ocr_config_path, read_ocr_
 from ocr_toolkit.context.code_text import TextSink
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
+from ocr_toolkit.context.dlp.markup import RepresentationLimit, interpret_markdown
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceRecord
@@ -29,16 +33,22 @@ from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryObjec
 from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.store import EvidenceStore
 from ocr_toolkit.evidence.text_contracts import MAX_TOTAL_SOURCE_BYTES, SOURCE_SECONDS
-from ocr_toolkit.local_incremental_dependencies import NativeDependencies, dependency_path
+from ocr_toolkit.local_incremental_dependencies import (
+    NativeDependencies,
+    dependency_path,
+    unqualified_groups,
+)
 from ocr_toolkit.local_incremental_imports import (
     StaticImport,
     import_dependencies,
     imports_dynamic_loader,
 )
+from ocr_toolkit.local_incremental_replay import ReplayVerifier
 from ocr_toolkit.local_incremental_state import (
     MAX_FILES,
     MAX_FINDING_TEXT,
     MAX_FINDINGS,
+    MAX_REPLAY_ARGUMENT_BYTES,
     MAX_STATE_BYTES,
     RUN_ID,
     SHA_256,
@@ -60,7 +70,12 @@ from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
 from ocr_toolkit.native_capabilities import supports_incremental_selection
 from ocr_toolkit.ocr_result import encode_ocr_result, max_result_bytes
 from ocr_toolkit.posting.suggestions import bounded_source_range
-from ocr_toolkit.reporting.incremental import RESULT_KEY, IncrementalReport, ReusedFile
+from ocr_toolkit.reporting.incremental import (
+    RESULT_KEY,
+    BaselineGroups,
+    IncrementalReport,
+    ReusedFile,
+)
 from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
@@ -68,10 +83,17 @@ from ocr_toolkit.review_range import ReviewRange, admit_native_range
 _MAX_ARGUMENT_BYTES = 32_000
 _MAX_DEPENDENCY_BYTES = 64_000
 _PATH_BUDGETS = TextBudgets(max_chars=512, max_bytes=2048, max_lines=1)
+_REPLAY_BUDGETS = TextBudgets(MAX_REPLAY_ARGUMENT_BYTES, MAX_REPLAY_ARGUMENT_BYTES, 1)
 _FINDING_BUDGETS = TextBudgets(MAX_FINDING_TEXT, MAX_FINDING_TEXT * 4, 4000)
 _REGULAR = {"100644", "100755"}
 _IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*")
+_PATH_REFERENCE = re.compile(r"[A-Za-z0-9._/-]+")
 _DYNAMIC_BINDINGS = {"__builtins__", "__import__", "exec", "eval"}
+_PYTHON_SUFFIXES = {".py", ".pyw", ".pyi"}
+_PYTHON_SHEBANG = re.compile(r"\bpython(?:[0-9.]*)\b")
+_MARKDOWN_SUFFIXES = {".markdown", ".md"}
+_DATA_SUFFIXES = _MARKDOWN_SUFFIXES | {".json"}
+_EXTERNAL_LINK_SCHEMES = {"http", "https", "mailto", "tel"}
 _RULE_FILE_SUFFIXES = {"md", "txt", "markdown"}
 _ISOLATED_GIT_SETTINGS = frozenset(
     {
@@ -91,6 +113,26 @@ _ISOLATED_GIT_SETTINGS = frozenset(
     }
 )
 _SAFE_GIT_RESTRICTIONS = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+_EDITOR_SELECTION_SETTINGS = frozenset({"GIT_EDITOR", "GIT_SEQUENCE_EDITOR"})
+# Names that may be echoed in the fallback diagnostic. Any other inherited key is
+# reported generically, because environment keys can hold arbitrary text.
+_NAMEABLE_GIT_SETTINGS = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_ASKPASS",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_DIR",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PROXY_COMMAND",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_WORK_TREE",
+    }
+)
 _HTTP_ROUTING_SETTINGS = frozenset(
     {
         "http_proxy",
@@ -242,22 +284,23 @@ def _file_review_runtime(config: dict[str, Any], run_id: str) -> dict[str, Any] 
     }
 
 
-def _bounded_incremental_result(
+def bounded_incremental_result(
     native: dict[str, object], incremental: IncrementalReport
 ) -> dict[str, object]:
+    """Append local incremental metadata within the native result limit."""
+
     limit = max_result_bytes()
     full = {**native, RESULT_KEY: incremental.payload()}
     if len(encode_ocr_result(full)) <= limit:
         return full
-    if not incremental.files and not incremental.incomplete:
-        # This run reviewed the full selection; its optional baseline metadata
-        # can remain in the Markdown without replacing native result data.
-        return native
     compact = incremental.compact_payload()
     report_only: dict[str, object] = {RESULT_KEY: compact}
     candidate = {**native, **report_only}
     if len(encode_ocr_result(candidate)) <= limit:
         return candidate
+    if not incremental.files and not incremental.incomplete:
+        # A full native review can carry optional local metadata in Markdown.
+        return native
     # A native success shape is valid only with all its admitted findings.
     identity_and_findings: dict[str, object] = {
         name: native[name]
@@ -284,21 +327,24 @@ def _bounded_incremental_result(
 
 def _preview_digest(preview: dict[str, PreviewFile]) -> str:
     return _digest(
-        {
-            path: (item.status, item.insertions, item.deletions, item.selected, item.reason)
+        [
+            (path, item.status, item.insertions, item.deletions, item.selected, item.reason)
             for path, item in preview.items()
-        }
+        ]
     )
 
 
-def _scoped_candidates(prior: ReviewCache, candidates: set[str], changes: set[str]) -> set[str]:
+def _scoped_candidates(
+    prior: ReviewCache, candidates: set[str], changes: set[str], verifier: ReplayVerifier
+) -> set[str]:
     changed_paths = {dependency_path(path) for path in changes}
     return {
         path
-        for path in candidates
+        for path in sorted(candidates)
         if (scope := prior.files[path].scope) is not None
         and candidates.issuperset(scope.members)
         and changed_paths.isdisjoint(scope.head_paths)
+        and all(verifier.verifies(replay) for replay in scope.replays)
     }
 
 
@@ -321,6 +367,13 @@ def _path_admitted(path: str, matcher: ForbiddenMatcher) -> bool:
     return check_text(
         path, budgets=_PATH_BUDGETS, publication=True, forbidden_matcher=matcher, enabled=True
     ).admitted
+
+
+def _replay_text_admitted(value: str, matcher: ForbiddenMatcher) -> bool:
+    result = check_text(
+        value, budgets=_REPLAY_BUDGETS, publication=True, forbidden_matcher=matcher, enabled=True
+    )
+    return result.admitted and result.text == value
 
 
 def _changed_paths(
@@ -361,7 +414,30 @@ class _PythonModule:
 def _python_module(text: str) -> _PythonModule:
     """Describe Python module bindings without evaluating source or imports."""
 
-    tree = ast.parse(text)
+    return _describe_module(ast.parse(text))
+
+
+def _candidate_module(path: str, text: str) -> _PythonModule | None:
+    line = text.partition("\n")[0]
+    if PurePosixPath(path).suffix.lower() in _PYTHON_SUFFIXES or (
+        line.startswith("#!") and _PYTHON_SHEBANG.search(line)
+    ):
+        return _python_module(text)
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    if any(
+        isinstance(
+            node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.Import, ast.ImportFrom)
+        )
+        for node in ast.walk(tree)
+    ):
+        return _describe_module(tree)
+    return None
+
+
+def _describe_module(tree: ast.Module) -> _PythonModule:
     imports, declared, referenced = [], set(), set()
     static_imports = []
     dynamic_imports = False
@@ -407,6 +483,94 @@ def _python_module(text: str) -> _PythonModule:
     )
 
 
+def _text_references(text: str, module: _PythonModule | None) -> frozenset[str]:
+    """Keep filename references across formats and Python's scoped identifiers."""
+
+    referenced = (
+        set(module.referenced)
+        if module is not None
+        else {match.group().casefold() for match in _IDENTIFIER.finditer(text)}
+    )
+    for match in _PATH_REFERENCE.finditer(text):
+        lexical = match.group()
+        if len(lexical) <= 512 and any(marker in lexical for marker in "./-"):
+            path = lexical.casefold().removeprefix("/")
+            while path.startswith(("./", "../")):
+                path = path.partition("/")[2]
+            referenced.update((path, path.rstrip("."), path.rsplit("/", 1)[-1].rstrip(".")))
+    return frozenset(referenced)
+
+
+def _data_source(entry: RepositoryObject, text: str) -> bool:
+    """Data-only qualification requires content and Git mode to agree."""
+
+    return (
+        entry.mode == "100644"
+        and PurePosixPath(entry.path).suffix.lower() in _DATA_SUFFIXES
+        and not text.removeprefix("\ufeff").startswith("#!")
+    )
+
+
+def _markdown_references(path: str, text: str, selected: set[str]) -> tuple[set[str], bool]:
+    """Resolve local CommonMark links and references without accessing their targets."""
+
+    try:
+        markup = interpret_markdown(text)
+    except (ValueError, RepresentationLimit, RecursionError):
+        return set(), True
+    uncertain = (
+        "[[" in text or "{{" in text or any(item.lstrip().startswith("<") for item in markup.hidden)
+    )
+    references = set()
+    for value in markup.links:
+        try:
+            destination = urlsplit(value)
+            if destination.scheme in _EXTERNAL_LINK_SCHEMES or (
+                destination.netloc and not destination.scheme
+            ):
+                continue
+            if destination.scheme:
+                uncertain = True
+                continue
+            target = unquote(destination.path, errors="strict")
+            if not target:
+                continue
+            resolved = posixpath.normpath(
+                target[1:]
+                if target.startswith("/")
+                else posixpath.join(posixpath.dirname(path), target)
+            )
+            if target.endswith("/") or not literal_path(resolved) or resolved not in selected:
+                uncertain = True
+            else:
+                references.update((resolved.casefold(), posixpath.basename(resolved).casefold()))
+        except ValueError:
+            uncertain = True
+    return references, uncertain
+
+
+def _json_interface(value: object, names: set[str]) -> object:
+    if isinstance(value, dict):
+        for key in value:
+            names.update(_text_references(key, None))
+        return {key: _json_interface(item, names) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_interface(item, names) for item in value]
+    return type(value).__name__
+
+
+def _data_edit_bindings(path: str, previous: str, current: str) -> set[str]:
+    suffix = PurePosixPath(path).suffix.lower()
+    names: set[str] = set()
+    if suffix == ".json":
+        prior_json, current_json = (unique_json(text.encode()) for text in (previous, current))
+        for value in (prior_json, current_json):
+            canonical_json(value)
+        if _json_interface(prior_json, names) != _json_interface(current_json, names):
+            raise IncrementalError("a changed JSON file has a new data interface")
+    return names
+
+
 def _independent_paths(
     reader: GitRepositoryReader,
     old_head: str,
@@ -414,26 +578,68 @@ def _independent_paths(
     selected: set[str],
     changed: set[str],
     *,
-    tree_paths: Collection[str] | None = None,
+    current_tree: Mapping[str, RepositoryObject] | None = None,
 ) -> set[str]:
     """Keep direct path/identifier dependants and their transitive neighbours fresh."""
 
-    modules = {path: _python_module(_read_text(reader, head, path)) for path in sorted(selected)}
+    if current_tree is None:
+        current_tree = {entry.path: entry for entry in reader.list_objects(head)}
+    modules = {}
+    references = {}
+    changed_texts = {}
+    data_paths = set()
+    uncertain = set()
+    for path in sorted(selected):
+        text = _read_text(reader, head, path)
+        if path in changed:
+            changed_texts[path] = text
+        module = _candidate_module(path, text)
+        if module is not None:
+            modules[path] = module
+        references[path] = _text_references(text, module)
+        if module is None and _data_source(current_tree[path], text):
+            data_paths.add(path)
+            if PurePosixPath(path).suffix.lower() in _MARKDOWN_SUFFIXES:
+                links, unresolved = _markdown_references(path, text, selected)
+                references[path] |= links
+                if unresolved:
+                    uncertain.add(path)
     bindings = {
-        path: {name.casefold() for name in _binding_tokens(path) if _IDENTIFIER.fullmatch(name)}
-        | set(module.declared)
-        for path, module in modules.items()
+        path: {name.casefold() for name in _binding_tokens(path)}
+        | (set(modules[path].declared) if path in modules else set())
+        for path in selected
     }
     previous_references = {}
-    for path in changed:
-        previous = _python_module(_read_text(reader, old_head, path))
-        current = modules[path]
-        if not current.has_function or (previous.shared_shape, previous.imports) != (
-            current.shared_shape,
-            current.imports,
+    json_changed = False
+    for path in sorted(changed):
+        previous_text = _read_text(reader, old_head, path)
+        previous = _candidate_module(path, previous_text)
+        current = modules.get(path)
+        previous_references[path] = _text_references(previous_text, previous)
+        if previous is None and current is None:
+            if path not in data_paths or not _data_source(current_tree[path], previous_text):
+                raise IncrementalError("a changed file has unsupported shared source semantics")
+            if path in uncertain:
+                raise IncrementalError("a changed Markdown file has ambiguous dependencies")
+            if PurePosixPath(path).suffix.lower() in _MARKDOWN_SUFFIXES:
+                links, unresolved = _markdown_references(path, previous_text, selected)
+                if unresolved:
+                    raise IncrementalError("a changed Markdown file has ambiguous dependencies")
+                previous_references[path] |= links
+            bindings[path].update(_data_edit_bindings(path, previous_text, changed_texts[path]))
+            json_changed |= PurePosixPath(path).suffix.lower() == ".json"
+            continue
+        if (
+            previous is None
+            or current is None
+            or not current.has_function
+            or (previous.shared_shape, previous.imports)
+            != (
+                current.shared_shape,
+                current.imports,
+            )
         ):
             raise IncrementalError("a changed module has new shared declarations")
-        previous_references[path] = previous.referenced
     dependency_inputs = {
         path: (module.static_imports, module.dynamic_imports) for path, module in modules.items()
     }
@@ -453,31 +659,30 @@ def _independent_paths(
             return module.static_imports, module.dynamic_imports
 
         dependencies = import_dependencies(
-            tree_paths
-            if tree_paths is not None
-            else {item.path for item in reader.list_objects(head)},
+            current_tree.keys(),
             dependency_inputs,
             load_imports,
         )
         unconfirmed = dependencies.dependants(dependencies.unknown)
-        changes = dependencies.dependants(changed) & selected
+        changes = (dependencies.dependants(changed) & selected) | changed
     else:
         dependencies = None
         unconfirmed = set()
         changes = set(changed)
+    if json_changed:
+        # A selected program may load JSON implicitly without naming the file.
+        changes.update(selected - data_paths)
+    changes.update(uncertain)
     active = set(changes)
     while active:
         identifiers = set().union(*(bindings[path] for path in active))
         referenced = set().union(
-            *(
-                modules[path].referenced | previous_references.get(path, frozenset())
-                for path in active
-            )
+            *(references[path] | previous_references.get(path, frozenset()) for path in active)
         )
         active = {
             path
             for path in selected - changes
-            if modules[path].referenced & identifiers or bindings[path] & referenced
+            if references[path] & identifiers or bindings[path] & referenced
         }
         if dependencies is not None:
             active = (dependencies.dependants(active) & selected) - changes
@@ -563,7 +768,9 @@ class IncrementalSession:
     file_summary: dict[str, object] | None = None
     file_review_inputs_equivalent: bool = True
     fresh_scopes: dict[str, DependencyScope] = field(default_factory=dict)
+    fresh_groups: BaselineGroups | None = None
     pending: ReviewCache | None = None
+    store: EvidenceStore | None = field(default=None, repr=False)
 
     def select(self, preview_stdout: bytes) -> list[str] | None:
         """Qualify immutable selected paths, then propose literal native exclusions."""
@@ -575,6 +782,7 @@ class IncrementalSession:
                 max_file_bytes=_MAX_DEPENDENCY_BYTES,
                 command_timeout=5,
                 deadline=monotonic() + 24,
+                local_only=True,
             )
             self.current = {item.path: item for item in reader.list_objects(self.review_range.head)}
             selected = {path for path, item in self.full.items() if item.selected}
@@ -636,12 +844,19 @@ class IncrementalSession:
                 self.review_range.head,
                 selected,
                 changes,
-                tree_paths=self.current.keys(),
+                current_tree=self.current,
             )
             if not candidates:
                 self.reason = "No previously reviewed files are independent of the edits."
                 return None
-            candidates = _scoped_candidates(self.prior, candidates, changes)
+            verifier = ReplayVerifier(
+                reader,
+                self.review_range,
+                self.store,
+                lambda value: _replay_text_admitted(value, self.matcher),
+                trees={self.review_range.head: tuple(self.current.values())},
+            )
+            candidates = _scoped_candidates(self.prior, candidates, changes, verifier)
             if not candidates:
                 self.reason = "No prior group has verified dependencies unaffected by the edits."
                 return None
@@ -668,7 +883,7 @@ class IncrementalSession:
                 for path, item in self.full.items()
             }
             if (
-                _preview(preview_stdout) == expected
+                tuple(_preview(preview_stdout).items()) == tuple(expected.items())
                 and tuple(map(_rule_layer, self.rule_paths)) == self.rules
             ):
                 self.carried = self.proposed
@@ -689,7 +904,7 @@ class IncrementalSession:
             self.rule_inputs_stable = False
 
     def observe_native_dependencies(self, session_home: Path) -> None:
-        if self.full is not None and self.file_review_inputs_equivalent:
+        if self.full is not None and self.carried is None and self.file_review_inputs_equivalent:
             self.observed_dependencies = NativeDependencies.inspect(
                 session_home,
                 self.root,
@@ -750,7 +965,7 @@ class IncrementalSession:
                 )
             self.native_run, self.native_rules = run, rules
             self.complete = outcome.status == "complete" and completed == selected
-            if self.complete and self.observed_dependencies is not None:
+            if self.complete:
                 diagram_owner = (
                     min(
                         (
@@ -763,15 +978,26 @@ class IncrementalSession:
                     if self.diagram_observed
                     else None
                 )
-                self.fresh_scopes = self.observed_dependencies.scopes(
-                    self.root,
-                    payload,
-                    expected,
-                    evidence_actions,
-                    path_admitted=lambda path: _path_admitted(path, self.matcher),
-                    diagram_owner=diagram_owner,
-                    file_summary=self.file_summary,
-                )
+                if self.observed_dependencies is None:
+                    reason = "native_trace"
+                    if self.carried is not None:
+                        reason = "narrowed_context"
+                    elif not self.file_review_inputs_equivalent:
+                        reason = "diagram"
+                    assessment = unqualified_groups(payload, expected, reason)
+                else:
+                    assessment = self.observed_dependencies.scopes(
+                        self.root,
+                        payload,
+                        expected,
+                        evidence_actions,
+                        path_admitted=lambda path: _path_admitted(path, self.matcher),
+                        argument_admitted=lambda value: _replay_text_admitted(value, self.matcher),
+                        diagram_owner=diagram_owner,
+                        file_summary=self.file_summary,
+                        store=self.store,
+                    )
+                self.fresh_scopes, self.fresh_groups = assessment.scopes, assessment.groups
             return self.complete
         except (ValueError, RecursionError) as exc:
             if self.carried is not None:
@@ -813,8 +1039,12 @@ class IncrementalSession:
             self._stage(report.comments, files, unconfirmed=unconfirmed)
             if self.pending is not None:
                 qualified = sum(item.scope is not None for item in self.pending.files.values())
-                incremental = replace(incremental, baseline_qualified_files=qualified)
-        result = _bounded_incremental_result(projected, incremental)
+                incremental = replace(
+                    incremental,
+                    baseline_qualified_files=qualified,
+                    baseline_groups=self.pending.baseline_groups,
+                )
+        result = bounded_incremental_result(projected, incremental)
         return result, replace(report, comments=combined, incremental=incremental)
 
     def _stage(
@@ -851,8 +1081,25 @@ class IncrementalSession:
                 if path in previous
                 else self.fresh_scopes.get(path),
             )
+        diagnostics = None
+        if self.fresh_groups is not None:
+            carried_groups = {item.scope.members for item in previous.values() if item.scope}
+            dropped = sum(not unconfirmed.isdisjoint(group) for group in carried_groups)
+            reasons = Counter(dict(self.fresh_groups.reasons))
+            if dropped:
+                reasons["finding_admission"] += dropped
+            diagnostics = BaselineGroups(
+                self.fresh_groups.total + len(carried_groups),
+                self.fresh_groups.qualified + len(carried_groups) - dropped,
+                tuple(sorted(reasons.items())),
+            )
         self.pending = ReviewCache(
-            self.review_range, self.digest, self.native_rules, snapshot, _preview_digest(self.full)
+            self.review_range,
+            self.digest,
+            self.native_rules,
+            snapshot,
+            _preview_digest(self.full),
+            diagnostics,
         )
 
     def save(self) -> None:
@@ -863,7 +1110,9 @@ class IncrementalSession:
         try:
             if (
                 self.checkout_scope is not None
-                and GitRepositoryReader(self.root).checkout_scope(self.review_range.head)
+                and GitRepositoryReader(self.root, local_only=True).checkout_scope(
+                    self.review_range.head
+                )
                 != self.checkout_scope
             ):
                 raise IncrementalError("incremental checkout moved before state capture")
@@ -877,6 +1126,9 @@ class IncrementalSession:
                 f"{len(self.pending.files)} files. Others will be reviewed again.",
                 file=sys.stderr,
             )
+            if self.pending.baseline_groups is not None:
+                for line in self.pending.baseline_groups.lines():
+                    print(line, file=sys.stderr)
             print(f"Private baseline path {str(self.cache_path)!a}", file=sys.stderr)
 
 
@@ -895,7 +1147,7 @@ def _revalidate(
         for path, file in files.items()
         if file.findings
     }
-    session = SourceReadSession(root, head, requests)
+    session = SourceReadSession(root, head, requests, local_only=True)
     retained = []
     dropped = 0
     for path, file in files.items():
@@ -953,6 +1205,28 @@ def _admit_finding(
     return finding
 
 
+def _runtime_forbidden(config: dict[str, Any]) -> tuple[ForbiddenValue, ...]:
+    """Keep the current API credential and operator header values out of the replay cache."""
+
+    llm = config.get("llm")
+    if not isinstance(llm, dict):
+        return ()
+    headers = llm.get("extra_headers")
+    credentials = [llm.get("auth_token")]
+    if isinstance(headers, dict):
+        credentials.extend(headers.values())
+        for value in headers.values():
+            if isinstance(value, str):
+                scheme, _, secret = value.partition(" ")
+                if scheme.casefold() in {"basic", "bearer", "token"} and secret.strip():
+                    credentials.append(secret.strip())
+    return tuple(
+        ForbiddenValue(value, "operator_secret")
+        for value in credentials
+        if isinstance(value, str) and value
+    )
+
+
 def prepare(
     artifacts: EvidenceArtifacts,
     review_range: ReviewRange,
@@ -983,17 +1257,31 @@ def prepare(
     reason = "active checkout identity"
     try:
         root = artifacts.root
-        checkout_scope = GitRepositoryReader(root).checkout_scope(review_range.head)
+        checkout_scope = GitRepositoryReader(root, local_only=True).checkout_scope(
+            review_range.head
+        )
         if checkout_scope is None:
             raise IncrementalError("incremental review requires the active checkout HEAD")
         child_environment = isolated_git_environment()
         reason = "inherited Git settings"
-        if any(
-            name.startswith("GIT_")
+        for editor_setting in _EDITOR_SELECTION_SETTINGS:
+            child_environment.pop(editor_setting, None)
+        # Editor-selection variables only choose an interactive editor, which
+        # the read-only Git commands used here never invoke, so they must not
+        # disqualify incremental review.
+        unsupported_settings = sorted(
+            name
+            for name, value in child_environment.items()
+            if name.startswith("GIT_")
             and name not in _ISOLATED_GIT_SETTINGS
             and _SAFE_GIT_RESTRICTIONS.get(name) != value
-            for name, value in child_environment.items()
-        ):
+        )
+        if unsupported_settings:
+            known = [name for name in unsupported_settings if name in _NAMEABLE_GIT_SETTINGS]
+            detail = ", ".join(known)
+            if len(known) != len(unsupported_settings):
+                detail = f"{detail}, others" if detail else "unrecognized"
+            reason = f"inherited Git settings ({detail})"
             raise IncrementalError("incremental Git environment is unsupported")
         reason = "private baseline directory or identity key"
         cache_path = cache_path_for(operator_home, root)
@@ -1070,7 +1358,7 @@ def prepare(
             digest,
             tuple(rule_paths),
             rules,
-            ForbiddenMatcher.compile(forbidden),
+            ForbiddenMatcher.compile((*forbidden, *_runtime_forbidden(raw_config))),
             prior,
             native_version=native_version or "",
             checkout_scope=checkout_scope,
@@ -1079,6 +1367,7 @@ def prepare(
             diagram_observed=diagram_run_id is not None,
             file_summary=file_summary,
             file_review_inputs_equivalent=equivalent,
+            store=store,
         )
         if diagram:
             session.reason = "A change diagram requires a full review."

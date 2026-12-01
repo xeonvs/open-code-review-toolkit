@@ -19,15 +19,22 @@ from types import SimpleNamespace
 import pytest
 
 from ocr_toolkit import ocr_result, review_runner
+from ocr_toolkit.common.git import isolated_git_environment
 from ocr_toolkit.context.ci_outcomes import CIOutcomeSnapshot
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, admission
 from ocr_toolkit.context.policy import parse_policy
 from ocr_toolkit.context.store import ContextStore
 from ocr_toolkit.evidence import EvidenceRecord, EvidenceSnapshot, EvidenceStore, RefRole
 from ocr_toolkit.evidence.actions import record_action
 from ocr_toolkit.evidence.artifacts import EvidenceArtifacts, repository_artifacts
-from ocr_toolkit.evidence.repository import RepositoryEvidenceError
+from ocr_toolkit.evidence.gitlink_projection import (
+    GitlinkProjection,
+    gitlink_selection_proof,
+    make_gitlink_projection,
+)
+from ocr_toolkit.evidence.gitlinks import plan_review_input
+from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.evidence.review_context import normalize_merge_request_context
 from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
 from ocr_toolkit.posting import approval, gitlab, settings, snapshot, workflow
@@ -37,11 +44,12 @@ from ocr_toolkit.providers.gitlab import (
     GitLabReviewSnapshot,
 )
 from ocr_toolkit.reporting.dlp import publication_dlp_state
-from ocr_toolkit.result_contract import parse_result_outcome
+from ocr_toolkit.result_contract import EXCLUSION_REASONS, parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange
 from tests.support import gitlab_config, native_range_input, patched_attr, patched_env
 from tests.test_context_broker import ci_outcome
 from tests.test_context_policy import ci_policy_value, encoded_policy, remediation_policy_value
+from tests.test_evidence_repository import git
 
 DEFAULT_IDENTITY = review_runner.ReviewIdentity(
     source_sha="a" * 40,
@@ -325,6 +333,41 @@ def complete_review_payload(*, tool_calls: dict[str, object]) -> dict[str, objec
             },
         },
     }
+
+
+def _ordinary_review_refs(root: Path, *paths: str) -> tuple[str, str]:
+    git(root, "init", "-q")
+    for path in paths:
+        source = root / path
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("value = 1\n", encoding="utf-8")
+    git(root, "add", "--", *paths)
+    git(root, "commit", "-qm", "base")
+    base = git(root, "rev-parse", "HEAD")
+    for path in paths:
+        (root / path).write_text("value = 2\n", encoding="utf-8")
+    git(root, "commit", "-qam", "head")
+    return base, git(root, "rev-parse", "HEAD")
+
+
+def _bind_ordinary_native_manifest(
+    payload: dict[str, object], projection: GitlinkProjection
+) -> dict:
+    manifest = payload["manifest"]
+    selected = projection.ordinary_diff
+    rows = [
+        {"item_id": item_id, "path": entry.path, "fingerprint": fingerprint}
+        for (item_id, fingerprint), entry in zip(projection.fingerprints, selected, strict=True)
+    ]
+    manifest["input"] = {
+        **native_range_input(projection.plan.base_sha, projection.plan.head_sha),
+        "source_artifact_sha256": gitlink_selection_proof(projection, selected)[
+            "source_artifact_sha256"
+        ],
+    }
+    manifest["execution"] = {"ocr_version": f"v{review_runner.preflight.RECOMMENDED_OCR_VERSION}"}
+    manifest["coverage"].update(selected=rows, completed=rows.copy(), excluded=[])
+    return manifest
 
 
 def enriched_identity() -> review_runner.ReviewIdentity:
@@ -760,6 +803,16 @@ def test_safe_mr_and_enrichment_data_preserve_auto_approval_but_remediation_does
         review_range=ReviewRange("c" * 40, "a" * 40),
     )
     metadata["schema_version"] = ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION
+    complete_coverage = {
+        "schema_version": "ocr.review-coverage/v1",
+        "state": "complete",
+        "changed": 1,
+        "selected": 1,
+        "excluded": 0,
+        "exclusion_reasons": dict.fromkeys(EXCLUSION_REASONS, 0),
+        "selection_sha256": "e" * 64,
+    }
+    metadata["review_coverage"] = complete_coverage
     metadata["publication"] = {"schema": "ocr.publication/v2", "state": "passed"}
     eligible = approval.evaluate_approval_policy(
         settings.BooleanSetting(True),
@@ -796,6 +849,7 @@ def test_safe_mr_and_enrichment_data_preserve_auto_approval_but_remediation_does
             review_range=ReviewRange("c" * 40, "a" * 40),
         )
         blocked["schema_version"] = ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION
+        blocked["review_coverage"] = complete_coverage
         blocked["publication"] = {"schema": "ocr.publication/v2", "state": "passed"}
         decision = approval.evaluate_approval_policy(
             settings.BooleanSetting(True),
@@ -1294,6 +1348,14 @@ def test_private_failure_arguments_preserve_finalized_signal_and_gitlab_notes(
 ) -> None:
     """Drop opaque arguments before DLP and preserve the complete posting projection."""
 
+    root = tmp_path / "checkout"
+    root.mkdir()
+    base, head = _ordinary_review_refs(root, "src/safe.py", "src/second.py")
+    monkeypatch.chdir(root)
+    reader = GitRepositoryReader(root)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    selected = projection.ordinary_diff
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
     composition = MCPComposition(
         payload={},
         capabilities=(MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, True),),
@@ -1307,7 +1369,7 @@ def test_private_failure_arguments_preserve_finalized_signal_and_gitlab_notes(
     monkeypatch.setattr(
         workflow,
         "current_merge_request_lifecycle",
-        lambda *_args: workflow.GitLabMergeRequestLifecycle("1", "2", "a" * 40, "opened"),
+        lambda *_args: workflow.GitLabMergeRequestLifecycle("1", "2", head, "opened"),
     )
     monkeypatch.setattr(workflow, "get_diff_refs", lambda _: None)
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
@@ -1339,6 +1401,8 @@ def test_private_failure_arguments_preserve_finalized_signal_and_gitlab_notes(
             }
         )
         payload["token_usage"] = {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
+        manifest = _bind_ordinary_native_manifest(payload, projection)
+        coverage = manifest["coverage"]
         if public_case == "clean":
             payload["comments"] = []
         elif public_case == "filtered":
@@ -1348,11 +1412,10 @@ def test_private_failure_arguments_preserve_finalized_signal_and_gitlab_notes(
                 {"type": "comment_args_repaired", "message": "Repaired serialized comments"}
             ]
         elif public_case == "partial":
-            payload["manifest"]["terminal_state"] = "partial"
-            coverage = payload["manifest"]["coverage"]
-            coverage["selected"].append({"item_id": "unfinished"})
+            manifest["terminal_state"] = "partial"
+            unfinished = coverage["completed"].pop()
             coverage["failed"].append(
-                {"item_id": "unfinished", "classification": "provider", "reason": "Unavailable"}
+                {**unfinished, "classification": "provider", "reason": "Unavailable"}
             )
             payload["status"] = "partial"
         result = tmp_path / f"result-{include_arguments}.json"
@@ -1362,10 +1425,12 @@ def test_private_failure_arguments_preserve_finalized_signal_and_gitlab_notes(
             _, filtered, publication = review_runner._finalize_ocr_result(
                 result,
                 composition,
-                DEFAULT_IDENTITY,
+                identity,
                 None,
                 SUMMARY_ACTION_COUNTS,
                 forbidden=("private-argument-canary",),
+                projection=projection,
+                selected_diff=selected,
             )
         persisted = json.loads(result.read_text(encoding="utf-8"))
         serialized = result.read_text(encoding="utf-8")
@@ -2016,7 +2081,9 @@ def test_ocr_result_receipt_blocks_approval_when_mr_context_was_admitted(
     }
 
 
-def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() -> None:
+def test_publication_projection_blocks_context_copy_secret_pii_and_laundering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     forbidden = (
         "prefix private context sentence suffix",
         "ghp_abcdefghijklmnopqrstuvwxyz123456",
@@ -2108,13 +2175,19 @@ def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() 
         assert projected["comments"]
         assert publication["state"] == "passed" and not blocked
 
-    work_bound_payload: dict[str, object] = {
-        "status": "success",
-        "comments": [{"content": "safe " * 400}],
-    }
+    long_finding = {"content": "safe " * 399 + "safe"}
+    work_bound_payload: dict[str, object] = {"status": "success", "comments": [long_finding]}
+    large_forbidden = ("private " * 20_000,)
+    projected, publication, blocked = review_runner._publication_projection(
+        work_bound_payload, forbidden=large_forbidden, allowed_tools=frozenset()
+    )
+    assert projected["comments"] == [long_finding]
+    assert publication["state"] == "passed" and not blocked
+
+    monkeypatch.setattr(admission, "MAX_FORBIDDEN_MATCH_WORK", 100)
     projected, publication, blocked = review_runner._publication_projection(
         work_bound_payload,
-        forbidden=("private " * 20_000,),
+        forbidden=large_forbidden,
         allowed_tools=frozenset(),
     )
     assert projected["comments"] == []
@@ -2324,27 +2397,84 @@ def test_publication_dlp_retains_only_safe_local_findings_without_provider_recei
     assert "ocr_toolkit_evidence" in rendered
 
 
-def test_background_preview_advisory_is_atomically_finalized_without_blocking_approval(
-    tmp_path: Path,
+def test_publication_preserves_technical_findings_and_omits_sensitive_neighbors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Keep the accepted numeric advisory outside warnings, DLP, and approval inputs."""
+    """Run real immutable source proof, finalization and local Markdown delivery together."""
+    root = tmp_path.resolve() / "source"
+    root.mkdir()
+    prefix = [
+        "git",
+        "-C",
+        str(root),
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.name=Synthetic Author",
+        "-c",
+        "user.email=author@example.invalid",
+    ]
+    environment = isolated_git_environment()
 
+    def git(*args: str) -> str:
+        return subprocess.run(
+            [*prefix, *args], env=environment, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("commit", "--allow-empty", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    product = "MAX_SCAN_BYTES = 16 * 1024 * 1024"
+    date_range = "2026-11-03…2026-11-30"
+    dated_link = "[§8](../../BUDGET.md#8-замер-2026-11-30)"
+    phone = "+1 202 555 0114"
+    secret = "synthetic-private-value"
+    path = "scan.py"
+    (root / path).write_text(
+        product + "\nwindow = None\nguide = None\nowner = None\nconfig = None\n",
+        encoding="utf-8",
+    )
+    git("add", path)
+    git("commit", "-qm", "head")
+    head = git("rev-parse", "HEAD")
+    monkeypatch.chdir(root)
+    safe = [
+        {
+            "path": path,
+            "start_line": 1,
+            "end_line": 1,
+            "content": f"Preserve the limit when changing `{product}`.",
+            "existing_code": product,
+        },
+        {"path": path, "line": 2, "content": f"| Period | {date_range} |"},
+        {"path": path, "line": 3, "content": f"Read {dated_link} for the budget."},
+    ]
+    rejected = [
+        {
+            "path": path,
+            "line": 4,
+            "content": f"Window {date_range}. Compare `{product}`. Contact {phone}.",
+        },
+        {"path": path, "line": 5, "content": f'Read {dated_link}. password="{secret}"'},
+    ]
     result = tmp_path / "result.json"
     result.write_text(
         json.dumps(
             {
                 "status": "complete",
-                "comments": [],
+                "comments": [*safe, *rejected],
                 "warnings": [],
                 "tool_calls": {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}},
                 "manifest": {
                     "schema_version": "ocr.run-manifest/v1",
                     "operation": "review",
                     "terminal_state": "complete",
-                    "input": native_range_input("c" * 40, "a" * 40),
+                    "input": native_range_input(base, head),
                     "coverage": {
-                        "selected": [{"item_id": "synthetic-item"}],
-                        "completed": [{"item_id": "synthetic-item"}],
+                        "selected": [{"item_id": "scan"}],
+                        "completed": [{"item_id": "scan"}],
                         "reused": [],
                         "failed": [],
                         "waived": [],
@@ -2360,17 +2490,73 @@ def test_background_preview_advisory_is_atomically_finalized_without_blocking_ap
         external_servers=(),
         secret_values=(),
     )
+    local_state = review_runner.ReviewRunState(local=True)
+
+    _, blocked, publication = review_runner._finalize_ocr_result(
+        result,
+        composition,
+        replace(LOCAL_IDENTITY, source_sha=head),
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        report_consumer=local_state.admit_report,
+        state=local_state,
+        expected_range=ReviewRange(base, head),
+        ocr_exit_code=0,
+    )
+
+    assert blocked and publication["state"] == "publication-filtered"
+    assert publication["omitted"] == {"comments": 2, "warnings": 0, "fields": 2}
+    assert publication["reason_counts"]["pii"] == publication["reason_counts"]["secret"] == 1
+    persisted = result.read_text(encoding="utf-8")
+    finalized = json.loads(persisted)
+    assert finalized["status"] == "completed_with_errors"
+    assert finalized["comments"] == safe
+    assert local_state.report is not None
+    assert list(local_state.report.comments) == safe
+    assert local_state.report.outcome.status == "complete"
+    markdown = tmp_path / "review.md"
+    review_runner.publish_local_report(local_state.report, markdown)
+    rendered = markdown.read_text(encoding="utf-8")
+    assert all(value in rendered for value in (product, date_range, dated_link))
+    for private in (phone, secret, "Window", "Contact"):
+        assert private not in persisted and private not in rendered
+
+
+def test_background_preview_advisory_is_atomically_finalized_without_blocking_approval(
+    tmp_path: Path,
+) -> None:
+    """Keep the accepted numeric advisory outside warnings, DLP, and approval inputs."""
+
+    base, head = _ordinary_review_refs(tmp_path, "src/safe.py")
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
+    payload = complete_review_payload(
+        tool_calls={"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
+    )
+    payload["comments"] = []
+    _bind_ordinary_native_manifest(payload, projection)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+    composition = MCPComposition(
+        payload={},
+        capabilities=(MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, True),),
+        external_servers=(),
+        secret_values=(),
+    )
     advisory = ocr_result.background_recommended_advisory(actual=2_100, recommended=2_000)
 
     _usage, blocked, publication = review_runner._finalize_ocr_result(
         result,
         composition,
-        replace(DEFAULT_IDENTITY, mr_author_id=41, target_protection="protected"),
+        identity,
         None,
         SUMMARY_ACTION_COUNTS,
         forbidden=(),
         toolkit_advisory=advisory,
-        expected_range=ReviewRange("c" * 40, "a" * 40),
+        projection=projection,
+        selected_diff=projection.ordinary_diff,
     )
 
     persisted = json.loads(result.read_text(encoding="utf-8"))
@@ -2837,26 +3023,15 @@ def test_review_groups_remain_private_and_cannot_change_approval(tmp_path: Path)
         external_servers=(),
         secret_values=(),
     )
-    identity = replace(DEFAULT_IDENTITY, mr_author_id=41, target_protection="protected")
-    base_payload: dict[str, object] = {
-        "status": "complete",
-        "comments": [],
-        "warnings": [],
-        "tool_calls": {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}},
-        "manifest": {
-            "schema_version": "ocr.run-manifest/v1",
-            "operation": "review",
-            "terminal_state": "complete",
-            "coverage": {
-                "selected": [{"item_id": "review-a"}],
-                "completed": [{"item_id": "review-a"}],
-                "reused": [],
-                "failed": [],
-                "waived": [],
-            },
-        },
-    }
-    base_payload["manifest"]["input"] = native_range_input("c" * 40, "a" * 40)
+    base, head = _ordinary_review_refs(tmp_path, "src/core.py")
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
+    base_payload = complete_review_payload(
+        tool_calls={"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
+    )
+    base_payload["comments"] = []
+    _bind_ordinary_native_manifest(base_payload, projection)
     baseline_projection = review_runner._canonical_result_projection(base_payload)
 
     for name, groups, expected_state in (
@@ -2890,7 +3065,8 @@ def test_review_groups_remain_private_and_cannot_change_approval(tmp_path: Path)
             None,
             SUMMARY_ACTION_COUNTS,
             forbidden=(),
-            expected_range=ReviewRange("c" * 40, "a" * 40),
+            projection=projection,
+            selected_diff=projection.ordinary_diff,
         )
 
         persisted = json.loads(result.read_text(encoding="utf-8"))
@@ -4712,11 +4888,16 @@ def test_evidence_review_prepares_internal_context_before_ocr(
 ) -> None:
     """Clean every execution while preserving immutable input and terminal attribution."""
 
+    root = tmp_path / "checkout"
+    root.mkdir()
+    base, head = _ordinary_review_refs(root, "src/safe.py")
+    monkeypatch.chdir(root)
     monkeypatch.setenv("OCR_REVIEW_PROGRESS", "true" if progress_on else "false")
+    monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
     monkeypatch.setenv("CI_PROJECT_ID", "1")
     monkeypatch.setenv("CI_MERGE_REQUEST_IID", "2")
     monkeypatch.setenv("CI_MERGE_REQUEST_EVENT_TYPE", "detached")
-    monkeypatch.setenv("CI_COMMIT_SHA", "b" * 40)
+    monkeypatch.setenv("CI_COMMIT_SHA", head)
     monkeypatch.delenv("CI_MERGE_REQUEST_SOURCE_BRANCH_SHA", raising=False)
     events: list[object] = []
     composition_inputs: list[dict[str, object]] = []
@@ -4724,13 +4905,14 @@ def test_evidence_review_prepares_internal_context_before_ocr(
     session_homes: list[Path] = []
     real_subprocess_run = subprocess.run
     original_home = os.environ.get("HOME")
-    artifacts = review_runner.repository_artifacts(tmp_path)
+    artifacts = review_runner.repository_artifacts(root)
     review_runner.prepare_artifact_directory(artifacts)
     artifacts.pre_execution_status.write_text("stale", encoding="utf-8")
     artifacts.pre_execution_status.chmod(0o600)
+    head_sha = head
 
     class Store:
-        head = SimpleNamespace(commit_sha="b" * 40)
+        head = SimpleNamespace(commit_sha=head_sha)
         base = None
         policy = None
         target = None
@@ -4768,10 +4950,31 @@ def test_evidence_review_prepares_internal_context_before_ocr(
         return ocr_exit_code
 
     def preview(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        if "stdout" not in kwargs:
+        if argv[0] != "/synthetic/ocr":
             return real_subprocess_run(argv, **kwargs)  # type: ignore[return-value]
+        if argv[1:] == ["--version"]:
+            version = review_runner.preflight.RECOMMENDED_OCR_VERSION
+            return subprocess.CompletedProcess(argv, 0, stdout=f"open-code-review v{version}\n")
         events.append(("preview", argv))
-        kwargs["stdout"].write(b'{"files":[]}\n')  # type: ignore[union-attr]
+        stdout = json.dumps(
+            {
+                "files": [
+                    {
+                        "path": "src/safe.py",
+                        "status": "modified",
+                        "insertions": 1,
+                        "deletions": 1,
+                        "will_review": True,
+                    }
+                ],
+                "total_insertions": 1,
+                "total_deletions": 1,
+                "total_files": 1,
+                "reviewable_count": 1,
+                "excluded_count": 0,
+            }
+        ).encode()
+        kwargs["stdout"].write(stdout)  # type: ignore[union-attr]
         kwargs["stderr"].write(  # type: ignore[union-attr]
             b"[ocr] --max-tools 30 is below minimum 50, using 50\n"
         )
@@ -4812,9 +5015,11 @@ def test_evidence_review_prepares_internal_context_before_ocr(
 
     identity = replace(
         DEFAULT_IDENTITY,
-        source_sha="b" * 40,
-        policy_sha="a" * 40,
-        target_sha="a" * 40,
+        source_sha=head,
+        diff_head_sha=head,
+        diff_base_sha=base,
+        policy_sha=base,
+        target_sha=base,
         target_protection=target_protection,
         mr_author_id=41 if target_protection != "local" else None,
         policy_protection=("unprotected" if target_protection == "unprotected" else "protected"),
@@ -4822,12 +5027,6 @@ def test_evidence_review_prepares_internal_context_before_ocr(
     )
 
     with (
-        patched_attr(
-            review_runner,
-            "_immutable_review_refs",
-            lambda _refs: review_runner.ReviewRefs("a" * 40, "b" * 40),
-        ),
-        patched_attr(review_runner, "plan_gitlink_input", lambda *_args: None),
         patched_attr(review_runner, "_write_isolated_runtime_config", lambda: None),
         patched_attr(
             review_runner,
@@ -4862,7 +5061,7 @@ def test_evidence_review_prepares_internal_context_before_ocr(
         patched_attr(
             review_runner,
             "evidence_summary",
-            lambda *_args: {"base": "a" * 40, "head": "b" * 40, "records": 3},
+            lambda *_args: {"base": base, "head": head, "records": 3},
         ),
         patched_attr(
             review_runner, "_verify_evidence_mcp", lambda _store: events.append("self-query")
@@ -4881,9 +5080,9 @@ def test_evidence_review_prepares_internal_context_before_ocr(
             tmp_path / "stderr.log",
             [
                 "--from",
-                "base",
+                base,
                 "--to",
-                "head",
+                head,
                 "--format",
                 "json",
                 "--max-tools",
@@ -4905,10 +5104,10 @@ def test_evidence_review_prepares_internal_context_before_ocr(
     assert events[0] == (
         "collect",
         {
-            "base_ref": "a" * 40,
-            "head_ref": "b" * 40,
-            "policy_ref": "a" * 40,
-            "target_ref": "a" * 40,
+            "base_ref": base,
+            "head_ref": head,
+            "policy_ref": base,
+            "target_ref": base,
             "include_policy_records": target_protection != "unprotected",
         },
     )
@@ -4927,7 +5126,7 @@ def test_evidence_review_prepares_internal_context_before_ocr(
             "protected_policy_fallback": False,
         }
     ]
-    assert events[1] == ("enrich", f"invocation:{'b' * 40}")
+    assert events[1] == ("enrich", f"invocation:{head}")
     assert events[2] == ("write", artifacts.store)
     assert events[3] == ("bootstrap", artifacts.bootstrap, "bootstrap")
     assert events[4] == "apply"
@@ -4938,9 +5137,9 @@ def test_evidence_review_prepares_internal_context_before_ocr(
         "/synthetic/ocr",
         "review",
         "--from",
-        "a" * 40,
+        base,
         "--to",
-        "b" * 40,
+        head,
         "--format",
         "json",
         "--max-tools",

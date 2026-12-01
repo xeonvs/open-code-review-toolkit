@@ -38,6 +38,7 @@ from ocr_toolkit.evidence.project import (
 )
 from ocr_toolkit.evidence.repository import (
     GitRepositoryReader,
+    RepositoryEvidenceBudgetError,
     RepositoryEvidenceError,
     RepositoryObject,
     build_file_snapshot,
@@ -130,6 +131,33 @@ def test_reader_preserves_utf8_paths_and_rejects_control_paths(tmp_path: Path) -
     assert reader.read_blob(head, added_path) == b"added\n"
 
 
+@pytest.mark.parametrize("scope", ["tree", "diff"])
+def test_reader_rejects_bad_path_before_reporting_entry_overflow(
+    tmp_path: Path, scope: str
+) -> None:
+    git(tmp_path, "init", "-q")
+    (tmp_path / "first.txt").write_text("First\n", encoding="utf-8")
+    (tmp_path / "renamed-from.txt").write_text("Rename me\n", encoding="utf-8")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "first.txt").write_text("Changed\n", encoding="utf-8")
+    git(tmp_path, "mv", "--", "renamed-from.txt", "renamed\tto.txt")
+    git(tmp_path, "commit", "-qam", "head")
+    head = git(tmp_path, "rev-parse", "HEAD")
+
+    if scope == "diff":
+        status = git(tmp_path, "diff", "--name-status", "--find-renames", base, head)
+        assert [line.split("\t")[0] for line in status.splitlines()] == ["M", "R100"]
+    reader = GitRepositoryReader(tmp_path)
+    with pytest.raises(RepositoryEvidenceError, match="control syntax") as error:
+        if scope == "tree":
+            reader.list_objects(head, max_entries=1)
+        else:
+            reader.changed_paths(base, head, max_paths=1)
+    assert type(error.value) is RepositoryEvidenceError
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -195,6 +223,30 @@ def test_reader_refuses_symlink_content_and_reads_old_regular_blob(tmp_path: Pat
     assert reader.read_blob(head_sha, "missing.txt") is None
     with pytest.raises(RepositoryEvidenceError, match="symlink"):
         reader.read_blob(head_sha, "outside-link")
+
+
+def test_list_objects_pins_one_local_only_resolution(tmp_path: Path, monkeypatch) -> None:
+    root, base, head = synthetic_repository(tmp_path)
+    ref = "refs/heads/scope"
+    git(root, "update-ref", ref, base)
+    reader = GitRepositoryReader(root)
+    run = reader._run
+    calls = []
+
+    def move_ref_after_resolution(args, **kwargs):
+        calls.append((args, kwargs["local_only"]))
+        result = run(args, **kwargs)
+        if args[0] == "rev-parse":
+            git(root, "update-ref", ref, head)
+        return result
+
+    monkeypatch.setattr(reader, "_run", move_ref_after_resolution)
+    objects = reader.list_objects(ref, local_only=True)
+    assert calls == [
+        (["rev-parse", "--verify", f"{ref}^{{commit}}"], True),
+        (["ls-tree", "-z", "-r", "--full-tree", base], True),
+    ]
+    assert {entry.path for entry in objects} == {"changed.txt", "removed.txt", "renamed.txt"}
 
 
 def test_reader_reports_missing_objects_without_fetching(tmp_path: Path) -> None:
@@ -716,9 +768,7 @@ def test_reader_batches_multiple_blob_reads(tmp_path: Path) -> None:
     assert blobs == {"changed.txt": b"after\n", "moved.txt": b"renamed\n"}
 
 
-@pytest.mark.parametrize(
-    "stage,limit", [("text", 15), ("sizes", 30), ("contents", 30), ("fetch", 60)]
-)
+@pytest.mark.parametrize("stage,limit", [("sizes", 30), ("contents", 30), ("fetch", 60)])
 @pytest.mark.parametrize("bounded", [False, True])
 def test_reader_deadline_covers_all_process_paths(
     tmp_path, monkeypatch, stage, limit, bounded
@@ -737,9 +787,7 @@ def test_reader_deadline_covers_all_process_paths(
     with monkeypatch.context() as patch:
         patch.setattr(evidence_repository.subprocess, "run", timeout)
         with pytest.raises((RepositoryEvidenceError, subprocess.TimeoutExpired)):
-            if stage == "text":
-                reader._run(["cat-file", "-t", head])
-            elif stage == "sizes":
+            if stage == "sizes":
                 reader._batch_sizes(entries)
             elif stage == "contents":
                 reader._batch_contents(entries, (6,))
@@ -1128,22 +1176,103 @@ def test_opt_in_slow_host_timeout_covers_git_batches_without_changing_defaults(
             reader.read_candidate_blobs(regular, max_total_bytes=value)
 
 
-def test_audit_metadata_is_capped_during_real_git_acquisition(tmp_path, monkeypatch) -> None:
+def test_default_reader_reaps_git_on_metadata_byte_overflow(tmp_path, monkeypatch) -> None:
+    """Stop and reap default-reader metadata processes at the stdout byte ceiling."""
+
     root, _base, head = synthetic_repository(tmp_path)
-    reader = GitRepositoryReader(root, command_timeout=10)
+    reader = GitRepositoryReader(root)
+    native_popen = evidence_repository.subprocess.Popen
+    processes = []
+
+    def peer(command, **kwargs):
+        """Keep producing after the byte ceiling unless the default reader stops the peer."""
+
+        if "ls-tree" not in command:
+            return native_popen(command, **kwargs)
+        process = native_popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys,time; sys.stdout.write('x' * 101); sys.stdout.flush(); time.sleep(60)",
+            ],
+            **kwargs,
+        )
+        processes.append(process)
+        return process
+
     monkeypatch.setattr(evidence_repository, "MAX_GIT_TEXT_BYTES", 100)
+    monkeypatch.setattr(evidence_repository.subprocess, "Popen", peer)
     with pytest.raises(RepositoryEvidenceError, match="byte limit"):
         reader.list_objects(head)
+    assert len(processes) == 1 and processes[0].poll() is not None
     assert git(root, "status", "--porcelain") == ""
 
 
-def test_streamed_git_metadata_timeout_stderr_and_cleanup(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "scope,payload,message",
+    [
+        (
+            "tree",
+            b"100644 blob "
+            + b"0" * 40
+            + b"\tfirst\0"
+            + b"100644 blob "
+            + b"1" * 40
+            + b"\tsecond\0",
+            "entry limit",
+        ),
+        ("diff", b"A\0first\0A\0second\0", "changed path count"),
+    ],
+)
+def test_default_reader_reaps_git_on_metadata_record_overflow(
+    tmp_path, monkeypatch, scope, payload, message
+) -> None:
+    """Stop and reap default-reader Git processes at tree-entry or changed-path overflow."""
+
+    root, base, head = synthetic_repository(tmp_path)
+    reader = GitRepositoryReader(root)
+    native_popen = evidence_repository.subprocess.Popen
+    processes = []
+
+    def peer(command, **kwargs):
+        """Replace only the repository-sized command with a slow streaming peer."""
+
+        target = "ls-tree" if scope == "tree" else "diff"
+        if target not in command:
+            return native_popen(command, **kwargs)
+        process = native_popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys,time; "
+                "sys.stdout.buffer.write(bytes.fromhex(sys.argv[1])); "
+                "sys.stdout.flush(); time.sleep(60)",
+                payload.hex(),
+            ],
+            **kwargs,
+        )
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(evidence_repository.subprocess, "Popen", peer)
+    with pytest.raises(RepositoryEvidenceBudgetError, match=message) as error:
+        if scope == "tree":
+            reader.list_objects(head, max_entries=1)
+        else:
+            reader.changed_paths(base, head, max_paths=1)
+    assert (error.value.actual, error.value.limit, error.value.unit) == (2, 1, "entries")
+    assert len(processes) == 1 and processes[0].poll() is not None
+
+
+def test_default_streamed_git_metadata_timeout_stderr_and_cleanup(tmp_path, monkeypatch) -> None:
     root, _base, _head = synthetic_repository(tmp_path)
-    reader = GitRepositoryReader(root, command_timeout=10)
+    reader = GitRepositoryReader(root)
     native_popen = evidence_repository.subprocess.Popen
     processes = []
 
     def peer(_command, **kwargs):
+        """Emit stderr and remain alive until the default reader enforces its deadline."""
+
         process = native_popen(
             [
                 sys.executable,
@@ -1157,5 +1286,5 @@ def test_streamed_git_metadata_timeout_stderr_and_cleanup(tmp_path, monkeypatch)
 
     monkeypatch.setattr(evidence_repository.subprocess, "Popen", peer)
     with pytest.raises(RepositoryEvidenceError, match="deadline"):
-        reader._run_streamed(["ls-tree"], timeout=0.1, text=False)
+        reader._run(["ls-tree"], timeout=0.1, text=False)
     assert len(processes) == 1 and processes[0].poll() is not None

@@ -158,8 +158,12 @@ def _bounded_projection_integer(value: object, *, maximum: int) -> int:
     return value
 
 
-def _remediation_text(value: object) -> str:
-    checked = check_text(value, budgets=STORE_TEXT_BUDGETS)
+def _remediation_text(value: object, *, model_egress: bool) -> str:
+    checked = check_text(
+        value,
+        budgets=STORE_TEXT_BUDGETS,
+        model_egress=model_egress,
+    )
     if not checked.admitted or not isinstance(checked.text, str) or checked.text != value:
         raise ContextStoreError("remediation projection text is invalid")
     return checked.text
@@ -176,7 +180,7 @@ def _remediation_actor(value: object) -> str:
     return normalized
 
 
-def _remediation_projection(value: object) -> Mapping[str, object]:
+def _remediation_projection(value: object, *, model_egress: bool) -> Mapping[str, object]:
     """Hostile-read the fixed model-only remediation-thread projection."""
 
     item = _mapping(value, "remediation projection")
@@ -186,7 +190,7 @@ def _remediation_projection(value: object) -> Mapping[str, object]:
     if set(root) != {"text", "author_pseudonym"}:
         raise ContextStoreError("remediation root fields are invalid")
     normalized_root = {
-        "text": _remediation_text(root.get("text")),
+        "text": _remediation_text(root.get("text"), model_egress=model_egress),
         "author_pseudonym": _remediation_actor(root.get("author_pseudonym")),
     }
     anchor_state = normalize_text(item.get("anchor_state"))
@@ -228,7 +232,7 @@ def _remediation_projection(value: object) -> Mapping[str, object]:
                 "order": order,
                 "author_class": author_class,
                 "author_pseudonym": _remediation_actor(reply.get("author_pseudonym")),
-                "text": _remediation_text(reply.get("text")),
+                "text": _remediation_text(reply.get("text"), model_egress=model_egress),
                 "created_at": created_at,
                 "updated_at": updated_at,
             }
@@ -265,7 +269,7 @@ def _remediation_projection(value: object) -> Mapping[str, object]:
     }
 
 
-def _ci_outcome_projection(value: object) -> Mapping[str, object]:
+def _ci_outcome_projection(value: object, *, model_egress: bool) -> Mapping[str, object]:
     """Hostile-read the fixed model-only same-revision CI projection."""
 
     item = _mapping(value, "CI outcome projection")
@@ -284,7 +288,11 @@ def _ci_outcome_projection(value: object) -> Mapping[str, object]:
         check != item.get("check")
         or not isinstance(check, str)
         or not 1 <= len(check) <= 128
-        or not check_text(check, budgets=TextBudgets(128, 512, 1)).admitted
+        or not check_text(
+            check,
+            budgets=TextBudgets(128, 512, 1),
+            model_egress=model_egress,
+        ).admitted
     ):
         raise ContextStoreError("CI outcome check is invalid")
     if item.get("revision") != "reviewed_head":
@@ -319,7 +327,11 @@ def _ci_outcome_projection(value: object) -> Mapping[str, object]:
             raise ContextStoreError("CI outcome path prefix is invalid") from None
         if (
             canonical != prefix
-            or not check_text(canonical, budgets=TextBudgets(256, 1_024, 1)).admitted
+            or not check_text(
+                canonical,
+                budgets=TextBudgets(256, 1_024, 1),
+                model_egress=model_egress,
+            ).admitted
         ):
             raise ContextStoreError("CI outcome path prefix is invalid")
         normalized.append(canonical)
@@ -336,15 +348,19 @@ def _ci_outcome_projection(value: object) -> Mapping[str, object]:
     }
 
 
-def _projection_value(field: str, value: object) -> object:
+def _projection_value(field: str, value: object, *, model_egress: bool = False) -> object:
     """Hostile-read one generic projection value without policy reinterpretation."""
 
     if field == REMEDIATION_MODEL_FIELD:
-        return _remediation_projection(value)
+        return _remediation_projection(value, model_egress=model_egress)
     if field == CI_OUTCOME_MODEL_FIELD:
-        return _ci_outcome_projection(value)
+        return _ci_outcome_projection(value, model_egress=model_egress)
     if field == "text":
-        checked = check_text(value, budgets=STORE_TEXT_BUDGETS)
+        checked = check_text(
+            value,
+            budgets=STORE_TEXT_BUDGETS,
+            model_egress=model_egress,
+        )
         if not checked.admitted or checked.text != value:
             raise ContextStoreError("context projection text is invalid")
         return value
@@ -360,6 +376,15 @@ def _projection_value(field: str, value: object) -> object:
             raise ContextStoreError("context projection author class is invalid")
         if field == "author_pseudonym" and PSEUDONYM_RE.fullmatch(normalized) is None:
             raise ContextStoreError("context projection author pseudonym is invalid")
+        if (
+            model_egress
+            and not check_text(
+                normalized,
+                budgets=TextBudgets(512, 2_048, 1),
+                model_egress=True,
+            ).admitted
+        ):
+            raise ContextStoreError("context projection string is invalid")
         return normalized
     if field in {"resolved", "outdated"}:
         if not isinstance(value, bool):
@@ -390,6 +415,14 @@ def _projection_value(field: str, value: object) -> object:
                 or not path
                 or len(path) > 512
                 or len(path.encode("utf-8")) > 2_048
+                or (
+                    model_egress
+                    and not check_text(
+                        path,
+                        budgets=TextBudgets(512, 2_048, 1),
+                        model_egress=True,
+                    ).admitted
+                )
             ):
                 raise ContextStoreError("context projection anchor path is invalid")
             normalized_anchor["path"] = path
@@ -478,6 +511,13 @@ def _record(value: object) -> ContextRecord:
         for value in strings.values()
     ):
         raise ContextStoreError("context record identity is invalid")
+    if (
+        strings["descriptor"] not in {"discussion", *STORE_RESOURCE_CLASSES}
+        or not check_text(
+            strings["source"], budgets=TextBudgets(512, 2_048, 1), model_egress=True
+        ).admitted
+    ):
+        raise ContextStoreError("context listing metadata is invalid")
     if strings["resource_class"] not in STORE_RESOURCE_CLASSES:
         raise ContextStoreError("context record resource class is invalid")
     if SHA256_RE.fullmatch(str(strings["digest"])) is None:
@@ -500,7 +540,8 @@ def _record(value: object) -> ContextRecord:
         if len(mapped) > len(allowed) or not set(mapped).issubset(allowed):
             raise ContextStoreError("context projection fields are invalid")
         normalized_projections[name] = {
-            field: _projection_value(field, value) for field, value in mapped.items()
+            field: _projection_value(field, value, model_egress=name == "model")
+            for field, value in mapped.items()
         }
     remediation_model = REMEDIATION_MODEL_FIELD in normalized_projections["model"]
     ci_outcome_model = CI_OUTCOME_MODEL_FIELD in normalized_projections["model"]
@@ -559,6 +600,28 @@ def _record(value: object) -> ContextRecord:
         expiry=expiry,
         **strings,  # type: ignore[arg-type]
     )
+
+
+def validate_model_projection(record: ContextRecord) -> Mapping[str, object]:
+    """Revalidate the complete record and return its model-facing projection."""
+
+    revalidated = _record(
+        {
+            "handle": record.handle,
+            "source": record.source,
+            "adapter": record.adapter,
+            "tenant": record.tenant,
+            "canonical_object": record.canonical_object,
+            "resource_class": record.resource_class,
+            "descriptor": record.descriptor,
+            "projections": record.projections,
+            "version": record.version,
+            "digest": record.digest,
+            "mutable": record.mutable,
+            "expiry": record.expiry,
+        }
+    )
+    return revalidated.projections["model"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -734,6 +797,9 @@ class ContextStore:
         completeness = _mapping(root.get("completeness"), "context completeness")
         if any(
             not isinstance(key, str)
+            or not 1 <= len(key) <= 512
+            or normalize_text(key) != key
+            or not check_text(key, budgets=TextBudgets(512, 2_048, 1), model_egress=True).admitted
             or not isinstance(value, str)
             or value not in {"complete", "partial", "mutated", "unavailable"}
             for key, value in completeness.items()

@@ -6,7 +6,15 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from .contracts import REGISTRY_BYTES, FederationError, Registry, ServerSpec, ToolPolicy
+from .contracts import (
+    REGISTRY_BYTES,
+    REGISTRY_VERSION,
+    SCHEMA_BYTES,
+    FederationError,
+    Registry,
+    ServerSpec,
+    ToolPolicy,
+)
 
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
 _ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}\Z")
@@ -40,7 +48,7 @@ def _name(value: object) -> str:
 
 
 def origin(value: str, *, endpoint: bool = False) -> str:
-    """Canonicalize an explicit HTTPS origin without userinfo or ambiguous hosts."""
+    """Canonicalize an explicit HTTPS origin with an ASCII hostname."""
     try:
         parsed = urlsplit(value)
         if (
@@ -53,6 +61,9 @@ def origin(value: str, *, endpoint: bool = False) -> str:
             or "\\" in value
             or any(c.isspace() for c in value)
             or (not endpoint and (parsed.path not in {"", "/"} or parsed.query))
+            # Require internationalized names as explicit A-labels so transitional
+            # IDNA mappings cannot collapse distinct domains at this trust boundary.
+            or not parsed.netloc.isascii()
             or parsed.hostname.endswith(".")
             or "%" in parsed.netloc
         ):
@@ -99,8 +110,23 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _schema_bytes(value: object) -> bytes:
+    """Freeze one operator-owned schema as canonical immutable JSON."""
+    if not isinstance(value, dict):
+        raise FederationError("registry_invalid")
+    try:
+        encoded = json.dumps(
+            value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    except (ValueError, TypeError, RecursionError, UnicodeError):
+        raise FederationError("registry_invalid") from None
+    if len(encoded) > SCHEMA_BYTES:
+        raise FederationError("registry_invalid")
+    return encoded
+
+
 def parse_registry(raw: str, profile: str = "local") -> Registry:
-    """Parse only the closed v2 registry and the provider-permitted transports."""
+    """Parse only the closed operator registry and the provider-permitted transports."""
     try:
         if (
             profile not in {"local", "gitlab_mr"}
@@ -115,7 +141,7 @@ def parse_registry(raw: str, profile: str = "local") -> Registry:
         )
         if (
             type(data["version"]) is not int
-            or data["version"] != 2
+            or data["version"] != REGISTRY_VERSION
             or not isinstance(data["servers"], dict)
             or len(data["servers"]) > 16
         ):
@@ -184,16 +210,24 @@ def parse_registry(raw: str, profile: str = "local") -> Registry:
             policies: list[ToolPolicy] = []
             for tool_name, policy in selected.items():
                 _name(tool_name)
-                policy = _object(policy, {"assurance", "resource_origins"}, set())
+                policy = _object(
+                    policy,
+                    {"assurance", "resource_origins", "description", "input_schema"},
+                    {"description", "input_schema"},
+                )
                 assurance = policy.get("assurance", "advisory")
                 origins = policy.get("resource_origins", [])
+                description = policy["description"]
                 if (
                     assurance not in {"advisory", "review_read"}
                     or not isinstance(origins, list)
                     or len(origins) > 16
                     or any(not isinstance(o, str) for o in origins)
+                    or not isinstance(description, str)
+                    or len(description.encode("utf-8")) > SCHEMA_BYTES
                 ):
                     raise FederationError("registry_invalid")
+                input_schema = _schema_bytes(policy["input_schema"])
                 alias = f"{name}__{tool_name}"
                 if len(alias) > 64 or alias in aliases:
                     raise FederationError("registry_invalid")
@@ -202,7 +236,14 @@ def parse_registry(raw: str, profile: str = "local") -> Registry:
                 if url is not None:
                     allowed_origins.add(origin(url, endpoint=True))
                 policies.append(
-                    ToolPolicy(tool_name, alias, assurance, tuple(sorted(allowed_origins)))
+                    ToolPolicy(
+                        name=tool_name,
+                        alias=alias,
+                        assurance=assurance,
+                        resource_origins=tuple(sorted(allowed_origins)),
+                        description=description,
+                        input_schema=input_schema,
+                    )
                 )
             servers.append(
                 ServerSpec(

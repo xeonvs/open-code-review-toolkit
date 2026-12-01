@@ -186,10 +186,12 @@ class _InlineParser(InlineParser):
     def parse_codespan(self, match: re.Match[str], state: InlineState) -> int:
         end = super().parse_codespan(match, state)
         if state.tokens and state.tokens[-1]["type"] == "codespan" and "dlp_start" in state.env:
+            offset = state.env["dlp_start"]
             state.tokens[-1]["dlp_opening"] = (
-                state.env["dlp_start"] + match.start(),
+                offset + match.start(),
                 len(match[0]),
             )
+            state.tokens[-1]["dlp_body"] = (offset + match.end(), offset + end - len(match[0]))
         return end
 
 
@@ -238,6 +240,8 @@ class MarkupText:
     code_openings: tuple[tuple[int, int], ...] = ()
     hidden: tuple[str, ...] = ()
     links: tuple[str, ...] = ()
+    hidden_nonlinks: tuple[str, ...] = ()
+    exact_code_bodies: tuple[tuple[int, int, int], ...] = ()
 
 
 _PARSER = _Markdown(
@@ -259,20 +263,24 @@ def interpret_markdown(value: str) -> MarkupText:
     pieces: list[str] = []
     contacts: list[str] = []
     openings: list[tuple[int, int]] = []
+    exact_code_bodies: list[tuple[int, int, int]] = []
     hidden: dict[str, None] = {}
     links: dict[str, None] = {}
+    hidden_nonlinks: dict[str, None] = {}
     used = 0
     hidden_used = 0
     maximum = 4 * len(value) + 4096
     hidden_maximum = 4 * len(value.encode("utf-8")) + 4096
 
-    def hide(text: str) -> None:
+    def hide(text: str, *, destination: bool = False) -> None:
         nonlocal hidden_used
         if text and text not in hidden:
             hidden_used += len(text)
             if hidden_used > hidden_maximum:
                 raise RepresentationLimit("hidden material expansion budget")
             hidden[text] = None
+        if text and not destination:
+            hidden_nonlinks[text] = None
 
     def add(text: str) -> None:
         nonlocal used
@@ -295,7 +303,7 @@ def interpret_markdown(value: str) -> MarkupText:
             if kind in {"link", "image"}:
                 attrs = token["attrs"]
                 links[attrs["url"]] = None
-                hide(attrs["url"])
+                hide(attrs["url"], destination=True)
                 hide(attrs.get("title", ""))
             formatted = kind in {"emphasis", "strong", "codespan"}
             if formatted:
@@ -320,6 +328,14 @@ def interpret_markdown(value: str) -> MarkupText:
                 add(token.get("raw", "\n" if kind in {"softbreak", "linebreak"} else ""))
             if kind == "codespan" and "dlp_opening" in token:
                 openings.append(token["dlp_opening"])
+                opening, width = token["dlp_opening"]
+                start, end = token["dlp_body"]
+                if (
+                    0 <= opening < start < end <= len(value) - width
+                    and value[opening:start] == value[end : end + width] == "`" * width
+                    and value[start:end] == token["raw"]
+                ):
+                    exact_code_bodies.append((opening, start, end))
             if formatted:
                 boundary()
             if kind in {"paragraph", "block_code", "heading", "block_html"}:
@@ -328,7 +344,7 @@ def interpret_markdown(value: str) -> MarkupText:
     walk(tokens)
     for attrs in state.env["ref_links"].values():
         links[attrs["url"]] = None
-        hide(attrs["url"])
+        hide(attrs["url"], destination=True)
         hide(attrs.get("title", ""))
     return MarkupText(
         "".join(pieces),
@@ -336,6 +352,8 @@ def interpret_markdown(value: str) -> MarkupText:
         tuple(openings),
         tuple(hidden),
         tuple(links),
+        tuple(hidden_nonlinks),
+        tuple(exact_code_bodies),
     )
 
 

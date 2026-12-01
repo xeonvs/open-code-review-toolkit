@@ -35,7 +35,7 @@ RECEIPT_ENUM_PATHS = (
 def _receipt_v13(
     *, verified: bool = True, diagram: DiagramResult | None = None, **kwargs: Any
 ) -> dict[str, Any]:
-    """Build a current fixture while keeping the frozen v11 fixture unchanged."""
+    """Build the frozen v13 receipt."""
 
     receipt = _receipt_v11(**kwargs)
     diagram = diagram or DiagramResult("off", "disabled")
@@ -88,15 +88,15 @@ def test_non_string_receipt_enums_are_invalid_without_incidental_type_errors(pat
         generated_diagram(sequence=True, mode="spoiler"),
     ),
 )
-def test_every_optional_state_and_output_tool_failure_preserves_clean_approval(
+def test_every_historical_optional_state_and_output_tool_failure_preserves_readback(
     diagram: DiagramResult,
 ) -> None:
     receipt = _receipt_v13(diagram=diagram)
     assert toolkit_receipt_is_valid(receipt)
     assert automatic_approval_metadata_reason(receipt) == ""
-    assert evaluate_approval_policy(
-        BooleanSetting(True), _clean_outcome(), [], [], 0, receipt
-    ).eligible
+    approval = evaluate_approval_policy(BooleanSetting(True), _clean_outcome(), [], [], 0, receipt)
+    assert not approval.eligible
+    assert approval.result.reason == "a current ordinary review receipt is required"
 
 
 def test_optional_output_failure_does_not_hide_a_failed_evidence_read() -> None:

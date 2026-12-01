@@ -15,6 +15,8 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
+Toolkit 0.16.0 uses OCR 1.14.5. The 1.14.6 instructions below apply to builds containing the 0.16.1 qualification. Match the manifest from the installed toolkit release before changing the binary.
+
 On Linux amd64, verify the
 download in a private directory before installing the executable:
 
@@ -24,8 +26,8 @@ download in a private directory before installing the executable:
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.5/opencodereview-linux-amd64
-  echo '4bfb9142dda07c38e120c83ceeaed3e86697aa401e57d683df063a5b7c5d64d4  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.6/opencodereview-linux-amd64
+  echo 'a91fea039d7070f8155e8bdaac3b8324e97104fb510ac0fa97de40e622ee3fff  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -36,9 +38,9 @@ the wheel, check `ocr --version` and run `ocr-ci preflight --local` in the
 configured local environment or `ocr-ci preflight` in GitLab CI. Preflight
 rejects the former 1.13.x binary. The GitLab example verifies both downloads;
 use the example from the tag matching the installed toolkit.
-[OCR 1.14.5 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.5)
+[OCR 1.14.6 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6)
 
-## Changes in OCR 1.13.11 through 1.14.5
+## Changes in OCR 1.13.11 through 1.14.6
 
 | OCR | Effect on toolkit users | Other upstream changes |
 | --- | --- | --- |
@@ -51,6 +53,7 @@ use the example from the tag matching the installed toolkit.
 | [1.14.3](https://github.com/alibaba/open-code-review/releases/tag/v1.14.3) | Native `code_search` gives the model a recovery hint for an invalid Perl regular expression. The model can correct it or retry with literal matching. | OCR updates its embedded OpenTelemetry dependency. Upstream documents the extension override for rule includes and its own GitHub Actions trigger, and adds a French README. |
 | [1.14.4](https://github.com/alibaba/open-code-review/releases/tag/v1.14.4) | Default selection excludes common C and C++ test and benchmark paths, including `src/parser_test.cpp` and headers under `tests/`. Native code search preserves binary matches. OCR trims and validates the configured LLM URL. | Retry reports are stored in the private native session. The upstream GitHub review skill and Vietnamese translation do not change toolkit commands. |
 | [1.14.5](https://github.com/alibaba/open-code-review/releases/tag/v1.14.5) | Native OCR supports an absolute `OCR_HOME` for persistent storage. Local ChatGPT preflight checks the selected auth store. ChatGPT requests gain session affinity for cache routing. | Delegated execution belongs to the OpenCode plugin. Upstream CI reports include file coverage. Toolkit publishes its own MR summary. |
+| [1.14.6](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6) | Native previews retain tracked paths excluded by the committed root `.gitignore` and honor negated directory patterns. The production manifest can omit these previewed exclusions. For GitLab and qualified local gitlink review, the toolkit reconciles these exclusions against the preview. Ordinary GitLab posting requires a selection proof when the production manifest omits them. The partial gitlink route independently verifies its effective coverage. The affected review can publish comments and remains ineligible for automatic approval. | The native session viewer distinguishes running sessions from aborted sessions. The upstream `OCR_LANGUAGE` fallback applies when native config leaves the language empty. The toolkit writes its configured review language explicitly. |
 
 ## Qualification lanes
 
@@ -64,13 +67,13 @@ recorded native handoff. Archived schema-4 receipts remain readable. [Qualificat
 
 Same-head continuation and changed-head incremental review each require their
 own native handoff. Supported OCR versions without the corresponding handoff
-start a full review. The support manifest links separate observations from
-loopback runs with the official 1.14.5 Darwin arm64 and Linux amd64 assets.
+start a full review. The support manifest identifies the exact official assets
+that passed each loopback handoff probe.
 
 The **OCR compatibility** workflow checks stable upstream releases every Monday
 at 07:15 UTC and qualifies candidates newer than the manifest monitoring floor.
-Exact-tag manual dispatch is the
-single-candidate path. A manual
+Select the `main` branch when dispatching **OCR compatibility** manually.
+Exact-tag manual dispatch is the single-candidate path. A manual
 `through_tag` instead qualifies the complete contiguous unseen
 chain only through that exact stable release, preventing a scoped maintenance
 run from absorbing a newer upstream release. The two inputs are mutually
@@ -91,8 +94,22 @@ Before selecting a lane, classify every upstream changelog item as a toolkit-con
 
 Classify a pin-only promotion and its machine or human qualification evidence as Maintenance. If the qualification exposes an existing toolkit incompatibility and the delivery corrects it, classify that outcome as a Bug Fix. If the toolkit begins exposing or consuming an upstream capability, classify that outcome as a Feature. Effective built-in rule or reviewable-file changes remain Rules even when they arrive with an otherwise maintenance-only OCR promotion.
 
-- `automatic-safe`: only an adjacent patch in the already-tested major/minor line, with every probe passing and maintenance-only release notes containing no material compatibility signal. When several releases are discovered together, each keeps the manifest recommendation as its tested baseline but is classified against its adjacent predecessor. The aggregation job prepares one cumulative compatibility patch only when the complete sequence is contiguous and every member is automatic-safe. The patch covers the manifest, evidence and runtime preflight version. GitLab example version/checksum pins move together in the release PR. It never writes directly to `main`.
+- `automatic-safe`: only an adjacent patch in the already-tested major/minor line, with every probe passing and maintenance-only release notes containing no material compatibility signal. When several releases are discovered together, each keeps the manifest recommendation as its tested baseline but is classified against its adjacent predecessor. The aggregation job prepares one cumulative compatibility patch when every candidate job succeeds, the complete chain is contiguous and automatic-safe, and `qualification_only` is off. The patch covers the manifest, evidence and runtime preflight version. GitLab example version/checksum pins move together in the release PR. It never writes directly to `main`.
 - `human-review-required`: every minor/major release, skipped or non-increasing patch, changed contract requiring operator review, feature-bearing release, material/security/deprecation/config/provider signal, or ambiguous release notes. The workflow creates or refreshes one qualification issue with machine evidence, a bounded plain-text release-change excerpt, and a human checklist.
+
+Check `ocr-chain-assessment.json` and `ocr-chain-update.patch` in the
+`ocr-compatibility-chain` artifact before preparing a maintainer-owned
+compatibility PR. The `assess-complete-chain` job summary records the aggregate
+classification, qualification mode, patch generation and artifact upload
+outcomes. A `qualification_only` run uploads the assessment when available and
+skips patch generation. Investigate failed, missing or human-review-required
+chain results through their qualification evidence.
+
+To regenerate a missing or expired patch, first confirm the chain was eligible
+and its final release is still unseen above the current `monitoring_floor`.
+Dispatch from `main` with `tag` and `after_tag` empty and `qualification_only`
+off. Set `through_tag` to that final release. Review the new chain assessment
+and artifact before applying the patch.
 
 For local attempts that request `--status-output`, choose a fresh output directory for each run. Each directory preserves one candidate outcome and its matching evidence.
 
@@ -208,7 +225,11 @@ The historical 1.11.2 Linux amd64 evidence verifies SHA-256 `fad3c62314478822c1e
 
 The contiguous 1.9.7 through 1.9.8 promotion combines the repository-owned hosted Linux qualification with adjacent upstream source review. It also repeats the required 1.9.8 contract probes through the checksum-verified Darwin arm64 artifact. Multi-tool MCP initialization, fixed tool discovery and dispatch, and owner-only session persistence remain compatible with the M5 design: the toolkit may expose several fixed tools from its one built-in process, while an isolated `HOME` contains OCR's `.opencodereview/sessions` state for deterministic cleanup. Gemini and Bedrock are optional upstream provider capabilities that the toolkit neither selects nor configures; mirror-aware installation is outside the toolkit-owned download path; native severity retains the structured result fields already consumed; and human-audience progress routing does not affect the toolkit's agent-audience invocation. Therefore this promotion requires no toolkit CI behavior adaptation beyond version and checksum pins. These source observations establish capability only; the M5 production-path tests remain responsible for proving the toolkit's composition and containment.
 
-An automatic-safe result is not an automatic stable release. It must still pass a normal protected compatibility PR and a separate signed stable-release PR. If a dedicated OCR update bot credential is not configured, the workflow publishes the exact patch as an artifact and records the resume action in the issue; the default `GITHUB_TOKEN` is intentionally not used to create a PR that would fail to trigger the full protected workflow set.
+For a complete automatic-safe chain with successful candidate jobs and
+`qualification_only` off, the workflow publishes the exact patch as an
+artifact and records the next step on the issue. A maintainer reviews the patch
+and opens the compatibility PR through protected intake. Stable publication
+requires a separate signed release PR.
 
 ### OCR 1.11.3 — toolkit 0.9.0 target
 
@@ -572,8 +593,7 @@ Official Linux amd64 and Darwin arm64 assets pass the current controlled-peer
 contracts. OCR 1.13.9 adds `coverage.excluded`: reasons and unique item identities
 remain separate from selected files and their completed/reused/failed/waived
 partition. Exclusions have no source fingerprint and do not turn a complete
-selected review into a partial one. The list covers files reaching native
-selection, rather than every path the native diff provider may ignore earlier.
+selected review into a partial native result.
 
 Request-scoped tool declarations preserve normal evidence, diagram and federation
 calls. An undeclared tool is rejected; a registered read absent from the restricted

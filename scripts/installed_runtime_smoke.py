@@ -15,6 +15,9 @@ from mcp.server import MCPServer
 
 from ocr_toolkit.federation import admission, parse_registry, start_gateway, transport
 from ocr_toolkit.federation import gateway as gateway_module
+from ocr_toolkit.federation.contracts import REGISTRY_VERSION
+
+_OPERATOR_DESCRIPTION = "Check the installed runtime with one controlled value."
 
 peer = MCPServer("installed-runtime-smoke-peer")
 
@@ -31,7 +34,7 @@ def _registry() -> str:
 
     return json.dumps(
         {
-            "version": 2,
+            "version": REGISTRY_VERSION,
             "servers": {
                 "synthetic": {
                     "transport": {
@@ -39,7 +42,18 @@ def _registry() -> str:
                         "command": sys.executable,
                         "args": ["-I", str(Path(__file__).resolve()), "--peer"],
                     },
-                    "tools": {"schema_probe": {"assurance": "review_read"}},
+                    "tools": {
+                        "schema_probe": {
+                            "assurance": "review_read",
+                            "description": _OPERATOR_DESCRIPTION,
+                            "input_schema": {
+                                "type": "object",
+                                "properties": {"value": {"type": "string"}},
+                                "required": ["value"],
+                                "additionalProperties": False,
+                            },
+                        }
+                    },
                 }
             },
         }
@@ -65,11 +79,12 @@ async def _exercise(running: Any) -> None:
             listing = await client.list_tools()
             if len(listing.tools) != 1 or listing.tools[0].name != "synthetic__schema_probe":
                 raise RuntimeError("installed gateway exported an unexpected tool inventory")
-            schema = listing.tools[0].input_schema
+            expected = json.loads(_registry())["servers"]["synthetic"]["tools"]["schema_probe"]
+            exported_schema = json.dumps(listing.tools[0].input_schema, sort_keys=True)
+            expected_schema = json.dumps(expected["input_schema"], sort_keys=True)
             if (
-                schema.get("type") != "object"
-                or schema.get("required") != ["value"]
-                or schema.get("properties", {}).get("value", {}).get("type") != "string"
+                listing.tools[0].description != expected["description"]
+                or exported_schema != expected_schema
             ):
                 raise RuntimeError("installed gateway exported an unexpected tool schema")
             result = await client.call_tool("synthetic__schema_probe", {"value": "controlled"})
