@@ -381,7 +381,7 @@ Standard output contains shared review health, coverage, warnings, tool/token an
 verified MCP facts, DLP admission status, and every admitted finding. It has no
 posting caps, remote badges, HTML disclosures or platform publication claims.
 Admitted finding prose uses the shared safe Markdown presentation; source code
-stays in literal fences. Raw or DLP-disabled reports also fence finding text.
+stays in literal fences. This presentation also applies with semantic DLP disabled. Unprepared finding text uses a literal fence.
 Diagnostics use standard error; JSON stays in the private `--result` artifact.
 
 The same complete Markdown is published to `--report PATH`, defaulting to the

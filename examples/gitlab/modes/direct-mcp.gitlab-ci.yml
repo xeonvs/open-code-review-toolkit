@@ -1,4 +1,6 @@
 variables:
+  # Use with a checksum-pinned toolkit release that supports registry v3.
+  # With an earlier release, use its matching example from the same Git tag.
   OCR_REVIEW_CONTEXT_MODE: "metadata"
   OCR_AUTO_APPROVE: "false"
   OCR_MCP_SERVERS_JSON: >-

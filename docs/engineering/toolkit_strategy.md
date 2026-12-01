@@ -154,8 +154,8 @@ M5's foundation is established in v0.7.0. It extends the v0.6.3 selection/approv
 
 For the current GitLab profile, a closed ordinary receipt binds source H, authenticated current MR diff base/version B, the complete ordinary changed-path selection partition, actual target branch/head T and protection, and protected policy project/branch/commit P as separate identities. An absent `OCR_GITLAB_TARGET_PROTECTION_MODE` selects `auto`: a protected actual target supplies P itself, while an unprotected target can use the same project's captured protected default branch P for rules and eligible context/tool policy without gaining approval authority. Explicit `required` still rejects an unprotected target; explicit `unprotected` keeps the historical limited comment-only profile. The actual review remains B..H even when B differs from T. Detached MR source identity is required; synthetic merged-results and merge-train commits are not silently treated as H. The local entry point does not select GitLab policy or create a platform receipt.
 
-Receipt v14 extends that exact tuple only for a proven partial repository
-review containing safely separable changed gitlinks. A private immutable-tree
+The partial gitlink receipt shares the B/H/T/P identity. It binds a separate
+repository coverage claim for reviews containing safely separable gitlinks. A private immutable-tree
 plan and qualified OCR projection identify selected ordinary work, while the
 native manifest keeps its OCR coverage meaning. The public receipt carries
 only closed effective-coverage counts; no skipped pointer or submodule

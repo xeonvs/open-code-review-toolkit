@@ -30,8 +30,8 @@ Review the new contributor's entire repository history, fix incremental qualific
 | REQ-003 | Qualify #351/#354 and implement #352–353 | WQ-03 | done |
 | REQ-004 | Review #346–350 and qualify #355 | WQ-04 | done |
 | REQ-005 | Document contribution rules and conditional release credit | WQ-02, WQ-05 | done |
-| REQ-006 | Deliver and reconcile 0.16.1 | WQ-06 | pending |
-| REQ-007 | Retain proven technical literals during publication and increase default test coverage (#358) | WQ-07 | in_progress |
+| REQ-006 | Deliver and reconcile 0.16.1 | WQ-06, WQ-08 | pending |
+| REQ-007 | Retain proven technical literals during publication and increase default test coverage (#358) | WQ-07 | complete |
 
 ### Explicit Non-Goals
 
@@ -72,8 +72,9 @@ At b93ec7d the three changed files cover local opt-in qualification, its tests a
 | WQ-03 | Retarget and review #354 at the new merge base, retain author credit, replace premature issue closing keywords, address diagnostic bounds. #352 uses closed per-group reason counts with overlapping reasons and no paths/arguments. #353 extends file-level reuse to unchanged non-Python blobs and replays bounded deterministic searches on immutable inputs; qualify only complete equivalent observations including dependencies, result order, truncation and failures. Recheck uncertain groups. | REQ-003 | done |
 | WQ-04 | Integrate development tooling #346, certifi #347, regex #348, httpx2 #349 and six action updates #350. Check upstream commit identities, permissions, cache defaults and artifact changes before updating action pins. Reconcile overlapping lock changes and test the combined tree. For #355 inspect upstream gitignore/preview semantics, verify exact assets, Linux and applicable native handoffs and consumer behavior before promotion to OCR 1.14.6. | REQ-004 | done |
 | WQ-05 | Add conditional Towncrier Contributors category, maintainer-reviewed public handle and accepted PR link once per contributor. Verify populated and empty releases, canonical changelog section and final comparison link. | REQ-005 | done |
-| WQ-06 | After the bootstrap draft and maintainer approval, merge the protected promotion, verify TestPyPI on the resulting push to main, then prepare the signed release/v0.16.1 PR and reconcile published artifacts. | REQ-006 | pending |
-| WQ-07 | Qualify publication-only DLP handling for date ranges, dated headings and size assignments, retain phone and credential rejection, and integrate #359 through the twelve protected checks. | REQ-007 | in_progress |
+| WQ-06 | After WQ-08 passes on the final development head and the maintainer authorizes release, merge the protected promotion, verify TestPyPI on the resulting push to main, then prepare the signed release/v0.16.1 PR and reconcile published artifacts. | REQ-006 | pending |
+| WQ-07 | Qualify publication-only DLP handling for date ranges, dated headings and size assignments, retain phone and credential rejection, and integrate #359 through the twelve protected checks. | REQ-007 | complete |
+| WQ-08 | Complete private corrective review, verify the integrated development range and resolve outstanding acceptance checks before requesting release authorization. | REQ-006 | in_progress |
 
 ### Locked Decisions
 
@@ -123,11 +124,7 @@ Protect dev before admitting any external code. A PR from dev in the same reposi
 
 ### Resume Point
 
-Release promotion is paused for integration of the eight security review fixes.
-Review the federation, approval coverage, Git acquisition and DLP changes
-against the protected development branch. Verify their combined behavior,
-update the threat model and check documentation for incidental release pins.
-Resume release preparation after private review and successful validation.
+WQ-08 gates release promotion. Keep the validation record with the private corrective PR until coordinated disclosure.
 
 The maintainer bootstrap merged into protected `dev` in #357. All three environments select only `main`. The site dispatch credential is environment-scoped and the repository Actions secret list is empty. The fork workflow approval policy covers all external contributors. All twelve required checks passed on #354 at `75bedaf` against `ef5f376`. GitHub attributed its verified squash commit `feafbf7` to @ahmedpdf445-stack.
 

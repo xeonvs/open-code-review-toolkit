@@ -370,7 +370,9 @@ flowchart TD
     partial_check -- Yes --> source_proof{Original Git trees, counts and<br/>native selected work match?}
     source_proof -- No --> schema_error
     source_proof -- Yes --> fresh{Current CI job, diff, target<br/>and policy authority valid?}
-    partial_check -- No --> fresh
+    partial_check -- No --> ordinary_proof{Immutable Git diff matches native selection<br/>or the validated private selection proof?}
+    ordinary_proof -- No --> schema_error
+    ordinary_proof -- Yes --> fresh
     fresh -- No --> stale_error[Stale or unavailable;<br/>preserve prior review]
     fresh -- Yes --> projection{Publication projection}
     direct --> publish[Publish findings and summary]
@@ -389,7 +391,7 @@ flowchart TD
     action_ok --> cleanup{Old-review cleanup<br/>before each mutation}
     action_warn --> cleanup
     cleanup -- Before first mutation, stale --> action_stale
-    cleanup -- All confirmed --> complete[Replacement complete;<br/>v14 preserves prior finding threads]
+    cleanup -- All confirmed --> complete[Replacement complete;<br/>partial gitlink, excluded or reused work preserves prior finding threads]
     cleanup -- After cleanup starts, drift or unconfirmed write --> cleanup_partial[Stop nonzero; old cleanup partial;<br/>retain current-run comments]
 
     classDef success fill:#d1fae5,stroke:#15803d,color:#14532d,stroke-width:2px;
