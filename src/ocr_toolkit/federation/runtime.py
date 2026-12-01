@@ -16,7 +16,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 
-from .contracts import RUN_SECONDS, FederationError, Registry
+from .contracts import REGISTRY_VERSION, RUN_SECONDS, FederationError, Registry
 from .gateway import Gateway
 
 
@@ -33,7 +33,11 @@ class RunningGateway:
         dlp_enabled: bool = True,
     ) -> None:
         self._dlp_enabled = dlp_enabled
-        if not isinstance(run_id, str) or re.fullmatch(r"[a-f0-9]{32}", run_id) is None:
+        if (
+            registry.version != REGISTRY_VERSION
+            or not isinstance(run_id, str)
+            or re.fullmatch(r"[a-f0-9]{32}", run_id) is None
+        ):
             raise FederationError("registry_invalid")
         names = {
             source

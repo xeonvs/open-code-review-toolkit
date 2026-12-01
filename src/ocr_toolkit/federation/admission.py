@@ -26,36 +26,42 @@ from .contracts import (
 )
 from .registry import origin
 
-_KEYWORDS = {
-    "$schema",
-    "type",
-    "title",
-    "description",
-    "default",
-    "examples",
-    "properties",
-    "required",
-    "additionalProperties",
-    "items",
-    "prefixItems",
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
-    "minLength",
-    "maxLength",
-    "minItems",
-    "maxItems",
-    "minProperties",
-    "maxProperties",
-    "enum",
-    "const",
-    "allOf",
-    "anyOf",
-    "oneOf",
-}
+_KEYWORDS = frozenset(
+    {
+        "$schema",
+        "type",
+        "title",
+        "description",
+        "default",
+        "examples",
+        "properties",
+        "required",
+        "additionalProperties",
+        "items",
+        "prefixItems",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minProperties",
+        "maxProperties",
+        "enum",
+        "const",
+        "allOf",
+        "anyOf",
+        "oneOf",
+    }
+)
+_SCHEMA_CHILDREN = frozenset({"items", "additionalProperties"})
+_SCHEMA_LIST_CHILDREN = frozenset({"prefixItems", "allOf", "anyOf", "oneOf"})
 _URL = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*:)?//[^\s<>\"']+")
 _TEXT_BUDGETS = TextBudgets(RESPONSE_CHARS, RESPONSE_BYTES, RESPONSE_CHARS)
+_COMBINATORS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_JSON_TYPES = frozenset({"array", "boolean", "integer", "null", "number", "object", "string"})
 
 
 def encode(value: object) -> bytes:
@@ -68,12 +74,12 @@ def encode(value: object) -> bytes:
         raise FederationError("protocol_invalid") from None
 
 
-def strings(value: object, *, depth: int = 16, nodes: int = 1024) -> Iterator[str]:
-    """Walk a finite JSON tree with bounds before recursively visiting descendants."""
-    pending = [(value, 0)]
+def _strings(value: object, *, depth: int, nodes: int, schema_keywords_safe: bool) -> Iterator[str]:
+    """Walk one bounded external JSON tree under the selected key-provenance policy."""
+    pending = [(value, 0, "schema" if schema_keywords_safe else "data")]
     count = 0
     while pending:
-        item, level = pending.pop()
+        item, level, context = pending.pop()
         count += 1
         if count > nodes or level > depth:
             raise FederationError("oversized")
@@ -85,12 +91,33 @@ def strings(value: object, *, depth: int = 16, nodes: int = 1024) -> Iterator[st
             for key, child in item.items():
                 if not isinstance(key, str):
                     raise FederationError("protocol_invalid")
-                yield key
-                pending.append((child, level + 1))
+                child_context = "data"
+                if context == "schema":
+                    # Keyword names are fixed only at schema nodes. Identical keys in
+                    # property maps or example/default data remain upstream material.
+                    if key not in _KEYWORDS:
+                        yield key
+                    if key == "type" and isinstance(child, str) and child in _JSON_TYPES:
+                        # The validator fixes this vocabulary. The same word in a
+                        # property name, example or result still has source provenance.
+                        continue
+                    if key == "properties":
+                        child_context = "properties"
+                    elif key in _SCHEMA_CHILDREN:
+                        child_context = "schema"
+                    elif key in _SCHEMA_LIST_CHILDREN:
+                        child_context = "schema_list"
+                elif context == "properties":
+                    yield key
+                    child_context = "schema"
+                else:
+                    yield key
+                pending.append((child, level + 1, child_context))
         elif isinstance(item, list):
             if len(item) > nodes - count:
                 raise FederationError("oversized")
-            pending.extend((child, level + 1) for child in item)
+            child_context = "schema" if context == "schema_list" else "data"
+            pending.extend((child, level + 1, child_context) for child in item)
         elif item is None or isinstance(item, bool):
             pass
         elif isinstance(item, int | float):
@@ -98,6 +125,21 @@ def strings(value: object, *, depth: int = 16, nodes: int = 1024) -> Iterator[st
                 raise FederationError("protocol_invalid")
         else:
             raise FederationError("protocol_invalid")
+
+
+def strings(value: object, *, depth: int = 16, nodes: int = 1024) -> Iterator[str]:
+    """Walk a finite JSON tree with bounds before recursively visiting descendants."""
+    yield from _strings(value, depth=depth, nodes=nodes, schema_keywords_safe=False)
+
+
+def publication_strings(value: object) -> Iterator[str]:
+    """Project every key and value string from already bounded external JSON."""
+    yield from strings(value)
+
+
+def schema_publication_strings(value: object) -> Iterator[str]:
+    """Project schema data while excluding only fixed keywords at schema nodes."""
+    yield from _strings(value, depth=12, nodes=512, schema_keywords_safe=True)
 
 
 def check_dlp(
@@ -123,6 +165,22 @@ def check_dlp(
                 "oversized" if checked.reason == "limit" else "dlp_rejected",
                 boundary=boundary,
                 detector=checked.reason,
+            )
+
+
+def check_provenance(value: object, matcher: ForbiddenMatcher) -> None:
+    """Reject strings learned from another upstream without generic DLP side effects."""
+    chars = 0
+    for text in strings(value):
+        chars += len(text)
+        if chars > RESPONSE_CHARS:
+            raise FederationError("oversized")
+        reason = matcher.match_provenance_reason(text)
+        if reason is not None:
+            raise FederationError(
+                "oversized" if reason == "limit" else "dlp_rejected",
+                boundary="arguments",
+                detector=reason,
             )
 
 
@@ -173,6 +231,44 @@ def compile_schema(
         raise
     except Exception:
         raise FederationError("schema_invalid") from None
+
+
+def compile_argument_schema(
+    schema: object, matcher: ForbiddenMatcher, *, dlp_enabled: bool = True
+) -> Draft202012Validator:
+    """Compile an explicit closed operator-owned argument data contract."""
+    validator = compile_schema(schema, matcher, dlp_enabled=dlp_enabled)
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        raise FederationError("schema_invalid")
+    pending = [schema]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict) or set(node) & _COMBINATORS:
+            raise FederationError("schema_invalid")
+        kind = node.get("type")
+        if not isinstance(kind, str) or kind not in _JSON_TYPES:
+            raise FederationError("schema_invalid")
+        if kind == "object":
+            properties = node.get("properties", {})
+            if (
+                not isinstance(properties, dict)
+                or node.get("additionalProperties") is not False
+                or "items" in node
+            ):
+                raise FederationError("schema_invalid")
+            pending.extend(properties.values())
+        elif kind == "array":
+            if "properties" in node or "additionalProperties" in node:
+                raise FederationError("schema_invalid")
+            items = node.get("items")
+            if items is False:
+                continue
+            if not isinstance(items, dict):
+                raise FederationError("schema_invalid")
+            pending.append(items)
+        elif any(key in node for key in ("properties", "additionalProperties", "items")):
+            raise FederationError("schema_invalid")
+    return validator
 
 
 def arguments(
@@ -231,13 +327,11 @@ def result(
     return types.CallToolResult(content=content, structured_content=structured, is_error=False)
 
 
-def string_values(value: object) -> Iterator[str]:
-    """Project already bounded external string values without inventing protected keys."""
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for child in value.values():
-            yield from string_values(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from string_values(child)
+def result_strings(value: types.CallToolResult) -> Iterator[str]:
+    """Project text plus every structured key and value from an admitted result."""
+    yield from strings(
+        [
+            *(block.text for block in value.content if isinstance(block, types.TextContent)),
+            value.structured_content,
+        ]
+    )

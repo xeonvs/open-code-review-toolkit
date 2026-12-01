@@ -37,9 +37,15 @@ def test_dlp_switch_is_default_on_strict_and_content_only() -> None:
 
 
 def test_disabled_publication_dlp_preserves_result_and_emits_closed_state() -> None:
+    content = (
+        "synthetic@example.invalid\n\n"
+        '<img src="https://example.invalid/raw-pixel">\n\n'
+        "![plot](https://example.invalid/markdown-pixel)\n\n"
+        "```mermaid\ngraph TD\n```"
+    )
     payload = {
         "status": "success",
-        "comments": [{"content": "synthetic@example.invalid"}],
+        "comments": [{"content": content}],
         "warnings": [],
         "tool_calls": {"total": 0, "by_tool": {}},
     }
@@ -49,7 +55,14 @@ def test_disabled_publication_dlp_preserves_result_and_emits_closed_state() -> N
         allowed_tools=frozenset(),
         dlp_enabled=False,
     )
-    assert projected is payload
+    prepared = projected["comments"][0]["content"]
+    assert isinstance(prepared, str)
+    assert projected is not payload
+    assert payload["comments"][0]["content"] == content
+    assert "synthetic@example.invalid" in prepared
+    assert "<img" not in prepared and "![plot]" not in prepared
+    assert "[plot](https://example.invalid/markdown-pixel)" in prepared
+    assert "```mermaid" not in prepared and "```text" in prepared
     assert publication == {"schema": "ocr.publication/v2", "state": "disabled"}
     assert filtered is False
     signal = publication_dlp_signal(publication)
@@ -60,6 +73,20 @@ def test_disabled_publication_dlp_preserves_result_and_emits_closed_state() -> N
     details = format_publication_dlp_details(signal)
     assert "DLP disabled: sensitive-data risk" in details
     assert "Automatic approval is blocked" in details
+
+
+def test_disabled_publication_rejects_an_unsafe_destination() -> None:
+    with pytest.raises(review_runner.ReviewRunnerError, match="mandatory safe presentation"):
+        review_runner._publication_projection(
+            {
+                "status": "success",
+                "comments": [{"content": "[guide](javascript:alert%281%29)"}],
+                "warnings": [],
+            },
+            forbidden=(),
+            allowed_tools=frozenset(),
+            dlp_enabled=False,
+        )
 
 
 def test_registration_merges_normalized_source_classes_without_rejected_content() -> None:

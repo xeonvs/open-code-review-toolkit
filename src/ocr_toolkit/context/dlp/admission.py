@@ -202,6 +202,48 @@ class ForbiddenMatcher:
     def match_reason(self, value: str) -> str | None:
         return self.match_details(value)[0]
 
+    def match_provenance_reason(self, value: str) -> str | None:
+        """Match exact material and long excerpts without overmatching short tokens."""
+
+        if self.limited:
+            return "limit"
+        if not self.exact:
+            return None
+        try:
+            representations = {_display_normalize(value), _source_normalize(value)}
+        except (RepresentationLimit, TimeoutError):
+            return "limit"
+        for normalized in representations:
+            comparison_cost = max(1, len(normalized)) * sum(
+                max(1, len(candidate)) for candidate in self.exact
+            )
+            if comparison_cost > MAX_EXCERPT_SEARCH_COST:
+                return "limit"
+            windows = max(0, len(normalized) - MIN_EXACT_EXCERPT_CHARS + 1)
+            long_candidates = tuple(
+                candidate for candidate in self.exact if len(candidate) >= MIN_EXACT_EXCERPT_CHARS
+            )
+            if windows * sum(len(candidate) for candidate in long_candidates) > (
+                MAX_EXCERPT_SEARCH_COST
+            ):
+                return "limit"
+            for candidate in self.exact:
+                found = candidate == normalized
+                if not found and len(candidate) >= MIN_EXACT_EXCERPT_CHARS:
+                    found = candidate in normalized or (
+                        windows > 0
+                        and (
+                            normalized in candidate
+                            or any(
+                                normalized[index : index + MIN_EXACT_EXCERPT_CHARS] in candidate
+                                for index in range(windows)
+                            )
+                        )
+                    )
+                if found:
+                    return "forbidden"
+        return None
+
     def matches(self, value: str) -> bool:
         return self.match_reason(value) is not None
 
@@ -280,6 +322,7 @@ def _check_material(
     *,
     budgets: TextBudgets,
     publication: bool = False,
+    model_egress: bool = False,
     forbidden: tuple[str | ForbiddenValue, ...] = (),
     forbidden_matcher: ForbiddenMatcher | None = None,
     allow_horizontal_tabs: bool = False,
@@ -331,17 +374,20 @@ def _check_material(
     literal = sink != TextSink.PROSE or allow_opaque_code
     display_transform = _literal_normalize if literal else _display_normalize
     source_transform = _literal_normalize if literal else _source_normalize
-    decoded = _html_decode(normalized) if publication else normalized
-    decoded_semantic = _semantic_secret_text(_html_decode(semantic)) if publication else semantic
+    interpret_security_views = publication or model_egress
+    decoded = _html_decode(normalized) if interpret_security_views else normalized
+    decoded_semantic = (
+        _semantic_secret_text(_html_decode(semantic)) if interpret_security_views else semantic
+    )
     if (
         decoded.replace("\r\n", "\n").replace("\r", "\n").strip().count("\n") + 1
         > budgets.max_lines
     ):
         return DLPResult(False, None, "limit", "lines")
-    displayed = display_transform(normalized) if publication else normalized
-    source = source_transform(normalized) if publication else normalized
+    displayed = display_transform(normalized) if interpret_security_views else normalized
+    source = source_transform(normalized) if interpret_security_views else normalized
     views = []
-    if publication:
+    if interpret_security_views:
         views.extend(
             (
                 ("decoded", decoded, decoded_semantic),
@@ -373,11 +419,11 @@ def _check_material(
             return DLPResult(False, None, "limit", "lines")
         if redact_env_secret_values(mermaid_original, values=secrets) != mermaid_original:
             return DLPResult(False, None, "secret", "mermaid")
-        if publication and has_unsafe_controls(mermaid, display=True):
+        if interpret_security_views and has_unsafe_controls(mermaid, display=True):
             return DLPResult(False, None, "laundering", "display_control")
         mermaid_semantic = _semantic_secret_text(_html_decode(_mermaid_decode(decoded_semantic)))
         views.append(("mermaid", mermaid, mermaid_semantic))
-        if publication:
+        if interpret_security_views:
             views.extend(
                 (
                     (
@@ -393,7 +439,7 @@ def _check_material(
                 )
             )
     security_views = []
-    if publication and literal:
+    if interpret_security_views and literal:
         literal_views = [("literal", normalized, semantic)]
         if has_mermaid:
             literal_views.append(("literal_mermaid", mermaid, mermaid_semantic))
@@ -496,7 +542,7 @@ def _check_material(
     if matcher_reason:
         return DLPResult(False, None, matcher_reason, "forbidden_matcher", source_classes)
     if (
-        publication
+        interpret_security_views
         and not (allow_opaque_code and sink == TextSink.LITERAL_CODE)
         and has_unsafe_controls(decoded, display=True)
     ):
@@ -527,6 +573,7 @@ def check_text(
     *,
     budgets: TextBudgets,
     publication: bool = False,
+    model_egress: bool = False,
     forbidden: tuple[str | ForbiddenValue, ...] = (),
     forbidden_matcher: ForbiddenMatcher | None = None,
     allow_horizontal_tabs: bool = False,
@@ -535,12 +582,13 @@ def check_text(
     sink: TextSink = TextSink.PROSE,
     enabled: bool | None = None,
 ) -> DLPResult:
-    """Admit all material, prepare prose, and independently admit the prepared text."""
+    """Admit semantic material when enabled and always prepare publication prose."""
 
     checked = _check_material(
         value,
         budgets=budgets,
         publication=publication,
+        model_egress=model_egress,
         forbidden=forbidden,
         forbidden_matcher=forbidden_matcher,
         allow_horizontal_tabs=allow_horizontal_tabs,
@@ -549,12 +597,7 @@ def check_text(
         sink=sink,
         enabled=enabled,
     )
-    if (
-        not checked.admitted
-        or checked.reason == "disabled"
-        or not publication
-        or sink != TextSink.PROSE
-    ):
+    if not checked.admitted or not publication or sink != TextSink.PROSE:
         return checked
     assert checked.text is not None
     try:
@@ -566,6 +609,7 @@ def check_text(
             prepared,
             budgets=budgets,
             publication=True,
+            model_egress=model_egress,
             forbidden=forbidden,
             forbidden_matcher=forbidden_matcher,
             allow_horizontal_tabs=allow_horizontal_tabs,

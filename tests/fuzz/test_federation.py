@@ -25,11 +25,17 @@ SCHEMA = {
     "additionalProperties": False,
 }
 REGISTRY = {
-    "version": 2,
+    "version": 3,
     "servers": {
         "docs": {
             "transport": {"type": "https", "url": "https://synthetic.invalid/mcp"},
-            "tools": {"lookup": {"assurance": "review_read"}},
+            "tools": {
+                "lookup": {
+                    "assurance": "review_read",
+                    "description": "Read one operator-authorized record.",
+                    "input_schema": SCHEMA,
+                }
+            },
         }
     },
 }
@@ -42,6 +48,8 @@ REGISTRY_FIELDS = (
     ("servers", "docs", "tools"),
     ("servers", "docs", "tools", "lookup"),
     ("servers", "docs", "tools", "lookup", "assurance"),
+    ("servers", "docs", "tools", "lookup", "description"),
+    ("servers", "docs", "tools", "lookup", "input_schema"),
     ("servers", "docs", "headers_from"),
 )
 
@@ -64,6 +72,11 @@ def test_nested_registry_mutations_never_escape_the_closed_authority_boundary(
     assert all(server.transport in ("https", "stdio") for server in admitted.servers)
     assert all(
         tool.assurance in ("advisory", "review_read")
+        for server in admitted.servers
+        for tool in server.tools
+    )
+    assert all(
+        tool.description and tool.input_schema
         for server in admitted.servers
         for tool in server.tools
     )

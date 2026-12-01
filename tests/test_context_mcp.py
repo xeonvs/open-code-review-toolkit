@@ -70,6 +70,32 @@ def test_context_tools_list_and_get_only_minted_handles(tmp_path: Path) -> None:
     assert malformed["result"]["isError"] is True  # type: ignore[index]
 
 
+def test_context_get_revalidates_model_views_without_rewriting_safe_text(tmp_path: Path) -> None:
+    safe = "Use A &amp; B as literal documentation."
+    digest = hashlib.sha256(safe.encode()).hexdigest()
+    base = pending()
+    record = replace(
+        base,
+        digest=digest,
+        projections={
+            **base.projections,
+            "model": {"descriptor": "issue", "text": safe},
+            "retain": {**base.projections["retain"], "digest": digest},
+        },
+    )
+    store = commit(tmp_path / "context.json", records=[record])
+    handle = store.records[0].handle
+
+    fetched = payload(call_context_tool(store, "context_get", {"handle": handle}, now=150))
+    assert fetched["record"]["text"] == safe
+
+    model = store.records[0].projections["model"]
+    assert isinstance(model, dict)
+    model["text"] = "reviewer&#64;example.invalid"
+    with pytest.raises(ContextMCPError, match="unavailable"):
+        call_context_tool(store, "context_get", {"handle": handle}, now=150)
+
+
 def test_context_tools_expose_fixed_remediation_resource_without_provider_identity(
     tmp_path: Path,
 ) -> None:

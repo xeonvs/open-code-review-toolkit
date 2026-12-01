@@ -69,15 +69,18 @@ def rendered_bodies(comments, warnings=()):
         ["`", "`![plot](https://example.invalid/pixel)`"],
     ),
 )
-def test_prepared_prose_stays_image_free_after_real_consumer_composition(contents, tmp_path):
+@pytest.mark.parametrize("dlp_enabled", (True, False))
+def test_prepared_prose_stays_image_free_after_real_consumer_composition(
+    contents, tmp_path, dlp_enabled
+):
     payload = {
         "status": "success",
         "comments": [{"path": "sample", "line": 1, "content": text} for text in contents],
     }
     projected, state, filtered = review_runner._publication_projection(
-        payload, forbidden=(), allowed_tools=frozenset()
+        payload, forbidden=(), allowed_tools=frozenset(), dlp_enabled=dlp_enabled
     )
-    assert state["state"] == "passed" and not filtered
+    assert state["state"] == ("passed" if dlp_enabled else "disabled") and not filtered
     result = tmp_path / "result.json"
     result.write_text(json.dumps({**projected, TOOLKIT_RESULT_KEY: _receipt_v13()}))
     reloaded = load_ocr_result(result)
@@ -309,6 +312,28 @@ def test_decoding_and_compatibility_normalization_compose_without_delimiter_auth
         allowed_tools=frozenset(),
     )
     assert filtered and not projected["comments"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        "reviewer&#64;example.invalid",
+        "reviewer&#x40;example.invalid",
+        "reviewer&amp;#64;example.invalid",
+        "reviewer&#65312;example.invalid",
+        "[review](mailto:reviewer%40example.invalid)",
+    ),
+)
+def test_model_egress_checks_decoded_views_without_rewriting(value):
+    checked = check_text(value, budgets=BUDGETS, model_egress=True)
+
+    assert not checked.admitted
+    assert checked.reason == "pii"
+
+    harmless = "Use A &amp; B as literal documentation."
+    admitted = check_text(harmless, budgets=BUDGETS, model_egress=True)
+    assert admitted.admitted
+    assert admitted.text == harmless
 
 
 def test_removed_publication_ancestor_preserves_prepared_quarantine_content(tmp_path):

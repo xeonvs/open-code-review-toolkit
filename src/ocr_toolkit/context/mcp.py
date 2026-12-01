@@ -10,7 +10,12 @@ import time
 from collections.abc import Mapping
 
 from ocr_toolkit.context.contracts import STORE_RESOURCE_CLASSES
-from ocr_toolkit.context.store import HANDLE_RE, ContextStore
+from ocr_toolkit.context.store import (
+    HANDLE_RE,
+    ContextStore,
+    ContextStoreError,
+    validate_model_projection,
+)
 
 LIST_TOOL = "context_list"
 GET_TOOL = "context_get"
@@ -177,13 +182,17 @@ def call_context_tool(
             )
         except ValueError as exc:
             raise ContextMCPError("context record is unavailable") from exc
+        try:
+            model_projection = validate_model_projection(record)
+        except ContextStoreError as exc:
+            raise ContextMCPError("context record is unavailable") from exc
         return _text(
             {
                 "handle": record.handle,
                 "resource_class": record.resource_class,
                 "descriptor": record.descriptor,
                 "mutable": record.mutable,
-                "record": dict(record.projections["model"]),
+                "record": dict(model_projection),
             }
         )
     raise ContextMCPError("context tool is invalid")

@@ -200,7 +200,7 @@ server.run()
         encoding="utf-8",
     )
     registry = {
-        "version": 2,
+        "version": 3,
         "servers": {
             "tracker": {
                 "transport": {
@@ -208,7 +208,18 @@ server.run()
                     "command": sys.executable,
                     "args": ["-I", str(tracker_peer), tracker_key, str(tracker_calls)],
                 },
-                "tools": {"read_issue": {"assurance": "review_read"}},
+                "tools": {
+                    "read_issue": {
+                        "assurance": "review_read",
+                        "description": "Read one operator-authorized issue by its exact key.",
+                        "input_schema": {
+                            "type": "object",
+                            "properties": {"key": {"type": "string", "maxLength": 64}},
+                            "required": ["key"],
+                            "additionalProperties": False,
+                        },
+                    }
+                },
             }
         },
     }

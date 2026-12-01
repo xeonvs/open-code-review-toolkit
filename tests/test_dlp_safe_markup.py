@@ -51,8 +51,9 @@ def test_benign_markup_is_prepared_and_idempotent(value):
         "[guide]: javascript:hello\n\nordinary text",
     ),
 )
-def test_unsafe_destinations_are_rejected(value):
-    assert not check_text(value, budgets=BUDGETS, publication=True).admitted
+@pytest.mark.parametrize("enabled", (True, False))
+def test_unsafe_destinations_are_rejected(value, enabled):
+    assert not check_text(value, budgets=BUDGETS, publication=True, enabled=enabled).admitted
 
 
 @pytest.mark.parametrize(
@@ -433,14 +434,11 @@ def test_real_finalizer_transfers_prose_authority_to_local_report(tmp_path, enab
         report_consumer=reports.append,
     )
     report = reports[0]
-    assert report.prepared_prose is enabled
+    assert report.prepared_prose
     body = "".join(local_report_parts(report))
     saved = json.loads(result.read_text())
     assert saved["comments"][0]["content"] in body
-    if enabled:
-        assert "<b>" not in body and "```" not in body
-    else:
-        assert "<b>" in body and "```" in body
+    assert "<b>" not in body and "```" not in body
 
 
 def test_explicit_publication_mode_owns_prepared_prose_authority():
