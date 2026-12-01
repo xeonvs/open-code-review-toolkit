@@ -469,16 +469,21 @@ boundary cannot silently join a contact into a bare identifier. Unproved
 formatted numbers retain conservative phone checks; arithmetic syntax alone
 does not establish an executable-source role. Publication recognizes a range
 when both ISO dates are calendar-valid and the entire phone candidate falls
-inside the range. The separator can be two or three periods, an ellipsis, or
+inside the range. The range must have a clear token boundary on each side.
+A colon immediately after the final date still prevents recognition.
+The separator can be two or three periods, an ellipsis, or
 an en dash, with up to 16 spaces or tabs on either side. A parsed link to a
 fragment in the current document or a local `.md` or `.markdown` file can retain
 Unicode letters in its heading. This requires a letter-based slug followed by a
-literal ISO date and a destination without a query.
+literal ISO date and a destination without a query. An optional one- to
+three-digit ordinal can precede the slug.
 A standalone assignment such as `size = 16 * 1024 * 1024`, or that exact text
 inside a supported inline code span, preserves its multiplication operators
 during phone checks. This form accepts two to four power-of-two operands of up
 to five decimal digits without leading zeros. At least two must be 1024 or
 greater. Each `*` or `**` takes one to eight spaces or tabs on each side.
+Text that also requires Mermaid entity decoding can still be withheld during
+the independent check of the decoded representation.
 Explicit contact context, adjacent phone numbers and credential checks still apply. Literal code
 does not activate its markup, while its obfuscated sensitive material remains
 subject to checks. Diagnostic substitutions never establish credential material;
