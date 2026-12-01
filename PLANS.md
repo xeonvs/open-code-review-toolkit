@@ -27,10 +27,11 @@ Review the new contributor's entire repository history, fix incremental qualific
 | --- | --- | --- | --- |
 | REQ-001 | Inspect external submissions and observed GitHub disclosure surfaces | WQ-01 | done |
 | REQ-002 | Protect dev intake and isolate privileged publication | WQ-02 | in_progress |
-| REQ-003 | Qualify #351/#354 and implement #352–353 | WQ-03 | in_progress |
+| REQ-003 | Qualify #351/#354 and implement #352–353 | WQ-03 | done |
 | REQ-004 | Review #346–350 and qualify #355 | WQ-04 | done |
 | REQ-005 | Document contribution rules and conditional release credit | WQ-02, WQ-05 | done |
 | REQ-006 | Deliver and reconcile 0.16.1 | WQ-06 | pending |
+| REQ-007 | Retain proven technical literals during publication and increase default test coverage (#358) | WQ-07 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -68,10 +69,11 @@ At b93ec7d the three changed files cover local opt-in qualification, its tests a
 | --- | --- | --- | --- |
 | WQ-01 | Inventory submissions, review immutable diff, logs, token permissions, artifacts, CI triggers and settings. Record limits below. | REQ-001 | done |
 | WQ-02 | Target the maintainer bootstrap and external PR at protected dev; promote reviewed dev to main. Restrict both publishing environments to branch main only and verify the external Trusted Publishers. Scope site dispatch credentials to the trusted main workflow/environment. Configure approval for all outside collaborators. Set up native GitHub protections and required Build/CodeQL checks on dev. At merge the maintainer verifies external PRs target dev and main receives repository-owned promotions and release PRs. Account explicitly for maintenance bots and bootstrap. Verify the intended review and retargeting paths before retargeting #354. Synchronize contribution guide and template with rollout. | REQ-002, REQ-005 | in_progress |
-| WQ-03 | Retarget and review #354 at the new merge base, retain author credit, replace premature issue closing keywords, address diagnostic bounds. #352 uses closed per-group reason counts with overlapping reasons and no paths/arguments. #353 extends file-level reuse to unchanged non-Python blobs and replays bounded deterministic searches on immutable inputs; qualify only complete equivalent observations including dependencies, result order, truncation and failures. Recheck uncertain groups. | REQ-003 | in_progress |
+| WQ-03 | Retarget and review #354 at the new merge base, retain author credit, replace premature issue closing keywords, address diagnostic bounds. #352 uses closed per-group reason counts with overlapping reasons and no paths/arguments. #353 extends file-level reuse to unchanged non-Python blobs and replays bounded deterministic searches on immutable inputs; qualify only complete equivalent observations including dependencies, result order, truncation and failures. Recheck uncertain groups. | REQ-003 | done |
 | WQ-04 | Integrate development tooling #346, certifi #347, regex #348, httpx2 #349 and six action updates #350. Check upstream commit identities, permissions, cache defaults and artifact changes before updating action pins. Reconcile overlapping lock changes and test the combined tree. For #355 inspect upstream gitignore/preview semantics, verify exact assets, Linux and applicable native handoffs and consumer behavior before promotion to OCR 1.14.6. | REQ-004 | done |
 | WQ-05 | Add conditional Towncrier Contributors category, maintainer-reviewed public handle and accepted PR link once per contributor. Verify populated and empty releases, canonical changelog section and final comparison link. | REQ-005 | done |
 | WQ-06 | After the bootstrap draft and maintainer approval, merge the protected promotion, verify TestPyPI on the resulting push to main, then prepare the signed release/v0.16.1 PR and reconcile published artifacts. | REQ-006 | pending |
+| WQ-07 | Qualify publication-only DLP handling for date ranges, dated headings and size assignments, retain phone and credential rejection, and integrate #359 through the twelve protected checks. | REQ-007 | in_progress |
 
 ### Locked Decisions
 
@@ -121,15 +123,17 @@ Protect dev before admitting any external code. A PR from dev in the same reposi
 
 ### Resume Point
 
-All three environments now select only the main branch. Both ref rulesets have twelve strict required checks, and outside collaborators require workflow approval. PR #357 is ready. Finish the site credential migration, remove its repository-level copy, create dev at current main and retarget #357 and #354. Verify fresh checks against dev and the reviewed base CI before approving fork execution. Two local signed promotion and synchronization cycles preserved ancestry and isolated the second change.
+The maintainer bootstrap merged into protected `dev` in #357. All three environments select only `main`. The site dispatch credential is environment-scoped and the repository Actions secret list is empty. The fork workflow approval policy covers all external contributors. All twelve required checks passed on #354 at `75bedaf` against `ef5f376`. GitHub attributed its verified squash commit `feafbf7` to @ahmedpdf445-stack.
+
+#359 brings #358 and its default-running regression tests to that base. Complete all twelve required checks for its reviewed head, merge it into `dev`, and verify the resulting tree. Stop at that commit for the maintainer's explicit release-process authorization before promoting to `main`. Keep the milestone and issues open until the release receipt is verified.
 
 ### Plan Fidelity Check
 
-REQ-001–006 cover the selected inputs, full release scope, public contributor guidance, CI isolation, verification and attribution. Queue items identify owners and acceptance evidence at each boundary.
+REQ-001–007 cover the selected inputs, full release scope, public contributor guidance, CI isolation, verification and attribution. Queue items identify owners and acceptance evidence at each boundary.
 
 ### Reconciliation Check
 
-The hosted settings above describe the observed pre-rollout state. Contributor instructions switch their target when dev admission is operational. No release authorization or external delivery has occurred.
+The hosted settings above describe the observed pre-rollout state. The current intake target is protected `dev`. No release authorization or external delivery has occurred.
 
 ### Closure Gate
 
