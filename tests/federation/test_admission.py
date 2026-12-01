@@ -3,16 +3,15 @@
 import mcp_types as types
 import pytest
 
-from ocr_toolkit.context.dlp import ForbiddenMatcher
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue
 from ocr_toolkit.federation import FederationError, ToolPolicy
 from ocr_toolkit.federation.admission import (
     arguments,
     check_provenance,
     compile_argument_schema,
     compile_schema,
-    publication_strings,
-    result_strings,
-    schema_publication_strings,
+    index_result,
+    publication_values,
 )
 
 MATCHER = ForbiddenMatcher.compile(())
@@ -153,44 +152,53 @@ def test_schema_dlp_rejection_has_closed_boundary_without_tool_attempt() -> None
 def test_result_provenance_includes_structured_keys_and_values() -> None:
     result = types.CallToolResult(
         content=[types.TextContent(type="text", text="controlled text")],
-        structured_content={"controlled key": {"nested": "controlled value"}},
+        structured_content={"id": {"nested": "controlled value"}},
     )
 
-    material = set(result_strings(result))
-    assert material == {
+    indexed = index_result(result)
+    assert indexed.provenance.raw == {
         "controlled text",
-        "controlled key",
+        "id",
         "nested",
         "controlled value",
     }
-    with pytest.raises(FederationError, match="dlp_rejected") as captured:
-        check_provenance(
-            {"controlled key": "ordinary argument"},
-            ForbiddenMatcher.compile(tuple(material)),
-        )
-    assert (captured.value.boundary, captured.value.detector) == (
-        "arguments",
-        "forbidden",
+    validator = compile_argument_schema(
+        {
+            "type": "object",
+            "properties": {"id": {"type": "string"}},
+            "required": ["id"],
+            "additionalProperties": False,
+        },
+        MATCHER,
     )
+    policy = ToolPolicy("lookup", "synthetic__lookup")
+    values, _ = arguments({"id": "ordinary argument"}, policy, validator, MATCHER)
+    check_provenance(values, (indexed.provenance,))
+    for copied in ("id", "nested", "controlled value"):
+        values, _ = arguments({"id": copied}, policy, validator, MATCHER)
+        with pytest.raises(FederationError, match="dlp_rejected") as captured:
+            check_provenance(values, (indexed.provenance,))
+        assert (captured.value.boundary, captured.value.detector) == ("arguments", "forbidden")
 
 
 def test_publication_projection_includes_structured_keys_and_values() -> None:
     projected = set(
-        publication_strings(
+        publication_values(
             {"controlled structured key": ["controlled structured value", {"nested key": "leaf"}]}
         )
     )
     assert projected == {
-        "controlled structured key",
-        "controlled structured value",
-        "nested key",
-        "leaf",
+        ForbiddenValue("controlled structured key", "external_context", structural_key=True),
+        ForbiddenValue("controlled structured value", "external_context"),
+        ForbiddenValue("nested key", "external_context", structural_key=True),
+        ForbiddenValue("leaf", "external_context"),
     }
 
 
 def test_schema_publication_projection_tracks_model_visible_external_data() -> None:
-    projected = set(
-        schema_publication_strings(
+    projected = {
+        value.value
+        for value in publication_values(
             {
                 "type": "object",
                 "title": "controlled title",
@@ -205,9 +213,10 @@ def test_schema_publication_projection_tracks_model_visible_external_data() -> N
                     }
                 },
                 "required": ["controlled property"],
-            }
+            },
+            schema=True,
         )
-    )
+    }
     assert {
         "controlled title",
         "controlled description",
@@ -223,18 +232,25 @@ def test_schema_publication_projection_tracks_model_visible_external_data() -> N
 
 def test_schema_publication_safe_keys_are_contextual() -> None:
     fixed = set(
-        schema_publication_strings(
-            {"type": "object", "properties": {"controlled property": {"type": "string"}}}
+        publication_values(
+            {
+                "type": "object",
+                "properties": {"id": {"type": "string"}},
+                "required": ["id"],
+            },
+            schema=True,
         )
     )
-    assert fixed == {"controlled property"}
+    assert fixed == {ForbiddenValue("id", "external_context", structural_key=True)}
 
-    dynamic = set(
-        schema_publication_strings(
+    dynamic = {
+        value.value
+        for value in publication_values(
             {
                 "default": {"type": "controlled default", "string": "object"},
                 "properties": {"description": {"type": "string"}},
-            }
+            },
+            schema=True,
         )
-    )
+    }
     assert {"type", "description", "controlled default", "string", "object"} <= dynamic

@@ -13,6 +13,8 @@ import pytest
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
+from ocr_toolkit import review_runner
+from ocr_toolkit.context.dlp import ForbiddenValue
 from ocr_toolkit.federation import FederationError, Registry, parse_registry, start_gateway
 
 PEER = Path(__file__).with_name("sdk_peer.py")
@@ -82,7 +84,7 @@ def test_actual_sdk_relay_cache_dlp_and_closed_receipt() -> None:
     assert endpoint.stat().st_mode & 0o777 == 0o600
     assert endpoint.parent.stat().st_mode & 0o777 == 0o700
     definition = gateway._gateway.tools["synthetic__echo"].definition
-    protected_metadata = set(gateway.forbidden_publication)
+    protected_metadata = {item.value for item in gateway.forbidden_publication}
     assert definition.description and definition.description in protected_metadata
     assert set(definition.input_schema["properties"]) <= protected_metadata
 
@@ -113,7 +115,7 @@ def test_actual_sdk_relay_cache_dlp_and_closed_receipt() -> None:
     assert counts["denied"] == counts["dlp_rejected"] == counts["cache_hits"] == 1
     assert counts["dlp_gates"]["arguments"]["forbidden"] == 1
     assert sum(counts["dlp_gates"]["result"].values()) == 0
-    assert "controlled result" in gateway.forbidden_publication
+    assert ForbiddenValue("controlled result", "external_context") in gateway.forbidden_publication
     assert "controlled protected phrase" not in json.dumps(receipt)
     assert not endpoint.parent.exists()
     assert gateway.close() == receipt
@@ -206,6 +208,61 @@ def test_missing_tool_fails_before_gateway_is_returned() -> None:
         start_gateway(parse_registry(json.dumps(value)), environment={}, run_id="a" * 32)
 
 
+def test_dlp_disabled_relay_preserves_exact_result_provenance_and_admits_unrelated_inputs() -> None:
+    value = registry_value()
+    value["servers"]["other"] = {
+        "transport": dict(value["servers"]["synthetic"]["transport"]),
+        "tools": {"echo": tool_policy("echo")},
+    }
+    gateway = start_gateway(
+        parse_registry(json.dumps(value)), environment={}, run_id="a" * 32, dlp_enabled=False
+    )
+
+    async def exercise() -> None:
+        async with relay_client(gateway) as client:
+            for learned in ("controlled\u0001text", "***", ""):
+                result = await client.call_tool("synthetic__echo", {"text": learned})
+                assert not result.is_error and result.content[0].text == learned
+                assert (await client.call_tool("other__echo", {"text": learned})).is_error
+
+            long_text = "x" * (16 * 1024)
+            assert not (await client.call_tool("synthetic__echo", {"text": long_text})).is_error
+            independent = "y" * (4 * 1024)
+            returned = await client.call_tool("other__echo", {"text": independent})
+            assert not returned.is_error and returned.content[0].text == independent
+            excerpt = f"prose with an excerpt **{long_text[:24].upper()}**"
+            assert (await client.call_tool("other__echo", {"text": excerpt})).is_error
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        receipt = gateway.close()
+    destination = receipt["tools"]["other__echo"]
+    assert destination["completed"] == 1
+    assert destination["dlp_gates"]["arguments"]["forbidden"] == 4
+    assert destination["dlp_gates"]["arguments"]["limit"] == 0
+
+
+def test_publication_dlp_protects_short_schema_keys_as_tokens() -> None:
+    value = registry_value()
+    schema = value["servers"]["synthetic"]["tools"]["echo"]["input_schema"]
+    schema["properties"] = {"id": {"type": "string"}}
+    schema["required"] = ["id"]
+    gateway = start_gateway(parse_registry(json.dumps(value)), environment={}, run_id="a" * 32)
+    assert gateway.close()["tools"]["synthetic__echo"]["attempted"] == 0
+
+    safe = {"path": "src/sample.py", "line": 1, "content": "Handle valid input here."}
+    copied = {"path": "src/sample.py", "line": 2, "content": "Preserve the `id` value here."}
+    projected, publication, filtered = review_runner._publication_projection(
+        {"status": "success", "comments": [safe, copied]},
+        forbidden=gateway.forbidden_publication,
+        allowed_tools=frozenset(),
+    )
+    assert filtered and projected["comments"] == [safe]
+    attribution = publication["source_attribution"]
+    assert isinstance(attribution, dict) and attribution["counts"]["external_context"] >= 1
+
+
 @pytest.mark.parametrize("field", ["description", "input_schema"])
 def test_registry_requires_operator_owned_interface_fields(field: str) -> None:
     """Reject policies that would delegate any model-interface field to the upstream."""
@@ -213,6 +270,35 @@ def test_registry_requires_operator_owned_interface_fields(field: str) -> None:
     del value["servers"]["synthetic"]["tools"]["echo"][field]
     with pytest.raises(FederationError, match="registry_invalid"):
         parse_registry(json.dumps(value))
+
+
+@pytest.mark.parametrize("invalid_field", ["input_schema", "description"])
+def test_operator_interfaces_are_checked_before_any_peer_opens(
+    monkeypatch: pytest.MonkeyPatch, invalid_field: str
+) -> None:
+    from ocr_toolkit.federation import gateway as module
+
+    opened: list[str] = []
+
+    def observe_transport(spec: Any, *_args: Any) -> None:
+        opened.append(spec.name)
+
+    monkeypatch.setattr(module, "stdio_transport", observe_transport)
+    value = registry_value()
+    tools = {"echo": tool_policy("echo")}
+    if invalid_field == "input_schema":
+        tools["echo"]["input_schema"]["additionalProperties"] = True
+        reason = "schema_invalid"
+    else:
+        tools["echo"]["description"] = "Contact person@example.test"
+        reason = "dlp_rejected"
+    value["servers"]["zinvalid"] = {
+        "transport": dict(value["servers"]["synthetic"]["transport"]),
+        "tools": tools,
+    }
+    with pytest.raises(FederationError, match=reason):
+        start_gateway(parse_registry(json.dumps(value)), environment={}, run_id="a" * 32)
+    assert not opened
 
 
 def test_schema_rejection_preserves_closed_stage_through_gateway_thread(
@@ -315,7 +401,7 @@ def test_result_rejection_and_structured_provenance_are_independent() -> None:
     assert {
         "controlled structured key",
         "controlled structured value",
-    } <= set(gateway.forbidden_publication)
+    } <= {item.value for item in gateway.forbidden_publication}
 
 
 def test_cached_return_still_consumes_delivery_budget(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -518,8 +604,9 @@ def test_optional_real_sdk_v1_v2_mixed_run() -> None:
     async def exercise() -> None:
         async with relay_client(gateway) as client:
             for alias in gateway.aliases:
-                result = await client.call_tool(alias, {"text": "controlled mixed result"})
-                assert result.content[0].text == "controlled mixed result"
+                text = f"Independent input for {alias}"
+                result = await client.call_tool(alias, {"text": text})
+                assert result.content[0].text == text
 
     try:
         asyncio.run(exercise())

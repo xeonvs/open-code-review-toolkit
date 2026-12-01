@@ -160,31 +160,46 @@ def test_html_literal_projection_cannot_activate_its_inner_markdown(value):
     assert "<code" not in rendered
 
 
-def test_actual_persisted_current_result_rechecks_prepared_prose(tmp_path):
+@pytest.mark.parametrize(("version", "enabled"), ((15, True), (15, False), (14, False)))
+def test_actual_persisted_current_result_rechecks_prepared_prose(tmp_path, version, enabled):
     import json
 
     from ocr_toolkit.ocr_result import TOOLKIT_RESULT_KEY, OcrResultMalformed, load_ocr_result
-    from tests.test_review_receipt_v13 import _receipt_v13
+    from tests.test_posting_approval import publishable_receipt_current
+    from tests.test_repository_coverage import _coverage
 
     raw = "<!-- marker -->"
-    prepared = check_text(raw, budgets=BUDGETS, publication=True).text
+    prepared = check_text(raw, budgets=BUDGETS, publication=True, enabled=enabled).text
+    receipt = publishable_receipt_current()
+    if version == 14:
+        del receipt["review_coverage"]
+        receipt.update(schema_version=14, repository_coverage=_coverage())
+    receipt["dlp"]["enabled"] = enabled
+    if not enabled:
+        receipt["publication"]["state"] = "disabled"
     payload = {
         "status": "success",
         "comments": [{"path": "sample", "line": 1, "content": prepared}],
-        TOOLKIT_RESULT_KEY: _receipt_v13(),
+        TOOLKIT_RESULT_KEY: receipt,
     }
     result = tmp_path / "result.json"
     result.write_text(json.dumps(payload))
     assert load_ocr_result(result)["comments"][0]["content"] == prepared
-    for hostile in (
-        raw,
-        "[guide](javascript:hello)",
-        "author@example.invalid",
-        "password=synthetic-value",
-    ):
+    hostile_values = (raw, "[guide](javascript:hello)")
+    if enabled:
+        hostile_values += ("author@example.invalid", "password=synthetic-value")
+    for hostile in hostile_values:
         payload["comments"][0]["content"] = hostile
         result.write_text(json.dumps(payload))
         with pytest.raises(OcrResultMalformed, match="prose is not prepared"):
+            load_ocr_result(result)
+    if not enabled:
+        payload["comments"][0]["content"] = "author@example.invalid"
+        result.write_text(json.dumps(payload))
+        assert load_ocr_result(result)["comments"][0]["content"] == "author@example.invalid"
+        payload["comments"][0]["content"] = "x\n" * 100_001
+        result.write_text(json.dumps(payload))
+        with pytest.raises(OcrResultMalformed, match="prose exceeds its bounds"):
             load_ocr_result(result)
 
 

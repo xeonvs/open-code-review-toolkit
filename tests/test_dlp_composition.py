@@ -322,6 +322,8 @@ def test_decoding_and_compatibility_normalization_compose_without_delimiter_auth
         "reviewer&amp;#64;example.invalid",
         "reviewer&#65312;example.invalid",
         "[review](mailto:reviewer%40example.invalid)",
+        "&#91;review&#93;&#40;mailto:reviewer%40example.invalid&#41;",
+        "&lt;!-- reviewer%40example.invalid --&gt;",
     ),
 )
 def test_model_egress_checks_decoded_views_without_rewriting(value):

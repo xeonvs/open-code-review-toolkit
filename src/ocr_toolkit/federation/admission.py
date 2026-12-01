@@ -6,6 +6,7 @@ import json
 import math
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 
 import mcp_types as types
@@ -13,7 +14,9 @@ from jsonschema import Draft202012Validator
 from referencing import Registry as SchemaRegistry
 
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenMatcher, check_text
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
+from ocr_toolkit.context.dlp.decoding import RepresentationLimit
+from ocr_toolkit.context.dlp.provenance import ResultProvenance
 
 from .contracts import (
     ARGUMENT_BYTES,
@@ -74,7 +77,9 @@ def encode(value: object) -> bytes:
         raise FederationError("protocol_invalid") from None
 
 
-def _strings(value: object, *, depth: int, nodes: int, schema_keywords_safe: bool) -> Iterator[str]:
+def _string_material(
+    value: object, *, depth: int, nodes: int, schema_keywords_safe: bool
+) -> Iterator[tuple[str, bool]]:
     """Walk one bounded external JSON tree under the selected key-provenance policy."""
     pending = [(value, 0, "schema" if schema_keywords_safe else "data")]
     count = 0
@@ -84,7 +89,7 @@ def _strings(value: object, *, depth: int, nodes: int, schema_keywords_safe: boo
         if count > nodes or level > depth:
             raise FederationError("oversized")
         if isinstance(item, str):
-            yield item
+            yield item, context == "property_name"
         elif isinstance(item, dict):
             if len(item) > nodes - count:
                 raise FederationError("oversized")
@@ -96,27 +101,32 @@ def _strings(value: object, *, depth: int, nodes: int, schema_keywords_safe: boo
                     # Keyword names are fixed only at schema nodes. Identical keys in
                     # property maps or example/default data remain upstream material.
                     if key not in _KEYWORDS:
-                        yield key
+                        yield key, True
                     if key == "type" and isinstance(child, str) and child in _JSON_TYPES:
                         # The validator fixes this vocabulary. The same word in a
                         # property name, example or result still has source provenance.
                         continue
                     if key == "properties":
                         child_context = "properties"
+                    elif key == "required":
+                        child_context = "required"
                     elif key in _SCHEMA_CHILDREN:
                         child_context = "schema"
                     elif key in _SCHEMA_LIST_CHILDREN:
                         child_context = "schema_list"
                 elif context == "properties":
-                    yield key
+                    yield key, True
                     child_context = "schema"
                 else:
-                    yield key
+                    yield key, True
                 pending.append((child, level + 1, child_context))
         elif isinstance(item, list):
             if len(item) > nodes - count:
                 raise FederationError("oversized")
-            child_context = "schema" if context == "schema_list" else "data"
+            child_context = {
+                "schema_list": "schema",
+                "required": "property_name",
+            }.get(context, "data")
             pending.extend((child, level + 1, child_context) for child in item)
         elif item is None or isinstance(item, bool):
             pass
@@ -127,19 +137,22 @@ def _strings(value: object, *, depth: int, nodes: int, schema_keywords_safe: boo
             raise FederationError("protocol_invalid")
 
 
-def strings(value: object, *, depth: int = 16, nodes: int = 1024) -> Iterator[str]:
+def strings(
+    value: object, *, depth: int = 16, nodes: int = 1024, include_keys: bool = True
+) -> Iterator[str]:
     """Walk a finite JSON tree with bounds before recursively visiting descendants."""
-    yield from _strings(value, depth=depth, nodes=nodes, schema_keywords_safe=False)
+    for text, key in _string_material(value, depth=depth, nodes=nodes, schema_keywords_safe=False):
+        if include_keys or not key:
+            yield text
 
 
-def publication_strings(value: object) -> Iterator[str]:
-    """Project every key and value string from already bounded external JSON."""
-    yield from strings(value)
-
-
-def schema_publication_strings(value: object) -> Iterator[str]:
-    """Project schema data while excluding only fixed keywords at schema nodes."""
-    yield from _strings(value, depth=12, nodes=512, schema_keywords_safe=True)
+def publication_values(value: object, *, schema: bool = False) -> Iterator[ForbiddenValue]:
+    """Project visible external keys and values, excluding fixed schema vocabulary."""
+    depth, nodes = (12, 512) if schema else (16, 1024)
+    for text, structural_key in _string_material(
+        value, depth=depth, nodes=nodes, schema_keywords_safe=schema
+    ):
+        yield ForbiddenValue(text, "external_context", structural_key=structural_key)
 
 
 def check_dlp(
@@ -168,20 +181,15 @@ def check_dlp(
             )
 
 
-def check_provenance(value: object, matcher: ForbiddenMatcher) -> None:
-    """Reject strings learned from another upstream without generic DLP side effects."""
-    chars = 0
-    for text in strings(value):
-        chars += len(text)
-        if chars > RESPONSE_CHARS:
-            raise FederationError("oversized")
-        reason = matcher.match_provenance_reason(text)
-        if reason is not None:
-            raise FederationError(
-                "oversized" if reason == "limit" else "dlp_rejected",
-                boundary="arguments",
-                detector=reason,
-            )
+def check_provenance(value: object, sources: tuple[ResultProvenance, ...]) -> None:
+    """Check model-selected values after the closed argument schema has admitted the keys."""
+    values = set(strings(value, include_keys=False))
+    try:
+        matched = ResultProvenance.matches(values, sources)
+    except (RepresentationLimit, TimeoutError):
+        raise FederationError("oversized", boundary="arguments", detector="limit") from None
+    if matched:
+        raise FederationError("dlp_rejected", boundary="arguments", detector="forbidden")
 
 
 def compile_schema(
@@ -327,11 +335,24 @@ def result(
     return types.CallToolResult(content=content, structured_content=structured, is_error=False)
 
 
-def result_strings(value: types.CallToolResult) -> Iterator[str]:
-    """Project text plus every structured key and value from an admitted result."""
-    yield from strings(
-        [
-            *(block.text for block in value.content if isinstance(block, types.TextContent)),
-            value.structured_content,
-        ]
-    )
+@dataclass(frozen=True, slots=True)
+class IndexedResult:
+    """Hold admitted result material until a caller consumes its delivery budget."""
+
+    response: types.CallToolResult
+    publication: frozenset[ForbiddenValue]
+    provenance: ResultProvenance
+
+
+def index_result(value: types.CallToolResult) -> IndexedResult:
+    """Index text plus every structured key and value before caching an admitted result."""
+    material = [
+        *(block.text for block in value.content if isinstance(block, types.TextContent)),
+        value.structured_content,
+    ]
+    publication = frozenset(publication_values(material))
+    try:
+        provenance = ResultProvenance.compile(item.value for item in publication)
+    except (RepresentationLimit, TimeoutError):
+        raise FederationError("oversized", boundary="result", detector="limit") from None
+    return IndexedResult(value, publication, provenance)

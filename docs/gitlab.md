@@ -172,7 +172,9 @@ historical diagnostics but blocks a new current MR publication.
 
 The GitLab checkout must contain a direct `.git` directory so the toolkit can
 bind the selection rules used by preview and production. A linked worktree or
-an external Git configuration include stops the review before OCR runs.
+an external Git configuration include stops the review before OCR runs. The
+ordinary projection accepts regular files. Changed symlink entries and
+unsupported Git file-type transitions also stop before OCR.
 
 The provider validates same-project ownership, the current MR diff base/start/head/version, source H, actual target branch/T/protection, and selected policy branch/P/protection before OCR. Missing, pending, malformed, or contradictory diff data is unavailable or stale, not an empty review; a valid empty delta is a normal no-change case. `ocr-ci review` collects immutable evidence from actual code revisions, admits context under the selected policy capability, applies DLP and budgets, binds every immutable changed path to OCR's selected/excluded partition, runs OCR once, reconciles federation, validates the result, cleans private state, and attaches the ordinary receipt. `ocr-ci post` hostile-reads that receipt and independently rebuilds the partition rather than reconstructing authority from a later environment; it rejects another `CI_JOB_ID` in a current-review result or preview/setup status when present. A successful result covers this MR only: no parent-MR lookup, chain review, integration claim, extra pipeline trigger, or merge is performed. Arbitrary valid branch names and a target with no parent MR are supported.
 

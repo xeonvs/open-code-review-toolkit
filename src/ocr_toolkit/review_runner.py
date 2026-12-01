@@ -1301,8 +1301,9 @@ def _safe_publication_comments(
     debug: DebugBundle | None = None,
     prepared_comments: object = None,
     unsafe_rendered: frozenset[tuple[object, ...]] = frozenset(),
+    require_bound_path: bool = False,
 ) -> tuple[list[dict[str, object]], int, int]:
-    """Retain safe finding fields and omit only findings with unsafe content."""
+    """Retain safe findings and any path required by the immutable proof."""
 
     if not isinstance(value, list):
         return [], 0, 0
@@ -1340,13 +1341,21 @@ def _safe_publication_comments(
                 if isinstance(prepared_comments, list)
                 else field_value
             )
-        if projected and not content_unsafe:
+        path_missing = require_bound_path and "path" not in projected
+        if projected and not content_unsafe and not path_missing:
             retained.append(projected)
         elif debug is not None:
+            reason = (
+                "unsafe_content"
+                if content_unsafe
+                else "unsafe_path"
+                if path_missing
+                else "empty_projection"
+            )
             debug.decision(
                 path=("comments", index),
                 action="omit-finding",
-                reason="unsafe_content" if content_unsafe else "empty_projection",
+                reason=reason,
                 detector=None,
                 value=None,
             )
@@ -1629,6 +1638,7 @@ def _publication_projection(
     allowed_tools: frozenset[str],
     dlp_enabled: bool = True,
     code_proof: Callable[[dict[str, object]], OpaqueCodeProof] | None = None,
+    review_manifest_check: Callable[[dict[str, object]], bool] | None = None,
     debug: DebugBundle | None = None,
 ) -> tuple[dict[str, object], dict[str, object], bool]:
     """Return a DLP-safe result plus one disjoint v2 publication state."""
@@ -1817,7 +1827,11 @@ def _publication_projection(
             publication_changed = original_projection != _canonical_result_projection(
                 sanitized, failures=failures
             )
-        except OcrResultContractError:
+            if not publication_changed and review_manifest_check is not None:
+                # The native manifest backs the current receipt at posting time.
+                # Preserve safe findings if sanitization invalidates that proof.
+                review_manifest_check(sanitized)
+        except (OcrResultContractError, RepositoryEvidenceError):
             publication_changed = True
     if publication_changed:
         publication_prepared = prepared_copy(bounded_payload, prepared)
@@ -1830,6 +1844,7 @@ def _publication_projection(
             debug=debug,
             prepared_comments=publication_prepared.get("comments"),
             unsafe_rendered=frozenset(unsafe_rendered),
+            require_bound_path=review_manifest_check is not None,
         )
         warnings, omitted_warnings = _safe_publication_warnings(
             payload.get("warnings"),
@@ -2032,16 +2047,20 @@ def _finalize_ocr_result(
                 incremental.verify_native(payload, evidence_actions=evidence_action_counts)
             except IncrementalError as exc:
                 raise ReviewRunnerError(str(exc)) from exc
+
+        def check_review_manifest(candidate: dict[str, object]) -> bool:
+            assert projection is not None
+            return qualify_review_manifest(
+                projection,
+                ReviewSelection(selected_diff, excluded_diff),
+                candidate,
+                require_fresh_complete=bool(projection.gitlink_diff),
+            )
+
         missing_gitignore_exclusions = False
         if projection is not None:
             try:
-                selection = ReviewSelection(selected_diff, excluded_diff)
-                missing_gitignore_exclusions = qualify_review_manifest(
-                    projection,
-                    selection,
-                    payload,
-                    require_fresh_complete=bool(projection.gitlink_diff),
-                )
+                missing_gitignore_exclusions = check_review_manifest(payload)
             except RepositoryEvidenceError as exc:
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
@@ -2135,6 +2154,7 @@ def _finalize_ocr_result(
             allowed_tools=allowed_tools,
             dlp_enabled=dlp_enabled,
             code_proof=lambda comment: proofs.get(id(comment), OpaqueCodeProof()),
+            review_manifest_check=check_review_manifest if projection is not None else None,
             **({"debug": state.debug} if state is not None and state.debug is not None else {}),
         )
         if state is not None:
@@ -2156,6 +2176,11 @@ def _finalize_ocr_result(
                 and not projection.gitlink_diff
             ):
                 original["excluded"] = len(excluded_diff)
+        provider_receipt = identity.target_protection in {"protected", "unprotected"}
+        if provider_receipt and projection is None and filtered:
+            original = publication["original"]
+            assert isinstance(original, dict)
+            original.pop("excluded")
         metadata["publication"] = publication
         effective_coverage: RepositoryCoverage | None = None
         if projection is not None and projection.gitlink_diff:
@@ -2172,7 +2197,6 @@ def _finalize_ocr_result(
         else:
             # Historical receipts carry no proof of the complete changed-path set.
             metadata["schema_version"] = 13
-        provider_receipt = identity.target_protection in {"protected", "unprotected"}
         if provider_receipt:
             if analysis_result is not None and (
                 signature := review_analysis.publication_digest(analysis_result, metadata["review"])
@@ -4011,7 +4035,7 @@ def _run_evidence_review(
     evidence_action_counts: dict[str, dict[str, int]] | None = None
     background_qualification = BackgroundQualification()
     gateway = None
-    federation_forbidden: tuple[str, ...] = ()
+    federation_forbidden: tuple[ForbiddenValue, ...] = ()
     diagram_execution: DiagramExecution | None = None
     previous_handlers = _install_termination_handlers()
     try:
@@ -4405,9 +4429,7 @@ def _run_evidence_review(
                 forbidden: tuple[str | ForbiddenValue, ...] = tuple(
                     ForbiddenValue(v, "operator_secret") for v in composition.secret_values
                 )
-                forbidden += tuple(
-                    ForbiddenValue(v, "external_context") for v in federation_forbidden
-                )
+                forbidden += federation_forbidden
                 if enrichment is not None:
                     forbidden += enrichment.forbidden_sources or tuple(
                         ForbiddenValue(v, "other") for v in enrichment.forbidden_publication

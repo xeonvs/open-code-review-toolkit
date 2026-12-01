@@ -103,25 +103,28 @@ holds at most 32 entries and 1 MiB. Metadata totals at most 128 KiB.
 
 Every argument crosses the operator schema, origin policy and outbound DLP before
 upstream dispatch. Every response crosses content-kind/bounds/inbound DLP before
-delivery. Operator descriptions and schema annotations cross DLP; live upstream
+delivery. The gateway validates every operator description and input schema before
+opening any upstream connection, with DLP applied when enabled. Live upstream
 descriptions and input schemas are never exported. Rejected, truncated or incomplete
 content is never returned partially. Returned links remain inert. Reuse context.dlp
 rather than another secret/PII detector; fixed authority instructions and lifecycle
 code prevent external text from becoming policy or publication authority.
 
 Every delivered result string is also bound to its source server, including text
-content and structured keys and values. Before dispatch, a destination rejects
-exact short strings and bounded long excerpts learned from every other server;
-tools on the source server may reuse their own results. Registration occurs on
-the cache and shared-flight delivery path, so neither mechanism drops provenance.
+content and structured keys and values. Before dispatch, a destination rejects raw
+exact matches, normalized exact matches and bounded long excerpts learned from
+every other server. The closed argument schema authorizes the argument keys, and
+the provenance check applies to model-selected values. Tools on the source server
+may reuse their own results. The gateway registers provenance when delivering both
+cached and shared-flight results.
 
 Every selected description and model-visible input-schema string is also registered
 as external publication provenance before OCR starts. The bounded schema projection
 exempts fixed JSON Schema keywords and type names at schema-node positions; dynamic
 property names and keys inside defaults, examples and other data remain external.
-Every delivered result registers text plus structured keys and values. The complete
-set remains private and enters final publication DLP as `external_context` rather
-than appearing in the content-free federation receipt.
+Every delivered result registers text plus structured keys and values. Final
+publication DLP matches short structural keys as whole tokens and attributes the
+private material to `external_context`. The federation receipt remains content-free.
 
 Cache only fully admitted successes, using server/tool/canonical arguments within
 one run. Each caller, including a cache hit or shared-flight waiter, gets its own

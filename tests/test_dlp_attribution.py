@@ -109,6 +109,21 @@ def test_registration_merges_normalized_source_classes_without_rejected_content(
         ForbiddenValue("data", "operator-chosen-label")
 
 
+def test_short_structural_keys_preserve_independent_secret_attribution() -> None:
+    matcher = ForbiddenMatcher.compile(
+        (
+            ForbiddenValue("id", "external_context", structural_key=True),
+            ForbiddenValue("id", "operator_secret"),
+        )
+    )
+
+    assert matcher.match_details("Valid record.") == ("forbidden", ("operator_secret",))
+    assert matcher.match_details("Record `id`.") == (
+        "forbidden",
+        ("external_context", "operator_secret"),
+    )
+
+
 def test_complete_ocr_is_not_partial_coverage_after_publication_filtering() -> None:
     text = "Validate the synthetic configuration value before rendering"
     payload = {

@@ -196,8 +196,8 @@ reason totals, and a digest; posting rebuilds them before writing. Any exclusion
 including committed ignore rules, unsupported files, binaries, deletions, size
 limits, secrets, provider directories, defaults, or user exclusions, blocks
 automatic approval while preserving publication of the safely reviewed subset.
-Reused native work without an authenticated prior GitLab review cannot grant
-a new approval.
+Any reused native work blocks a new automatic GitLab approval and preserves
+prior finding threads.
 
 Changed Git submodule pointers are a separate repository-coverage boundary.
 For an exact capability-qualified OCR version, the toolkit compares complete before/after Git
@@ -226,8 +226,12 @@ If publication DLP removes a finding or warning, the filtered handoff omits
 the native manifest. Only after validating that manifest, the toolkit carries
 a path-free selection proof made of item digests and the source-artifact digest;
 `post` checks it against immutable Git changes and the original complete
-coverage before publishing any retained finding. A missing or altered proof
-stops publication. Git diff output is also bounded while the child runs, so
+coverage before publishing any retained finding. A missing proof or a mismatch
+with independently checked Git data stops publication. The producer owns the
+claim about what OCR observed. The selection digest provides consistency within
+the job’s private handoff; the digest cannot authenticate a replacement from a
+compromised runner. Filtered results cannot grant approval or remove prior
+finding threads. Git diff output is also bounded while the child runs, so
 an oversized patch cannot fill temporary storage before the limit is checked.
 
 The `auto` fallback is sensitive to wrong-project source substitution,
@@ -284,11 +288,12 @@ collisions fail before model execution. GitLab permits HTTPS upstreams only.
 Local review may also use an absolute operator-selected stdio executable with
 bounded arguments and an allowlisted environment; there is no shell or setup hook.
 
-The gateway discovers and freezes the inventory before OCR, but exports only the
-operator description and input schema. Live upstream definitions cannot add fields,
+The gateway validates all operator descriptions and input schemas before opening
+any upstream connection. It discovers and freezes the inventory before OCR and
+exports only the operator interfaces. Live upstream definitions cannot add fields,
 solicit repository data or alter model-facing instructions. The gateway validates
-the admitted operator schema, URL-shaped argument origins, arguments, response
-kinds, and all byte/item/depth/time/call/run bounds. Outbound arguments and
+arguments, their URL-shaped origins, response kinds, and all
+byte/item/depth/time/call/run bounds. Outbound arguments and
 inbound output schemas and results cross DLP when enabled; operator interface text
 crosses DLP before export. HTTPS disables
 redirects, cookies and ambient proxy trust; stdio uses toolkit-owned bounded
@@ -297,10 +302,12 @@ elicitation, OAuth, server-directed headers, generic link retrieval, writes and
 resource/media projection are unsupported.
 
 Delivered result strings, including structured keys and values, retain their
-source-server provenance. Exact short strings and bounded long excerpts cannot
-be sent to a different configured server; same-server reuse remains available.
-This isolation also applies when generic DLP is explicitly disabled and follows
-cache hits and shared-flight delivery.
+source-server provenance. Raw and normalized exact matches and bounded long
+excerpts cannot be sent as model-selected values to a different configured server.
+The operator schema authorizes the keys in destination arguments. Same-server reuse
+remains available. This isolation also applies when generic DLP is explicitly
+disabled and follows cache hits and shared-flight delivery. Publication DLP checks
+short external structural keys at token boundaries.
 
 The official Python MCP SDK v2 is the primary integration boundary, while the
 wire protocol is negotiated independently for OCR and each upstream. Explicitly

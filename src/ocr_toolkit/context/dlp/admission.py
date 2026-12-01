@@ -130,6 +130,7 @@ class ForbiddenValue:
 
     value: str
     source_class: str
+    structural_key: bool = False
 
     def __post_init__(self) -> None:
         if self.source_class not in FORBIDDEN_SOURCE_CLASSES:
@@ -143,13 +144,15 @@ class ForbiddenMatcher:
     exact: tuple[str, ...]
     sources: tuple[frozenset[str], ...] = ()
     limited: bool = False
+    short_key_indices: frozenset[int] = frozenset()
 
     @classmethod
     def compile(cls, values: tuple[str | ForbiddenValue, ...]) -> ForbiddenMatcher:
-        registered: dict[str, set[str]] = {}
+        registered: dict[tuple[str, bool], set[str]] = {}
         for item in values:
             value = item.value if isinstance(item, ForbiddenValue) else item
             source = item.source_class if isinstance(item, ForbiddenValue) else "other"
+            structural_key = isinstance(item, ForbiddenValue) and item.structural_key
             candidate = normalize_text(value, allow_horizontal_tabs=True)
             if not candidate:
                 continue
@@ -159,8 +162,15 @@ class ForbiddenMatcher:
                 return cls((), (), limited=True)
             for representation in representations:
                 if representation:
-                    registered.setdefault(representation, set()).add(source)
-        return cls(tuple(registered), tuple(frozenset(v) for v in registered.values()))
+                    short_key = structural_key and len(representation) < MIN_EXACT_EXCERPT_CHARS
+                    registered.setdefault((representation, short_key), set()).add(source)
+        return cls(
+            tuple(representation for representation, _ in registered),
+            tuple(frozenset(v) for v in registered.values()),
+            short_key_indices=frozenset(
+                index for index, (_, short_key) in enumerate(registered) if short_key
+            ),
+        )
 
     def match_details(self, value: str) -> tuple[str | None, tuple[str, ...]]:
         """Return rejection and aggregate classes without retaining rejected content."""
@@ -190,6 +200,10 @@ class ForbiddenMatcher:
                 return "limit", ()
             for i, candidate in enumerate(self.exact):
                 found = candidate == normalized or candidate in normalized
+                if found and i in self.short_key_indices:
+                    found = (
+                        re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", normalized) is not None
+                    )
                 if not found and windows and len(candidate) >= MIN_EXACT_EXCERPT_CHARS:
                     found = normalized in candidate or any(
                         normalized[j : j + MIN_EXACT_EXCERPT_CHARS] in candidate
@@ -201,48 +215,6 @@ class ForbiddenMatcher:
 
     def match_reason(self, value: str) -> str | None:
         return self.match_details(value)[0]
-
-    def match_provenance_reason(self, value: str) -> str | None:
-        """Match exact material and long excerpts without overmatching short tokens."""
-
-        if self.limited:
-            return "limit"
-        if not self.exact:
-            return None
-        try:
-            representations = {_display_normalize(value), _source_normalize(value)}
-        except (RepresentationLimit, TimeoutError):
-            return "limit"
-        for normalized in representations:
-            comparison_cost = max(1, len(normalized)) * sum(
-                max(1, len(candidate)) for candidate in self.exact
-            )
-            if comparison_cost > MAX_EXCERPT_SEARCH_COST:
-                return "limit"
-            windows = max(0, len(normalized) - MIN_EXACT_EXCERPT_CHARS + 1)
-            long_candidates = tuple(
-                candidate for candidate in self.exact if len(candidate) >= MIN_EXACT_EXCERPT_CHARS
-            )
-            if windows * sum(len(candidate) for candidate in long_candidates) > (
-                MAX_EXCERPT_SEARCH_COST
-            ):
-                return "limit"
-            for candidate in self.exact:
-                found = candidate == normalized
-                if not found and len(candidate) >= MIN_EXACT_EXCERPT_CHARS:
-                    found = candidate in normalized or (
-                        windows > 0
-                        and (
-                            normalized in candidate
-                            or any(
-                                normalized[index : index + MIN_EXACT_EXCERPT_CHARS] in candidate
-                                for index in range(windows)
-                            )
-                        )
-                    )
-                if found:
-                    return "forbidden"
-        return None
 
     def matches(self, value: str) -> bool:
         return self.match_reason(value) is not None
@@ -395,7 +367,7 @@ def _check_material(
                 ("source", source, source_transform(decoded_semantic)),
             )
         )
-        for text in decoded_markup_material(normalized):
+        for text in decoded_markup_material(normalized, decoded):
             views.append(("decoded_markup", text, _semantic_secret_text(text)))
             compatible_markup = bounded_nfkc(text)
             if compatible_markup != text:

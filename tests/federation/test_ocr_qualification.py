@@ -435,4 +435,4 @@ server.run()
     actions = read_action_receipt(artifacts.action_receipt)
     assert actions is not None and actions["completed"]["summary"] >= 1
     assert actions["completed"]["get"] >= 1 and actions["attempted"]["list"] == 0
-    assert tracker_key in " ".join(gateway.forbidden_publication)
+    assert tracker_key in " ".join(item.value for item in gateway.forbidden_publication)

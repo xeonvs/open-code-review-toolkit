@@ -27,28 +27,32 @@ _HTML_LITERAL.update({ord("<"): "&lt;", ord(">"): "&gt;", ord("&"): "&amp;"})
 _TEXT_LITERAL = {ord(c): f"&#{ord(c)};" for c in "\\[]!`"}
 
 
-def decoded_markup_material(value: str) -> tuple[str, ...]:
+def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
     """Inspect bounded hidden/link material independently of active-URL admission."""
 
-    if "[" not in value and "<" not in value:
-        return ()
     views: dict[str, None] = {}
     maximum = 4 * len(value) + 4096
     used = 0
-    markup = interpret_markdown(value)
-    for url in dict.fromkeys((*markup.links, *markup.hidden)):
-        for _ in range(3):
-            # Replacement retains surrounding material even for malformed byte
-            # escapes. Active URLs separately require strict valid Unicode.
-            decoded = _html_decode(unquote(url))
-            if decoded == url:
-                break
-            if decoded not in views:
-                used += len(decoded)
-                if used > maximum:
-                    raise RepresentationLimit("destination material budget")
-                views[decoded] = None
-            url = decoded
+    visited: set[str] = set()
+    for source in dict.fromkeys((value, decoded)):
+        if "[" not in source and "<" not in source:
+            continue
+        markup = interpret_markdown(source)
+        for material in (*markup.links, *markup.hidden):
+            if material in visited:
+                continue
+            visited.add(material)
+            for _ in range(3):
+                # Active URLs separately require strict valid Unicode.
+                transformed = _html_decode(unquote(material))
+                if transformed == material:
+                    break
+                if transformed not in views:
+                    used += len(transformed)
+                    if used > maximum:
+                        raise RepresentationLimit("destination material budget")
+                    views[transformed] = None
+                material = transformed
     return tuple(views)
 
 

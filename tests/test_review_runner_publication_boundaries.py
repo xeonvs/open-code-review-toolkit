@@ -36,6 +36,8 @@ from tests.test_review_runner import (
     DEFAULT_IDENTITY,
     LOCAL_IDENTITY,
     SUMMARY_ACTION_COUNTS,
+    _bind_ordinary_native_manifest,
+    _ordinary_review_refs,
 )
 
 _COMPOSITION = MCPComposition(
@@ -308,6 +310,58 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
     del saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
     with pytest.raises(RepositoryEvidenceError, match=r"omitted an immutable|proof is invalid"):
         verified_review_coverage(saved, review_identity)
+
+
+@pytest.mark.parametrize("remove_finding_path", [False, True])
+def test_manifest_identity_dlp_retains_only_bound_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remove_finding_path: bool
+) -> None:
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    withheld_path = "src/fixture-context-only.py"
+    safe = dict(_SAFE, path="src/safe.py")
+    base, head = _ordinary_review_refs(repo, withheld_path, safe["path"])
+    monkeypatch.chdir(repo)
+    reader = GitRepositoryReader(repo)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    payload = _native_result(base, head)
+    payload["comments"] = [safe]
+    manifest = _bind_ordinary_native_manifest(payload, projection)
+    if remove_finding_path:
+        forbidden = withheld_path
+        payload["comments"].append(dict(_SAFE, path=withheld_path))
+    else:
+        forbidden = manifest["coverage"]["selected"][0]["fingerprint"]
+    identity = replace(DEFAULT_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base)
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+    _, filtered, publication = review_runner._finalize_ocr_result(
+        result,
+        _COMPOSITION,
+        identity,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(forbidden,),
+        projection=projection,
+        selected_diff=projection.ordinary_diff,
+        ocr_exit_code=0,
+    )
+
+    raw = result.read_text(encoding="utf-8")
+    saved = ocr_result.load_ocr_result(result)
+    assert filtered and "manifest" not in saved
+    assert publication["retained"]["comments"] == 1
+    assert publication["omitted"]["comments"] == int(remove_finding_path)
+    assert publication["private_sanitization"]["reason_counts"]["forbidden"] > 0
+    assert saved["comments"] == [safe] and forbidden not in raw
+    receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
+    review_identity = validated_review_identity(receipt)
+    assert review_identity is not None
+    assert verified_review_coverage(saved, review_identity).state == "complete"
+    assert not evaluate_approval_policy(
+        BooleanSetting(True), parse_result_outcome(saved), saved["comments"], [], 0, receipt
+    ).eligible
 
 
 def test_publication_journal_keeps_composition_rejections_value_free(tmp_path: Path) -> None:

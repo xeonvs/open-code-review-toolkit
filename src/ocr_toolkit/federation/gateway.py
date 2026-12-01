@@ -16,7 +16,8 @@ from jsonschema import Draft202012Validator
 from mcp import Client
 from mcp.server.lowlevel import Server
 
-from ocr_toolkit.context.dlp import ForbiddenMatcher
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue
+from ocr_toolkit.context.dlp.provenance import ResultProvenance
 
 from . import admission
 from .contracts import (
@@ -89,13 +90,10 @@ class Gateway:
         }
         self.total_calls = 0
         self.delivered_bytes = 0
-        self.publication: set[str] = set()
-        self._result_values: dict[str, set[str]] = {spec.name: set() for spec in registry.servers}
-        self._result_matchers: dict[str, ForbiddenMatcher] = {
-            spec.name: ForbiddenMatcher.compile(()) for spec in registry.servers
-        }
-        self.dispatches: dict[bytes, asyncio.Task[types.CallToolResult]] = {}
-        self.cache: OrderedDict[bytes, tuple[types.CallToolResult, int]] = OrderedDict()
+        self.publication: set[ForbiddenValue] = set()
+        self._result_provenance = {spec.name: ResultProvenance() for spec in registry.servers}
+        self.dispatches: dict[bytes, asyncio.Task[admission.IndexedResult]] = {}
+        self.cache: OrderedDict[bytes, tuple[admission.IndexedResult, int]] = OrderedDict()
         self.cache_bytes = 0
         self.semaphore = asyncio.Semaphore(CONCURRENCY)
         self.connections: set[asyncio.Task[Any]] = set()
@@ -105,9 +103,37 @@ class Gateway:
             "ocr-federation", on_list_tools=self.list_tools, on_call_tool=self.call_tool
         )
 
+    def _compile_interfaces(self) -> dict[str, tuple[types.Tool, Draft202012Validator]]:
+        """Validate the complete operator surface before any authenticated upstream opens."""
+        interfaces: dict[str, tuple[types.Tool, Draft202012Validator]] = {}
+        metadata_bytes = 0
+        for spec in self.registry.servers:
+            for policy in spec.tools:
+                try:
+                    input_schema = json.loads(policy.input_schema)
+                except (ValueError, TypeError, RecursionError, UnicodeError):
+                    raise FederationError("schema_invalid") from None
+                validator = admission.compile_argument_schema(
+                    input_schema, self.matcher, dlp_enabled=self.dlp_enabled
+                )
+                description = policy.description
+                admission.check_dlp(
+                    description, self.matcher, boundary="schema", dlp_enabled=self.dlp_enabled
+                )
+                definition = types.Tool(
+                    name=policy.alias, description=description, input_schema=input_schema
+                )
+                metadata_bytes += len(definition.model_dump_json(by_alias=True).encode("utf-8"))
+                if metadata_bytes > METADATA_BYTES:
+                    raise FederationError("oversized")
+                self.publication.update(admission.publication_values(description))
+                self.publication.update(admission.publication_values(input_schema, schema=True))
+                interfaces[policy.alias] = definition, validator
+        return interfaces
+
     async def prepare(self, stack: AsyncExitStack) -> None:
         """Establish selected peers and reject incomplete discovery before OCR starts."""
-        metadata_bytes = 0
+        interfaces = self._compile_interfaces()
         for spec in self.registry.servers:
             if spec.transport == "stdio":
                 env = {target: self.environment[source] for target, source in spec.env_from}
@@ -150,13 +176,7 @@ class Gateway:
                 tool = found.get(policy.name)
                 if tool is None:
                     raise FederationError("inventory_invalid")
-                try:
-                    input_schema = json.loads(policy.input_schema)
-                except (ValueError, TypeError, RecursionError, UnicodeError):
-                    raise FederationError("schema_invalid") from None
-                validator = admission.compile_argument_schema(
-                    input_schema, self.matcher, dlp_enabled=self.dlp_enabled
-                )
+                definition, validator = interfaces[policy.alias]
                 output_validator = (
                     admission.compile_schema(
                         tool.output_schema, self.matcher, dlp_enabled=self.dlp_enabled
@@ -164,18 +184,6 @@ class Gateway:
                     if tool.output_schema is not None
                     else None
                 )
-                description = policy.description
-                admission.check_dlp(
-                    description, self.matcher, boundary="schema", dlp_enabled=self.dlp_enabled
-                )
-                definition = types.Tool(
-                    name=policy.alias, description=description, input_schema=input_schema
-                )
-                metadata_bytes += len(definition.model_dump_json(by_alias=True).encode("utf-8"))
-                if metadata_bytes > METADATA_BYTES:
-                    raise FederationError("oversized")
-                self.publication.update(admission.publication_strings(description))
-                self.publication.update(admission.schema_publication_strings(input_schema))
                 self.tools[policy.alias] = ExportedTool(
                     spec, policy, definition, validator, output_validator, client
                 )
@@ -190,7 +198,7 @@ class Gateway:
 
     async def _dispatch(
         self, key: bytes, tool: ExportedTool, arguments: dict[str, Any]
-    ) -> types.CallToolResult:
+    ) -> admission.IndexedResult:
         """Make exactly one upstream request and cache only completely admitted success."""
         try:
             async with asyncio.timeout(CALL_SECONDS):
@@ -204,10 +212,16 @@ class Gateway:
                         types.CallToolResult,
                         request_read_timeout_seconds=CALL_SECONDS,
                     )
-                    admitted = admission.result(
+                    response = admission.result(
                         value, tool.output_validator, self.matcher, dlp_enabled=self.dlp_enabled
                     )
-            size = len(admitted.model_dump_json(by_alias=True).encode("utf-8")) + len(key)
+                    admitted = admission.index_result(response)
+            size = len(response.model_dump_json(by_alias=True).encode("utf-8")) + len(key)
+            size += sum(
+                len(view.encode("utf-8"))
+                for view in admitted.provenance.normalized
+                if view not in admitted.provenance.raw
+            )
             if size <= CACHE_BYTES and not self.closing:
                 while self.cache and (
                     len(self.cache) >= CACHE_ENTRIES or self.cache_bytes + size > CACHE_BYTES
@@ -252,27 +266,13 @@ class Gateway:
 
     def _authorize_result_egress(self, destination: str, arguments: object) -> None:
         """Deny result material learned from every server except the destination."""
-        for source, matcher in self._result_matchers.items():
-            if source != destination:
-                admission.check_provenance(arguments, matcher)
-
-    def _record_delivered_result(self, source: str, result: types.CallToolResult) -> None:
-        """Bind all delivered result strings to their source before OCR can reuse them."""
-        material = set(admission.result_strings(result))
-        self.publication.update(material)
-        values = self._result_values[source]
-        new_values = material - values
-        if not new_values:
-            return
-        values.update(new_values)
-        current = self._result_matchers[source]
-        addition = ForbiddenMatcher.compile(tuple(sorted(new_values)))
-        if current.limited or addition.limited:
-            self._result_matchers[source] = ForbiddenMatcher((), (), limited=True)
-        else:
-            self._result_matchers[source] = ForbiddenMatcher(
-                tuple(sorted({*current.exact, *addition.exact}))
-            )
+        sources = tuple(
+            provenance
+            for source, provenance in self._result_provenance.items()
+            if source != destination and provenance.raw
+        )
+        if sources:
+            admission.check_provenance(arguments, sources)
 
     async def call_tool(
         self, _context: Any, params: types.CallToolRequestParams
@@ -306,8 +306,7 @@ class Gateway:
                 self.matcher,
                 dlp_enabled=self.dlp_enabled,
             )
-            # Cross-server provenance is an authorization boundary, not part of the
-            # operator's generic DLP escape hatch.
+            # Cross-server provenance remains active when generic DLP is disabled.
             self._authorize_result_egress(tool.server.name, values)
             key = params.name.encode("ascii") + b"\0" + canonical
             if cached := self.cache.get(key):
@@ -326,15 +325,16 @@ class Gateway:
                 else:
                     counts["single_flight"] += 1
                 result = await asyncio.shield(dispatch)
-            size = len(result.model_dump_json(by_alias=True).encode("utf-8"))
+            size = len(result.response.model_dump_json(by_alias=True).encode("utf-8"))
             if self.delivered_bytes + size > DELIVERY_BYTES:
                 raise FederationError("budget_exceeded")
             self.delivered_bytes += size
             # There is no await between provenance registration and result delivery.
             # Cache hits and shared-flight waiters therefore receive identical policy.
-            self._record_delivered_result(tool.server.name, result)
+            self._result_provenance[tool.server.name].update(result.provenance)
+            self.publication.update(result.publication)
             counts["completed"] += 1
-            return result
+            return result.response
         except asyncio.CancelledError:
             self._terminal(params.name, FederationError("tool_failed"))
             raise
@@ -378,8 +378,7 @@ class Gateway:
             await asyncio.gather(*pending, return_exceptions=True)
         self.cache.clear()
         self.cache_bytes = 0
-        self._result_values.clear()
-        self._result_matchers.clear()
+        self._result_provenance.clear()
 
     def receipt(self) -> dict[str, Any]:
         """Return only finalized, reconciliable accounting after verified cleanup."""

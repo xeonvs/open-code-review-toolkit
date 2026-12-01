@@ -16,6 +16,8 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 
+from ocr_toolkit.context.dlp import ForbiddenValue
+
 from .contracts import REGISTRY_VERSION, RUN_SECONDS, FederationError, Registry
 from .gateway import Gateway
 
@@ -109,9 +111,13 @@ class RunningGateway:
         return self._secrets
 
     @property
-    def forbidden_publication(self) -> tuple[str, ...]:
-        """Return bounded admitted external strings only; never include them in receipts."""
-        return tuple(sorted(self._gateway.publication)) if self._gateway is not None else ()
+    def forbidden_publication(self) -> tuple[ForbiddenValue, ...]:
+        """Return private publication rules for bounded admitted external material."""
+        if self._gateway is None:
+            return ()
+        return tuple(
+            sorted(self._gateway.publication, key=lambda value: (value.value, value.structural_key))
+        )
 
     def _run(
         self,
