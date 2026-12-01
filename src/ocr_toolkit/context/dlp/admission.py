@@ -384,6 +384,8 @@ def _check_material(
     displayed = display_transform(normalized) if interpret_security_views else normalized
     source = source_transform(normalized) if interpret_security_views else normalized
     views = []
+    markup_material: tuple[str, ...] = ()
+    joined_destinations: tuple[str, ...] = ()
     if interpret_security_views:
         views.extend(
             (
@@ -392,7 +394,8 @@ def _check_material(
                 ("source", source, source_transform(decoded_semantic)),
             )
         )
-        for text in decoded_markup_material(normalized, decoded):
+        markup_material, joined_destinations = decoded_markup_material(normalized, decoded)
+        for text in markup_material:
             views.append(("decoded_markup", text, _semantic_secret_text(text)))
             compatible_markup = bounded_nfkc(text)
             if compatible_markup != text:
@@ -462,6 +465,16 @@ def _check_material(
         seen_secrets.add((candidate, secret_view))
         if has_sensitive_material(candidate, credential_view=secret_view, values=secrets):
             return DLPResult(False, None, "secret", representation)
+    if secrets:
+        # A registered value can span the original separators between URLs.
+        for candidate in joined_destinations:
+            if has_sensitive_material(candidate, values=secrets, known_only=True):
+                return DLPResult(False, None, "secret", "decoded_markup")
+            compatible_destination = bounded_nfkc(candidate)
+            if compatible_destination != candidate and has_sensitive_material(
+                compatible_destination, values=secrets, known_only=True
+            ):
+                return DLPResult(False, None, "secret", "compatible_markup")
     arithmetic_phone = (
         binary_size_phone_view(normalized, prose=sink == TextSink.PROSE and not literal)
         if publication and sink != TextSink.DIAGRAM_LABEL
@@ -527,11 +540,10 @@ def _check_material(
                     return DLPResult(False, None, "pii", "phone:literal_markup")
     matcher = forbidden_matcher or ForbiddenMatcher.compile(forbidden)
     matcher_reason, source_classes = matcher.match_details(normalized)
-    for name, candidate, _secret in views:
-        if name == "decoded_markup":
-            reason, classes = matcher.match_details(candidate)
-            matcher_reason = matcher_reason or reason
-            source_classes = tuple(sorted(set(source_classes) | set(classes)))
+    for candidate in (*markup_material, *joined_destinations):
+        reason, classes = matcher.match_details(candidate)
+        matcher_reason = matcher_reason or reason
+        source_classes = tuple(sorted(set(source_classes) | set(classes)))
     if has_mermaid:
         mermaid_reason, mermaid_sources = matcher.match_details(mermaid)
         matcher_reason = matcher_reason or mermaid_reason

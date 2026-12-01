@@ -30,16 +30,16 @@ _BARE_DESTINATION = re.compile(r"(?i)(?<![\w+.-])(?:https?://|mailto:)[^\s<>\"`]
 _QUOTED_DESTINATION_SEPARATOR = re.compile(r"'[,;]'")
 
 
-def _bare_destinations(source: str) -> Iterable[str]:
+def _bare_destinations(source: str) -> Iterable[tuple[str, tuple[str, ...]]]:
     for match in _BARE_DESTINATION.finditer(source):
         destination = match[0]
         start = match.start()
         if not start or source[start - 1] != "'":
-            yield destination
+            yield destination, ()
             continue
         address, closing_quote, tail = destination.rpartition("'")
         if not closing_quote or tail.strip(".,;:!?)]}"):
-            yield destination
+            yield destination, ()
             continue
         # A bare URL may contain apostrophes. Split only an explicitly
         # delimited sequence of quoted URLs with a complete outer boundary.
@@ -54,44 +54,54 @@ def _bare_destinations(source: str) -> Iterable[str]:
             )
             and complete_value(source, match.end())
         ):
-            yield from parts
+            yield address, tuple(parts)
         else:
-            yield address
+            yield address, ()
 
 
-def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
-    """Inspect bounded hidden and URL material without authorizing active destinations."""
-
+def _decode_destinations(destinations: Iterable[str], maximum: int) -> dict[str, None]:
     views: dict[str, None] = {}
-    maximum = 4 * len(value) + 4096
     used = 0
-    visited: set[str] = set()
+    for material in destinations:
+        for _ in range(3):
+            # Active URLs separately require strict valid Unicode.
+            transformed = _html_decode(unquote(material))
+            if transformed == material:
+                break
+            if transformed not in views:
+                used += len(transformed)
+                if used > maximum:
+                    raise RepresentationLimit("destination material budget")
+                views[transformed] = None
+            material = transformed
+        else:
+            if _html_decode(unquote(material)) != material:
+                raise RepresentationLimit("destination material decoding depth")
+    return views
+
+
+def decoded_markup_material(value: str, decoded: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return bounded independent material and joined destinations for registered matches."""
+
+    destinations: dict[str, None] = {}
+    joined: dict[str, None] = {}
     for source in dict.fromkeys((value, decoded, bounded_nfkc(decoded, original=value))):
-        destinations = []
         if "[" in source or "<" in source:
             markup = interpret_markdown(source)
-            destinations.extend((*markup.links, *markup.hidden))
+            destinations.update(dict.fromkeys((*markup.links, *markup.hidden)))
         if "%" in source:
-            destinations.extend(_bare_destinations(source))
-        for material in destinations:
-            if material in visited:
-                continue
-            visited.add(material)
-            for _ in range(3):
-                # Active URLs separately require strict valid Unicode.
-                transformed = _html_decode(unquote(material))
-                if transformed == material:
-                    break
-                if transformed not in views:
-                    used += len(transformed)
-                    if used > maximum:
-                        raise RepresentationLimit("destination material budget")
-                    views[transformed] = None
-                material = transformed
-            else:
-                if _html_decode(unquote(material)) != material:
-                    raise RepresentationLimit("destination material decoding depth")
-    return tuple(views)
+            for destination, parts in _bare_destinations(source):
+                if parts:
+                    destinations.update(dict.fromkeys(parts))
+                    joined[destination] = None
+                else:
+                    destinations[destination] = None
+    maximum = 4 * len(value) + 4096
+    material = _decode_destinations(destinations, maximum)
+    # Reserve separate bounded space for registered matching so retaining the
+    # original separators cannot exhaust the independent material budget.
+    joined_material = _decode_destinations(joined, maximum)
+    return tuple(material), tuple(text for text in joined_material if text not in material)
 
 
 def validate_destination(value: str) -> None:

@@ -83,10 +83,50 @@ def test_adjacent_quoted_urls_are_decoded_independently(value, sink):
 
 def test_adjacent_quoted_url_material_retains_apostrophes_inside_each_destination():
     value = "('https://one.invalid/reader's%20guide','https://two.invalid/editor's%20guide')"
-    assert decoded_markup_material(value, value) == (
+    individual, joined = decoded_markup_material(value, value)
+    assert individual == (
         "https://one.invalid/reader's guide",
         "https://two.invalid/editor's guide",
     )
+    assert joined == ("https://one.invalid/reader's guide','https://two.invalid/editor's guide",)
+
+
+def test_adjacent_quoted_urls_keep_whole_view_for_forbidden_attribution():
+    value = "('https://one.invalid/sample-%65nd','https://two.invalid/guide%20name')"
+    checked = check_text(
+        value,
+        budgets=_BUDGETS,
+        publication=True,
+        forbidden=(
+            ForbiddenValue("end','https://two", "external_context"),
+            ForbiddenValue("guide name", "forge_discussions"),
+        ),
+        enabled=True,
+    )
+    assert (checked.admitted, checked.reason, checked.detector, checked.source_classes) == (
+        False,
+        "forbidden",
+        "forbidden_matcher",
+        ("external_context", "forge_discussions"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("encoded", "detector"), (("%65nd", "decoded_markup"), ("%EF%BD%85nd", "compatible_markup"))
+)
+def test_adjacent_quoted_urls_keep_whole_view_for_known_secrets(monkeypatch, encoded, detector):
+    monkeypatch.setenv("OCR_LLM_TOKEN", "end','https://two")
+    value = f"('https://one.invalid/sample-{encoded}','https://two.invalid/guide%20name')"
+    checked = check_text(value, budgets=_BUDGETS, model_egress=True, enabled=True)
+    assert (checked.admitted, checked.reason, checked.detector, checked.text) == (
+        False,
+        "secret",
+        detector,
+        None,
+    )
+    harmless = "('https://one.invalid/?%70assword=','https://two.invalid/?%74oken=')"
+    admitted = check_text(harmless, budgets=_BUDGETS, model_egress=True, enabled=True)
+    assert admitted.admitted and admitted.text == harmless
 
 
 @pytest.mark.parametrize(

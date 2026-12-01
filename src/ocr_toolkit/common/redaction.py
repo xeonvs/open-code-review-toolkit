@@ -413,8 +413,9 @@ def has_sensitive_material(
     *,
     credential_view: str | None = None,
     values: tuple[str, ...] | None = None,
+    known_only: bool = False,
 ) -> bool:
-    """Classify publication material using shared rules, not diagnostic rewrites."""
+    """Check configured values and, by default, structural credential patterns."""
 
     values = environment_secret_values() if values is None else values
     # A decoded passphrase may itself contain words rewritten by token-name
@@ -422,6 +423,10 @@ def has_sensitive_material(
     if redact_env_secret_values(text, values=values) != text:
         return True
     prepared = normalize_redaction_tokens(strip_redaction_bypass_controls(text))
+    if redact_env_secret_values(prepared, values=values) != prepared:
+        return True
+    if known_only:
+        return False
     view = text if credential_view is None else credential_view
     credential = (
         prepared
@@ -429,8 +434,7 @@ def has_sensitive_material(
         else normalize_redaction_tokens(strip_redaction_bypass_controls(view))
     )
     return bool(
-        redact_env_secret_values(prepared, values=values) != prepared
-        or redact_url_userinfo_only(prepared) != prepared
+        redact_url_userinfo_only(prepared) != prepared
         or _query_has_material(credential)
         or _BEARER_RE.search(prepared)
         or _JWT_RE.search(prepared)
