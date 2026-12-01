@@ -809,6 +809,32 @@ def test_markdown_rechecks_resolved_or_ambiguous_link_dependencies(tmp_path, lin
     ) == {"unrelated.md"}
 
 
+def test_unselected_markdown_link_makes_its_selected_chain_uncertain(tmp_path):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="details.md",
+        baseline="Previous setup.\n",
+        changed="Reviewed setup.\n",
+        context_files={
+            "guide.md": "[Index](catalog/index.md) and [Setup](linked%2Dsetup.md)\n",
+            "catalog/index.md": "[Details](../details.md)\n",
+            "cover.md": "[Guide](guide.md)\n",
+            "linked-setup.md": "More guidance.\n",
+            "unrelated.md": "Unrelated document.\n",
+        },
+    )
+    head = _edit(root, environment, {"details.md": "Current setup.\n"})
+    reader = GitRepositoryReader(root)
+    selected = {"details.md", "guide.md", "unrelated.md"}
+    for selection in (selected, selected | {"cover.md", "linked-setup.md"}):
+        assert local_incremental._independent_paths(
+            reader, prior, head, selection, {"details.md"}
+        ) == {"unrelated.md"}
+
+
 @pytest.mark.parametrize("rule", ("manual.TXT", "guidance/intro.markdown", ".md"))
 def test_native_file_rule_references_fail_incremental_qualification(tmp_path, rule):
     path = tmp_path / "rule.json"

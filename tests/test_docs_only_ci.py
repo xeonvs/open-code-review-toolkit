@@ -286,17 +286,16 @@ def test_draft_check_contexts_cannot_supply_ready_check_results(
 
 
 @pytest.mark.parametrize(
-    ("fork", "pin_change", "valid_download", "expected"),
+    ("event", "pin_change", "valid_download"),
     [
-        (True, "unchanged", True, True),
-        (True, "version", True, False),
-        (True, "digest", True, False),
-        (False, "version", True, True),
-        (False, "version", False, False),
+        ("pull_request", "version", True),
+        ("pull_request", "digest", True),
+        ("workflow_dispatch", "version", True),
+        ("workflow_dispatch", "version", False),
     ],
 )
 def test_native_coverage_install_checks_the_committed_pin_and_download(
-    tmp_path: Path, fork: bool, pin_change: str, valid_download: bool, expected: bool
+    tmp_path: Path, event: str, pin_change: str, valid_download: bool
 ) -> None:
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "config", "user.email", "test@example.invalid")
@@ -343,7 +342,6 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         "  shift\n"
         "done\n"
         'test "$1" = "$EXPECTED_URL"\n'
-        'printf "%s" "$1" > "$RUNNER_TEMP/requested"\n'
         'printf "%s" "$ASSET_BYTES" > "$out"\n'
         'printf "%s" "$1"\n'
     )
@@ -359,23 +357,22 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
     }
 
     output = runner_temp / "output"
-    payload = versions[version].decode()
+    selected_version = "1.14.5" if event == "pull_request" else version
+    payload = versions[selected_version].decode()
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", install["run"]],
         cwd=tmp_path,
         env={
             **os.environ,
             "PATH": f"{runner_temp}{os.pathsep}{os.environ['PATH']}",
-            "GITHUB_EVENT_NAME": "pull_request",
-            "GITHUB_REPOSITORY": "example/toolkit",
-            "PR_HEAD_REPOSITORY": "fork/toolkit" if fork else "example/toolkit",
+            "GITHUB_EVENT_NAME": event,
             "PR_BASE": base,
             "GITHUB_SHA": head,
             "RUNNER_TEMP": str(runner_temp),
             "GITHUB_OUTPUT": str(output),
             "EXPECTED_URL": (
                 "https://github.com/alibaba/open-code-review/releases/download/"
-                f"v{version}/opencodereview-linux-amd64"
+                f"v{selected_version}/opencodereview-linux-amd64"
             ),
             "ASSET_BYTES": payload if valid_download else payload.replace("verified", "modified"),
         },
@@ -384,14 +381,12 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         timeout=10,
         check=False,
     )
-    assert (result.returncode == 0) is expected, result.stderr
-    assert output.exists() is expected
-    if expected:
+    assert (result.returncode == 0) is valid_download, result.stderr
+    assert output.exists() is valid_download
+    if valid_download:
         binary = Path(output.read_text().strip().removeprefix("binary="))
         assert binary.is_relative_to(runner_temp) and binary.read_text() == payload
         assert binary.stat().st_mode & 0o777 == 0o500
-    elif fork and pin_change != "unchanged":
-        assert not (runner_temp / "requested").exists()
     else:
         assert "digest does not match" in result.stderr
 
@@ -482,6 +477,92 @@ def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(
     assert rejected.returncode != 0
     assert "PR head moved after this event" in rejected.stderr
     assert not scanned.exists()
+
+
+def test_gitleaks_upgrade_retains_the_protected_base_download(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    version = subprocess.check_output(
+        [ROOT / "scripts/gitleaks.sh", "--version"], text=True
+    ).strip()
+    wrapper = tmp_path / "scripts/gitleaks.sh"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f"GITLEAKS_VERSION={version}\n")
+    _git(tmp_path, "add", "scripts")
+    _git(tmp_path, "commit", "-qm", "protected base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    next_version = "999.0.0"
+    wrapper.write_text(f"GITLEAKS_VERSION={next_version}\n")
+    _git(tmp_path, "commit", "-qam", "upgrade wrapper")
+    _git(tmp_path, "checkout", "--detach", base)
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
+    steps = workflow["jobs"]["secrets"]["steps"]
+    assert steps[0]["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    install = next(
+        step["run"]
+        for step in steps
+        if step.get("name") == "Install checksum-pinned Gitleaks without a cache"
+    )
+    old_entry = next(line for line in install.splitlines() if f"{version}) digest=" in line)
+    new_entry = old_entry.replace(version, next_version, 1)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    curl.write_text('#!/bin/sh\nfor url do :; done\nprintf "%s\\n" "$url"\nexit 23\n')
+    curl.chmod(0o700)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+
+    def run_install(code: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", code],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    retained = run_install(install.replace(old_entry, f"{old_entry}\n{new_entry}", 1))
+    assert retained.returncode == 23
+    assert retained.stdout.strip().endswith(f"/v{version}/gitleaks_{version}_linux_x64.tar.gz")
+    missing = run_install(install.replace(old_entry, new_entry, 1))
+    assert missing.returncode == 1
+    assert missing.stdout == ""
+    assert "has no reviewed Linux x64 checksum" in missing.stderr
+
+
+@pytest.mark.parametrize(
+    ("ref", "allowed"),
+    [
+        ("refs/heads/main", True),
+        ("refs/heads/Main", False),
+        ("refs/heads/dev", False),
+        ("refs/tags/main", False),
+    ],
+)
+def test_ocr_compatibility_checks_the_exact_main_ref_before_checkout(
+    ref: str, allowed: bool
+) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ocr-compatibility.yml").read_text())
+    guard, checkout = workflow["jobs"]["discover"]["steps"][:2]
+    assert checkout["uses"].startswith("actions/checkout@")
+    result = subprocess.run(
+        ["bash", "-e", "-c", guard["run"]],
+        env={**os.environ, "GITHUB_REF": ref},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert (result.returncode == 0) is allowed, result.stderr
+    if not allowed:
+        assert "Run OCR compatibility from the main branch." in result.stderr
 
 
 def test_pr_cannot_replace_trusted_classifier(tmp_path: Path) -> None:

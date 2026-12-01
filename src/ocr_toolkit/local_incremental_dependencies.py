@@ -208,6 +208,8 @@ class _GroupObservation:
     summary_digests: set[bytes] = field(default_factory=set)
     diagram_called: bool = False
     comment_paths: set[str] = field(default_factory=set)
+    requested_comments: int = 0
+    observed_comments: int = 0
     reads: set[_ReadObservation] = field(default_factory=set)
     replays: set[ToolReplay] = field(default_factory=set)
 
@@ -313,6 +315,8 @@ class NativeDependencies:
         for item in value:
             if not isinstance(item, dict) or not isinstance(name := item.get("name"), str):
                 group.reasons.add("invalid_arguments")
+            elif name == "code_comment":
+                group.requested_comments += 1
             elif name not in _GROUP_CALLS:
                 group.reasons.add("unsupported_tool")
 
@@ -322,6 +326,12 @@ class NativeDependencies:
             raise IncrementalError("native dependency tool identity is unavailable")
         self.tools[tool] += 1
         ok = record.get("ok") is True
+        if tool == "code_comment":
+            group.observed_comments += 1
+            if not ok:
+                # The trace does not prove that an interrupted batch left every group untouched.
+                group.reasons.add("comment_attribution")
+                return
         if tool == DIAGRAM_TOOL_NAME:
             group.diagram_called = True
             group.reasons.add("diagram")
@@ -462,12 +472,18 @@ class NativeDependencies:
         warnings = payload.get("warnings", [])
         if (
             any(
-                "comment_attribution" in group.reasons or group.comment_paths - set(groups[key])
+                "comment_attribution" in group.reasons
+                or group.requested_comments != group.observed_comments
+                or group.comment_paths - set(groups[key])
                 for key, group in self.groups.items()
             )
             or not isinstance(warnings, list)
             or any(
-                not isinstance(warning, dict) or "comment_refiled" in warning.values()
+                not isinstance(warning, dict)
+                or any(
+                    name in warning.values()
+                    for name in ("comment_refiled", "comment_args_repaired")
+                )
                 for warning in warnings
             )
         ):
@@ -512,6 +528,7 @@ class NativeDependencies:
                 max_file_bytes=MAX_SOURCE_BYTES,
                 deadline=monotonic() + SOURCE_SECONDS,
                 command_timeout=5,
+                local_only=True,
             )
         except (ValueError, OSError, TimeoutExpired, RecursionError):
             return all_unqualified("read_verification")

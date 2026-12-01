@@ -46,10 +46,12 @@ outside that bounded gate.
 The Ubuntu/Python 3.14 coverage job installs the official Linux amd64 OCR
 binary into its runner's temporary directory. It verifies the asset size and
 SHA-256 recorded for the tested recommended version before making it available
-to the native integration tests. Fork PRs use the committed target-base pin.
-A maintainer PR can exercise a newly qualified pin from its committed candidate.
-Native tests use isolated workspaces and synthetic peers. Keep the compatibility
-manifest and capability records synchronized when promoting OCR.
+to the native integration tests. All PRs use the committed target-base pin,
+including repository-owned branches and Dependabot. Qualify new pins through
+the OCR qualification workflow. A manual CI dispatch tests the committed
+version of its selected revision. Native tests use isolated workspaces and
+synthetic peers. Keep the compatibility manifest and capability records
+synchronized when promoting OCR.
 
 Draft pull requests to `main` and `dev` run formatting, lint, type checking,
 dependency review, and the secret scan under distinct draft check names.
@@ -69,24 +71,38 @@ Repository-only qualification tools and evidence live under `scripts/` and `comp
 For package, executable-integration, or release-machinery changes, install the wheel and sdist into separate temporary virtual environments, run `pip check`, and exercise the changed installed runtime entry point outside the checkout with repository paths removed from `PYTHONPATH`. Use `ocr-ci --help` to establish entry-point availability and exercise the changed installed behavior to establish runtime correctness. The official recipe and registry smoke share the hash-locked binary runtime installation and installed MCP/schema checks. Dependency metadata changes must preserve that clean-install contract. Ordinary runtime changes rely on the ready pull request's `Build artifacts` job. Repeat deterministic builds locally only when reproducibility or release machinery is in scope.
 
 Before every commit, run `scripts/gitleaks.sh --staged` on the intended index.
-Before every push, run `scripts/gitleaks.sh --tree` and `scripts/gitleaks.sh`,
-plus the [dependency audit](#dependency-audit-before-push) and the applicable
-quality checks. The tree mode includes tracked and non-ignored untracked files
-without following symlinks. History mode scans the full base-to-head range,
-including side-branch commits and each merge's diff against its first parent.
-It reads scanner policy from the base commit and scans through candidate inline
+Before every push, fetch the upstream repository's intended PR target and pass
+its refreshed ref to the history scan. Run `scripts/gitleaks.sh origin/dev` for
+a PR targeting `dev` or `scripts/gitleaks.sh origin/main` for one targeting
+`main`. Substitute the correct upstream remote name when working in a fork.
+If the target is no longer an ancestor of your head, synchronize the candidate
+with that target through its [PR workflow](contributor-intake.md) and rerun the
+scan. Also run `scripts/gitleaks.sh --tree`, the
+[dependency audit](#dependency-audit-before-push) and the applicable quality
+checks. The tree mode includes tracked and non-ignored untracked files without
+following symlinks. History mode scans the full base-to-head range, including
+side-branch commits and each merge's diff against its first parent. It reads
+scanner policy from the selected base commit and scans through candidate inline
 suppressions. Failed or incomplete scanning blocks the commit or push.
 Install the exact engine printed by `scripts/gitleaks.sh --version`.
 
 The hosted Secrets job reads the same version from the protected base checkout
 and verifies the upstream binary archive against its reviewed checksum. It
-fetches GitHub's PR head, checks the event SHA, and scans the complete candidate
-range as Git objects while leaving the base policy checked out. Trusted base
+fetches GitHub's public PR head ref without checkout credentials, checks its
+SHA against the event, and scans the complete candidate range as Git objects
+while leaving the base policy checked out. Trusted base
 configuration and ignore files apply. Candidate inline suppressions are
 disabled. The job reports a redacted result in the runner log and uploads no
 scanner artifact. If the PR head has moved, inspect the run for its latest
 revision. Review changes to the hosted workflow before approving each new
 external head.
+
+When upgrading Gitleaks, add the new reviewed Linux x64 archive checksum to
+`security.yml` alongside every version selected by a protected target base.
+Update the local wrapper pin in the upgrade PR. Its hosted check still scans
+with the base version. Verify the new engine locally and keep the older
+checksum entries until both `main` and `dev` have advanced to the new wrapper
+pin and old-base PR runs have been refreshed.
 
 `tests/test_installed_policy_e2e.py` builds both the direct wheel path and the sdist-to-wheel path, installs each into a clean environment, and exercises target decisions and nested guidance through the real stdio MCP. The required Ubuntu/Python 3.12 PR job owns this expensive behavioral check once; the other Python/OS jobs retain source tests, and the build and registry gates retain their distinct installed-artifact checks. It runs with a hostile repository shadow package, restricted `PATH`, owner-only artifacts, and the installed console entry point; keep package-boundary changes inside that test rather than replacing it with editable-install mocks.
 

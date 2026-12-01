@@ -417,3 +417,123 @@ def test_group_scope_uses_only_bound_and_reproducible_observations(
         assert [replay.tool for replay in scope.replays] == (
             ["code_search"] if observation == "search" else []
         )
+
+
+def _assess_observed_groups(root, review_range, groups, warnings=()):
+    store = EvidenceStore()
+    summary = evidence_summary(store)
+    run = "00000000-0000-4000-8000-000000000001"
+    manifest = {"run_id": run, "terminal_state": "complete"}
+    deps = NativeDependencies(review_range)
+    deps.observe({"type": "session_start", "sessionId": run})
+    for path, records in groups.items():
+        common = {"taskType": "main_task", "filePath": path}
+        deps.observe({**common, "type": "llm_request"})
+        deps.observe(
+            {
+                **common,
+                "type": "tool_call",
+                "tool_name": TOOL_NAME,
+                "arguments": '{"action":"summary"}',
+                "result": json.dumps(summary),
+                "ok": True,
+            }
+        )
+        for record in records:
+            deps.observe({**common, **record})
+    deps.observe({"type": "session_end", "run_manifest": manifest})
+    return deps.scopes(
+        root,
+        {
+            "manifest": manifest,
+            "groups": [{"files": [path]} for path in groups],
+            "tool_calls": {"by_tool": dict(deps.tools), "total": deps.tools.total()},
+            "warnings": list(warnings),
+        },
+        set(groups),
+        {
+            "attempted": dict.fromkeys(ACTION_RECEIPT_BUCKETS, 0) | {"summary": len(groups)},
+            "completed": dict.fromkeys(EVIDENCE_ACTIONS, 0) | {"summary": len(groups)},
+        },
+        path_admitted=lambda _: True,
+        argument_admitted=lambda _: True,
+        store=store,
+        file_summary=summary,
+    )
+
+
+@pytest.mark.parametrize("outcome", ("confirmed", "failed", "interrupted", "repaired"))
+def test_unproven_comment_submission_disqualifies_every_group(review_revisions, outcome):
+    root, base, _, head = review_revisions
+    records = [{"type": "llm_response", "tool_calls": [{"name": "code_comment"}]}]
+    if outcome != "interrupted":
+        records.append(
+            {
+                "type": "tool_call",
+                "tool_name": "code_comment",
+                "arguments": '{"comments":[{"path":"status.md"}]}',
+                "result": "Accepted" if outcome != "failed" else "Native comment submission halted",
+                "ok": outcome != "failed",
+            }
+        )
+    groups = {"status.md": records, "notes/release.md": []}
+    warnings = ({"type": "comment_args_repaired"},) if outcome == "repaired" else ()
+    result = _assess_observed_groups(root, ReviewRange(base, head), groups, warnings)
+    assert result.groups is not None
+    if outcome == "confirmed":
+        assert result.scopes.keys() == groups.keys()
+        assert result.groups.qualified == 2
+    else:
+        assert not result.scopes
+        assert result.groups.qualified == 0
+        assert result.groups.reasons == (("comment_attribution", 2),)
+
+
+def test_direct_read_leaves_missing_promisor_blob_unverified(tmp_path, monkeypatch):
+    remote = tmp_path / "promisor"
+    remote.mkdir()
+    git(remote, "init", "-q")
+    git(remote, "config", "uploadpack.allowFilter", "true")
+    git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+    source = remote / "source.md"
+    source.write_text("Original\n")
+    git(remote, "add", ".")
+    git(remote, "commit", "-qm", "base")
+    base = git(remote, "rev-parse", "HEAD")
+    source.write_text("Changed\n")
+    git(remote, "commit", "-qam", "head")
+    head = git(remote, "rev-parse", "HEAD")
+    blob = git(remote, "rev-parse", f"{head}:source.md")
+    partial = tmp_path / "partial"
+    git(
+        tmp_path,
+        "clone",
+        "-q",
+        "--no-checkout",
+        "--filter=blob:none",
+        remote.as_uri(),
+        str(partial),
+    )
+    missing = git(partial, "rev-list", "--all", "--objects", "--missing=print")
+    assert f"?{blob}" in missing.splitlines()
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    monkeypatch.delenv("GIT_NO_LAZY_FETCH", raising=False)
+    result = _assess_observed_groups(
+        partial,
+        ReviewRange(base, head),
+        {
+            "source.md": [
+                {
+                    "type": "tool_call",
+                    "tool_name": "file_read",
+                    "arguments": '{"file_path":"source.md","start_line":1,"end_line":1}',
+                    "result": "File: source.md (Total lines: 2)\nIS_TRUNCATED: false\nLINE_RANGE: 1-1\n1|Changed\n",
+                    "ok": True,
+                }
+            ]
+        },
+    )
+    assert not result.scopes
+    assert result.groups is not None and result.groups.reasons == (("read_verification", 1),)
+    assert git(partial, "rev-list", "--all", "--objects", "--missing=print") == missing
+    assert GitRepositoryReader(partial).read_blob(head, "source.md") == b"Changed\n"

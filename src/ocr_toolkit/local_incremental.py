@@ -491,26 +491,27 @@ def _data_source(entry: RepositoryObject, text: str) -> bool:
     )
 
 
-def _markdown_references(path: str, text: str, tree: Mapping[str, RepositoryObject]) -> set[str]:
+def _markdown_references(path: str, text: str, selected: set[str]) -> tuple[set[str], bool]:
     """Resolve local CommonMark links and references without accessing their targets."""
 
     try:
         markup = interpret_markdown(text)
-        if (
-            "[[" in text
-            or "{{" in text
-            or any(item.lstrip().startswith("<") for item in markup.hidden)
-        ):
-            raise IncrementalError("Markdown dependency syntax is ambiguous")
-        references = set()
-        for value in markup.links:
+    except (ValueError, RepresentationLimit, RecursionError):
+        return set(), True
+    uncertain = (
+        "[[" in text or "{{" in text or any(item.lstrip().startswith("<") for item in markup.hidden)
+    )
+    references = set()
+    for value in markup.links:
+        try:
             destination = urlsplit(value)
             if destination.scheme in _EXTERNAL_LINK_SCHEMES or (
                 destination.netloc and not destination.scheme
             ):
                 continue
             if destination.scheme:
-                raise IncrementalError("Markdown link scope is ambiguous")
+                uncertain = True
+                continue
             target = unquote(destination.path, errors="strict")
             if not target:
                 continue
@@ -519,18 +520,13 @@ def _markdown_references(path: str, text: str, tree: Mapping[str, RepositoryObje
                 if target.startswith("/")
                 else posixpath.join(posixpath.dirname(path), target)
             )
-            entry = tree.get(resolved)
-            if (
-                target.endswith("/")
-                or not literal_path(resolved)
-                or entry is None
-                or not _regular(entry)
-            ):
-                raise IncrementalError("Markdown link path is ambiguous")
-            references.update((resolved.casefold(), posixpath.basename(resolved).casefold()))
-        return references
-    except (ValueError, RepresentationLimit, RecursionError) as exc:
-        raise IncrementalError("Markdown dependency syntax could not be qualified") from exc
+            if target.endswith("/") or not literal_path(resolved) or resolved not in selected:
+                uncertain = True
+            else:
+                references.update((resolved.casefold(), posixpath.basename(resolved).casefold()))
+        except ValueError:
+            uncertain = True
+    return references, uncertain
 
 
 def _json_interface(value: object, names: set[str]) -> object:
@@ -584,9 +580,9 @@ def _independent_paths(
         if module is None and _data_source(current_tree[path], text):
             data_paths.add(path)
             if PurePosixPath(path).suffix.lower() in _MARKDOWN_SUFFIXES:
-                try:
-                    references[path] |= _markdown_references(path, text, current_tree)
-                except IncrementalError:
+                links, unresolved = _markdown_references(path, text, selected)
+                references[path] |= links
+                if unresolved:
                     uncertain.add(path)
     bindings = {
         path: {name.casefold() for name in _binding_tokens(path)}
@@ -606,7 +602,10 @@ def _independent_paths(
             if path in uncertain:
                 raise IncrementalError("a changed Markdown file has ambiguous dependencies")
             if PurePosixPath(path).suffix.lower() in _MARKDOWN_SUFFIXES:
-                previous_references[path] |= _markdown_references(path, previous_text, current_tree)
+                links, unresolved = _markdown_references(path, previous_text, selected)
+                if unresolved:
+                    raise IncrementalError("a changed Markdown file has ambiguous dependencies")
+                previous_references[path] |= links
             bindings[path].update(_data_edit_bindings(path, previous_text, changed_texts[path]))
             json_changed |= PurePosixPath(path).suffix.lower() == ".json"
             continue
@@ -653,6 +652,7 @@ def _independent_paths(
     if json_changed:
         # A selected program may load JSON implicitly without naming the file.
         changes.update(selected - data_paths)
+    changes.update(uncertain)
     active = set(changes)
     while active:
         identifiers = set().union(*(bindings[path] for path in active))
@@ -667,7 +667,7 @@ def _independent_paths(
         if dependencies is not None:
             active = (dependencies.dependants(active) & selected) - changes
         changes.update(active)
-    return selected - changes - unconfirmed - uncertain
+    return selected - changes - unconfirmed
 
 
 def _manifest_paths(coverage: dict[str, Any], key: str) -> dict[str, tuple[str, str]]:
@@ -762,6 +762,7 @@ class IncrementalSession:
                 max_file_bytes=_MAX_DEPENDENCY_BYTES,
                 command_timeout=5,
                 deadline=monotonic() + 24,
+                local_only=True,
             )
             self.current = {item.path: item for item in reader.list_objects(self.review_range.head)}
             selected = {path for path, item in self.full.items() if item.selected}
@@ -1089,7 +1090,9 @@ class IncrementalSession:
         try:
             if (
                 self.checkout_scope is not None
-                and GitRepositoryReader(self.root).checkout_scope(self.review_range.head)
+                and GitRepositoryReader(self.root, local_only=True).checkout_scope(
+                    self.review_range.head
+                )
                 != self.checkout_scope
             ):
                 raise IncrementalError("incremental checkout moved before state capture")
@@ -1124,7 +1127,7 @@ def _revalidate(
         for path, file in files.items()
         if file.findings
     }
-    session = SourceReadSession(root, head, requests)
+    session = SourceReadSession(root, head, requests, local_only=True)
     retained = []
     dropped = 0
     for path, file in files.items():
@@ -1234,7 +1237,9 @@ def prepare(
     reason = "active checkout identity"
     try:
         root = artifacts.root
-        checkout_scope = GitRepositoryReader(root).checkout_scope(review_range.head)
+        checkout_scope = GitRepositoryReader(root, local_only=True).checkout_scope(
+            review_range.head
+        )
         if checkout_scope is None:
             raise IncrementalError("incremental review requires the active checkout HEAD")
         child_environment = isolated_git_environment()

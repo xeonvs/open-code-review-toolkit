@@ -107,7 +107,6 @@ jobs:
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.coverage }}
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         shell: bash
         run: |
           read_native_pin() {
@@ -125,12 +124,8 @@ jobs:
                 [$version, .sha256, .size] | @tsv
               '
           }
-          if [[ "${GITHUB_EVENT_NAME}" == pull_request && "${PR_HEAD_REPOSITORY}" != "${GITHUB_REPOSITORY}" ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == pull_request ]]; then
             pin=$(read_native_pin "${PR_BASE}")
-            if [[ "$(read_native_pin "${GITHUB_SHA}")" != "${pin}" ]]; then
-              echo "The recommended OCR version or Linux asset changed. A maintainer must submit the pin update." >&2
-              exit 1
-            fi
           else
             pin=$(read_native_pin "${GITHUB_SHA}")
           fi

@@ -79,7 +79,7 @@ Keep #354 open against its original fork head. The maintainer posted [two reques
 
 Exercise the base-change event in CI. Default pull_request activity types omit edited. Require observed runs bound to the new dev base and head; a rerun of an old main-target event cannot establish this. [GitHub base change behavior](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/changing-the-base-branch-of-a-pull-request).
 
-Protect the long-lived dev ref from automatic deletion. Main requires linear history and a current base; the repository currently disables merge commits. For repeated direct promotions, propose allowing merge commits at repository level while retaining main's squash/rebase restrictions and signed linear history. Permit a reviewed signed main-to-dev synchronization merge on dev so the latest main becomes its ancestor after a squash promotion and release-marker changes. Test two consecutive promotion cycles and verify that the second contains only its intended tree changes. Keep this configuration decision in the bootstrap review.
+Protect the long-lived dev ref from automatic deletion. Main requires linear history and a current base; the repository currently disables merge commits. For repeated direct promotions, propose allowing merge commits at repository level while retaining main's squash/rebase restrictions and signed linear history. Create a maintainer sync branch at the current dev tip, merge main into it with a signed commit, and merge its reviewed PR into dev with a merge commit so the latest main becomes its ancestor after a squash promotion and release-marker changes. Test two consecutive promotion cycles and verify that the second contains only its intended tree changes. Keep this configuration decision in the bootstrap review.
 
 Fork validation uses GitHub-hosted pull_request jobs with SHA-pinned actions, read-only effective tokens, no environment, no publisher secrets or OIDC. Allow classification, tests, lint/types, SAST, dependency review/audit, CodeQL PR analysis and distribution build/install smoke after head review. Read the Gitleaks policy and version selector from the protected base. Keep package build local to the job for external PRs; disable unnecessary fork artifact uploads, including scanner reports, or validate and redact any retained public output. Rebuild reviewed source for publication. Reserve Release, TestPyPI, site dispatch, Scorecard publication, maintenance and qualification writes for trusted triggers. No privileged execution of fork code through pull_request_target or workflow_run.
 
@@ -121,7 +121,7 @@ Protect dev before admitting any external code. A PR from dev in the same reposi
 
 ### Resume Point
 
-Review the maintainer bootstrap draft. Before enabling dev intake or retargeting #354, restrict both registry environments to named main, migrate the site credential, configure protected intake and verify both branch routes using docs/contributor-intake.md. Recheck the contributor head and outstanding requests.
+Review the maintainer bootstrap draft. Before creating or protecting dev, restrict the three deployment environments to named main, migrate the site credential and remove its repository-level copy. Then configure protected intake and verify both branch routes using docs/contributor-intake.md. Recheck the contributor head and outstanding requests.
 
 ### Plan Fidelity Check
 

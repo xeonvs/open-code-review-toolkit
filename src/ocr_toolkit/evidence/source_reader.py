@@ -43,6 +43,7 @@ class SourceReadSession:
         max_total_bytes: int = MAX_TOTAL_SOURCE_BYTES,
         seconds: float = SOURCE_SECONDS,
         retain_syntax: bool = True,
+        local_only: bool = False,
     ) -> None:
         if not isinstance(head, str) or re.fullmatch(r"[0-9a-f]{40}", head) is None:
             raise ValueError("source head must be immutable")
@@ -77,6 +78,7 @@ class SourceReadSession:
             seconds,
         )
         self._retain_syntax = retain_syntax
+        self._local_only = local_only
         self._reader: GitRepositoryReader | None = None
         self._deadline: float | None = None
         self._paths: dict[str, RepositoryObject | SourceReadResult] = {}
@@ -127,6 +129,7 @@ class SourceReadSession:
             max_file_bytes=self._max_source,
             deadline=self._deadline,
             command_timeout=max(0.001, self._seconds),
+            local_only=self._local_only,
         )
         for path, spans in self._requests.items():
             entry = self._lookup(path)

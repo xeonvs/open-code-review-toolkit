@@ -49,10 +49,13 @@ MAX_GITMODULES_ENTRIES = 256
 MAX_SUBMODULE_NAME_BYTES = 256
 
 
-def _git_environment() -> dict[str, str]:
+def _git_environment(*, local_only: bool = False) -> dict[str, str]:
     """Return a Git environment without caller-injected configuration entries."""
 
-    return isolated_git_environment()
+    environment = isolated_git_environment()
+    if local_only:
+        environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
+    return environment
 
 
 def _git_prefix(root: Path) -> list[str]:
@@ -139,6 +142,7 @@ class GitRepositoryReader:
         max_file_bytes: int = 256_000,
         deadline: float | None = None,
         command_timeout: float | None = None,
+        local_only: bool = False,
     ) -> None:
         """Resolve the repository root and constrain every subsequent Git command."""
 
@@ -150,6 +154,7 @@ class GitRepositoryReader:
             raise RepositoryEvidenceError("repository command timeout must be finite and positive")
         self.deadline = deadline
         self.command_timeout = command_timeout
+        self._local_only = local_only
         resolved = root.resolve(strict=True)
         probe = self._run_at(resolved, ["rev-parse", "--show-toplevel"], timeout=self._timeout(15))
         if probe.returncode != 0 or Path(probe.stdout.strip()).resolve() != resolved:
@@ -203,7 +208,7 @@ class GitRepositoryReader:
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Run a bounded Git plumbing command at this reader's fixed root."""
 
-        if self.command_timeout is not None or local_only:
+        if self.command_timeout is not None or local_only or self._local_only:
             return self._run_streamed(
                 args, timeout=self._timeout(timeout), text=text, local_only=local_only
             )
@@ -222,9 +227,7 @@ class GitRepositoryReader:
 
         limit = MAX_GIT_TEXT_BYTES if max_bytes is None else max_bytes
         command = [*_git_prefix(self.root), *args]
-        environment = _git_environment()
-        if local_only:
-            environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
+        environment = _git_environment(local_only=local_only or self._local_only)
         output, errors = bytearray(), bytearray()
         deadline = time.monotonic() + timeout
         with subprocess.Popen(
@@ -379,6 +382,8 @@ class GitRepositoryReader:
             raise RepositoryEvidenceError("only the runner-owned origin remote is supported")
 
     def _fetch_commit(self, sha: str, *, depth: int) -> None:
+        if self._local_only:
+            raise RepositoryEvidenceError("remote acquisition is disabled for this reader")
         try:
             completed = subprocess.run(
                 [
@@ -670,7 +675,7 @@ class GitRepositoryReader:
         try:
             return consume_text_metadata(
                 [*_git_prefix(self.root), "cat-file", "blob", entry.object_sha],
-                environment=_git_environment(),
+                environment=_git_environment(local_only=self._local_only),
                 object_sha=entry.object_sha,
                 size=size,
                 timeout=self._timeout(30),
@@ -716,7 +721,7 @@ class GitRepositoryReader:
 
         request = self._batch_request(entries)
 
-        environment = _git_environment()
+        environment = _git_environment(local_only=self._local_only)
         command_prefix = [*_git_prefix(self.root), "cat-file"]
         try:
             size_result = subprocess.run(
@@ -754,7 +759,7 @@ class GitRepositoryReader:
         if len(entries) != len(sizes):
             raise RepositoryEvidenceError("batch blob size count does not match request")
         request = self._batch_request(entries)
-        environment = _git_environment()
+        environment = _git_environment(local_only=self._local_only)
         command_prefix = [*_git_prefix(self.root), "cat-file"]
         try:
             result = subprocess.run(

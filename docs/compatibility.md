@@ -94,15 +94,16 @@ Before selecting a lane, classify every upstream changelog item as a toolkit-con
 
 Classify a pin-only promotion and its machine or human qualification evidence as Maintenance. If the qualification exposes an existing toolkit incompatibility and the delivery corrects it, classify that outcome as a Bug Fix. If the toolkit begins exposing or consuming an upstream capability, classify that outcome as a Feature. Effective built-in rule or reviewable-file changes remain Rules even when they arrive with an otherwise maintenance-only OCR promotion.
 
-- `automatic-safe`: only an adjacent patch in the already-tested major/minor line, with every probe passing and maintenance-only release notes containing no material compatibility signal. When several releases are discovered together, each keeps the manifest recommendation as its tested baseline but is classified against its adjacent predecessor. The aggregation job prepares one cumulative compatibility patch only when the complete sequence is contiguous and every member is automatic-safe. The patch covers the manifest, evidence and runtime preflight version. GitLab example version/checksum pins move together in the release PR. It never writes directly to `main`.
+- `automatic-safe`: only an adjacent patch in the already-tested major/minor line, with every probe passing and maintenance-only release notes containing no material compatibility signal. When several releases are discovered together, each keeps the manifest recommendation as its tested baseline but is classified against its adjacent predecessor. The aggregation job prepares one cumulative compatibility patch when every candidate job succeeds, the complete chain is contiguous and automatic-safe, and `qualification_only` is off. The patch covers the manifest, evidence and runtime preflight version. GitLab example version/checksum pins move together in the release PR. It never writes directly to `main`.
 - `human-review-required`: every minor/major release, skipped or non-increasing patch, changed contract requiring operator review, feature-bearing release, material/security/deprecation/config/provider signal, or ambiguous release notes. The workflow creates or refreshes one qualification issue with machine evidence, a bounded plain-text release-change excerpt, and a human checklist.
 
 Check `ocr-chain-assessment.json` and `ocr-chain-update.patch` in the
 `ocr-compatibility-chain` artifact before preparing a maintainer-owned
-compatibility PR. Use the `assess-complete-chain` job summary if the artifact has
-expired. A patch requires a complete automatic-safe chain and successful
-candidate jobs. Investigate failed, missing or human-review-required chain
-results through their qualification evidence.
+compatibility PR. The `assess-complete-chain` job summary records the aggregate
+classification, qualification mode, patch generation and artifact upload
+outcomes. A `qualification_only` run uploads the assessment when available and
+skips patch generation. Investigate failed, missing or human-review-required
+chain results through their qualification evidence.
 
 To regenerate a missing or expired patch, first confirm the chain was eligible
 and its final release is still unseen above the current `monitoring_floor`.
@@ -224,7 +225,11 @@ The historical 1.11.2 Linux amd64 evidence verifies SHA-256 `fad3c62314478822c1e
 
 The contiguous 1.9.7 through 1.9.8 promotion combines the repository-owned hosted Linux qualification with adjacent upstream source review. It also repeats the required 1.9.8 contract probes through the checksum-verified Darwin arm64 artifact. Multi-tool MCP initialization, fixed tool discovery and dispatch, and owner-only session persistence remain compatible with the M5 design: the toolkit may expose several fixed tools from its one built-in process, while an isolated `HOME` contains OCR's `.opencodereview/sessions` state for deterministic cleanup. Gemini and Bedrock are optional upstream provider capabilities that the toolkit neither selects nor configures; mirror-aware installation is outside the toolkit-owned download path; native severity retains the structured result fields already consumed; and human-audience progress routing does not affect the toolkit's agent-audience invocation. Therefore this promotion requires no toolkit CI behavior adaptation beyond version and checksum pins. These source observations establish capability only; the M5 production-path tests remain responsible for proving the toolkit's composition and containment.
 
-For an automatic-safe result, the workflow publishes the exact patch as an artifact and records the next step on the issue. A maintainer reviews the patch and opens the compatibility PR through protected intake. Stable publication requires a separate signed release PR.
+For a complete automatic-safe chain with successful candidate jobs and
+`qualification_only` off, the workflow publishes the exact patch as an
+artifact and records the next step on the issue. A maintainer reviews the patch
+and opens the compatibility PR through protected intake. Stable publication
+requires a separate signed release PR.
 
 ### OCR 1.11.3 — toolkit 0.9.0 target
 

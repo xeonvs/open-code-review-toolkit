@@ -255,7 +255,7 @@ def test_quality_script_preserves_failure_status_and_stops(
 def test_gitleaks_wrapper_scans_the_complete_feature_history(
     tmp_path: Path, real_scanner: bool
 ) -> None:
-    """Scan conflict resolutions with base policy even after the finding is removed."""
+    """Scan transient merge findings with the explicit dev target's policy."""
 
     wrapper = SCRIPT.parent / "gitleaks.sh"
     pinned_version = subprocess.check_output([wrapper, "--version"], text=True).strip()
@@ -277,14 +277,22 @@ def test_gitleaks_wrapper_scans_the_complete_feature_history(
     tracked = repository / "tracked.txt"
     tracked.write_text("base\n", encoding="utf-8")
     ignore = repository / ".gitleaksignore"
-    ignore.write_text("# trusted base policy\ntrusted.txt:generic-api-key:1\n", encoding="utf-8")
+    ignore.write_text("tracked.txt:generic-api-key:1\n", encoding="utf-8")
     git("add", "tracked.txt", ".gitleaksignore")
-    git("commit", "-qm", "base")
+    git("commit", "-qm", "main policy")
+    git("switch", "-qc", "dev")
+    ignore.write_text("# trusted base policy\ntrusted.txt:generic-api-key:1\n", encoding="utf-8")
+    git("commit", "-qam", "dev policy")
     base = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/dev", base)
+    git("switch", "-q", "main")
+    git("commit", "--allow-empty", "-qm", "main advances")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("switch", "-qc", "feature", "origin/dev")
     git("switch", "-qc", "feature-side")
     tracked.write_text("side update\n", encoding="utf-8")
     git("commit", "-qam", "side update")
-    git("switch", "-q", "main")
+    git("switch", "-q", "feature")
     tracked.write_text("first-parent update\n", encoding="utf-8")
     git("commit", "-qam", "first-parent update")
     conflict = subprocess.run(
@@ -333,8 +341,19 @@ def test_gitleaks_wrapper_scans_the_complete_feature_history(
         )
         fake_gitleaks.chmod(0o755)
         environment["PATH"] = f"{binary_dir}{os.pathsep}{environment['PATH']}"
+    wrong_target = subprocess.run(
+        [wrapper, "origin/main"],
+        cwd=repository,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert wrong_target.returncode == 2
+    assert "gitleaks base ref must be an ancestor" in wrong_target.stderr
     completed = subprocess.run(
-        [wrapper, base, head],
+        [wrapper, "origin/dev"],
         cwd=repository,
         env=environment,
         capture_output=True,

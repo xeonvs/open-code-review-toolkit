@@ -180,9 +180,10 @@ resolves supported local Markdown links and reference definitions. It
 checks Python dependencies around edited function bodies and can narrow a
 review after independent Markdown edits or JSON value edits that preserve
 the data shape. JSON edits also recheck selected executable consumers and
-files that refer to affected keys. Unresolved Markdown links and
-unsupported source semantics can require fresh review. Changes to the
-shared selection, context, rules or model can require a full review.
+files that refer to affected keys. An unresolved link or a link outside the
+selected files requires fresh review for connected groups. Unsupported
+source semantics or changes to shared selection, context, rules or model
+can require a full review.
 
 A direct source read can qualify when the toolkit verifies its result against
 an immutable file and the file remains unchanged. This includes a verified
@@ -193,9 +194,9 @@ produces the same complete result. Changed results, incomplete evidence
 pages and ambiguous or unsupported tool requests require fresh review for
 that group. Groups newly reviewed in a narrowed run need fresh review again
 because OCR gave them a shorter comparison inventory.
-Dependency verification runs locally before OCR. The report's native tool
-counters describe calls made by the fresh OCR execution. The report explains
-why a full review was selected. Request fresh Analysis
+Dependency verification uses locally available Git objects before OCR runs.
+The report's native tool counters describe calls made by the fresh OCR
+execution. The report explains why a full review was selected. Request fresh Analysis
 with `--analysis` to review the full range again. If you enabled Analysis via
 `OCR_ANALYSIS`, unset it for a file-only follow-up.
 

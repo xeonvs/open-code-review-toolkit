@@ -20,6 +20,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 from ocr_toolkit import preflight
 from tests.support import PROJECT_ROOT, patched_attr, patched_env
@@ -917,12 +918,62 @@ def test_issue_body_uses_stable_marker_and_safe_release_changes() -> None:
     workflow_body = module.delivery.render_workflow_issue(evidence, run_url)
     assert "`ocr-chain-assessment.json`" in workflow_body
     assert (
-        "candidate jobs succeed and the complete observed chain is automatic-safe" in workflow_body
+        "`assess-complete-chain` job summary records the aggregate classification" in workflow_body
     )
+    assert "candidate jobs succeed, the complete observed chain is automatic-safe" in workflow_body
+    assert "and `qualification_only` is off" in workflow_body
     assert workflow_body.index(
         "still unseen above the current `monitoring_floor`"
     ) < workflow_body.index("dispatch **OCR compatibility**")
     assert "Set `through_tag` to the final release" in workflow_body
+
+
+@pytest.mark.parametrize(
+    ("classification", "candidate_status", "qualification_only", "patch", "artifact"),
+    [
+        ("automatic-safe", "success", "false", "success", "success"),
+        ("automatic-safe", "success", "true", "skipped", "success"),
+        ("incomplete", "failure", "false", "skipped", "success"),
+        ("", "failure", "false", "skipped", "failure"),
+    ],
+)
+def test_chain_summary_reports_patch_preparation_and_upload_independently(
+    tmp_path: Path,
+    classification: str,
+    candidate_status: str,
+    qualification_only: str,
+    patch: str,
+    artifact: str,
+) -> None:
+    workflow = PROJECT_ROOT / ".github/workflows/ocr-compatibility.yml"
+    steps = yaml.safe_load(workflow.read_text())["jobs"]["aggregate"]["steps"]
+    summary = steps[-1]
+    assert summary["env"]["CHAIN_CLASSIFICATION"] == "${{ steps.chain.outputs.classification }}"
+    assert summary["env"]["PATCH_OUTCOME"] == "${{ steps.patch.outcome }}"
+    assert summary["env"]["ARTIFACT_OUTCOME"] == "${{ steps.upload_chain.outcome }}"
+    output = tmp_path / "summary.md"
+    subprocess.run(
+        ["bash", "-eu", "-c", summary["run"]],
+        env={
+            **os.environ,
+            "GITHUB_STEP_SUMMARY": str(output),
+            "CHAIN_CLASSIFICATION": classification,
+            "CANDIDATE_OUTCOME": candidate_status,
+            "QUALIFICATION_ONLY": qualification_only,
+            "PATCH_OUTCOME": patch,
+            "ARTIFACT_OUTCOME": artifact,
+        },
+        cwd=tmp_path,
+        check=True,
+        timeout=10,
+    )
+    assert output.read_text().splitlines()[-5:] == [
+        f"- Aggregate classification: `{classification or 'unavailable'}`",
+        f"- Candidate jobs: `{candidate_status}`",
+        f"- Qualification only: `{qualification_only}`",
+        f"- Patch generation: `{patch}`",
+        f"- Chain artifact upload: `{artifact}`",
+    ]
 
 
 def test_failed_qualification_status_is_closed_and_consistent() -> None:

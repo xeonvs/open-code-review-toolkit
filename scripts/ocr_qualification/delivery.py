@@ -360,9 +360,11 @@ def render_workflow_issue(evidence: dict[str, Any], run_url: str) -> str:
     if classification == "automatic-safe":
         body += (
             "- Check `ocr-chain-assessment.json` in the `ocr-compatibility-chain` artifact. "
-            "Use the `assess-complete-chain` job summary if the artifact has expired. "
+            "The `assess-complete-chain` job summary records the aggregate classification, "
+            "qualification mode, and patch generation and artifact upload outcomes. "
             "The aggregation job prepares `ocr-chain-update.patch` only after all "
-            "candidate jobs succeed and the complete observed chain is automatic-safe. "
+            "candidate jobs succeed, the complete observed chain is automatic-safe, "
+            "and `qualification_only` is off. "
             "A maintainer reviews the patch and opens the PR.\n"
             "- If the patch is missing or expired, confirm the chain was eligible and its "
             "final release is still unseen above the current `monitoring_floor`. "
