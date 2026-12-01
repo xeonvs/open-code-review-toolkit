@@ -12,6 +12,10 @@ updates:
       development-tooling:
         dependency-type: development
         patterns: ["*"]
+      runtime-patches:
+        applies-to: version-updates
+        dependency-type: production
+        update-types: [patch]
     labels: [dependencies, python]
     commit-message:
       prefix: deps
