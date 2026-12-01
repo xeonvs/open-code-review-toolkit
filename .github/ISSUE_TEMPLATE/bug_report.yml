@@ -5,7 +5,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Do not include credentials, proprietary source, or private provider payloads.
+      value: Search existing issues and PRs first. Use a minimal synthetic example. For a suspected vulnerability, use the private reporting link on the issue chooser.
   - type: input
     id: version
     attributes:
