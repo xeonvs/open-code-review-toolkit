@@ -79,6 +79,16 @@ class CoverageDiagnostics:
 
         return self.unique_file_count if self.unique_file_count > 0 and self.invalid == 0 else None
 
+    def unreviewed_file_count(self, outcome: ReviewOutcome) -> int | None:
+        """Include disjoint exclusions when the combined total is available."""
+
+        known_failures = self.file_count
+        if not outcome.excluded_count:
+            return known_failures
+        if known_failures is None and (outcome.failed_count or self.failed_total):
+            return None
+        return (known_failures or 0) + outcome.excluded_count
+
 
 def _safe_repository_path(value: object) -> str:
     """Return one normalized repository-relative path or an empty value."""

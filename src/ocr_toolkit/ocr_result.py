@@ -376,7 +376,10 @@ def load_ocr_result(path: Path) -> Any:
 
                 dlp = metadata.get("dlp")
                 enabled = not isinstance(dlp, dict) or dlp.get("enabled") is not False
-                if enabled:
+                if enabled or metadata["schema_version"] in {
+                    TOOLKIT_RESULT_SCHEMA_VERSION,
+                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+                }:
                     prose_budgets = TextBudgets(2_000_000, 8_000_000, 100_000)
                     # Bound complete consumer slots before leaf admission or
                     # generic recursive sanitization traverses their contents.
@@ -391,7 +394,7 @@ def load_ocr_result(path: Path) -> Any:
                         checked = check_text(
                             text,
                             publication=True,
-                            enabled=True,
+                            enabled=enabled,
                             budgets=prose_budgets,
                         )
                         if not checked.admitted or (
@@ -411,7 +414,7 @@ def load_ocr_result(path: Path) -> Any:
                         if not text:
                             continue
                         checked = check_text(
-                            text, publication=True, enabled=True, budgets=prose_budgets
+                            text, publication=True, enabled=enabled, budgets=prose_budgets
                         )
                         if not checked.admitted or (not warning and checked.text != text):
                             raise OcrResultMalformed("OCR publication prose is not prepared")

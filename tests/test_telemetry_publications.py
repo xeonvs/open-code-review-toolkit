@@ -509,21 +509,25 @@ def test_historical_run_labels_and_visible_technical_lines_are_read_without_iden
     assert "historic_synthetic" not in json.dumps(result)
 
 
-def test_excluded_coverage_remains_visible_to_publication_telemetry():
+@pytest.mark.parametrize("excluded", (1, 10_000, 10_001))
+def test_excluded_coverage_remains_visible_to_publication_telemetry(excluded):
     note = (
         "## Open Code Review\n\n"
         "**Review incomplete — no findings published**\n\n"
-        "- Coverage: selected 1; completed 1; reused 0; failed 0; waived 0; excluded 1.\n"
+        f"- Coverage: selected 1; completed 1; reused 0; failed 0; waived 0; excluded {excluded}.\n"
     )
     result = parse_publication(note)
     assert result and result["recognized"]
+    if excluded > 10_000:
+        assert not result["coverage"]
+        return
     assert result["coverage"] == {
         "selected": 1,
         "completed": 1,
         "reused": 0,
         "failed": 0,
         "waived": 0,
-        "excluded": 1,
+        "excluded": excluded,
     }
 
 

@@ -13,6 +13,7 @@ class FindingVisibility:
     published: bool = False
     omitted: int = 0
     suppressed: int = 0
+    carried_forward: int = 0
 
 
 def review_outcome_line(
@@ -30,7 +31,12 @@ def review_outcome_line(
         outcome_status == "partial" and "budget" in outcome_message.casefold()
     )
     partial_result = outcome_status in {"partial", "completed_with_errors", "budget_exceeded"}
-    has_finding_state = findings.count > 0 or findings.omitted > 0 or findings.suppressed > 0
+    has_finding_state = (
+        findings.count > 0
+        or findings.omitted > 0
+        or findings.suppressed > 0
+        or findings.carried_forward > 0
+    )
     if outcome_status == "skipped":
         marker, status_text = "ℹ️", "Review skipped"  # noqa: RUF001
         result_text = "no supported files changed"
@@ -61,7 +67,7 @@ def review_outcome_line(
             result_text = f"no findings{delivered}"
             if partial_result:
                 result_text += " from reviewed files"
-        elif findings.suppressed:
+        elif findings.suppressed or findings.carried_forward:
             result_text = f"no new findings{delivered}"
             if partial_result:
                 result_text += " from reviewed files"
@@ -76,6 +82,9 @@ def review_outcome_line(
         if findings.suppressed:
             noun = "finding" if findings.suppressed == 1 else "findings"
             result_text += f"; {findings.suppressed} {noun} matched prior reviewer decisions"
+        if findings.carried_forward:
+            noun = "finding" if findings.carried_forward == 1 else "findings"
+            result_text += f"; {findings.carried_forward} matching previous {noun} retained"
         if partial_result and unreviewed_file_count is not None:
             noun = "file" if unreviewed_file_count == 1 else "files"
             result_text += f"; {unreviewed_file_count} {noun} not reviewed"

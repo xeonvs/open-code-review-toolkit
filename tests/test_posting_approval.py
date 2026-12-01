@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import unittest
 from contextlib import redirect_stderr
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
@@ -251,6 +252,51 @@ def test_disabled_dlp_receipt_is_valid_and_blocks_automatic_approval() -> None:
     inconsistent = receipt_v8(target_protection="unprotected")
     inconsistent["publication"] = {"state": "disabled"}
     assert not approval.toolkit_receipt_is_valid(inconsistent)
+
+
+def test_filtered_receipts_keep_versioned_coverage_and_private_projection_contracts() -> None:
+    counts = dict.fromkeys(("forbidden", "invalid_text", "laundering", "limit", "pii", "secret"), 0)
+    publication = {
+        "schema": "ocr.publication/v2",
+        "state": "publication-filtered",
+        "reason_counts": {**counts, "pii": 1},
+        "private_sanitization": {"fields": 0, "reason_counts": counts},
+        "retained": {"comments": 1, "warnings": 0},
+        "omitted": {"comments": 1, "warnings": 0, "fields": 0},
+        "original": {
+            "outcome": "clean",
+            "selected": 1,
+            "completed": 1,
+            "reused": 0,
+            "failed": 0,
+            "waived": 0,
+        },
+    }
+    historical = _receipt_v13()
+    historical["publication"] = deepcopy(publication)
+    assert approval.toolkit_receipt_is_valid(historical)
+    historical["publication"]["original"]["excluded"] = 0
+    assert not approval.toolkit_receipt_is_valid(historical)
+
+    receipt = publishable_receipt_current()
+    receipt["publication"] = publication
+    assert not approval.toolkit_receipt_is_valid(receipt)
+    publication["original"]["excluded"] = 0
+    assert approval.toolkit_receipt_is_valid(receipt)
+    publication["original"].update(selected=2, completed=2)
+    assert not approval.toolkit_receipt_is_valid(receipt)
+    publication["original"].update(selected=1, completed=1, excluded=1)
+    assert not approval.toolkit_receipt_is_valid(receipt)
+
+    publication["original"]["excluded"] = 0
+    publication["reason_counts"] = counts
+    publication["private_sanitization"] = {"fields": 1, "reason_counts": {**counts, "pii": 1}}
+    assert not approval.toolkit_receipt_is_valid(receipt)
+    publication["omitted"]["comments"] = 0
+    assert approval.toolkit_receipt_is_valid(receipt)
+    assert not approval.evaluate_approval_policy(
+        settings.BooleanSetting(True), complete_outcome(), [], [], 0, receipt
+    ).eligible
 
 
 def test_unprotected_receipt_never_reaches_approval_mutation_path() -> None:

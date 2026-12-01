@@ -55,9 +55,13 @@ def format_dlp_admission(publication: Any) -> str:
     line = (
         f"- DLP admission: filtered; retained {retained['comments']} finding(s), "
         f"{retained['warnings']} warning(s); omitted {omitted['comments']} finding(s), "
-        f"{omitted['warnings']} warning(s), {field_description}; reasons: {reasons}"
-        + format_forbidden_sources(publication)
+        f"{omitted['warnings']} warning(s), {field_description}"
     )
+    if reasons:
+        line += f"; reasons: {reasons}"
+    else:
+        line += "; native manifest omitted after private field sanitization"
+    line += format_forbidden_sources(publication)
     if versioned:
         private = publication["private_sanitization"]
         line += f"; private-only sanitization: {private['fields']} field(s)"
@@ -92,6 +96,7 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     """Validate closed DLP facts with an explicit coverage-knowledge boundary."""
 
     versioned = isinstance(value, dict) and value.get("schema") == "ocr.publication/v2"
+    private_fields = 0
     if isinstance(value, dict) and "source_attribution" in value:
         attribution = value["source_attribution"]
         if (
@@ -104,7 +109,7 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
                 type(v) is not int or not 0 <= v <= MAX_TOOLKIT_MCP_USAGE_COUNT
                 for v in attribution["counts"].values()
             )
-            or value.get("state") not in {"private-sanitized", "publication-filtered"}
+            or value.get("state") not in ("private-sanitized", "publication-filtered")
         ):
             return None
         private_value = value.get("private_sanitization")
@@ -158,6 +163,7 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
             )
         if value.get("state") != "publication-filtered":
             return None
+        private_fields = private["fields"]
         if set(value) != {
             "schema",
             "state",
@@ -225,7 +231,6 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     original = value.get("original")
     if (
         not _valid_dlp_reason_counts(reason_counts)
-        or not any(reason_counts.values())
         or not isinstance(retained, dict)
         or set(retained) != {"comments", "warnings"}
         or not isinstance(omitted, dict)
@@ -260,6 +265,8 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
             for field in ("selected", "completed", "reused", "failed", "waived")
         )
     ):
+        return None
+    if not any(reason_counts.values()) and (not private_fields or any(omitted.values())):
         return None
     selected = original["selected"]
     completed = original["completed"]

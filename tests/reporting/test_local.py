@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.test_result_contract import manifest_result
 
 from ocr_toolkit.evidence.actions import EVIDENCE_ACTIONS
 from ocr_toolkit.providers.local import local_summary, write_local_report
@@ -61,6 +62,40 @@ def test_local_outcome_matrix(status: str, expected: str) -> None:
     assert "Posting:" not in summary
     assert "GitLab" not in summary
     assert "approval" not in summary.lower()
+
+
+@pytest.mark.parametrize("failed_path", ("failed.py", None))
+def test_local_combines_disjoint_exclusions_and_known_failed_paths(failed_path) -> None:
+    result = manifest_result(
+        "partial", selected=["good", "failure"], completed=["good"], failed=[("failure", "input")]
+    )
+    coverage = result["manifest"]["coverage"]
+    coverage["selected"][1]["path"] = "failed.py"
+    coverage["failed"][0]["path"] = failed_path
+    coverage["excluded"] = [
+        {"item_id": "excluded", "path": "excluded.bin", "exclude_reason": "binary"}
+    ]
+
+    summary = local_summary(report_from_result(result, execution=execution_facts()))
+    headline = next(line for line in summary.splitlines() if line.startswith("**Review"))
+    assert "Review incomplete" in headline
+    if failed_path is None:
+        assert "file not reviewed" not in headline and "files not reviewed" not in headline
+    else:
+        assert "2 files not reviewed" in headline
+    assert "; failed 1; waived 0; excluded 1." in summary
+
+
+def test_local_native_skipped_review_retains_excluded_coverage_details() -> None:
+    result = manifest_result("skipped", selected=[])
+    result["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "excluded", "path": "excluded.bin", "exclude_reason": "binary"}
+    ]
+
+    summary = local_summary(report_from_result(result, execution=execution_facts()))
+    assert "Review skipped — no supported files changed" in summary
+    assert "Review incomplete" not in summary
+    assert "; excluded 1." in summary
 
 
 def test_all_findings_ignore_posting_environment(monkeypatch: pytest.MonkeyPatch) -> None:

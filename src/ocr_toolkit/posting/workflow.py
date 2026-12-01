@@ -1323,7 +1323,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             "suppressed by the reviewer."
         )
     carried_forward_count = 0
-    if publication_state == "publication-filtered":
+    if preserves_previous_findings(outcome, receipt_identity):
         comments, carried_forward_count = filter_previously_published_comments(
             comments, previous_bot_comment_refs
         )
@@ -1332,7 +1332,12 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 f"Preserved {carried_forward_count} matching finding(s) from the previous "
                 "OCR review instead of publishing duplicates."
             )
-    dlp_signal = publication_dlp_signal(publication, carried_forward_comments=carried_forward_count)
+    dlp_signal = publication_dlp_signal(
+        publication,
+        carried_forward_comments=(
+            carried_forward_count if publication_state == "publication-filtered" else 0
+        ),
+    )
     dlp_details = format_publication_dlp_details(dlp_signal)
     if dlp_signal is not None:
         print(
@@ -1367,7 +1372,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     reviewed_commit = receipt_sha or reviewed_sha()
     publication_lifecycle: GitLabMergeRequestLifecycle | None = None
     summary_status = (
-        "budget_exceeded"
+        "skipped"
+        if summary_outcome.kind == "skipped"
+        else "budget_exceeded"
         if summary_outcome.budget_exceeded
         else "partial"
         if summary_outcome.excluded_count
@@ -1428,8 +1435,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                     else ""
                 ),
                 coverage_diagnostics=coverage_diagnostics,
+                coverage_outcome=summary_outcome,
                 warnings=warnings,
                 suppressed_count=suppressed_count,
+                carried_forward_count=carried_forward_count,
                 approval_result=approval_result,
                 unprotected_target=constrained_target,
                 protected_policy_anchor_sha=policy_anchor_sha,
@@ -1667,8 +1676,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 else ""
             ),
             coverage_diagnostics=coverage_diagnostics,
+            coverage_outcome=summary_outcome,
             warnings=warnings,
             suppressed_count=suppressed_count,
+            carried_forward_count=carried_forward_count,
             approval_result=approval_result,
             unprotected_target=constrained_target,
             protected_policy_anchor_sha=policy_anchor_sha,
@@ -1720,6 +1731,21 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     return approval_exit
 
 
+def preserves_previous_findings(
+    outcome: ReviewOutcome, review_identity: ReceiptReviewIdentity | None
+) -> bool:
+    """Share the prior finding policy between carry-forward and cleanup."""
+
+    return outcome.kind == "partial" or (
+        review_identity is not None
+        and (
+            outcome.excluded_count > 0
+            or outcome.reused_count > 0
+            or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
+        )
+    )
+
+
 def finalize_previous_review_state(
     config: GitLabConfig,
     previous_refs: BotCommentRefs,
@@ -1732,15 +1758,10 @@ def finalize_previous_review_state(
 ) -> bool:
     """Replace prior notes only after a complete outcome; preserve them for partial coverage."""
 
+    preserve_findings = preserves_previous_findings(outcome, review_identity)
     if review_identity is not None:
         if transaction is None:
             raise ValueError("current-receipt cleanup requires the posting transaction")
-        partial_effective = (
-            outcome.kind == "partial"
-            or outcome.excluded_count > 0
-            or outcome.reused_count > 0
-            or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
-        )
         cleanup_started = False
 
         def remove_if_current(delete: Callable[..., bool], *args: object) -> bool:
@@ -1772,7 +1793,7 @@ def finalize_previous_review_state(
                 return False
             return True
 
-        if partial_effective:
+        if preserve_findings:
             note_ids = previous_refs.summary_plain_note_ids
             draft_ids = previous_refs.summary_draft_note_ids
             discussion_refs: list[tuple[str, int]] = []
@@ -1799,17 +1820,17 @@ def finalize_previous_review_state(
         for note_id in draft_ids:
             if not remove_if_current(gitlab_api.delete_draft_note, note_id):
                 return False
-        if partial_effective:
+        if preserve_findings:
             for note_id in previous_refs.terminal_plain_note_ids:
                 if not remove_if_current(gitlab_api.delete_plain_note, note_id):
                     return False
-        if not partial_effective:
+        if not preserve_findings:
             for discussion_id in previous_refs.discussions_to_resolve:
                 if not remove_if_current(resolve_discussion, discussion_id):
                     return False
         return True
 
-    if outcome.kind == "partial":
+    if preserve_findings:
         if publication_dlp_state(publication) == "publication-filtered":
             original = publication["original"]
             coverage = "complete" if original["outcome"] in {"clean", "warning"} else "incomplete"

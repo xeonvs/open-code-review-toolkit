@@ -11,6 +11,7 @@ from ocr_toolkit.evidence.actions import ACTION_RECEIPT_BUCKETS, EVIDENCE_ACTION
 from ocr_toolkit.evidence.invocation import MAX_CI_IDENTIFIER_CHARS
 from ocr_toolkit.evidence.mcp import COVERAGE_TOOL_NAME, SEARCH_TOOL_NAME, TOOL_NAME
 from ocr_toolkit.ocr_result import (
+    HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS,
     MAX_TOOLKIT_MCP_TOOL_NAME_CHARS,
     MAX_TOOLKIT_MCP_TOOLS_PER_SERVER,
     MAX_TOOLKIT_MCP_USAGE_COUNT,
@@ -640,7 +641,27 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
         and "operational_partial" in original
     ):
         return invalid
+    if (
+        receipt_version in HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS
+        and isinstance(original, dict)
+        and "excluded" in original
+    ):
+        return invalid
     publication_state = publication_dlp_state(publication)
+    if publication_state == "publication-filtered" and (
+        (
+            receipt_version in HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS
+            and not any(publication["reason_counts"].values())
+        )
+        or (
+            review_coverage is not None
+            and (
+                original["selected"] != review_coverage.selected
+                or original.get("excluded") != review_coverage.excluded
+            )
+        )
+    ):
+        return invalid
     failure_state = tool_execution.get("state") if isinstance(tool_execution, dict) else None
     failed_tools = tool_execution.get("failed") if isinstance(tool_execution, dict) else None
     if (

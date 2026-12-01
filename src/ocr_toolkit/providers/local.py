@@ -30,6 +30,11 @@ def local_summary(report: ReviewReport) -> str:
 
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
+    unreviewed = report.diagnostics.unreviewed_file_count(report.outcome)
+    excluded = report.outcome.excluded_count
+    if unconfirmed:
+        # Show exclusion and incremental counts separately when they can overlap.
+        unreviewed = None if excluded else (unreviewed or 0) + unconfirmed
 
     lines = [
         "## Open Code Review",
@@ -38,22 +43,19 @@ def local_summary(report: ReviewReport) -> str:
             findings=FindingVisibility(count=len(report.comments)),
             warning_count=len(report.warnings),
             outcome_status=(
-                "failed"
-                if report.outcome.kind == "failed"
+                report.outcome.kind
+                if report.outcome.kind in {"failed", "skipped"}
                 else "budget_exceeded"
                 if report.outcome.budget_exceeded
                 else "partial"
-                if report.outcome.excluded_count
-                or (incomplete and report.outcome.kind in {"clean", "warning"})
+                if excluded or (incomplete and report.outcome.kind in {"clean", "warning"})
                 else "admission-filtered"
                 if admission_dlp_state(report.publication) == "publication-filtered"
                 and report.outcome.kind in {"clean", "warning"}
                 else report.outcome.status
             ),
             outcome_message=report.outcome_message,
-            unreviewed_file_count=(report.diagnostics.file_count or 0) + unconfirmed
-            if unconfirmed
-            else report.diagnostics.file_count,
+            unreviewed_file_count=unreviewed,
         ),
     ]
     if report.failure_stage is not None:

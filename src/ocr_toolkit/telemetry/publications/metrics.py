@@ -6,6 +6,7 @@ from typing import Any
 
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES as OCR_CATEGORIES
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
+from ocr_toolkit.result_contract import MAX_COVERAGE_RECORDS
 
 from .grammar import (
     OCR_CORE_ADVISORY_MAX_COUNT,
@@ -115,8 +116,10 @@ def posting_counts(
         }
         if values[5]:
             coverage["excluded"] = int(values[5])
-    if coverage and coverage["selected"] != sum(
-        coverage[name] for name in ("completed", "reused", "failed", "waived")
+    if coverage and (
+        coverage["selected"]
+        != sum(coverage[name] for name in ("completed", "reused", "failed", "waived"))
+        or coverage.get("excluded", 0) > MAX_COVERAGE_RECORDS
     ):
         coverage = {}
     return posting, coverage

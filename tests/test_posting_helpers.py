@@ -1494,6 +1494,7 @@ class PostingIdentityTests(unittest.TestCase):
                 "reused": 0,
                 "failed": 0,
                 "waived": 0,
+                "excluded": 0,
             },
         }
 

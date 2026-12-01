@@ -82,6 +82,7 @@ from ocr_toolkit.reporting.usage import format_verified_mcp_usage
 from ocr_toolkit.reporting.usage import nonnegative_int as nonnegative_int
 from ocr_toolkit.reporting.usage import tool_call_counts_from_items as tool_call_counts_from_items
 from ocr_toolkit.reporting.usage import tool_call_name as tool_call_name
+from ocr_toolkit.result_contract import ReviewOutcome
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
@@ -439,6 +440,8 @@ def format_publication_dlp_details(signal: dict[str, Any] | None) -> str:
         "One or more public projection units were omitted. OCR coverage is reported "
         "separately, and automatic approval remains unavailable."
         if omitted["comments"] or omitted["warnings"]
+        else "Private manifest fields were sanitized. Automatic approval remains unavailable."
+        if not any(signal["reason_counts"].values())
         else "The public projection changed, so automatic approval remains unavailable."
     )
     return "\n".join(
@@ -687,22 +690,27 @@ def _review_outcome_line(
     total: int,
     omitted_count: int,
     suppressed_count: int,
+    carried_forward_count: int,
     warning_count: int,
     outcome_status: str,
     outcome_message: str,
-    diagnostics: CoverageDiagnostics,
+    unreviewed_file_count: int | None,
     emoji: bool,
 ) -> str:
     """Combine review health and finding publication into one visible status."""
 
     return review_outcome_line(
         findings=FindingVisibility(
-            count=total, published=True, omitted=omitted_count, suppressed=suppressed_count
+            count=total,
+            published=True,
+            omitted=omitted_count,
+            suppressed=suppressed_count,
+            carried_forward=carried_forward_count,
         ),
         warning_count=warning_count,
         outcome_status=outcome_status,
         outcome_message=outcome_message,
-        unreviewed_file_count=diagnostics.file_count,
+        unreviewed_file_count=unreviewed_file_count,
         emoji=emoji,
     )
 
@@ -733,8 +741,10 @@ def summarize_result(
     coverage_summary: str = "",
     repository_coverage_summary: str = "",
     coverage_diagnostics: CoverageDiagnostics | None = None,
+    coverage_outcome: ReviewOutcome | None = None,
     warnings: Sequence[Any] = (),
     suppressed_count: int = 0,
+    carried_forward_count: int = 0,
     approval_result: ApprovalResult | None = None,
     unprotected_target: bool = False,
     protected_policy_anchor_sha: str = "",
@@ -754,10 +764,15 @@ def summarize_result(
         total=total,
         omitted_count=omitted_count,
         suppressed_count=suppressed_count,
+        carried_forward_count=carried_forward_count,
         warning_count=warning_count,
         outcome_status=outcome_status,
         outcome_message=outcome_message,
-        diagnostics=diagnostics,
+        unreviewed_file_count=(
+            diagnostics.unreviewed_file_count(coverage_outcome)
+            if coverage_outcome is not None
+            else diagnostics.file_count
+        ),
         emoji=use_emoji,
     )
     lines = ["## Open Code Review", "", outcome_line]

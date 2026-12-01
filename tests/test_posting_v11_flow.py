@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from ocr_toolkit.ocr_result import load_ocr_result
-from ocr_toolkit.posting import formatting, freshness, gitlab, gitlab_approval, workflow
+from ocr_toolkit.posting import formatting, freshness, gitlab, gitlab_approval, markers, workflow
 from ocr_toolkit.posting.approval import (
     ApprovalEligibility,
     ApprovalResult,
@@ -33,6 +33,7 @@ from ocr_toolkit.providers.gitlab import (
     GitLabProviderError,
 )
 from ocr_toolkit.result_contract import ReviewOutcome
+from ocr_toolkit.review_coverage import parse_review_coverage
 from ocr_toolkit.review_receipt import ReceiptReviewIdentity, validated_review_identity
 from tests.support import gitlab_config, native_range_input, review_receipt_v8
 from tests.test_posting_approval import publishable_receipt_current
@@ -494,6 +495,65 @@ def test_current_partial_posts_summary_without_replacing_old_findings(
 
     assert workflow.post_results(gitlab_config(), _result("partial")) == 0
     assert calls == ["summary", "finalize-partial"]
+
+
+@pytest.mark.parametrize("reason", ("excluded", "reused"))
+def test_unfiltered_partial_coverage_carries_forward_matching_findings(
+    monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    result = _result("clean", comments=True)
+    coverage = result["manifest"]["coverage"]
+    if reason == "excluded":
+        coverage["excluded"] = [
+            {"item_id": "unreviewed", "path": "asset.bin", "exclude_reason": "binary"}
+        ]
+        receipt = result["_ocr_toolkit"]["review_coverage"]
+        receipt.update(state="partial", changed=2, excluded=1)
+        receipt["exclusion_reasons"]["binary"] = 1
+    else:
+        coverage["reused"] = coverage["completed"]
+        coverage["completed"] = []
+
+    fingerprint = markers.comment_fingerprint(result["comments"][0])
+    assert fingerprint is not None
+    previous = BotCommentRefs(
+        published_fingerprints={fingerprint},
+        plain_note_ids=[91, 92],
+        summary_plain_note_ids=[92],
+        discussions_to_resolve=["previous-thread"],
+    )
+    summaries: list[str] = []
+    deleted: list[int] = []
+    monkeypatch.setenv("OCR_POST_MODE", "direct")
+    monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
+    current_coverage = parse_review_coverage(result["_ocr_toolkit"]["review_coverage"])
+    monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_args: current_coverage)
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _config: previous)
+    monkeypatch.setattr(workflow, "finalize_posting", lambda *_args: True)
+    monkeypatch.setattr(
+        workflow, "post_review_discussion", lambda *_args, **_kwargs: pytest.fail("duplicate")
+    )
+    monkeypatch.setattr(workflow, "execute_approval", lambda *_args: pytest.fail("approval"))
+    monkeypatch.setattr(workflow, "resolve_discussion", lambda *_args: pytest.fail("resolution"))
+    monkeypatch.setattr(
+        workflow,
+        "post_review_note_bounded",
+        lambda _config, _title, body, _txn: summaries.append(body) or {"id": 100},
+    )
+    monkeypatch.setattr(
+        workflow.gitlab_api,
+        "delete_plain_note",
+        lambda _config, note_id: deleted.append(note_id) or True,
+    )
+
+    assert workflow.post_results(gitlab_config(), result) == 0
+    assert deleted == [92] and len(summaries) == 1
+    assert "no new findings published from reviewed files" in summaries[0]
+    assert "1 matching previous finding retained" in summaries[0]
+    assert ("1 file not reviewed" in summaries[0]) is (reason == "excluded")
+    assert "Automatic approval: `not eligible`" in summaries[0]
+    assert "Publication filtering signal" not in summaries[0]
 
 
 @pytest.mark.parametrize(
@@ -1712,9 +1772,9 @@ def test_formatting_only_displays_validated_policy_sha_without_branch_name() -> 
     assert "limited, comment-only mode" not in summary
 
 
-@pytest.mark.parametrize("budget", [False, True])
+@pytest.mark.parametrize("scenario", ("public", "budget", "private-manifest"))
 def test_operational_partial_retains_safe_finding_after_publication_filter(
-    tmp_path, monkeypatch, isolate_git_coverage, budget
+    tmp_path, monkeypatch, isolate_git_coverage, scenario
 ):
     from ocr_toolkit import review_runner
     from ocr_toolkit.evidence.gitlink_projection import (
@@ -1734,6 +1794,8 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
         SUMMARY_ACTION_COUNTS,
     )
 
+    budget = scenario == "budget"
+    private_manifest = scenario == "private-manifest"
     monkeypatch.setattr(workflow, "verified_review_coverage", isolate_git_coverage)
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q")
@@ -1763,9 +1825,10 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
 
     result = _result("partial", comments=True)
     result.pop("_ocr_toolkit")
-    result["comments"].append(
-        {"path": "module.py", "line": 1, "content": "hidden synthetic content"}
-    )
+    if not private_manifest:
+        result["comments"].append(
+            {"path": "module.py", "line": 1, "content": "hidden synthetic content"}
+        )
     result["tool_calls"] = {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
     manifest = result["manifest"]
     manifest["input"] = {
@@ -1811,7 +1874,7 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
         identity,
         None,
         SUMMARY_ACTION_COUNTS,
-        forbidden=("hidden synthetic content",),
+        forbidden=("ignored.py" if private_manifest else "hidden synthetic content",),
         ocr_exit_code=1,
         projection=projection,
         selected_diff=selected,
@@ -1821,6 +1884,10 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     receipt = projected["_ocr_toolkit"]
     assert "manifest" not in projected
     assert projected["comments"] == result["comments"][:1]
+    if private_manifest:
+        assert not any(receipt["publication"]["omitted"].values())
+        assert receipt["publication"]["private_sanitization"]["fields"]
+        assert "ignored.py" not in path.read_text()
     assert receipt["publication"]["original"]["operational_partial"] is True
     receipt_identity = validated_review_identity(receipt)
     assert receipt_identity is not None and receipt_identity.schema_version == 15
@@ -1830,11 +1897,14 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     publication = rejected["_ocr_toolkit"]["publication"]
     publication["original"]["operational_partial"] = 1
     assert not workflow._admitted_operational_partial(rejected)
-    historical = _receipt_v11()
-    historical["publication"] = publication
-    assert validated_review_identity(historical) is None
-    publication["original"].pop("operational_partial")
-    assert validated_review_identity(historical) is not None
+    if not private_manifest:
+        historical = _receipt_v11()
+        historical["publication"] = deepcopy(publication)
+        historical_original = historical["publication"]["original"]
+        historical_original.pop("excluded")
+        assert validated_review_identity(historical) is None
+        historical_original.pop("operational_partial")
+        assert validated_review_identity(historical) is not None
     publication["original"]["operational_partial"] = True
     publication["retained"]["comments"] = 0
     assert not workflow._admitted_operational_partial(rejected)
@@ -1890,6 +1960,9 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     signal, invalid = parse_ocr_publication_dlp_signal(marker)
     assert "operational_partial" not in marker and signal is not None and not invalid
     assert "; excluded 1." in summaries[0]
+    if private_manifest:
+        assert "Private manifest fields were sanitized." in summaries[0]
+        assert "ignored.py" not in summaries[0]
     expected_status = "Review stopped at token budget" if budget else "Review incomplete"
     assert f"**{expected_status} — 1 finding published" in summaries[0]
     publication_event = parse_publication(summaries[0])
