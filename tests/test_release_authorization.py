@@ -333,13 +333,31 @@ def test_required_check_and_ruleset_synchronization_are_exact() -> None:
         authorize(protection=protection)
 
 
-def test_release_workflow_classifies_ordinary_merges_before_authorization() -> None:
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+def test_release_workflow_guards_authorization_and_isolates_skipped_runs() -> None:
+    workflow = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert workflow["on"]["pull_request"] == {"types": ["closed"], "branches": ["main"]}
+    assert "workflow_dispatch" in workflow["on"]
+    jobs = workflow["jobs"]
+    assert {name for name, job in jobs.items() if "needs" not in job} == {"authorize"}
+    assert jobs["build"]["needs"] == "authorize"
+    assert jobs["build"]["if"] == "needs.authorize.outputs.approved == 'true'"
 
-    assert "name: classify-release-trigger" in workflow
-    assert '[[ "${PR_HEAD_REF}" == release/v* ]]' in workflow
-    assert "needs: classify" in workflow
-    assert "needs.classify.outputs.release == 'true'" in workflow
+    gate = " ".join(jobs["authorize"]["if"].split())
+    assert gate == (
+        "github.event.repository.private == false && github.ref == 'refs/heads/main' && "
+        "(github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && "
+        "github.event.action == 'closed' && github.event.pull_request.merged == true && "
+        "github.event.pull_request.base.repo.full_name == github.repository && "
+        "github.event.pull_request.base.ref == 'main' && "
+        "github.event.pull_request.head.repo.full_name == github.repository && "
+        "startsWith(github.event.pull_request.head.ref, 'release/v') && "
+        "startsWith(github.event.pull_request.title, 'Release v')))"
+    )
+    concurrency = workflow["concurrency"]
+    assert " ".join(concurrency["group"].split()) == (
+        f"${{{{ {gate} && 'production-release' || format('release-ignored-{{0}}', github.run_id) }}}}"
+    )
+    assert concurrency["cancel-in-progress"] == "false"
 
 
 @pytest.mark.parametrize(
@@ -460,7 +478,8 @@ def test_release_workflow_keeps_strict_release_authorization() -> None:
     assert "--validate-issue-only" in workflow
     assert 'test "$(git rev-parse HEAD^{tree})" = "${EXPECTED_TREE}"' in workflow
     assert 'test "$(git rev-parse FETCH_HEAD^{tree})" = "${EXPECTED_TREE}"' in workflow
-    assert "github.event.pull_request.merged == true" not in workflow
+    assert '"repos/${REPOSITORY}/pulls/${PR_NUMBER}" /tmp/release-pr.json' in workflow
+    assert "--pr-json /tmp/release-pr.json" in workflow
 
 
 def test_bounded_github_helper_rejects_unknown_endpoints_and_writes_atomically(

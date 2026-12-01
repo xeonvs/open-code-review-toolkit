@@ -31,39 +31,39 @@ permissions:
   contents: read
 
 concurrency:
-  group: production-release
+  # Match authorize.if so skipped events cannot replace a pending release.
+  group: >-
+    ${{
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+          github.event.action == 'closed' &&
+          github.event.pull_request.merged == true &&
+          github.event.pull_request.base.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          startsWith(github.event.pull_request.head.ref, 'release/v') &&
+          startsWith(github.event.pull_request.title, 'Release v'))) &&
+      'production-release' || format('release-ignored-{0}', github.run_id)
+    }}
   cancel-in-progress: false
 
 jobs:
-  classify:
-    name: classify-release-trigger
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      release: ${{ steps.classify.outputs.release }}
-    steps:
-      - id: classify
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_MERGED: ${{ github.event.pull_request.merged }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          release=false
-          if [ "${EVENT_NAME}" = workflow_dispatch ]; then
-            release=true
-          elif [ "${PR_MERGED}" = true ] && [[ "${PR_HEAD_REF}" == release/v* ]]; then
-            release=true
-          fi
-          echo "release=${release}" >> "${GITHUB_OUTPUT}"
-
   authorize:
     name: authorize-release
-    needs: classify
     if: >-
       github.event.repository.private == false &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      needs.classify.outputs.release == 'true'
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+          github.event.action == 'closed' &&
+          github.event.pull_request.merged == true &&
+          github.event.pull_request.base.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          startsWith(github.event.pull_request.head.ref, 'release/v') &&
+          startsWith(github.event.pull_request.title, 'Release v')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
