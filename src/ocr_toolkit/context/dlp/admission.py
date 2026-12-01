@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 from typing import ParamSpec
 
@@ -54,7 +54,8 @@ MARKDOWN_ESCAPE_RE = re.compile(r"\\([\\`*{}\[\]()#+\-.!_>~|])")
 MARKDOWN_FORMAT_RE = re.compile(r"[`*_~]")
 DISPLAY_WHITESPACE_RE = re.compile(r"\s+")
 MIN_EXACT_EXCERPT_CHARS = 24
-MAX_EXCERPT_SEARCH_COST = 50_000_000
+MAX_FORBIDDEN_MATCH_WORK = 50_000_000
+EXCERPT_INDEX_WINDOWS = 128 * 1024
 DLP_ENV_NAME = "OCR_DLP_ENABLED"
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -141,10 +142,10 @@ class ForbiddenValue:
 class ForbiddenMatcher:
     """Compile protected values and their closed provenance once."""
 
-    exact: tuple[str, ...]
-    sources: tuple[frozenset[str], ...] = ()
     limited: bool = False
-    short_key_indices: frozenset[int] = frozenset()
+    short: dict[tuple[int, bool], dict[str, frozenset[str]]] = field(default_factory=dict)
+    long: tuple[tuple[str, frozenset[str]], ...] = ()
+    long_windows: int = 0
 
     @classmethod
     def compile(cls, values: tuple[str | ForbiddenValue, ...]) -> ForbiddenMatcher:
@@ -159,25 +160,57 @@ class ForbiddenMatcher:
             try:
                 representations = (_display_normalize(candidate), _source_normalize(candidate))
             except (RepresentationLimit, TimeoutError):
-                return cls((), (), limited=True)
+                return cls(limited=True)
             for representation in representations:
                 if representation:
                     short_key = structural_key and len(representation) < MIN_EXACT_EXCERPT_CHARS
                     registered.setdefault((representation, short_key), set()).add(source)
-        return cls(
-            tuple(representation for representation, _ in registered),
-            tuple(frozenset(v) for v in registered.values()),
-            short_key_indices=frozenset(
-                index for index, (_, short_key) in enumerate(registered) if short_key
-            ),
-        )
+        short: dict[tuple[int, bool], dict[str, frozenset[str]]] = {}
+        long: list[tuple[str, frozenset[str]]] = []
+        long_windows = 0
+        for (text, short_key), classes in registered.items():
+            if len(text) < MIN_EXACT_EXCERPT_CHARS:
+                short.setdefault((len(text), short_key), {})[text] = frozenset(classes)
+            else:
+                long.append((text, frozenset(classes)))
+                long_windows += len(text) - MIN_EXACT_EXCERPT_CHARS + 1
+        return cls(short=short, long=tuple(long), long_windows=long_windows)
+
+    def _match_short(self, value: str, matched: set[str]) -> None:
+        for (width, tokens), rules in self.short.items():
+            if len(rules) <= 4:
+                for candidate, classes in rules.items():
+                    found = candidate in value
+                    if found and tokens:
+                        found = (
+                            re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", value) is not None
+                        )
+                    if found:
+                        matched.update(classes)
+                continue
+            for start in range(len(value) - width + 1):
+                end = start + width
+                classes = rules.get(value[start:end])
+                if classes and (not tokens or _token_boundaries(value, start, end)):
+                    matched.update(classes)
+
+    def _match_long(self, value: str, windows: int, matched: set[str]) -> None:
+        width = MIN_EXACT_EXCERPT_CHARS
+        for start in range(0, windows, EXCERPT_INDEX_WINDOWS):
+            end = min(windows, start + EXCERPT_INDEX_WINDOWS)
+            excerpts = {value[i : i + width] for i in range(start, end)}
+            for candidate, classes in self.long:
+                if not classes <= matched and any(
+                    candidate[i : i + width] in excerpts for i in range(len(candidate) - width + 1)
+                ):
+                    matched.update(classes)
 
     def match_details(self, value: str) -> tuple[str | None, tuple[str, ...]]:
         """Return rejection and aggregate classes without retaining rejected content."""
 
         if self.limited:
             return "limit", ()
-        if not self.exact:
+        if not self.short and not self.long:
             return None, ()
         matched: set[str] = set()
         try:
@@ -185,32 +218,18 @@ class ForbiddenMatcher:
         except (RepresentationLimit, TimeoutError):
             return "limit", ()
         for normalized in representations:
-            comparison_cost = max(1, len(normalized)) * sum(
-                max(1, len(candidate)) for candidate in self.exact
+            windows = max(0, len(normalized) - MIN_EXACT_EXCERPT_CHARS + 1) if self.long else 0
+            chunks = (windows + EXCERPT_INDEX_WINDOWS - 1) // EXCERPT_INDEX_WINDOWS
+            work = (
+                windows
+                + chunks * self.long_windows
+                + len(normalized)
+                * sum(len(rules) if len(rules) <= 4 else 1 for rules in self.short.values())
             )
-            if comparison_cost > MAX_EXCERPT_SEARCH_COST:
+            if work > MAX_FORBIDDEN_MATCH_WORK:
                 return "limit", ()
-            long_indices = tuple(
-                i
-                for i, candidate in enumerate(self.exact)
-                if len(candidate) >= MIN_EXACT_EXCERPT_CHARS
-            )
-            windows = max(0, len(normalized) - MIN_EXACT_EXCERPT_CHARS + 1)
-            if windows * sum(len(self.exact[i]) for i in long_indices) > MAX_EXCERPT_SEARCH_COST:
-                return "limit", ()
-            for i, candidate in enumerate(self.exact):
-                found = candidate == normalized or candidate in normalized
-                if found and i in self.short_key_indices:
-                    found = (
-                        re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", normalized) is not None
-                    )
-                if not found and windows and len(candidate) >= MIN_EXACT_EXCERPT_CHARS:
-                    found = normalized in candidate or any(
-                        normalized[j : j + MIN_EXACT_EXCERPT_CHARS] in candidate
-                        for j in range(windows)
-                    )
-                if found:
-                    matched.update(self.sources[i] if self.sources else {"other"})
+            self._match_short(normalized, matched)
+            self._match_long(normalized, windows, matched)
         return ("forbidden", tuple(sorted(matched))) if matched else (None, ())
 
     def match_reason(self, value: str) -> str | None:
@@ -218,6 +237,12 @@ class ForbiddenMatcher:
 
     def matches(self, value: str) -> bool:
         return self.match_reason(value) is not None
+
+
+def _token_boundaries(value: str, start: int, end: int) -> bool:
+    before = value[start - 1] if start else ""
+    after = value[end] if end < len(value) else ""
+    return not (before == "_" or before.isalnum() or after == "_" or after.isalnum())
 
 
 def normalize_text(value: object, *, allow_horizontal_tabs: bool = False) -> str | None:

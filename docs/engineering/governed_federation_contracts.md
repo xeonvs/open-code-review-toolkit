@@ -112,9 +112,11 @@ code prevent external text from becoming policy or publication authority.
 
 Every delivered result string is also bound to its source server, including text
 content and structured keys and values. Before dispatch, a destination rejects raw
-exact matches, normalized exact matches and bounded long excerpts learned from
-every other server. The closed argument schema authorizes the argument keys, and
-the provenance check applies to model-selected values. Tools on the source server
+exact matches, normalized exact matches and bounded long excerpts from both forms
+learned from every other server. Excerpt matching requires at least one non-whitespace
+character. The closed argument schema authorizes the argument keys, and the
+provenance check applies to model-selected values. A queued call
+checks again when it can dispatch to the upstream. Tools on the source server
 may reuse their own results. The gateway registers provenance when delivering both
 cached and shared-flight results.
 
@@ -124,7 +126,9 @@ exempts fixed JSON Schema keywords and type names at schema-node positions; dyna
 property names and keys inside defaults, examples and other data remain external.
 Every delivered result registers text plus structured keys and values. Final
 publication DLP matches short structural keys as whole tokens and attributes the
-private material to `external_context`. The federation receipt remains content-free.
+private material to `external_context`. The long-excerpt scan budget counts indexed
+windows and source-corpus passes. A scan that exceeds its independent work or
+representation limits fails closed. The federation receipt remains content-free.
 
 Cache only fully admitted successes, using server/tool/canonical arguments within
 one run. Each caller, including a cache hit or shared-flight waiter, gets its own

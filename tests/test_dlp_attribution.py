@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 
+import mcp_types
 import pytest
 
 from ocr_toolkit import review_runner
@@ -15,6 +16,7 @@ from ocr_toolkit.context.dlp import (
     dlp_mode,
     resolve_dlp_enabled,
 )
+from ocr_toolkit.federation.admission import index_result, result
 from ocr_toolkit.posting.formatting import format_publication_dlp_details, publication_dlp_signal
 from ocr_toolkit.reporting.dlp import admission_dlp_state, admitted_outcome_for_summary
 from ocr_toolkit.result_contract import parse_result_outcome
@@ -122,6 +124,35 @@ def test_short_structural_keys_preserve_independent_secret_attribution() -> None
         "forbidden",
         ("external_context", "operator_secret"),
     )
+
+
+def test_large_admitted_federation_keyset_preserves_unrelated_findings() -> None:
+    shared_excerpt = "Sample upstream key text"
+    external_result = mcp_types.CallToolResult(
+        content=[],
+        structured_content={
+            f"{shared_excerpt} {'k' * 100} record {index}": True for index in range(800)
+        },
+    )
+    admitted = result(external_result, None, ForbiddenMatcher.compile(()))
+    forbidden = tuple(index_result(admitted).publication)
+    safe = {
+        "path": "src/sample.py",
+        "line": 1,
+        "content": "Explain why the selected options can differ. " * 14 + "Include examples.",
+    }
+    copied = {"path": "src/sample.py", "line": 2, "content": f"Keep: {shared_excerpt}."}
+
+    projected, publication, filtered = review_runner._publication_projection(
+        {"status": "success", "comments": [safe, copied]},
+        forbidden=forbidden,
+        allowed_tools=frozenset(),
+    )
+
+    assert filtered and projected["comments"] == [safe]
+    assert publication["reason_counts"]["forbidden"] == 1
+    assert publication["reason_counts"]["limit"] == 0
+    assert publication["source_attribution"]["counts"]["external_context"] == 1
 
 
 def test_complete_ocr_is_not_partial_coverage_after_publication_filtering() -> None:

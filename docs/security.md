@@ -375,8 +375,10 @@ With DLP enabled, context and federation ingress/egress plus publication sinks
 cross the shared detector. Private retention is checked separately.
 
 Context model egress uses bounded HTML-decoded, nested decoded-markup,
-display/source, compatibility and renderer-derived security views without
-applying publication presentation rewriting. Provider and broker admission,
+display/source, compatibility and renderer-derived security views. Markup and
+bare HTTP(S) or `mailto` destinations share one bounded sweep across original,
+HTML-decoded and compatibility-normalized text. The sweep reads text only and
+preserves the original presentation. Provider and broker admission,
 hostile store readback and the final complete `context_get` projection each
 enforce those views, so a reversible entity spelling cannot defer disclosure to
 the model boundary.

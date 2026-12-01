@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -225,6 +226,13 @@ def test_dlp_disabled_relay_preserves_exact_result_provenance_and_admits_unrelat
                 assert not result.is_error and result.content[0].text == learned
                 assert (await client.call_tool("other__echo", {"text": learned})).is_error
 
+            raw_excerpt = "sample evidence fragment"
+            raw = f"Synthetic prefix.\u0001{raw_excerpt} with a suffix."
+            returned = await client.call_tool("synthetic__echo", {"text": raw})
+            assert not returned.is_error and returned.content[0].text == raw
+            copied = await client.call_tool("other__echo", {"text": raw_excerpt})
+            assert copied.is_error
+
             long_text = "x" * (16 * 1024)
             assert not (await client.call_tool("synthetic__echo", {"text": long_text})).is_error
             independent = "y" * (4 * 1024)
@@ -239,8 +247,57 @@ def test_dlp_disabled_relay_preserves_exact_result_provenance_and_admits_unrelat
         receipt = gateway.close()
     destination = receipt["tools"]["other__echo"]
     assert destination["completed"] == 1
-    assert destination["dlp_gates"]["arguments"]["forbidden"] == 4
+    assert destination["dlp_gates"]["arguments"]["forbidden"] == 5
     assert destination["dlp_gates"]["arguments"]["limit"] == 0
+
+
+def test_queued_call_rechecks_result_provenance_before_peer_dispatch() -> None:
+    value = registry_value()
+    value["servers"]["other"] = {
+        "transport": dict(value["servers"]["synthetic"]["transport"]),
+        "tools": {"echo": tool_policy("echo")},
+    }
+    gateway = start_gateway(parse_registry(json.dumps(value)), environment={}, run_id="a" * 32)
+    assert gateway._gateway is not None and gateway._loop is not None
+    runtime = gateway._gateway
+    loop = gateway._loop
+    queued = threading.Event()
+
+    class PausedFirstAcquire(asyncio.Semaphore):
+        def __init__(self) -> None:
+            super().__init__(4)
+            self.resume = asyncio.Event()
+
+        async def acquire(self) -> bool:
+            if not queued.is_set():
+                queued.set()
+                await self.resume.wait()
+            return await super().acquire()
+
+    limiter = PausedFirstAcquire()
+    loop.call_soon_threadsafe(setattr, runtime, "semaphore", limiter)
+
+    async def exercise() -> None:
+        material = "Controlled queued result text"
+        async with relay_client(gateway) as client:
+            pending = asyncio.create_task(client.call_tool("other__echo", {"text": material}))
+            try:
+                assert await asyncio.to_thread(queued.wait, 5)
+                learned = await client.call_tool("synthetic__echo", {"text": material})
+                assert not learned.is_error and learned.content[0].text == material
+                wire_requests = runtime.budget.requests
+            finally:
+                loop.call_soon_threadsafe(limiter.resume.set)
+            assert (await pending).is_error
+            assert runtime.budget.requests == wire_requests
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        receipt = gateway.close()
+    destination = receipt["tools"]["other__echo"]
+    assert destination["attempted"] == destination["denied"] == 1
+    assert destination["dlp_gates"]["arguments"]["forbidden"] == 1
 
 
 def test_publication_dlp_protects_short_schema_keys_as_tokens() -> None:

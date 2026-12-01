@@ -55,10 +55,15 @@ class ResultProvenance:
             return True
         # Index just the size-checked argument windows. Scan each source once,
         # with storage bounded by argument size and work linear in source text.
-        excerpts = {excerpt for view in views for excerpt in _excerpts(view)}
+        excerpts = {
+            excerpt
+            for view in views | values
+            for excerpt in _excerpts(view)
+            if not excerpt.isspace()
+        }
         return bool(excerpts) and any(
             excerpt in excerpts
             for source in sources
-            for view in source.normalized
+            for view in source.raw | source.normalized
             for excerpt in _excerpts(view)
         )

@@ -13,7 +13,7 @@ from mistune.renderers.markdown import MarkdownRenderer
 
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp.datetimes import dated_anchor_phone_view
-from ocr_toolkit.context.dlp.decoding import RepresentationLimit, _html_decode
+from ocr_toolkit.context.dlp.decoding import RepresentationLimit, _html_decode, bounded_nfkc
 from ocr_toolkit.context.dlp.markup import _PARSER, interpret_markdown
 from ocr_toolkit.context.dlp.presentation import has_unsafe_controls
 
@@ -25,20 +25,24 @@ class UnsafeDestination(ValueError):
 _HTML_LITERAL = {ord(c): f"&#{ord(c)};" for c in string.punctuation}
 _HTML_LITERAL.update({ord("<"): "&lt;", ord(">"): "&gt;", ord("&"): "&amp;"})
 _TEXT_LITERAL = {ord(c): f"&#{ord(c)};" for c in "\\[]!`"}
+_BARE_DESTINATION = re.compile(r"(?i)(?<![\w+.-])(?:https?://|mailto:)[^\s<>\"'`]+")
 
 
 def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
-    """Inspect bounded hidden/link material independently of active-URL admission."""
+    """Inspect bounded hidden and URL material without authorizing active destinations."""
 
     views: dict[str, None] = {}
     maximum = 4 * len(value) + 4096
     used = 0
     visited: set[str] = set()
-    for source in dict.fromkeys((value, decoded)):
-        if "[" not in source and "<" not in source:
-            continue
-        markup = interpret_markdown(source)
-        for material in (*markup.links, *markup.hidden):
+    for source in dict.fromkeys((value, decoded, bounded_nfkc(decoded, original=value))):
+        destinations = []
+        if "[" in source or "<" in source:
+            markup = interpret_markdown(source)
+            destinations.extend((*markup.links, *markup.hidden))
+        if "%" in source:
+            destinations.extend(match[0] for match in _BARE_DESTINATION.finditer(source))
+        for material in destinations:
             if material in visited:
                 continue
             visited.add(material)

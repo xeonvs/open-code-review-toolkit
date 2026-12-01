@@ -203,6 +203,8 @@ class Gateway:
         try:
             async with asyncio.timeout(CALL_SECONDS):
                 async with self.semaphore:
+                    # A queued dispatch can outlive the caller's initial provenance view.
+                    self._authorize_result_egress(tool.server.name, arguments)
                     value = await tool.client.session.send_request(
                         types.CallToolRequest(
                             params=types.CallToolRequestParams(

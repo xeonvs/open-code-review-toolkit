@@ -5,7 +5,7 @@ from urllib.parse import quote
 import pytest
 
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenValue, check_text
+from ocr_toolkit.context.dlp import ForbiddenValue, admission, check_text
 
 _BUDGETS = TextBudgets(10_000, 40_000, 100)
 
@@ -66,10 +66,17 @@ def test_percent_decoding_and_unicode_compatibility_cannot_hide_a_credential():
     )
 
 
-def test_forbidden_comparison_budget_fails_closed_before_publication():
+def test_forbidden_comparison_budget_fails_closed_before_publication(monkeypatch):
     candidate = "a" * 8000
+    forbidden = ("b" * 8000,)
+    admitted = check_text(
+        candidate, budgets=_BUDGETS, publication=True, forbidden=forbidden, enabled=True
+    )
+    assert admitted.admitted and admitted.text == candidate
+
+    monkeypatch.setattr(admission, "MAX_FORBIDDEN_MATCH_WORK", 100)
     result = check_text(
-        candidate, budgets=_BUDGETS, publication=True, forbidden=("b" * 8000,), enabled=True
+        candidate, budgets=_BUDGETS, publication=True, forbidden=forbidden, enabled=True
     )
     assert (result.admitted, result.reason, result.detector, result.text) == (
         False,

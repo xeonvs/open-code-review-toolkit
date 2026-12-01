@@ -95,10 +95,22 @@ def test_html_and_images_are_visible_but_inert():
     assert check_text(checked.text, budgets=BUDGETS, publication=True).text == checked.text
 
 
-def test_projection_expansion_has_an_independent_budget():
+@pytest.mark.parametrize("enabled", (True, False))
+def test_projection_expansion_has_an_independent_budget(enabled):
     value = "<b>" * 8
-    checked = check_text(value, budgets=TextBudgets(len(value), 1000, 10), publication=True)
+    checked = check_text(
+        value, budgets=TextBudgets(len(value), 1000, 10), publication=True, enabled=enabled
+    )
     assert not checked.admitted and checked.reason == "limit"
+
+
+def test_disabled_runner_rejects_presentation_expansion_with_controlled_error():
+    value = "<b>" * 8
+    payload = {"comments": [{"path": "file.py", "content": value}]}
+    with pytest.raises(review_runner.ReviewRunnerError, match="mandatory safe presentation"):
+        review_runner._project_disabled_publication_prose(
+            payload, budgets=TextBudgets(len(value), 1000, 10)
+        )
 
 
 def test_finalization_prepares_prose_without_filtering_or_mutating_input():

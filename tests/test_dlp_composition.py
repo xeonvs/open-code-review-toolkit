@@ -324,6 +324,10 @@ def test_decoding_and_compatibility_normalization_compose_without_delimiter_auth
         "[review](mailto:reviewer%40example.invalid)",
         "&#91;review&#93;&#40;mailto:reviewer%40example.invalid&#41;",
         "&lt;!-- reviewer%40example.invalid --&gt;",
+        "\uff3breview\uff3d\uff08/reviewer%40example.invalid\uff09",
+        "\uff1c\uff01\uff0d\uff0d reviewer%40example.invalid \uff0d\uff0d\uff1e",
+        "Open https://guide.example.invalid/reviewer%40example.invalid for details.",
+        "Contact mailto:reviewer%40example.invalid for details.",
     ),
 )
 def test_model_egress_checks_decoded_views_without_rewriting(value):
@@ -332,7 +336,7 @@ def test_model_egress_checks_decoded_views_without_rewriting(value):
     assert not checked.admitted
     assert checked.reason == "pii"
 
-    harmless = "Use A &amp; B as literal documentation."
+    harmless = "Use A &amp; B at https://guide.example.invalid/path%20name."
     admitted = check_text(harmless, budgets=BUDGETS, model_egress=True)
     assert admitted.admitted
     assert admitted.text == harmless
