@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.paths.outputs.docs_only }}
+      skip_macos: ${{ steps.paths.outputs.skip_macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,17 +31,36 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           result=docs_only=false
+          skip_macos=false
           trusted_script="$RUNNER_TEMP/docs_only.py"
           if git show "${BASE}:scripts/docs_only.py" > "$trusted_script"; then
             if output=$(env -u GITHUB_OUTPUT python "$trusted_script" --base "$BASE" --head "$HEAD"); then
               case "$output" in
-                docs_only=true|docs_only=false) result="$output" ;;
+                docs_only=true|docs_only=false)
+                  result="$output"
+                  if [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+                    if [ "$result" = docs_only=true ]; then
+                      skip_macos=true
+                    elif [ "$BASE_REF" = main ] && [ "$HEAD_REF" = dev ]; then
+                      # Only exit 1 proves a nonempty delta for this direct promotion.
+                      if git --no-replace-objects diff --quiet --no-ext-diff --no-textconv "$BASE" "$HEAD" --; then
+                        :
+                      elif [ "$?" -eq 1 ]; then
+                        skip_macos=true
+                      fi
+                    fi
+                  fi
+                  ;;
               esac
             fi
           fi
           echo "$result" >> "$GITHUB_OUTPUT"
+          echo "skip_macos=$skip_macos" >> "$GITHUB_OUTPUT"
 
   test-python312:
     name: >-
@@ -82,18 +102,21 @@ jobs:
       ${{ github.event_name != 'pull_request' && format('manual-test-{0}-py{1}', matrix.os, matrix.python) ||
       github.event.pull_request.draft && 'draft-deferred-test-matrix' || format('test-{0}-py{1}', matrix.os, matrix.python) }}
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    continue-on-error: ${{ matrix.advisory }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, python: "3.13", coverage: false, advisory: false }
-          - { os: ubuntu-latest, python: "3.14", coverage: true, advisory: false }
-          - { os: ubuntu-latest, python: "3.15", coverage: false, advisory: false }
-          - { os: macos-latest, python: "3.12", coverage: false, advisory: true }
-          - { os: macos-latest, python: "3.14", coverage: false, advisory: true }
+        os: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && needs.classify.result == 'success' &&
+          needs.classify.outputs.skip_macos == 'true' && '["ubuntu-latest"]' ||
+          '["ubuntu-latest","macos-latest"]') }}
+        python: ["3.12", "3.13", "3.14", "3.15"]
+        exclude:
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: macos-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.15" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -104,7 +127,7 @@ jobs:
           persist-credentials: false
       - name: Install qualified OCR for native coverage
         id: native-ocr
-        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.coverage }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         shell: bash
@@ -173,10 +196,10 @@ jobs:
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked --python "${{ matrix.python }}"
       - name: Test
-        if: ${{ needs.classify.outputs.docs_only != 'true' && !matrix.coverage }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && (matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}
         run: uv run --no-sync pytest -q --ignore=tests/test_installed_policy_e2e.py
       - name: Test with boundary coverage gates
-        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.coverage }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
         env:
           OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
           OCR_GITLINK_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}

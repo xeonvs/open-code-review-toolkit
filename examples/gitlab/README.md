@@ -44,7 +44,9 @@ pipeline timing and merge-policy implications. It does not replace manual readin
 | Enriched discussions | [`modes/enriched-discussions.gitlab-ci.yml`](modes/enriched-discussions.gitlab-ci.yml) | Metadata plus protected-policy GitLab discussions and remediation threads | GitLab reads before OCR | Explicitly disabled in the recipe |
 | Governed MCP federation | [`modes/direct-mcp.gitlab-ci.yml`](modes/direct-mcp.gitlab-ci.yml) | Metadata plus model-selected, gateway-admitted tool results | Authorized HTTPS upstream through the bounded gateway | Used advisory tools are comment-only; unused services and successful `review_read` use are not independent blockers |
 
-Use the mode files from the same Git tag as the checksum-pinned wheel. The governed MCP recipe requires a wheel that accepts the operator-authored registry interface.
+Use the mode files from the same Git tag as the checksum-pinned wheel. The
+governed MCP recipe requires the operator-authored registry interface.
+[Registry v3 migration](../../docs/configuration.md#governed-mcp-federation-and-trust-boundary)
 
 The default `auto` profile can use `off`, `metadata`, `enriched`, and configured federation for a single MR targeting an unprotected branch; its Rules and context policy come from the protected default branch P, while the actual diff and target stay separate. It never adds an approval for that unprotected target. The explicit `unprotected` recipe retains the earlier limited profile: only `off` or `metadata`, Rules at the exact captured target SHA as untrusted guidance, no accepted decisions or structured guidance, and no enriched context or external federation. Its limitation line does not make a complete result incomplete. A protected target keeps normal behavior in either profile.
 
