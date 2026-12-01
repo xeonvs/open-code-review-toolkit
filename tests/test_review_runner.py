@@ -22,7 +22,7 @@ from ocr_toolkit import ocr_result, review_runner
 from ocr_toolkit.common.git import isolated_git_environment
 from ocr_toolkit.context.ci_outcomes import CIOutcomeSnapshot
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, admission
 from ocr_toolkit.context.policy import parse_policy
 from ocr_toolkit.context.store import ContextStore
 from ocr_toolkit.evidence import EvidenceRecord, EvidenceSnapshot, EvidenceStore, RefRole
@@ -2081,7 +2081,9 @@ def test_ocr_result_receipt_blocks_approval_when_mr_context_was_admitted(
     }
 
 
-def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() -> None:
+def test_publication_projection_blocks_context_copy_secret_pii_and_laundering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     forbidden = (
         "prefix private context sentence suffix",
         "ghp_abcdefghijklmnopqrstuvwxyz123456",
@@ -2173,13 +2175,19 @@ def test_publication_projection_blocks_context_copy_secret_pii_and_laundering() 
         assert projected["comments"]
         assert publication["state"] == "passed" and not blocked
 
-    work_bound_payload: dict[str, object] = {
-        "status": "success",
-        "comments": [{"content": "safe " * 400}],
-    }
+    long_finding = {"content": "safe " * 399 + "safe"}
+    work_bound_payload: dict[str, object] = {"status": "success", "comments": [long_finding]}
+    large_forbidden = ("private " * 20_000,)
+    projected, publication, blocked = review_runner._publication_projection(
+        work_bound_payload, forbidden=large_forbidden, allowed_tools=frozenset()
+    )
+    assert projected["comments"] == [long_finding]
+    assert publication["state"] == "passed" and not blocked
+
+    monkeypatch.setattr(admission, "MAX_FORBIDDEN_MATCH_WORK", 100)
     projected, publication, blocked = review_runner._publication_projection(
         work_bound_payload,
-        forbidden=("private " * 20_000,),
+        forbidden=large_forbidden,
         allowed_tools=frozenset(),
     )
     assert projected["comments"] == []
