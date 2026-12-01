@@ -399,7 +399,7 @@ def _disabled_coverage_readback(
 
 
 def _sanitize_receipted_result(raw: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
-    """Keep ambiguous optional Analysis separate from required review data."""
+    """Keep optional Analysis redaction failures separate from required review data."""
 
     from ocr_toolkit.review_analysis import PRIVATE_RESULT_KEY
 
@@ -414,7 +414,7 @@ def _sanitize_receipted_result(raw: dict[str, Any], metadata: dict[str, Any]) ->
     analysis = raw[PRIVATE_RESULT_KEY]
     try:
         sanitize_ocr_value(analysis)
-    except RedactedKeyCollision:
+    except (RecursionError, RedactedKeyCollision):
         return sanitized
     # Posting verifies the exact candidate by HMAC and rechecks publication DLP.
     sanitized[PRIVATE_RESULT_KEY] = analysis

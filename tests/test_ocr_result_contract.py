@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -99,3 +100,27 @@ def test_result_readback_rejects_ambiguous_keys_at_any_depth(
     result.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(OcrResultMalformed, match="keys collide during redaction"):
         load_ocr_result(result)
+
+
+def test_result_readback_omits_analysis_at_redaction_recursion_limit(tmp_path: Path) -> None:
+    """Keep the primary review when the decoded Analysis exceeds Python's call depth."""
+
+    receipt = publishable_receipt_current()
+    receipt["analysis_hmac_sha256"] = "a" * 64
+    expected = {TOOLKIT_RESULT_KEY: receipt, "status": "complete", "comments": []}
+    recursion_limit = 200
+    nested: object = None
+    for _ in range(recursion_limit):
+        nested = [nested]
+    result = tmp_path / "result.json"
+    result.write_text(
+        json.dumps({**expected, "toolkit_analysis": {"usage": nested}}), encoding="utf-8"
+    )
+
+    previous_limit = sys.getrecursionlimit()
+    try:
+        sys.setrecursionlimit(recursion_limit)
+        loaded = load_ocr_result(result)
+    finally:
+        sys.setrecursionlimit(previous_limit)
+    assert loaded == expected
