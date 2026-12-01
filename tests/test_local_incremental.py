@@ -192,6 +192,49 @@ def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, 
         cache_path_for(root, linked)
 
 
+def _prepare_session(root, base, head, operator_home):
+    write_ocr_config({"llm": {"auth_token": "synthetic-first-token"}})
+    return local_incremental.prepare(
+        repository_artifacts(root),
+        ReviewRange(base, head),
+        operator_home=operator_home,
+        args=["--from", base, "--to", head],
+        native_version=RECOMMENDED_OCR_VERSION,
+        bootstrap=f"- head: `{head}`\n",
+        external_tools=False,
+        diagram=False,
+        dlp_enabled=True,
+    )
+
+
+def _incremental_fixture(tmp_path, monkeypatch):
+    compat = load_script()
+    operator_home = tmp_path / "home"
+    environment = compat.execution._isolated_probe_environment(operator_home)
+    root, base, head, paths, _ = _fixture(tmp_path, environment)
+    isolated_home = tmp_path / "isolated"
+    isolated_home.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(isolated_home))
+    for key in list(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    return root, base, head, operator_home
+
+
+def test_editor_selection_variables_do_not_disqualify_incremental_review(tmp_path, monkeypatch):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("GIT_EDITOR", "true")
+    monkeypatch.setenv("GIT_SEQUENCE_EDITOR", "true")
+    assert _prepare_session(root, base, head, operator_home) is not None
+
+
+def test_unsupported_git_setting_is_named_in_fallback_message(tmp_path, monkeypatch, capsys):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", "/nonexistent")
+    assert _prepare_session(root, base, head, operator_home) is None
+    assert "GIT_CEILING_DIRECTORIES" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("narrowed", (False, True))
 def test_native_handoff_at_limit_keeps_local_marker_when_narrowed(tmp_path, monkeypatch, narrowed):
     result = tmp_path / "result.json"

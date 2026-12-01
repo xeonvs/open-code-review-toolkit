@@ -91,6 +91,7 @@ _ISOLATED_GIT_SETTINGS = frozenset(
     }
 )
 _SAFE_GIT_RESTRICTIONS = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+_EDITOR_SELECTION_SETTINGS = frozenset({"GIT_EDITOR", "GIT_SEQUENCE_EDITOR"})
 _HTTP_ROUTING_SETTINGS = frozenset(
     {
         "http_proxy",
@@ -988,12 +989,19 @@ def prepare(
             raise IncrementalError("incremental review requires the active checkout HEAD")
         child_environment = isolated_git_environment()
         reason = "inherited Git settings"
-        if any(
-            name.startswith("GIT_")
-            and name not in _ISOLATED_GIT_SETTINGS
-            and _SAFE_GIT_RESTRICTIONS.get(name) != value
+        # Editor-selection variables only choose an interactive editor, which
+        # the read-only Git commands used here never invoke, so they must not
+        # disqualify incremental review.
+        unsupported_settings = sorted(
+            name
             for name, value in child_environment.items()
-        ):
+            if name.startswith("GIT_")
+            and name not in _ISOLATED_GIT_SETTINGS
+            and name not in _EDITOR_SELECTION_SETTINGS
+            and _SAFE_GIT_RESTRICTIONS.get(name) != value
+        )
+        if unsupported_settings:
+            reason = f"inherited Git settings ({', '.join(unsupported_settings)})"
             raise IncrementalError("incremental Git environment is unsupported")
         reason = "private baseline directory or identity key"
         cache_path = cache_path_for(operator_home, root)
