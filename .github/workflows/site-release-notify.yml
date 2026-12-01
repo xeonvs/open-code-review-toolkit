@@ -3,6 +3,7 @@ name: Notify toolkit site of stable release
 on:
   workflow_run:
     workflows: [Release]
+    branches: ['release/v*', main]
     types: [completed]
 
 permissions: {}

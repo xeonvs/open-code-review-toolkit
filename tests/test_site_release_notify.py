@@ -22,7 +22,9 @@ def _verification_step() -> str:
 
 
 def test_site_dispatch_occurs_once_after_read_only_verification() -> None:
-    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    workflow = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]["workflow_run"]["branches"]) == {"release/v*", "main"}
+    jobs = workflow["jobs"]
     steps = jobs["notify"]["steps"]
     assert "--method POST" not in _verification_step()
     assert "OCR_SITE_DISPATCH_TOKEN" not in str(jobs["verify"])
