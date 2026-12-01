@@ -92,6 +92,25 @@ _ISOLATED_GIT_SETTINGS = frozenset(
 )
 _SAFE_GIT_RESTRICTIONS = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
 _EDITOR_SELECTION_SETTINGS = frozenset({"GIT_EDITOR", "GIT_SEQUENCE_EDITOR"})
+# Names that may be echoed in the fallback diagnostic. Any other inherited key is
+# reported generically, because environment keys can hold arbitrary text.
+_NAMEABLE_GIT_SETTINGS = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_ASKPASS",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_DIR",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PROXY_COMMAND",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_WORK_TREE",
+    }
+)
 _HTTP_ROUTING_SETTINGS = frozenset(
     {
         "http_proxy",
@@ -989,6 +1008,8 @@ def prepare(
             raise IncrementalError("incremental review requires the active checkout HEAD")
         child_environment = isolated_git_environment()
         reason = "inherited Git settings"
+        for editor_setting in _EDITOR_SELECTION_SETTINGS:
+            child_environment.pop(editor_setting, None)
         # Editor-selection variables only choose an interactive editor, which
         # the read-only Git commands used here never invoke, so they must not
         # disqualify incremental review.
@@ -997,11 +1018,14 @@ def prepare(
             for name, value in child_environment.items()
             if name.startswith("GIT_")
             and name not in _ISOLATED_GIT_SETTINGS
-            and name not in _EDITOR_SELECTION_SETTINGS
             and _SAFE_GIT_RESTRICTIONS.get(name) != value
         )
         if unsupported_settings:
-            reason = f"inherited Git settings ({', '.join(unsupported_settings)})"
+            known = [name for name in unsupported_settings if name in _NAMEABLE_GIT_SETTINGS]
+            detail = ", ".join(known)
+            if len(known) != len(unsupported_settings):
+                detail = f"{detail}, others" if detail else "unrecognized"
+            reason = f"inherited Git settings ({detail})"
             raise IncrementalError("incremental Git environment is unsupported")
         reason = "private baseline directory or identity key"
         cache_path = cache_path_for(operator_home, root)

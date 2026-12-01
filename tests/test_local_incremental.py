@@ -225,7 +225,10 @@ def test_editor_selection_variables_do_not_disqualify_incremental_review(tmp_pat
     root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
     monkeypatch.setenv("GIT_EDITOR", "true")
     monkeypatch.setenv("GIT_SEQUENCE_EDITOR", "true")
-    assert _prepare_session(root, base, head, operator_home) is not None
+    session = _prepare_session(root, base, head, operator_home)
+    assert session is not None
+    assert "GIT_EDITOR" not in session.child_environment
+    assert "GIT_SEQUENCE_EDITOR" not in session.child_environment
 
 
 def test_unsupported_git_setting_is_named_in_fallback_message(tmp_path, monkeypatch, capsys):
@@ -233,6 +236,21 @@ def test_unsupported_git_setting_is_named_in_fallback_message(tmp_path, monkeypa
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", "/nonexistent")
     assert _prepare_session(root, base, head, operator_home) is None
     assert "GIT_CEILING_DIRECTORIES" in capsys.readouterr().err
+
+
+def test_unknown_git_setting_name_and_value_stay_out_of_fallback_message(
+    tmp_path, monkeypatch, capsys
+):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("GIT_X\nINJECTED_NAME", "secret-value")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", "/nonexistent")
+    assert _prepare_session(root, base, head, operator_home) is None
+    err = capsys.readouterr().err
+    assert "GIT_CEILING_DIRECTORIES" in err
+    assert "INJECTED_NAME" not in err
+    assert "secret-value" not in err
+    assert "/nonexistent" not in err
+    assert len(err.strip().splitlines()) == 1
 
 
 @pytest.mark.parametrize("narrowed", (False, True))
