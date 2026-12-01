@@ -158,6 +158,68 @@ def test_release_matrix_payload_reads_authorized_checkout_including_historical_b
         assert json.loads(completed.stdout.removeprefix("python-minors=")) == expected
 
 
+@pytest.mark.parametrize("reject_sdist", [False, True])
+def test_historical_dispatch_verifies_original_artifacts_before_registry_work(
+    tmp_path: Path, reject_sdist: bool
+) -> None:
+    import subprocess
+
+    import yaml
+
+    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["build"]["steps"]
+    verify = next(
+        step
+        for step in steps
+        if step.get("name") == "Verify original source attestations before publication"
+    )
+    classify = next(step for step in steps if step.get("id") == "registry")
+    attest = next(
+        step
+        for step in steps
+        if step.get("uses", "").startswith("actions/attest-build-provenance@")
+    )
+    assert steps.index(verify) < steps.index(classify)
+    assert verify["if"] == "github.sha != needs.authorize.outputs.commit"
+    assert verify["env"]["EXPECTED_COMMIT"] == "${{ needs.authorize.outputs.commit }}"
+    assert attest["if"] == "github.sha == needs.authorize.outputs.commit"
+
+    (tmp_path / "dist").mkdir()
+    files = ("dist/a.whl", "dist/b.tar.gz", "runtime-requirements.txt")
+    for path in files:
+        (tmp_path / path).touch()
+    gh = tmp_path / "gh"
+    gh.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$*" >> calls\n'
+        'test "$REJECT_SDIST" != 1 || test "$3" != dist/b.tar.gz\n',
+        encoding="utf-8",
+    )
+    gh.chmod(0o700)
+    repository = "example/open-code-review-toolkit"
+    merge = "c" * 40
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "LC_ALL": "C",
+        "GITHUB_REPOSITORY": repository,
+        "EXPECTED_COMMIT": merge,
+        "REJECT_SDIST": str(int(reject_sdist)),
+    }
+    completed = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", verify["run"]],
+        cwd=tmp_path,
+        env=environment,
+        timeout=10,
+        check=False,
+    )
+    assert (completed.returncode != 0) is reject_sdist
+    assert (tmp_path / "calls").read_text(encoding="utf-8").splitlines() == [
+        f"attestation verify {path} --repo {repository} "
+        f"--signer-workflow {repository}/.github/workflows/release.yml "
+        f"--source-digest {merge} --source-ref refs/heads/main --deny-self-hosted-runners"
+        for path in (files[:2] if reject_sdist else files)
+    ]
+
+
 def test_existing_receipt_recovery_ignores_new_run_but_rejects_delivery_drift() -> None:
     payload = build_receipt(run_id=555, run_attempt=3)
     receipt.validate_receipt(

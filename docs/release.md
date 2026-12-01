@@ -27,12 +27,12 @@ The delivery sequence is:
 2. merge the protected feature pull request to `main`;
 3. verify the deterministic `.devN` wheel and sdist on TestPyPI;
 4. prepare and merge a protected signed `release/vX.Y.Z` pull request;
-5. monitor stable TestPyPI and PyPI publication, annotated tag, provenance, attestations, and immutable GitHub Release;
+5. start the Release workflow on protected `main` for the reviewed squash and monitor stable TestPyPI and PyPI publication, annotated tag, provenance, attestations, and immutable GitHub Release;
 6. require the release CI jobs to independently compare artifact hashes and smoke-install every supported Python boundary;
 7. require CI readback of the immutable `release-receipt.json`, then close the tracked issues and milestone;
 8. independently read back the exact external state against the immutable receipt and issue comments, then close the delivery objective without another repository pull request.
 
-The release pull request is the final repository mutation before stable publication. It owns stable and next version markers, deterministic source epoch, tracked authorization metadata, generated Towncrier changelog, release notes, and reconciliation of the plan and status documents. Follow the checked [plan archive and external reconciliation](#external-reconciliation-and-plan-archiving) below. `.release-reconciled-version` is historical evidence for releases that used a post-publication repository closure PR; it does not advance for plans closed in the release PR. Current validation uses the archived plan, stable index and immutable external receipts instead. The release PR must not claim that registry files, provenance, tag, immutable Release, receipt, or installs already exist. The protected-main merge may run the normal TestPyPI development workflow described below; verify its workflow outcome, but do not treat that development build as another stable release or repeat stable artifact readback.
+The release pull request fixes the final source tree for stable publication. An explicitly authorized protected workflow repair can advance `main` before a historical recovery. The release PR owns stable and next version markers, deterministic source epoch, tracked authorization metadata, generated Towncrier changelog, release notes, and reconciliation of the plan and status documents. Follow the checked [plan archive and external reconciliation](#external-reconciliation-and-plan-archiving) below. `.release-reconciled-version` is historical evidence for releases that used a post-publication repository closure PR; it does not advance for plans closed in the release PR. Current validation uses the archived plan, stable index and immutable external receipts instead. The release PR must not claim that registry files, provenance, tag, immutable Release, receipt, or installs already exist. The protected-main merge may run the normal TestPyPI development workflow described below; verify its workflow outcome, but do not treat that development build as another stable release or repeat stable artifact readback.
 
 List tracked release issues in a release PR as bare references or ordinary non-closing prose. Do not use GitHub closing-keyword forms such as `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, or `resolves` together with those issue references: merging such a PR can close the issues before the immutable receipt exists. The Release workflow is the sole closure owner, and acts only after its post-publication receipt readback.
 
@@ -87,9 +87,17 @@ are inputs to the release contracts, not bookkeeping covered by an earlier run.
 Other changed release boundaries add their own tests; this set does not replace
 the final quality gate or protected CI.
 
-Squash-merging that exact repository-owned release PR is the only human publication gate. The **Release** workflow then:
+Squash-merging the exact repository-owned release PR authorizes publication. Start the Release workflow once on protected `main` using the reviewed identities, preferably before advancing the branch again.
 
-1. validates the branch, title, tracked metadata, reviewed head/base, exact required checks, squash-tree equivalence, merge parent, canonical version, and tracked build epoch;
+```sh
+gh workflow run release.yml --ref main \
+  -f pull-request-number="$PR_NUMBER" -f version="$VERSION" \
+  -f merge-commit="$MERGE_SHA" -f reviewed-head="$HEAD_SHA" -f reviewed-base="$BASE_SHA"
+```
+
+The **Release** workflow performs these steps.
+
+1. It validates the branch, title, tracked metadata, reviewed head/base, exact required checks, squash-tree equivalence, merge parent, canonical version, and tracked build epoch;
 2. relies on successful required PR quality/build checks bound to the exact reviewed tree, then runs release dependency, packaging, and artifact-set checks;
 3. builds wheel and sdist once, records SHA-256 values, and creates GitHub provenance attestations;
 4. publishes or exact-hash-verifies the same bytes on TestPyPI through OIDC;
@@ -131,7 +139,10 @@ After publication, independently verify the immutable release, workflow, tag, re
 Recovery dispatch is bound to the original release PR, version, merge commit,
 reviewed head, and protected reviewed base. Before loading the historical
 authorizer, the workflow confirms that the squash merge is on the first-parent
-history of the exact `main` commit that started the dispatch. Recovery
+history of the exact `main` commit that started the dispatch. If main has advanced,
+the rebuilt wheel, sdist and runtime lock must each match an existing GitHub-hosted
+release workflow attestation for the original squash on main before either
+registry can receive files. Recovery
 evaluates the current effective `main` rules against the original reviewed
 head. Reconcile outstanding releases before adding new required check
 contexts, since the original reviewed head must still satisfy those checks.
@@ -139,8 +150,7 @@ contexts, since the original reviewed head must still satisfy those checks.
 Recovery accepts only exact registry bytes and the existing immutable receipt's
 closed release identity, and rejects unknown receipt fields. When a prior
 dispatch created the receipt, resume through a new recovery dispatch
-from `main`. A PR-triggered rerun can resume a receipt created by its own
-workflow run. Draft
+from `main`. Draft
 GitHub Releases are retained and addressed by their numeric release ID until
 publication because tag lookup does not expose private drafts reliably. Every
 numeric-ID read, asset upload, and publication step revalidates the expected

@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import re
+from itertools import product
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "testpypi_preview.py"
 PROJECT_ROOT = SCRIPT.parents[1]
@@ -297,7 +301,8 @@ def test_production_release_verifies_reviewed_registry_artifacts() -> None:
     assert "release_id=$(jq -r .id" in workflow
     assert "release_is_draft=$(jq -r .draft" in workflow
     assert "invalid GitHub Release numeric identity" in workflow
-    assert workflow.count("timeout-minutes:") == 8
+    jobs = yaml.safe_load(workflow)["jobs"]
+    assert all(0 < job["timeout-minutes"] <= 30 for job in jobs.values())
     assert workflow.count("--max-filesize 10485760") >= 1
     assert "--retry 3 --retry-delay 2 --retry-connrefused" in verifier
     assert "--connect-timeout 10 --max-time 120" in verifier
@@ -345,31 +350,34 @@ def test_distribution_build_is_a_bounded_pull_request_gate() -> None:
 
 
 def test_ci_matrix_covers_supported_python_minors_and_os_boundaries() -> None:
-    """Keep Linux blocking and macOS visible but advisory at both endpoints."""
+    """Keep all Linux identities and both advisory macOS endpoints in full runs."""
 
     workflow = (PROJECT_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    jobs = yaml.safe_load(workflow)["jobs"]
+    job = jobs["test-matrix"]
+    matrix = job["strategy"]["matrix"]
 
     assert "  push:" not in workflow
-    assert "continue-on-error: ${{ matrix.advisory }}" in workflow
-    assert "test-python312:" in workflow
-    assert "|| 'test-ubuntu-latest-py3.12' }}" in workflow
-    assert "  test-matrix:\n    needs: classify" in workflow
+    assert job["continue-on-error"] == "${{ matrix.os == 'macos-latest' }}"
+    assert jobs["test-python312"]["name"].endswith("|| 'test-ubuntu-latest-py3.12' }}")
+    assert job["name"].endswith("|| format('test-{0}-py{1}', matrix.os, matrix.python) }}")
+    assert job["needs"] == "classify"
     assert workflow.count("--ignore=tests/test_installed_policy_e2e.py") == 2
     assert "run: uv run --no-sync pytest -q\n" in workflow
     assert 'UV_PYTHON: "3.12"' in workflow
     assert "UV_PYTHON: ${{ matrix.python }}" in workflow
     assert "uv sync --locked --python 3.12" in workflow
     assert 'uv sync --locked --python "${{ matrix.python }}"' in workflow
-    assert workflow.count("advisory: false") == 3
-    assert workflow.count("advisory: true") == 2
-    assert workflow.count("os: ubuntu-latest") == 3
-    assert workflow.count("os: macos-latest") == 2
-    assert workflow.count('python: "3.12"') == 1
-    assert workflow.count('python: "3.13"') == 1
-    assert workflow.count('python: "3.14"') == 2
-    assert workflow.count('python: "3.15"') == 1
-    for unsupported in ("3.10", "3.11"):
-        assert f'python: "{unsupported}"' not in workflow
+    assert (
+        "github.event_name == 'pull_request' && needs.classify.result == 'success' && "
+        "needs.classify.outputs.skip_macos == 'true' &&"
+    ) in matrix["os"]
+    selected, fallback = (json.loads(value) for value in re.findall(r"'(\[[^']*\])'", matrix["os"]))
+    excluded = {(row["os"], row["python"]) for row in matrix["exclude"]}
+    required = {("ubuntu-latest", version) for version in ("3.13", "3.14", "3.15")}
+    advisory = {("macos-latest", version) for version in ("3.12", "3.14")}
+    assert set(product(selected, matrix["python"])) - excluded == required
+    assert set(product(fallback, matrix["python"])) - excluded == required | advisory
 
 
 def test_required_dependency_review_runs_for_every_pull_request() -> None:

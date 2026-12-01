@@ -3,6 +3,7 @@ name: Notify toolkit site of stable release
 on:
   workflow_run:
     workflows: [Release]
+    branches: [main]
     types: [completed]
 
 permissions: {}
@@ -20,8 +21,7 @@ jobs:
       github.event.workflow_run.repository.full_name == github.repository &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success' &&
-      ((github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'release/v')) ||
-      (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'))
+      github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -104,11 +104,8 @@ jobs:
             exit 1
           }
           read -r _ _ _ expected_tag expected_digest receipt_mode <<< "${marker}"
-          case "${SOURCE_EVENT}" in
-            pull_request) test "${SOURCE_HEAD_BRANCH}" = "release/${expected_tag}" ;;
-            workflow_dispatch) test "${SOURCE_HEAD_BRANCH}" = main ;;
-            *) exit 1 ;;
-          esac
+          test "${SOURCE_EVENT}" = workflow_dispatch
+          test "${SOURCE_HEAD_BRANCH}" = main
 
           gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/${GITHUB_REPOSITORY}/releases/latest" \
             > "${RUNNER_TEMP}/latest-release.json"
@@ -137,21 +134,17 @@ jobs:
             exit 1
           fi
           jq -e --arg tag "${expected_tag}" --arg mode "${receipt_mode}" \
-            --arg event "${SOURCE_EVENT}" --arg head "${SOURCE_HEAD_SHA}" \
             --argjson id "${SOURCE_RUN_ID}" --argjson attempt "${SOURCE_RUN_ATTEMPT}" '
             def positive_integer: type == "number" and . == floor and . > 0;
             .schema_version == "ocr-toolkit.release-receipt/v2" and
             .tag == $tag and .version == ($tag | ltrimstr("v")) and
             (.reviewed.merge | type == "string" and test("^[0-9a-f]{40}$")) and
             .github.annotated_tag_target == .reviewed.merge and
-            ($event != "pull_request" or .reviewed.head == $head) and
             (.workflow.run_id | positive_integer) and (.workflow.run_attempt | positive_integer) and
             (if $mode == "created" then
               .workflow.run_id == $id and .workflow.run_attempt == $attempt
-            elif .workflow.run_id == $id then
-              .workflow.run_attempt <= $attempt
             else
-              $event == "workflow_dispatch"
+              .workflow.run_id != $id or .workflow.run_attempt <= $attempt
             end)
           ' "${RUNNER_TEMP}/release-receipt.json" >/dev/null
 
