@@ -286,16 +286,17 @@ def test_draft_check_contexts_cannot_supply_ready_check_results(
 
 
 @pytest.mark.parametrize(
-    ("fork", "pin_update", "valid_download", "expected"),
+    ("fork", "pin_change", "valid_download", "expected"),
     [
-        (True, False, True, True),
-        (True, True, True, False),
-        (False, True, True, True),
-        (False, True, False, False),
+        (True, "unchanged", True, True),
+        (True, "version", True, False),
+        (True, "digest", True, False),
+        (False, "version", True, True),
+        (False, "version", False, False),
     ],
 )
 def test_native_coverage_install_checks_the_committed_pin_and_download(
-    tmp_path: Path, fork: bool, pin_update: bool, valid_download: bool, expected: bool
+    tmp_path: Path, fork: bool, pin_change: str, valid_download: bool, expected: bool
 ) -> None:
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "config", "user.email", "test@example.invalid")
@@ -322,7 +323,9 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
     _git(tmp_path, "add", "compatibility")
     _git(tmp_path, "commit", "-qm", "base pin")
     base = _git(tmp_path, "rev-parse", "HEAD")
-    version = "1.14.6" if pin_update else "1.14.5"
+    version = "1.14.6" if pin_change == "version" else "1.14.5"
+    if pin_change == "digest":
+        assets[0]["assets"][0]["sha256"] = "0" * 64
     manifest_path.write_text(json.dumps({**manifest, "recommended_version": version}))
     _git(tmp_path, "add", "compatibility")
     _git(tmp_path, "commit", "--allow-empty", "-qm", "candidate pin")
@@ -387,7 +390,7 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         binary = Path(output.read_text().strip().removeprefix("binary="))
         assert binary.is_relative_to(runner_temp) and binary.read_text() == payload
         assert binary.stat().st_mode & 0o777 == 0o500
-    elif fork and pin_update:
+    elif fork and pin_change != "unchanged":
         assert not (runner_temp / "requested").exists()
     else:
         assert "digest does not match" in result.stderr
