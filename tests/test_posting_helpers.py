@@ -337,6 +337,49 @@ class PostingIdentityTests(unittest.TestCase):
                 ([raised], 0),
             )
 
+    def test_partial_publication_carries_forward_canonical_category_only_findings(self) -> None:
+        finding = {"path": "src/a.py", "line": 7, "content": "same finding", "category": "style"}
+        fingerprint = markers.comment_fingerprint(finding)
+        raised = {**finding, "severity": "high"}
+        for badge_mode in ("plain", "shields"):
+            with self.subTest(badge_mode=badge_mode):
+                rendered = posting_formatting.format_inline_comment(finding, badge_mode=badge_mode)
+                body = gitlab.build_marked_note_body(rendered, fingerprint=fingerprint)
+                previous = snapshot.BotCommentRefs()
+                snapshot.process_discussion_for_refs(
+                    gitlab_config(),
+                    previous,
+                    "thread",
+                    [{"id": 9, "author": {"id": 7}, "body": body}],
+                )
+                self.assertEqual(
+                    snapshot.filter_previously_published_comments([finding], previous), ([], 1)
+                )
+                self.assertEqual(
+                    snapshot.filter_previously_published_comments([raised], previous), ([raised], 0)
+                )
+
+    def test_partial_publication_cannot_carry_escalation_across_occurrences(self) -> None:
+        finding = {"path": "src/a.py", "content": "same finding"}
+        prior = [
+            {**finding, "line": 7, "severity": "high"},
+            {**finding, "line": 9, "severity": "low"},
+        ]
+        current = [
+            {**finding, "line": 7, "severity": "low"},
+            {**finding, "line": 9, "severity": "high"},
+        ]
+        markers.annotate_comment_fingerprints(prior)
+        markers.annotate_comment_fingerprints(current)
+        previous = snapshot.BotCommentRefs(
+            published_finding_counts={
+                (comment["_ocr_fingerprint"], comment["severity"]): 1 for comment in prior
+            }
+        )
+
+        assert prior[0]["_ocr_fingerprint"] != prior[1]["_ocr_fingerprint"]
+        assert snapshot.filter_previously_published_comments(current, previous) == (current, 0)
+
     def test_markers_are_parsed_only_from_owned_preamble(self) -> None:
         first = "a" * FINGERPRINT_LEN
         second = "b" * FINGERPRINT_LEN

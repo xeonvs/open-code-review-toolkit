@@ -134,12 +134,12 @@ def filter_previously_published_comments(
     dropped = 0
     for comment in comments:
         severity, _ = finding_metadata(comment)
-        ordered_candidates = (
-            comment.get("_ocr_fingerprint"),
-            comment_fingerprint(comment),
-            line_based_comment_fingerprint(comment),
-            legacy_comment_fingerprint(comment),
-        )
+        current = comment.get("_ocr_fingerprint") or comment_fingerprint(comment)
+        ordered_candidates = [current]
+        if line_number(comment.get("start_line") or comment.get("line")) > 0:
+            ordered_candidates.extend(
+                (line_based_comment_fingerprint(comment), legacy_comment_fingerprint(comment))
+            )
         matched = next(
             (
                 (fingerprint, severity)

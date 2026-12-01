@@ -1383,7 +1383,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         else "partial"
         if summary_outcome.excluded_count
         or summary_outcome.waived_count
-        or summary_outcome.publication_incomplete
         or (ordinary_coverage is not None and summary_outcome.reused_count)
         else "publication-filtered"
         if publication_state == "publication-filtered"
@@ -1395,6 +1394,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         omitted_count,
         outcome_status=summary_status,
         coverage_summary=summary_outcome.coverage_summary,
+        readback_omitted_count=readback_omitted,
     )
 
     if publishable_comment_count == 0:
@@ -1419,6 +1419,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 inline_count=0,
                 fallback_count=0,
                 warning_count=len(warnings),
+                readback_omitted_count=readback_omitted,
                 comments=(),
                 tool_calls_summary=tool_calls_summary,
                 mcp_usage_summary=mcp_usage_summary,
@@ -1660,6 +1661,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             warning_count=len(warnings),
             comments=comments,
             omitted_count=omitted_count,
+            readback_omitted_count=readback_omitted,
             tool_calls_summary=tool_calls_summary,
             mcp_usage_summary=mcp_usage_summary,
             token_usage_summary=token_usage_summary,

@@ -12,6 +12,7 @@ class FindingVisibility:
     count: int
     published: bool = False
     omitted: int = 0
+    readback_omitted: int = 0
     suppressed: int = 0
     carried_forward: int = 0
 
@@ -50,6 +51,8 @@ def review_outcome_line(
             marker, status_text = "⚠️", "Review incomplete"
         elif outcome_status == "publication-filtered" or outcome_status == "admission-filtered":
             marker, status_text = "⚠️", "Analysis complete; output incomplete"
+        elif findings.readback_omitted:
+            marker, status_text = "⚠️", "Review complete; output incomplete"
         elif outcome_status in {"warning", "completed_with_warnings"} or warning_count:
             marker, status_text = "⚠️", "Review complete with warnings"
         elif has_finding_state:
@@ -63,7 +66,7 @@ def review_outcome_line(
             result_text = f"{findings.count} {noun}{delivered}"
             if partial_result:
                 result_text += " from reviewed files"
-        elif findings.omitted:
+        elif findings.omitted or findings.readback_omitted:
             result_text = f"no findings{delivered}"
             if partial_result:
                 result_text += " from reviewed files"
@@ -79,6 +82,9 @@ def review_outcome_line(
         if findings.omitted:
             noun = "finding" if findings.omitted == 1 else "findings"
             result_text += f"; {findings.omitted} {noun} omitted by posting limit"
+        if findings.readback_omitted:
+            noun = "finding" if findings.readback_omitted == 1 else "findings"
+            result_text += f"; {findings.readback_omitted} {noun} withheld after location redaction"
         if findings.suppressed:
             noun = "finding" if findings.suppressed == 1 else "findings"
             result_text += f"; {findings.suppressed} {noun} matched prior reviewer decisions"

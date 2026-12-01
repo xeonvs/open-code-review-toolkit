@@ -154,13 +154,16 @@ def format_finding_tags(
 
 
 def rendered_finding_severity(line: str) -> str | None:
-    """Read severity from the exact visible tags emitted for a finding."""
+    """Read known severity or its explicit absence from a canonical tag."""
 
-    text = re.fullmatch(r"\*\*Severity:\*\* `([a-z]+)`(?: · \*\*Category:\*\* `([a-z]+)`)?", line)
-    if text is not None:
+    text = re.fullmatch(
+        r"(?:\*\*Severity:\*\* `([a-z]+)`(?: · )?)?(?:\*\*Category:\*\* `([a-z]+)`)?",
+        line,
+    )
+    if text is not None and line:
         severity, category = text.groups()
         return (
-            severity
+            severity or ""
             if line
             == format_finding_tags({"severity": severity, "category": category}, badge_mode="plain")
             else None
@@ -168,6 +171,8 @@ def rendered_finding_severity(line: str) -> str | None:
     badge = re.match(r"!\[(?:([a-z]+) · )?([a-z]+)\]\(", line)
     if badge is not None:
         category, severity = badge.groups()
+        if category is None and severity in OCR_FINDING_CATEGORIES:
+            category, severity = severity, ""
         return (
             severity
             if line
@@ -636,6 +641,7 @@ def format_reviewer_guide(
     *,
     outcome_status: str = "success",
     coverage_summary: str = "",
+    readback_omitted_count: int = 0,
 ) -> str:
     """Build a bounded reviewer guide from already published OCR findings."""
 
@@ -669,7 +675,7 @@ def format_reviewer_guide(
     if coverage_summary:
         lines.append(f"- Review coverage: {coverage_summary}")
 
-    if not security_comments and omitted_count:
+    if not security_comments and (omitted_count or readback_omitted_count):
         lines.append(
             "- Security signal: none in published OCR findings; omitted findings were not inspected for this guide."
         )
@@ -715,6 +721,7 @@ def _review_outcome_line(
     *,
     total: int,
     omitted_count: int,
+    readback_omitted_count: int,
     suppressed_count: int,
     carried_forward_count: int,
     warning_count: int,
@@ -730,6 +737,7 @@ def _review_outcome_line(
             count=total,
             published=True,
             omitted=omitted_count,
+            readback_omitted=readback_omitted_count,
             suppressed=suppressed_count,
             carried_forward=carried_forward_count,
         ),
@@ -749,6 +757,7 @@ def summarize_result(
     *,
     comments: Sequence[dict[str, Any]] = (),
     omitted_count: int = 0,
+    readback_omitted_count: int = 0,
     tool_calls_summary: str = "",
     mcp_usage_summary: str = "",
     token_usage_summary: str = "",
@@ -789,6 +798,7 @@ def summarize_result(
     outcome_line = _review_outcome_line(
         total=total,
         omitted_count=omitted_count,
+        readback_omitted_count=readback_omitted_count,
         suppressed_count=suppressed_count,
         carried_forward_count=carried_forward_count,
         warning_count=warning_count,

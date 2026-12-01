@@ -28,6 +28,7 @@ from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_debug import DebugBundle
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_receipt import validated_review_identity
+from ocr_toolkit.telemetry.publications import parse_publication
 from tests.support import gitlab_config, native_range_input
 from tests.test_evidence_repository import git
 from tests.test_gitlinks import _fixture as gitlink_fixture
@@ -365,9 +366,11 @@ def test_manifest_identity_dlp_retains_only_bound_findings(
     ).eligible
 
 
-@pytest.mark.parametrize("exclude_file", (False, True))
+@pytest.mark.parametrize(
+    ("exclude_file", "include_safe"), ((False, True), (True, True), (False, False))
+)
 def test_disabled_readback_keeps_private_git_identity_and_drops_redacted_anchors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude_file: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude_file: bool, include_safe: bool
 ) -> None:
     repo = tmp_path / "checkout"
     repo.mkdir()
@@ -384,8 +387,12 @@ def test_disabled_readback_keeps_private_git_identity_and_drops_redacted_anchors
     )
     exclusion = (PreviewExclusion(excluded, "user_exclude"),) if exclude_file else ()
     safe_finding = dict(_SAFE, path=safe_path, line=1)
+    findings = [safe_finding] if include_safe else []
+    private_findings = [dict(_SAFE, path=private_path)]
+    if not include_safe:
+        private_findings.append(dict(_SAFE, path=excluded_path))
     payload = _native_result(base, head)
-    payload["comments"] = [safe_finding, dict(_SAFE, path=private_path)]
+    payload["comments"] = [*findings, *private_findings]
     payload["internal"] = "password=synthetic-provider-trace"
     manifest = _bind_ordinary_native_manifest(payload, projection)
     coverage = manifest["coverage"]
@@ -431,8 +438,8 @@ def test_disabled_readback_keeps_private_git_identity_and_drops_redacted_anchors
 
     saved = ocr_result.load_ocr_result(result)
     assert not filtered and publication["state"] == "disabled"
-    assert saved["comments"] == [safe_finding]
-    assert ocr_result.readback_omitted_findings(saved) == 1
+    assert saved["comments"] == findings
+    assert ocr_result.readback_omitted_findings(saved) == len(private_findings)
     assert ocr_result.readback_omitted_findings(json.loads(result.read_text())) == 0
     assert "synthetic-provider-trace" not in saved["internal"]
     receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
@@ -477,13 +484,26 @@ def test_disabled_readback_keeps_private_git_identity_and_drops_redacted_anchors
     )
 
     assert workflow.post_results(gitlab_config(), saved) == 0
-    assert len(bodies) == 2 and safe_finding["content"] in bodies[0]
-    assert "partial" in bodies[-1].lower()
+    assert len(bodies) == 1 + len(findings)
+    if include_safe:
+        assert safe_finding["content"] in bodies[0]
+        assert "1 finding published" in bodies[-1]
+        assert "1 finding withheld after location redaction" in bodies[-1]
+    else:
+        assert "no findings published; 2 findings withheld after location redaction" in bodies[-1]
+    assert ("OCR reported partial coverage" in bodies[-1]) is exclude_file
+    assert (
+        "Review incomplete" if exclude_file else "Review complete; output incomplete"
+    ) in bodies[-1]
+    event = parse_publication(bodies[-1])
+    assert event and event["outcome"] == "incomplete"
+    assert event["coverage"]["completed"] == len(selected)
+    assert event["posting"]["omitted"] == 0
     assert not any("synthetic-selected" in body or "synthetic-excluded" in body for body in bodies)
     assert deleted == [20]
 
     tampered = json.loads(result.read_text())
-    tampered["comments"][1]["path"] = "src/password=synthetic-unselected.py"
+    tampered["comments"][-1]["path"] = "src/password=synthetic-unselected.py"
     result.write_text(json.dumps(tampered))
     with pytest.raises(ocr_result.OcrResultMalformed, match="outside native selected coverage"):
         ocr_result.load_ocr_result(result)
