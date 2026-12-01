@@ -211,7 +211,7 @@ def _incremental_fixture(tmp_path, monkeypatch):
     compat = load_script()
     operator_home = tmp_path / "home"
     environment = compat.execution._isolated_probe_environment(operator_home)
-    root, base, head, paths, _ = _fixture(tmp_path, environment)
+    root, base, head, _paths, _ = _fixture(tmp_path, environment)
     isolated_home = tmp_path / "isolated"
     isolated_home.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(isolated_home))
