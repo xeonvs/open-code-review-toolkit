@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlsplit
 from mistune import BlockState
 from mistune.renderers.markdown import MarkdownRenderer
 
+from ocr_toolkit.common.value_boundaries import complete_value
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp.datetimes import dated_anchor_phone_view
 from ocr_toolkit.context.dlp.decoding import RepresentationLimit, _html_decode, bounded_nfkc
@@ -26,6 +27,36 @@ _HTML_LITERAL = {ord(c): f"&#{ord(c)};" for c in string.punctuation}
 _HTML_LITERAL.update({ord("<"): "&lt;", ord(">"): "&gt;", ord("&"): "&amp;"})
 _TEXT_LITERAL = {ord(c): f"&#{ord(c)};" for c in "\\[]!`"}
 _BARE_DESTINATION = re.compile(r"(?i)(?<![\w+.-])(?:https?://|mailto:)[^\s<>\"`]+")
+_QUOTED_DESTINATION_SEPARATOR = re.compile(r"'[,;]'")
+
+
+def _bare_destinations(source: str) -> Iterable[str]:
+    for match in _BARE_DESTINATION.finditer(source):
+        destination = match[0]
+        start = match.start()
+        if not start or source[start - 1] != "'":
+            yield destination
+            continue
+        address, closing_quote, tail = destination.rpartition("'")
+        if not closing_quote or tail.strip(".,;:!?)]}"):
+            yield destination
+            continue
+        # A bare URL may contain apostrophes. Split only an explicitly
+        # delimited sequence of quoted URLs with a complete outer boundary.
+        parts = _QUOTED_DESTINATION_SEPARATOR.split(address)
+        before_quote = source[start - 2] if start > 1 else " "
+        if (
+            len(parts) > 1
+            and (before_quote.isspace() or before_quote in "([{=:;,")
+            and all(
+                not part.endswith(("\\", "'")) and _BARE_DESTINATION.fullmatch(part) is not None
+                for part in parts
+            )
+            and complete_value(source, match.end())
+        ):
+            yield from parts
+        else:
+            yield address
 
 
 def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
@@ -41,14 +72,7 @@ def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
             markup = interpret_markdown(source)
             destinations.extend((*markup.links, *markup.hidden))
         if "%" in source:
-            for match in _BARE_DESTINATION.finditer(source):
-                destination = match[0]
-                start = match.start()
-                if start and source[start - 1] == "'":
-                    address, closing_quote, tail = destination.rpartition("'")
-                    if closing_quote and not tail.strip(".,;:!?)]}"):
-                        destination = address
-                destinations.append(destination)
+            destinations.extend(_bare_destinations(source))
         for material in destinations:
             if material in visited:
                 continue

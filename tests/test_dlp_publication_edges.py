@@ -6,6 +6,7 @@ import pytest
 
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, admission, check_text
+from ocr_toolkit.context.dlp.projection import decoded_markup_material
 
 _BUDGETS = TextBudgets(10_000, 40_000, 100)
 
@@ -64,6 +65,63 @@ def test_percent_decoding_and_unicode_compatibility_cannot_hide_a_credential():
         "compatible_markup",
         None,
     )
+
+
+@pytest.mark.parametrize("sink", ("publication", "model_egress"))
+@pytest.mark.parametrize(
+    "value",
+    (
+        "('https://one.invalid/?%70assword=','https://two.invalid/?%74oken=')",
+        "['https://one.invalid/?%70assword=','https://two.invalid/?%74oken=']",
+        "'https://one.invalid/?%70assword=';'mailto:guide%252520name'",
+    ),
+)
+def test_adjacent_quoted_urls_are_decoded_independently(value, sink):
+    checked = check_text(value, budgets=_BUDGETS, enabled=True, **{sink: True})
+    assert checked.admitted and checked.text == value
+
+
+def test_adjacent_quoted_url_material_retains_apostrophes_inside_each_destination():
+    value = "('https://one.invalid/reader's%20guide','https://two.invalid/editor's%20guide')"
+    assert decoded_markup_material(value, value) == (
+        "https://one.invalid/reader's guide",
+        "https://two.invalid/editor's guide",
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "reason", "detector"),
+    (
+        ("contact%40example.invalid", "guide%20name", "pii", "email:decoded_markup"),
+        ("guide%20name", "contact%40example.invalid", "pii", "email:decoded_markup"),
+        ("guide%20name", "guide%25252520name", "limit", "representation"),
+    ),
+)
+def test_adjacent_quoted_urls_keep_each_decoded_material_check(first, second, reason, detector):
+    value = f"('https://one.invalid/{first}','https://two.invalid/{second}')"
+    checked = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
+    assert (checked.admitted, checked.reason, checked.detector, checked.text) == (
+        False,
+        reason,
+        detector,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        "('https://one.invalid/?%70assword=','not-a-url')",
+        "('https://one.invalid/?%70assword=','https://two.invalid/guide%20name','not-a-url')",
+        "('https://one.invalid/?%70assword=\\','https://two.invalid/guide%20name')",
+        "('https://one.invalid/?%70assword=''https://two.invalid/guide%20name')",
+        "('https://one.invalid/?%70assword=','https://two.invalid/guide%20name)[0]",
+        "('https://one.invalid/?%70assword=','https://two.invalid/guide%20name' + tail)",
+    ),
+)
+def test_ambiguous_adjacent_url_material_remains_conservatively_checked(value):
+    checked = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
+    assert (checked.admitted, checked.reason, checked.text) == (False, "secret", None)
 
 
 def test_forbidden_comparison_budget_fails_closed_before_publication(monkeypatch):
