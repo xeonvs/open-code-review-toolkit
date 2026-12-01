@@ -22,7 +22,10 @@ def _verification_step() -> str:
 
 
 def test_site_dispatch_occurs_once_after_read_only_verification() -> None:
-    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    assert workflow[True]["workflow_run"]["branches"] == ["main"]
+    jobs = workflow["jobs"]
+    assert "workflow_dispatch" in jobs["verify"]["if"]
     steps = jobs["notify"]["steps"]
     assert "--method POST" not in _verification_step()
     assert "OCR_SITE_DISPATCH_TOKEN" not in str(jobs["verify"])
@@ -59,7 +62,7 @@ def test_site_dispatch_occurs_once_after_read_only_verification() -> None:
         (["success"], {"receipt_attempt": 3, "receipt_mode": "reused"}, 1, "", 1, False),
         (
             ["success"],
-            {"receipt_run": 39784500000, "receipt_attempt": 1, "receipt_mode": "reused"},
+            {"receipt_run": 39784500000, "receipt_attempt": 1},
             1,
             "",
             1,
@@ -87,7 +90,7 @@ def test_site_dispatch_occurs_once_after_read_only_verification() -> None:
             1,
             False,
         ),
-        (["success"], {"reviewed_head": "3" * 40}, 1, "", 1, False),
+        (["success"], {"event": "pull_request", "branch": "release/v0.12.1"}, 1, "", 1, False),
     ],
 )
 def test_release_job_readback_is_bounded_and_fail_closed(
@@ -199,8 +202,8 @@ def test_release_job_readback_is_bounded_and_fail_closed(
         "SOURCE_RUN_ATTEMPT": str(run_attempt),
         "SOURCE_WORKFLOW_ID": "315030204",
         "SOURCE_HEAD_SHA": source_sha,
-        "SOURCE_EVENT": str(overrides.get("event", "pull_request")),
-        "SOURCE_HEAD_BRANCH": str(overrides.get("branch", "release/v0.12.1")),
+        "SOURCE_EVENT": str(overrides.get("event", "workflow_dispatch")),
+        "SOURCE_HEAD_BRANCH": str(overrides.get("branch", "main")),
         "RUNNER_TEMP": str(tmp_path),
         "GITHUB_OUTPUT": str(output),
     }

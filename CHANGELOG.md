@@ -1,3 +1,37 @@
+## 0.16.1 - 2026-12-01
+
+### 🚀 Features
+
+- `ocr-ci review --local --incremental` now shows how many groups qualified for reuse and counts why other groups need fresh review in the terminal and local report. ([#352](https://github.com/xeonvs/open-code-review-toolkit/issues/352))
+- After independent Markdown or JSON edits, `ocr-ci review --local --incremental` can reuse unchanged groups. It verifies source reads and repeats supported searches, diff reads and built-in evidence queries before reusing a group. ([#353](https://github.com/xeonvs/open-code-review-toolkit/issues/353))
+
+### 🐛 Bug Fixes
+
+- Accept `GIT_EDITOR` and `GIT_SEQUENCE_EDITOR` in incremental local review qualification, and name any rejected Git setting in the fallback message. ([#351](https://github.com/xeonvs/open-code-review-toolkit/issues/351))
+- Keep mixed GitLab and local reviews running when OCR reports tracked paths excluded by `.gitignore` alongside a changed submodule pointer. Only eligible files count as completed review work, and the repository summary still reports partial coverage. ([#355](https://github.com/xeonvs/open-code-review-toolkit/issues/355))
+- Publication DLP keeps findings that quote supported ISO date ranges, dated local Markdown anchors and power-of-two size assignments. Phone numbers and sensitive material elsewhere in the finding still prevent publication. ([#358](https://github.com/xeonvs/open-code-review-toolkit/issues/358))
+
+### 🛠 Maintenance
+
+- Update the locked Hypothesis, Ruff, regex stubs, certifi, regex, httpx2, and httpcore2 versions from the reviewed Dependabot updates in PRs #346–349. ([#346](https://github.com/xeonvs/open-code-review-toolkit/issues/346))
+- Recommend checksum-verified Open Code Review 1.14.6 for local and GitLab reviews. ([#355](https://github.com/xeonvs/open-code-review-toolkit/issues/355))
+- Separate draft and ready pull-request checks and prepare protected `dev` intake, with reduced fork CI storage and release notification bound to the verified publication attempt. ([#356](https://github.com/xeonvs/open-code-review-toolkit/issues/356))
+
+### Security
+
+- Update the pinned GitHub Actions, including Scorecard's upstream security fixes. Require SHA-256 verification of the uv release archive in CI and use uv 0.13.10 for CI and the local dependency audit. [GHSA-vjvj-3m3f-fgmm](https://github.com/astral-sh/uv/security/advisories/GHSA-vjvj-3m3f-fgmm) ([#350](https://github.com/xeonvs/open-code-review-toolkit/issues/350))
+- Pin the GitLab example’s official Python 3.12 slim image to a reviewed Docker Hub manifest digest. The example requires a `linux/amd64` runner for its OCR binary.
+
+  - Require fresh, verified coverage before GitLab auto-approval and preserve earlier findings during incomplete reviews. Check external tool data before model delivery and review text before publication.
+  - **Migration for federated installations** — For each tool in `OCR_MCP_SERVERS_JSON`, review and supply an operator-authored `description` and closed `input_schema`, then change the registry’s `version` from 2 to 3. Identity-only installations need no external registry.
+
+  ([#356](https://github.com/xeonvs/open-code-review-toolkit/issues/356))
+
+### Contributors
+
+- Thanks to @ahmedpdf445-stack for [fixing incremental local review when Git editor settings are present](https://github.com/xeonvs/open-code-review-toolkit/pull/354). ([#354](https://github.com/xeonvs/open-code-review-toolkit/issues/354))
+
+
 ## 0.16.0 - 2026-11-30
 
 ### 🚀 Features

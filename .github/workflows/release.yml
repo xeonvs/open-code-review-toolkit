@@ -1,9 +1,6 @@
 name: Release
 
 on:
-  pull_request:
-    types: [closed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       pull-request-number:
@@ -31,39 +28,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: production-release
+  # Match authorize.if so skipped dispatches cannot replace a pending release.
+  group: >-
+    ${{
+      github.event_name == 'workflow_dispatch' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/main' &&
+      'production-release' || format('release-ignored-{0}', github.run_id)
+    }}
   cancel-in-progress: false
 
 jobs:
-  classify:
-    name: classify-release-trigger
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      release: ${{ steps.classify.outputs.release }}
-    steps:
-      - id: classify
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_MERGED: ${{ github.event.pull_request.merged }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          release=false
-          if [ "${EVENT_NAME}" = workflow_dispatch ]; then
-            release=true
-          elif [ "${PR_MERGED}" = true ] && [[ "${PR_HEAD_REF}" == release/v* ]]; then
-            release=true
-          fi
-          echo "release=${release}" >> "${GITHUB_OUTPUT}"
-
   authorize:
     name: authorize-release
-    needs: classify
     if: >-
+      github.event_name == 'workflow_dispatch' &&
       github.event.repository.private == false &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      needs.classify.outputs.release == 'true'
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -83,16 +64,14 @@ jobs:
       tree: ${{ steps.authorize.outputs.tree }}
       version: ${{ steps.authorize.outputs.version }}
     steps:
-      - name: Load the pinned main history for recovery
-        if: github.event_name == 'workflow_dispatch'
+      - name: Load the pinned main history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: dispatch-main
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the historical recovery policy reference before checkout
-        if: github.event_name == 'workflow_dispatch'
+      - name: Verify the protected release policy reference before checkout
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs['pull-request-number'] }}
@@ -102,6 +81,10 @@ jobs:
           BASE: ${{ inputs['reviewed-base'] }}
         shell: bash
         run: |
+          if [[ "${GITHUB_REF}" != refs/heads/main ]]; then
+            echo "release dispatch must run from refs/heads/main" >&2
+            exit 1
+          fi
           [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ && "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "${MERGE}" =~ ^[0-9a-f]{40}$ && "${HEAD}" =~ ^[0-9a-f]{40}$ && "${BASE}" =~ ^[0-9a-f]{40}$ ]]
           [[ "${GITHUB_SHA}" =~ ^[0-9a-f]{40}$ ]]
@@ -116,55 +99,46 @@ jobs:
             curl --fail --silent --show-error --proto '=https' \
               --connect-timeout 10 --max-time 30 --max-filesize 1048576 \
               --header 'Accept: application/vnd.github+json' \
-              --header 'X-GitHub-Api-Version: 2026-03-10' \
+              --header "X-GitHub-Api-Version: $1" \
               --oauth2-bearer "${GH_TOKEN}" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/$1"
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/$2"
           }
-          read_github_metadata "pulls/${PR_NUMBER}" |
+          # Pull request responses in 2026-03-10 omit merge_commit_sha.
+          if ! read_github_metadata 2022-11-28 "pulls/${PR_NUMBER}" |
             jq -e --arg repo "${GITHUB_REPOSITORY}" --argjson number "${PR_NUMBER}" \
               --arg version "${VERSION}" --arg head "${HEAD}" --arg merge "${MERGE}" --arg base "${BASE}" '
                 .number == $number and .merged == true and .merge_commit_sha == $merge and
                 .base.repo.full_name == $repo and .base.ref == "main" and .base.sha == $base and
                 .head.repo.full_name == $repo and .head.ref == ("release/v" + $version) and
                 .head.sha == $head and .title == ("Release v" + $version)
-              ' >/dev/null
-          read_github_metadata "git/commits/${MERGE}" |
+              ' >/dev/null; then
+            echo "release pull request does not match the requested identities" >&2
+            exit 1
+          fi
+          if ! read_github_metadata 2026-03-10 "git/commits/${MERGE}" |
             jq -e --arg merge "${MERGE}" --arg base "${BASE}" '
               .sha == $merge and (.parents | length) == 1 and .parents[0].sha == $base
-            ' >/dev/null
+            ' >/dev/null; then
+            echo "release merge is not a squash of the requested protected base" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Authorization code must come from protected policy that predates the
           # release PR. Candidate head and merge commits are inspected only as data.
-          ref: ${{ github.event.pull_request.base.sha || inputs['reviewed-base'] }}
+          ref: ${{ inputs['reviewed-base'] }}
           persist-credentials: false
       - id: authorize
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
-          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          INPUT_PR_NUMBER: ${{ inputs['pull-request-number'] }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_COMMIT: ${{ inputs['merge-commit'] }}
-          INPUT_HEAD: ${{ inputs['reviewed-head'] }}
-          INPUT_BASE: ${{ inputs['reviewed-base'] }}
+          PR_NUMBER: ${{ inputs['pull-request-number'] }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_COMMIT: ${{ inputs['merge-commit'] }}
+          REQUESTED_HEAD: ${{ inputs['reviewed-head'] }}
+          REQUESTED_BASE: ${{ inputs['reviewed-base'] }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          if [ "${EVENT_NAME}" = workflow_dispatch ]; then
-            PR_NUMBER=${INPUT_PR_NUMBER}
-            REQUESTED_VERSION=${INPUT_VERSION}
-            REQUESTED_COMMIT=${INPUT_COMMIT}
-            REQUESTED_HEAD=${INPUT_HEAD}
-            REQUESTED_BASE=${INPUT_BASE}
-          else
-            PR_NUMBER=${EVENT_PR_NUMBER}
-            REQUESTED_VERSION=
-            REQUESTED_COMMIT=
-            REQUESTED_HEAD=
-            REQUESTED_BASE=${EVENT_BASE_SHA}
-          fi
-          test "$(scripts/bounded_github_api.sh \
+          test "$(GITHUB_API_VERSION=2022-11-28 scripts/bounded_github_api.sh \
             "repos/${REPOSITORY}/pulls/${PR_NUMBER}" /tmp/release-pr.json)" = 200
           HEAD_SHA=$(jq -r .head.sha /tmp/release-pr.json)
           MERGE_SHA=$(jq -r .merge_commit_sha /tmp/release-pr.json)
@@ -340,6 +314,21 @@ jobs:
               encoding="utf-8",
           )
           PY
+      - name: Verify original source attestations before publication
+        if: github.sha != needs.authorize.outputs.commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_COMMIT: ${{ needs.authorize.outputs.commit }}
+        shell: bash
+        run: |
+          for artifact in dist/* runtime-requirements.txt; do
+            gh attestation verify "${artifact}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+              --source-digest "${EXPECTED_COMMIT}" \
+              --source-ref refs/heads/main \
+              --deny-self-hosted-runners
+          done
       - name: Load protected v0.11.1 PyPI recovery policy
         if: github.event_name == 'workflow_dispatch' && inputs.version == '0.11.1'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -408,6 +397,7 @@ jobs:
           classify testpypi https://test.pypi.org/simple/open-code-review-toolkit/ /tmp/testpypi-index.json
           classify pypi https://pypi.org/simple/open-code-review-toolkit/ /tmp/pypi-index.json
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.sha == needs.authorize.outputs.commit
         with:
           subject-path: |
             dist/*
@@ -426,7 +416,7 @@ jobs:
   publish-testpypi:
     name: publish-testpypi
     needs: build
-    if: needs.build.outputs.testpypi-state == 'publish'
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.testpypi-state == 'publish'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: testpypi-public-disclosure
@@ -479,7 +469,7 @@ jobs:
   publish-pypi:
     name: publish-pypi
     needs: [build, verify-testpypi]
-    if: needs.build.outputs.pypi-state == 'publish'
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.pypi-state == 'publish'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: pypi-production
@@ -557,7 +547,7 @@ jobs:
     needs: [authorize, build, verify-pypi]
     if: >-
       always() && needs.authorize.result == 'success' && needs.build.result == 'success' &&
-      needs.verify-pypi.result == 'success'
+      needs.verify-pypi.result == 'success' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -704,11 +694,6 @@ jobs:
                 --hashes artifact-hashes.json \
                 --runtime-requirements runtime-requirements.txt \
                 --validate-existing release-receipt.json
-              if [[ "${GITHUB_EVENT_NAME}" == pull_request ]] &&
-                ! jq -e --argjson run "${GITHUB_RUN_ID}" '.workflow.run_id == $run' release-receipt.json >/dev/null; then
-                echo "This receipt was created by another run. Use the main-branch release recovery dispatch." >&2
-                exit 1
-              fi
               ;;
             *) echo "duplicate GitHub Release receipt asset" >&2; exit 1 ;;
           esac

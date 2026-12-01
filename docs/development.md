@@ -30,16 +30,22 @@ A high combined result cannot hide a weak group. Individual DLP/audit, source
 syntax, shared credential material/completion, diagram-source metadata and orientation owners have 90% floors in the
 local and hosted coverage gates. Structural evidence sizing, bounded store
 serialization and optional target admission each have an independent 90% floor.
-Ready hosted pull requests run source and contract
-tests on all six supported OS/Python combinations. The expensive
+Ready product pull requests and manual CI runs cover all six supported
+OS/Python combinations. The expensive
 clean-install wheel/sdist behavioral test runs once in the required Ubuntu/Python
 3.12 job; the separate required build job smoke-tests both distribution paths.
-The five matrix jobs start alongside Python 3.12 rather than waiting for it.
-Each of the four Linux jobs can fail the CI workflow, with Ubuntu on Python
-3.14 as the sole coverage owner. Effective branch rules determine which
-individual checks GitHub requires before merge. The two macOS endpoint jobs are best-effort compatibility
-diagnostics: they remain visible for follow-up, but a platform-only failure does
-not block a Linux-priority release. Bandit scans only the supported runtime package
+The matrix starts alongside Ubuntu/Python 3.12. All four Linux check identities
+remain available to the branch rules, with Ubuntu/Python 3.14 as the sole
+coverage owner. CI omits the two advisory macOS jobs for positively classified
+same-repository documentation-only pull requests and direct promotions from
+`dev` to `main`. Direct promotions still run the Linux tests and coverage.
+Manual runs, release-preparation pull requests, fork pull requests and uncertain
+classifications retain the full matrix. Once required checks pass for the verified head and base,
+an advisory job waiting for a runner can finish independently. Use a manual CI
+run to check macOS on a deferred change.
+Inspect any reported product regression before promotion. Report runner capacity
+separately from test failures and retry only the affected job when appropriate.
+Bandit scans only the supported runtime package
 at medium-or-higher severity and confidence; tests and synthetic fixtures are
 outside that bounded gate.
 

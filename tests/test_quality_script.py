@@ -47,9 +47,6 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
         "uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88"
         in workflow
     )
-    assert workflow.count("coverage: true") == 1
-    assert "if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.coverage }}" in workflow
-    assert "if: ${{ needs.classify.outputs.docs_only != 'true' && !matrix.coverage }}" in workflow
     assert (
         "for audit_module in cli corpus scanner state limits worker_process report proof; do"
         in script
@@ -101,6 +98,16 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     steps = yaml.safe_load(workflow)["jobs"]["test-matrix"]["steps"]
     coverage_steps = [s for s in steps if s.get("name") == "Test with boundary coverage gates"]
     assert len(coverage_steps) == 1
+    coverage_if = (
+        "${{ needs.classify.outputs.docs_only != 'true' && "
+        "matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}"
+    )
+    assert coverage_steps[0]["if"] == coverage_if
+    assert next(step["if"] for step in steps if step.get("id") == "native-ocr") == coverage_if
+    assert next(step["if"] for step in steps if step.get("name") == "Test") == (
+        "${{ needs.classify.outputs.docs_only != 'true' && "
+        "(matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}"
+    )
     hosted = subprocess.run(
         ["sh", "-eu", "-c", coverage_steps[0]["run"]],
         cwd=PROJECT_ROOT,
