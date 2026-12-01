@@ -216,10 +216,11 @@ class GitRepositoryReader:
         timeout: float,
         text: bool,
         local_only: bool = False,
-        max_bytes: int = MAX_GIT_TEXT_BYTES,
+        max_bytes: int | None = None,
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Bound audit metadata while consuming it, including enormous Git trees."""
 
+        limit = MAX_GIT_TEXT_BYTES if max_bytes is None else max_bytes
         command = [*_git_prefix(self.root), *args]
         environment = _git_environment()
         if local_only:
@@ -241,11 +242,11 @@ class GitRepositoryReader:
                                 "Git metadata acquisition deadline exceeded"
                             )
                         for key, _events in selector.select(remaining):
-                            part = os.read(key.fd, min(65_536, max_bytes - len(key.data) + 1))
+                            part = os.read(key.fd, min(65_536, limit - len(key.data) + 1))
                             if not part:
                                 selector.unregister(key.fileobj)
                             else:
-                                if len(key.data) + len(part) > max_bytes:
+                                if len(key.data) + len(part) > limit:
                                     raise RepositoryEvidenceError(
                                         "Git plumbing output exceeds the bounded byte limit"
                                     )
