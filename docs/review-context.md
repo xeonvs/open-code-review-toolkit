@@ -155,7 +155,7 @@ implicitly into registry.
   the run. It never restores legacy execution.
 
 Migrate by moving reviewed external services into the operator-owned
-`OCR_MCP_SERVERS_JSON` registry and then removing `references` while advancing
+`OCR_MCP_SERVERS_JSON` [registry](configuration.md#governed-mcp-federation-and-trust-boundary) and then removing `references` while advancing
 the protected policy to v4. Registry tools are model-directed federation tools;
 they are not a field-for-field replacement for the old pre-OCR adapter records.
 Reassess schemas, origins, assurance and credentials rather than copying an old
@@ -216,7 +216,7 @@ Previous review comments are preserved with the actual incomplete publication
 reason. Posting counters describe admitted findings only; DLP omissions are shown
 separately. Publication `ocr.publication/v2` separates public omitted fields and
 reasons from private-only sanitized fields and reasons. The
-`ocr.publication-dlp-signal/v4` marker and ordinary receipt carry only closed counts
+`ocr.publication-dlp-signal/v4` marker and the receipt’s publication-accounting fields carry only closed counts
 and state, never protected content, paths, identifiers, URLs, or raw errors.
 Historical v3 aggregates do not establish this public/private split.
 

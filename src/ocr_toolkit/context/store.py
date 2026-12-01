@@ -797,6 +797,8 @@ class ContextStore:
         completeness = _mapping(root.get("completeness"), "context completeness")
         if any(
             not isinstance(key, str)
+            or not 1 <= len(key) <= 512
+            or normalize_text(key) != key
             or not check_text(key, budgets=TextBudgets(512, 2_048, 1), model_egress=True).admitted
             or not isinstance(value, str)
             or value not in {"complete", "partial", "mutated", "unavailable"}
