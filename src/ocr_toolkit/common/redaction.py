@@ -469,13 +469,18 @@ def redact_sensitive(text: str) -> str:
     return _JWT_RE.sub("***", redacted)
 
 
+class RedactedKeyCollision(ValueError):
+    """Two different object keys normalize to the same sanitized key."""
+
+
 def sanitize_ocr_value(value: Any) -> Any:
     """Recursively redact OCR-controlled strings before MR publication.
 
     OCR JSON is model/provider-controlled output. Treat every string as
     publishable until proven otherwise: comments, warnings, tool metadata,
     and future fields all pass through this sanitizer before any formatting,
-    fingerprinting, or GitLab posting logic consumes them.
+    fingerprinting, or GitLab posting logic consumes them. Reject ambiguous
+    keys so the sanitized result preserves each member's source identity.
     """
 
     if isinstance(value, str):
@@ -485,7 +490,9 @@ def sanitize_ocr_value(value: Any) -> Any:
     if isinstance(value, dict):
         sanitized: dict[Any, Any] = {}
         for key, item in value.items():
-            sanitized_key = sanitize_ocr_value(key) if isinstance(key, str) else key
+            sanitized_key = redact_sensitive(key) if isinstance(key, str) else key
+            if sanitized_key in sanitized:
+                raise RedactedKeyCollision("OCR result keys collide during redaction")
             sanitized[sanitized_key] = sanitize_ocr_value(item)
         return sanitized
     return value

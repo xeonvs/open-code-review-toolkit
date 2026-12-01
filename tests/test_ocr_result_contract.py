@@ -6,6 +6,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from ocr_toolkit.ocr_result import TOOLKIT_RESULT_KEY, OcrResultMalformed, load_ocr_result
+from tests.test_posting_approval import publishable_receipt_current
+
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "ocr-1.8.0"
 SEVERITIES = {"critical", "high", "medium", "low"}
 CATEGORIES = {
@@ -62,3 +67,32 @@ def test_finding_metadata_uses_the_upstream_closed_sets() -> None:
     comments = load_fixture("findings.json")["comments"]
     assert {item["severity"] for item in comments} <= SEVERITIES
     assert {item["category"] for item in comments} <= CATEGORIES
+
+
+@pytest.mark.parametrize("field", ("comments", "selected"))
+@pytest.mark.parametrize("replacement_count", (0, 1))
+def test_result_readback_rejects_ambiguous_keys_at_any_depth(
+    tmp_path: Path, field: str, replacement_count: int
+) -> None:
+    """No two serialized keys may map to the same sanitized field."""
+
+    receipt = publishable_receipt_current()
+    receipt["dlp"]["enabled"] = False
+    receipt["publication"]["state"] = "disabled"
+    coverage = {"selected": [{"item_id": "record", "path": "src/app.py"}]}
+    payload = {
+        TOOLKIT_RESULT_KEY: receipt,
+        "status": "complete",
+        "comments": [{"path": "src/app.py", "content": "Handle the empty input."}],
+        "manifest": {"coverage": coverage},
+    }
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload), encoding="utf-8")
+    assert load_ocr_result(result) == payload
+
+    container = payload if field == "comments" else coverage
+    distinct_key = field[0] + "\u200b" + field[1:]
+    container[distinct_key] = [{}] * replacement_count
+    result.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(OcrResultMalformed, match="keys collide during redaction"):
+        load_ocr_result(result)

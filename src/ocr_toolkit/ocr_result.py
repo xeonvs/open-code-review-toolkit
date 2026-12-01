@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common.filesystem import fsync_directory
-from ocr_toolkit.common.redaction import sanitize_ocr_value
+from ocr_toolkit.common.redaction import RedactedKeyCollision, sanitize_ocr_value
 
 DEFAULT_MAX_RESULT_BYTES = 2_000_000
 MAX_RESULT_BYTES_HARD_LIMIT = 20_000_000
@@ -502,7 +502,7 @@ def load_ocr_result(path: Path) -> Any:
             else:
                 sanitized = sanitize_ocr_value(raw)
             return sanitized
-        except RecursionError as exc:
+        except (RecursionError, RedactedKeyCollision) as exc:
             raise OcrResultMalformed(str(exc)) from exc
     finally:
         os.close(descriptor)

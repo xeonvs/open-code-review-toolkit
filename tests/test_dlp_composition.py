@@ -327,6 +327,9 @@ def test_decoding_and_compatibility_normalization_compose_without_delimiter_auth
         "\uff3breview\uff3d\uff08/reviewer%40example.invalid\uff09",
         "\uff1c\uff01\uff0d\uff0d reviewer%40example.invalid \uff0d\uff0d\uff1e",
         "Open https://guide.example.invalid/reviewer%40example.invalid for details.",
+        "Open https://guide.example.invalid/editor's/reviewer%40example.invalid for details.",
+        "Open 'https://guide.example.invalid/editor's/reviewer%40example.invalid', please.",
+        "Open https://guide.example.invalid/?owner=editor's&to=reviewer%40example.invalid.",
         "Contact mailto:reviewer%40example.invalid for details.",
     ),
 )
@@ -340,6 +343,21 @@ def test_model_egress_checks_decoded_views_without_rewriting(value):
     admitted = check_text(harmless, budgets=BUDGETS, model_egress=True)
     assert admitted.admitted
     assert admitted.text == harmless
+
+
+def test_model_egress_accepts_stable_quoted_uri_at_decoding_limit():
+    value = "Open 'https://guide.example.invalid/editor's/path%252520name', please."
+    admitted = check_text(value, budgets=BUDGETS, model_egress=True)
+    assert admitted.admitted and admitted.text == value
+
+    deeper = value.replace("%252520", "%25252520")
+    rejected = check_text(deeper, budgets=BUDGETS, model_egress=True)
+    assert (rejected.admitted, rejected.reason, rejected.detector, rejected.text) == (
+        False,
+        "limit",
+        "representation",
+        None,
+    )
 
 
 def test_removed_publication_ancestor_preserves_prepared_quarantine_content(tmp_path):

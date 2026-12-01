@@ -25,7 +25,7 @@ class UnsafeDestination(ValueError):
 _HTML_LITERAL = {ord(c): f"&#{ord(c)};" for c in string.punctuation}
 _HTML_LITERAL.update({ord("<"): "&lt;", ord(">"): "&gt;", ord("&"): "&amp;"})
 _TEXT_LITERAL = {ord(c): f"&#{ord(c)};" for c in "\\[]!`"}
-_BARE_DESTINATION = re.compile(r"(?i)(?<![\w+.-])(?:https?://|mailto:)[^\s<>\"'`]+")
+_BARE_DESTINATION = re.compile(r"(?i)(?<![\w+.-])(?:https?://|mailto:)[^\s<>\"`]+")
 
 
 def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
@@ -41,7 +41,14 @@ def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
             markup = interpret_markdown(source)
             destinations.extend((*markup.links, *markup.hidden))
         if "%" in source:
-            destinations.extend(match[0] for match in _BARE_DESTINATION.finditer(source))
+            for match in _BARE_DESTINATION.finditer(source):
+                destination = match[0]
+                start = match.start()
+                if start and source[start - 1] == "'":
+                    address, closing_quote, tail = destination.rpartition("'")
+                    if closing_quote and not tail.strip(".,;:!?)]}"):
+                        destination = address
+                destinations.append(destination)
         for material in destinations:
             if material in visited:
                 continue
@@ -57,6 +64,9 @@ def decoded_markup_material(value: str, decoded: str) -> tuple[str, ...]:
                         raise RepresentationLimit("destination material budget")
                     views[transformed] = None
                 material = transformed
+            else:
+                if _html_decode(unquote(material)) != material:
+                    raise RepresentationLimit("destination material decoding depth")
     return tuple(views)
 
 
