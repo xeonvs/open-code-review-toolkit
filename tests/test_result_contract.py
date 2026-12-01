@@ -168,6 +168,24 @@ def test_manifest_exclusions_are_disjoint_and_visible() -> None:
         parse_result_outcome(result)
 
 
+@pytest.mark.parametrize("old_path", ["src/old.py", None, [], "", "src/new.py"])
+def test_manifest_excluded_rename_allows_only_a_distinct_bounded_old_path(old_path: object) -> None:
+    result = manifest_result("complete", selected=["a"], completed=["a"])
+    result["manifest"]["coverage"]["excluded"] = [
+        {
+            "item_id": "b",
+            "path": "src/new.py",
+            "old_path": old_path,
+            "exclude_reason": "user_exclude",
+        }
+    ]
+    if old_path == "src/old.py":
+        assert parse_result_outcome(result).excluded_count == 1
+    else:
+        with pytest.raises(OcrResultContractError, match=r"coverage\.excluded\[0\]"):
+            parse_result_outcome(result)
+
+
 def test_manifest_partial_and_budget_failure_are_supported() -> None:
     """Publish completed findings while clearly identifying incomplete coverage."""
 

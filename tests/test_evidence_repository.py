@@ -198,6 +198,30 @@ def test_reader_refuses_symlink_content_and_reads_old_regular_blob(tmp_path: Pat
         reader.read_blob(head_sha, "outside-link")
 
 
+def test_list_objects_pins_one_local_only_resolution(tmp_path: Path, monkeypatch) -> None:
+    root, base, head = synthetic_repository(tmp_path)
+    ref = "refs/heads/scope"
+    git(root, "update-ref", ref, base)
+    reader = GitRepositoryReader(root)
+    run = reader._run
+    calls = []
+
+    def move_ref_after_resolution(args, **kwargs):
+        calls.append((args, kwargs["local_only"]))
+        result = run(args, **kwargs)
+        if args[0] == "rev-parse":
+            git(root, "update-ref", ref, head)
+        return result
+
+    monkeypatch.setattr(reader, "_run", move_ref_after_resolution)
+    objects = reader.list_objects(ref, local_only=True)
+    assert calls == [
+        (["rev-parse", "--verify", f"{ref}^{{commit}}"], True),
+        (["ls-tree", "-z", "-r", "--full-tree", base], True),
+    ]
+    assert {entry.path for entry in objects} == {"changed.txt", "removed.txt", "renamed.txt"}
+
+
 def test_reader_reports_missing_objects_without_fetching(tmp_path: Path) -> None:
     """Treat unavailable shallow-clone objects as explicit local errors."""
 

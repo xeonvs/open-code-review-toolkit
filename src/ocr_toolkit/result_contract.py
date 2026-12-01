@@ -217,12 +217,21 @@ def _validate_excluded_records(
     excluded_paths: set[str] = set()
     for index, record in enumerate(records):
         path = record.get("path")
+        old_path = record.get("old_path")
         reason = record.get("exclude_reason")
         if (
-            set(record) != {"item_id", "path", "exclude_reason"}
+            set(record) - {"old_path"} != {"item_id", "path", "exclude_reason"}
             or not isinstance(path, str)
             or not path
             or len(path) > MAX_COVERAGE_PATH_CHARS
+            or (
+                "old_path" in record
+                and (
+                    not isinstance(old_path, str)
+                    or not 0 < len(old_path) <= MAX_COVERAGE_PATH_CHARS
+                    or old_path == path
+                )
+            )
             or path in selected_paths
             or path in excluded_paths
             or not isinstance(reason, str)

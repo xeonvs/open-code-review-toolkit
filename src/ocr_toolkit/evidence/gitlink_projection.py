@@ -10,9 +10,11 @@ import selectors
 import stat
 import subprocess
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
+from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
 from ocr_toolkit.common.git import read_only_git_prefix
 from ocr_toolkit.evidence.gitlinks import GitlinkInputPlan, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
@@ -108,62 +110,90 @@ class ReviewSelection:
     excluded: tuple[PreviewExclusion, ...]
 
 
-def _read_input(path: Path) -> bytes | None:
+def _read_input(root: int, path: Path) -> bytes | None:
+    parent = root
     try:
-        metadata = path.lstat()
-    except FileNotFoundError:
-        return None
-    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > _GIT_INPUT_LIMIT:
-        raise RepositoryEvidenceError("OCR local Git input is unsafe or too large")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = os.open(path, flags)
-    try:
-        opened = os.fstat(descriptor)
-        if (
-            not stat.S_ISREG(opened.st_mode)
-            or opened.st_ino != metadata.st_ino
-            or opened.st_dev != metadata.st_dev
-            or opened.st_size > _GIT_INPUT_LIMIT
-        ):
-            raise RepositoryEvidenceError("OCR local Git input changed or is unsafe")
-        payload = os.read(descriptor, _GIT_INPUT_LIMIT + 1)
-        if len(payload) > _GIT_INPUT_LIMIT or len(payload) != opened.st_size:
-            raise RepositoryEvidenceError("OCR local Git input changed or is too large")
-        return payload
+        for component in path.parts[:-1]:
+            try:
+                child = os.open(
+                    component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
+                )
+            except FileNotFoundError:
+                return None
+            except NotADirectoryError:
+                mode = os.stat(component, dir_fd=parent, follow_symlinks=False).st_mode
+                if stat.S_ISREG(mode):
+                    return None
+                raise
+            if parent != root:
+                os.close(parent)
+            parent = child
+        try:
+            metadata = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > _GIT_INPUT_LIMIT:
+            raise RepositoryEvidenceError("OCR local Git input is unsafe or too large")
+        descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            opened = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(opened.st_mode)
+                or not same_file_identity(opened, metadata)
+                or opened.st_size > _GIT_INPUT_LIMIT
+            ):
+                raise RepositoryEvidenceError("OCR local Git input changed or is unsafe")
+            payload = os.read(descriptor, _GIT_INPUT_LIMIT + 1)
+            if len(payload) > _GIT_INPUT_LIMIT or len(payload) != opened.st_size:
+                raise RepositoryEvidenceError("OCR local Git input changed or is too large")
+            return payload
+        finally:
+            os.close(descriptor)
+    except OSError as exc:
+        raise RepositoryEvidenceError("OCR local Git input is unavailable or unsafe") from exc
     finally:
-        os.close(descriptor)
+        if parent != root:
+            os.close(parent)
 
 
 def _input_digest(root: Path, plan: GitlinkInputPlan) -> str:
-    paths = {root / path for path in _LOCAL_INPUTS}
-    git_dir = root / ".git"
-    try:
-        git_dir_mode = git_dir.lstat().st_mode
-    except OSError as exc:
-        raise RepositoryEvidenceError("OCR Git directory is unavailable") from exc
-    if not stat.S_ISDIR(git_dir_mode):
-        # Linked worktrees have an indirect common configuration; leave this
-        # shape closed until both metadata locations can be pinned.
-        raise RepositoryEvidenceError("OCR gitlink projection requires a direct Git directory")
+    paths = {Path(path) for path in _LOCAL_INPUTS}
+    git_dir = Path(".git")
     paths.update(git_dir / path for path in _GIT_METADATA_INPUTS)
+    configs = {git_dir / "config", git_dir / "config.worktree"}
     for change in plan.ordinary:
-        parts = change.path.split("/")[:-1]
-        for depth in range(1, len(parts) + 1):
-            directory = root.joinpath(*parts[:depth])
+        for directory in Path(change.path).parents:
+            if directory == Path("."):
+                break
             paths.update((directory / ".gitignore", directory / ".gitattributes"))
     digest = hashlib.sha256()
-    for path in sorted(paths):
-        payload = _read_input(path)
-        digest.update(str(path.relative_to(root)).encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(b"M" if payload is None else b"P")
-        if payload is not None:
-            if path in {git_dir / "config", git_dir / "config.worktree"} and re.search(
-                rb"(?im)^\s*\[\s*include(?:if)?(?:\s|\])",
-                payload.removeprefix(b"\xef\xbb\xbf"),
-            ):
-                raise RepositoryEvidenceError("OCR local Git config includes are unsupported")
-            digest.update(hashlib.sha256(payload).digest())
+    with ExitStack() as stack:
+        try:
+            root_fd, git_name = open_private_parent_directory(root / git_dir, create=False)
+            stack.callback(os.close, root_fd)
+            git_fd = os.open(git_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+            stack.callback(os.close, git_fd)
+        except (OSError, ValueError) as exc:
+            # Linked worktrees have indirect configuration that is not pinned here.
+            raise RepositoryEvidenceError(
+                "OCR gitlink projection requires a direct Git directory"
+            ) from exc
+        for path in sorted(paths):
+            payload = (
+                _read_input(git_fd, path.relative_to(git_dir))
+                if path.is_relative_to(git_dir)
+                else _read_input(root_fd, path)
+            )
+            digest.update(str(path).encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(b"M" if payload is None else b"P")
+            if payload is not None:
+                if path in configs and re.search(
+                    rb"(?im)^\s*\[\s*include(?:if)?(?:\s|\])",
+                    payload.removeprefix(b"\xef\xbb\xbf"),
+                ):
+                    raise RepositoryEvidenceError("OCR local Git config includes are unsupported")
+                digest.update(hashlib.sha256(payload).digest())
     return digest.hexdigest()
 
 
@@ -577,6 +607,13 @@ def selected_gitlink_proof_entries(
     return selected
 
 
+def _patch_header_path(prefix: str, path: str) -> str:
+    # Repository paths exclude backslashes and controls. With core.quotePath
+    # disabled, a double quote is the remaining character Git C-quotes.
+    value = prefix + path
+    return json.dumps(value, ensure_ascii=False) if '"' in path else value
+
+
 def _patch_fingerprints(
     root: Path,
     plan: GitlinkInputPlan,
@@ -625,7 +662,9 @@ def _patch_fingerprints(
     for entry, lines in zip(entries, sections, strict=True):
         old_path = entry.old_path or entry.new_path or ""
         new_path = entry.new_path or entry.old_path or ""
-        if lines[0] != f"diff --git a/{old_path} b/{new_path}":
+        old_header = _patch_header_path("a/", old_path)
+        new_header = _patch_header_path("b/", new_path)
+        if lines[0] != f"diff --git {old_header} {new_header}":
             raise RepositoryEvidenceError("OCR projected patch path is ambiguous")
         in_hunk = False
         insertions = 0
@@ -659,6 +698,7 @@ def make_gitlink_projection(
 
     environment = _projection_environment(plan)
     root = reader.root
+    input_digest = _input_digest(root, plan)
     merge_base = (
         _git_output(root, ["merge-base", plan.base_sha, plan.head_sha], environment)
         .decode("ascii")
@@ -666,7 +706,6 @@ def make_gitlink_projection(
     )
     if merge_base != plan.base_sha:
         raise RepositoryEvidenceError("OCR range merge-base differs from the planned base")
-    input_digest = _input_digest(root, plan)
     unfiltered = _raw_diff(root, plan, environment, reveal_gitlinks=True)
     _check_tree_identity(plan, unfiltered)
     projected = _raw_diff(root, plan, environment, reveal_gitlinks=False)
@@ -968,11 +1007,16 @@ def qualify_review_manifest(
         exclusion = expected_excluded.get(item_id) if isinstance(item_id, str) else None
         if (
             not isinstance(record, dict)
-            or set(record) != {"item_id", "path", "exclude_reason"}
             or not isinstance(item_id, str)
             or exclusion is None
             or item_id in seen
             or record.get("path") != exclusion.entry.path
+            or (
+                "old_path" in record
+                and (
+                    exclusion.entry.status != "R" or record["old_path"] != exclusion.entry.old_path
+                )
+            )
             or record.get("exclude_reason") != exclusion.reason
         ):
             raise RepositoryEvidenceError("OCR review excluded item disagrees with preview")

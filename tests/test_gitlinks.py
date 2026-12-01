@@ -201,6 +201,94 @@ def test_projection_preserves_original_ordinary_diff(tmp_path: Path, kind: str) 
     verify_gitlink_projection(reader, projection)
 
 
+def _ordinary_nested_base(root: Path) -> tuple[Path, str]:
+    _ordinary_exclusion_fixture(root)
+    directory = root / "source" / "nested"
+    directory.mkdir(parents=True)
+    (directory / "old.py").write_text("value = 1\n", encoding="utf-8")
+    _git(root, "add", "source")
+    _git(root, "commit", "--amend", "--no-edit", "-q")
+    return directory, _git(root, "rev-parse", "HEAD")
+
+
+def test_ordinary_projection_accepts_directory_replaced_by_file(tmp_path: Path) -> None:
+    directory, base = _ordinary_nested_base(tmp_path)
+    _git(tmp_path, "rm", "source/nested/old.py")
+    directory.parent.mkdir(exist_ok=True)
+    directory.write_text("replacement\n", encoding="utf-8")
+    _git(tmp_path, "add", "source")
+    _git(tmp_path, "commit", "-qm", "Replace directory with file")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    assert not projection.gitlink_diff
+    assert [(entry.path, entry.status) for entry in projection.ordinary_diff] == [
+        ("source/nested", "A"),
+        ("source/nested/old.py", "D"),
+    ]
+    verify_gitlink_projection(reader, projection)
+
+
+def test_ordinary_projection_rejects_symlinked_input_ancestor(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    directory, base = _ordinary_nested_base(repo)
+    (directory / "old.py").write_text("value = 2\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "Edit nested file")
+    head = _git(repo, "rev-parse", "HEAD")
+
+    reader = GitRepositoryReader(repo)
+    plan = plan_review_input(reader, base, head)
+    projection = make_gitlink_projection(reader, plan)
+    directory.rename(tmp_path / "saved-directory")
+    empty_directory = tmp_path / "empty-directory"
+    empty_directory.mkdir()
+    directory.symlink_to(empty_directory, target_is_directory=True)
+    with pytest.raises(RepositoryEvidenceError, match="Git input is unavailable or unsafe"):
+        verify_gitlink_projection(reader, projection)
+    with pytest.raises(RepositoryEvidenceError, match="Git input is unavailable or unsafe"):
+        make_gitlink_projection(reader, plan)
+
+
+def _ordinary_quoted_fixture(root: Path) -> tuple[str, str]:
+    _ordinary_exclusion_fixture(root)
+    quoted_path = 'notes/"draft" café.py'
+    renamed_from = 'notes/"archive".md'
+    renamed_to = "notes b/archive.md"
+    (root / "notes").mkdir()
+    (root / "notes b").mkdir()
+    (root / quoted_path).write_text("value = 1\n", encoding="utf-8")
+    (root / renamed_from).write_text("Archive\n", encoding="utf-8")
+    _git(root, "add", "notes")
+    _git(root, "commit", "--amend", "--no-edit", "-q")
+    base = _git(root, "rev-parse", "HEAD")
+
+    (root / quoted_path).write_text("value = 2\n", encoding="utf-8")
+    _git(root, "mv", "--", renamed_from, renamed_to)
+    _git(root, "commit", "-qam", "Update ordinary filenames")
+    return base, _git(root, "rev-parse", "HEAD")
+
+
+def test_ordinary_projection_preserves_quoted_and_mixed_patch_paths(tmp_path: Path) -> None:
+    base, head = _ordinary_quoted_fixture(tmp_path)
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    assert not projection.gitlink_diff
+    assert {
+        (entry.old_path, entry.new_path, entry.status) for entry in projection.ordinary_diff
+    } == {
+        ('notes/"archive".md', "notes b/archive.md", "R"),
+        ('notes/"draft" café.py', 'notes/"draft" café.py', "M"),
+    }
+    assert set(projection.line_counts) == {
+        ('notes/"draft" café.py', 1, 1),
+        ("notes b/archive.md", 0, 0),
+    }
+    assert len(projection.fingerprints) == 2
+    verify_gitlink_projection(reader, projection)
+
+
 def _preview(path: str = "main.php", *, reason: str = "") -> bytes:
     selected = not reason
     item: dict[str, object] = {
@@ -1166,7 +1254,19 @@ def test_installed_ocr_gitlink_preview_qualification(
     assert changed_gitlinks(GitRepositoryReader(repo), base, head)[0].kind == kind
 
 
-@pytest.mark.parametrize("kind", ["added", "updated", "deleted", "mixed", "move", "ordinary"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "added",
+        "updated",
+        "deleted",
+        "mixed",
+        "excluded-rename",
+        "move",
+        "ordinary",
+        "ordinary-quoted",
+    ],
+)
 def test_installed_ocr_projected_review_matches_native_manifest(
     tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch, qualified_native_ocr
 ) -> None:
@@ -1180,11 +1280,13 @@ def test_installed_ocr_projected_review_matches_native_manifest(
     repo.mkdir()
     base, head = (
         _mixed_fixture(repo)
-        if kind == "mixed"
+        if kind in {"mixed", "excluded-rename"}
         else _move_fixture(repo)
         if kind == "move"
         else _ordinary_exclusion_fixture(repo)
         if kind == "ordinary"
+        else _ordinary_quoted_fixture(repo)
+        if kind == "ordinary-quoted"
         else _fixture(repo, kind)
     )
     reader = GitRepositoryReader(repo)
@@ -1208,6 +1310,8 @@ def test_installed_ocr_projected_review_matches_native_manifest(
         "--concurrency",
         "1",
     ]
+    if kind == "excluded-rename":
+        args.extend(["--exclude", "renamed.py"])
     preview = subprocess.run(
         [*args, "--preview"],
         cwd=repo,
@@ -1223,7 +1327,13 @@ def test_installed_ocr_projected_review_matches_native_manifest(
     assert all(entry.status != "D" for entry in selected)
     if kind in {"added", "updated", "deleted"}:
         assert selected == projection.ordinary_diff
-    with _stub_gateway() as gateway:
+
+    def finish_review(_request):
+        return {"name": "task_done", "arguments": "{}"}, "call-done"
+
+    # The default stub extracts an XML-attribute path to generate a finding.
+    # A clean response here tests native coverage without that fixture parser.
+    with _stub_gateway(tool_script=finish_review if kind == "ordinary-quoted" else None) as gateway:
         env.update(
             {
                 "OCR_LLM_URL": gateway,
@@ -1242,12 +1352,20 @@ def test_installed_ocr_projected_review_matches_native_manifest(
             timeout=90,
         )
     assert production.returncode == 0 and production.stderr == b""
+    payload = json.loads(production.stdout)
     qualify_review_manifest(
-        projection,
-        selection,
-        json.loads(production.stdout),
-        require_fresh_complete=kind != "ordinary",
+        projection, selection, payload, require_fresh_complete=kind != "ordinary"
     )
+    if kind == "excluded-rename":
+        (renamed,) = (
+            record
+            for record in payload["manifest"]["coverage"]["excluded"]
+            if record["path"] == "renamed.py"
+        )
+        assert renamed["old_path"] == "old.py"
+        renamed["old_path"] = "wrong.py"
+        with pytest.raises(RepositoryEvidenceError, match="excluded item disagrees"):
+            qualify_review_manifest(projection, selection, payload, require_fresh_complete=True)
     verify_gitlink_projection(reader, projection)
 
 

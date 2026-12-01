@@ -552,7 +552,6 @@ class GitRepositoryReader:
         """List bounded tree entries without following symlinks or submodules."""
 
         sha = self.resolve_commit(ref, local_only=local_only)
-        sha = self.resolve_commit(ref)
         budget = _NulRecordBudget(
             max_entries,
             "repository tree exceeds the bounded entry limit",
