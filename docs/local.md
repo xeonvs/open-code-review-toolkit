@@ -157,7 +157,7 @@ ocr-ci review --local --incremental --analysis \
   --stderr "$review_dir/first.stderr" -- --from "$base" --to HEAD
 ```
 
-Open `first.md` for the findings and the status of Behavior/Impact Analysis. This first command reviews the full selected range. After the report is written, look for `OCR incremental baseline saved` in the terminal. The message gives the number of files whose dependencies could be verified. Zero means the next run must review every file again. The impact assessment describes this commit.
+Open `first.md` for the findings and the status of Behavior/Impact Analysis. This first command reviews the full selected range. After the report is written, look for `OCR incremental baseline saved` in the terminal. The terminal and report show how many groups qualified and count the reasons each unqualified group needs fresh review. One group can count toward several reasons. Zero qualified groups means the next run must review every file again. The impact assessment describes this commit.
 
 After committing your fix, run the second command in the same shell:
 
@@ -173,7 +173,33 @@ If the toolkit cannot revalidate a carried finding, the result is incomplete.
 The report names the groups that require fresh review and the command exits
 with status 1 after writing the available findings.
 
-The second run can review the whole range. Reuse currently covers identifiable independent edits inside Python functions. Changes to the selected files, shared context, rules or model can require fresh work. If the model searched across the repository, the toolkit may need to review that group again. A direct source read can qualify when the toolkit can verify the exact file it supplied and establish that the input is unchanged. The report explains why a full review was selected. You can also request fresh Analysis on the second run by adding `--analysis`; the toolkit will review the full range again. If you enabled Analysis via `OCR_ANALYSIS`, unset it for a file-only follow-up.
+Groups can qualify for file-level reuse across the file types OCR selects,
+including Markdown and JSON. Every file in a reused group must have the same
+blob and mode. The toolkit follows file references across formats and
+resolves supported local Markdown links and reference definitions. It
+checks Python dependencies around edited function bodies and can narrow a
+review after independent Markdown edits or JSON value edits that preserve
+the data shape. JSON edits also recheck selected executable consumers and
+files that refer to affected keys. An unresolved or out-of-selection link in unchanged Markdown requires fresh
+review for connected groups. When edited Markdown contains such a link in
+either revision, the toolkit selects a full review. Unsupported
+source semantics or changes to shared selection, context, rules or model
+can require a full review.
+
+A direct source read can qualify when the toolkit verifies its result against
+an immutable file and the file remains unchanged. This includes a verified
+request for a line range beyond the end of the file. The toolkit can repeat
+bounded literal `code_search`, `file_find`, `file_read_diff` and built-in
+evidence queries over the new inputs. The group qualifies when every replay
+produces the same complete result. Changed results, incomplete evidence
+pages and ambiguous or unsupported tool requests require fresh review for
+that group. Groups newly reviewed in a narrowed run need fresh review again
+because OCR gave them a shorter comparison inventory.
+Dependency verification uses locally available Git objects before OCR runs.
+The report's native tool counters describe calls made by the fresh OCR
+execution. The report explains why a full review was selected. Request fresh Analysis
+with `--analysis` to review the full range again. If you enabled Analysis via
+`OCR_ANALYSIS`, unset it for a file-only follow-up.
 
 The terminal prints the private baseline path after each successful save. Each
 physical worktree uses one owner-only slot under
@@ -181,6 +207,9 @@ physical worktree uses one owner-only slot under
 branch, or to the detached state when HEAD is detached. A full review on a
 different branch replaces the slot after successful delivery. Switching back
 then starts with a full review. A separate linked worktree has its own slot.
+The slot retains the reason counts, the tool arguments that passed disclosure
+checks and digests of the verified responses. Diagnostic summaries contain
+reason names and counts.
 The reviewed revision must be the checkout's current HEAD. Copy the printed
 path if you want to delete that exact slot later, including after removing its
 worktree. Use `rm -i -- "$baseline_path"` with the exact path you copied and
@@ -194,8 +223,12 @@ for that invocation. With `--incremental`, the full run can save its primary
 file-review baseline even when it also runs Analysis. A later file-only review
 can reuse groups when the file-review instructions, evidence and dependencies
 match. The group responsible for the full-change diagram requires fresh review.
-External MCP tools prevent reuse and baseline creation. An ordinary full review
-without `--incremental` does not save an incremental baseline.
+With a governed external MCP registry, `--incremental` runs the full review with
+the configured tools and skips reuse and baseline creation. The reason appears
+in the terminal, the Markdown report, and `toolkit_incremental.full_reason` in
+the JSON when it fits the result size limit. The federation line in Markdown
+reports OCR attempts and gateway outcomes from that run. An ordinary full
+review without `--incremental` does not save an incremental baseline.
 
 For pre-push acceptance, run a full local review with the intended diagram and
 Analysis. Incremental reports are for local use. When the result-size limit

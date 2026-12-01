@@ -77,6 +77,14 @@ The main trust transitions are:
    authority. Generated promotion outputs reject conflicting existing content
    before any pin is changed; exclusive creation protects new destinations.
 
+### External contributions and the software supply chain
+
+A fork author controls the proposed tests, build backend, workflow steps and scripts they invoke. Read-only token permissions limit GitHub API operations. The job can still read its checkout, accessible base caches and inherited data, write logs and artifacts, and contact the network. Keep base caches free of private packages and credentials. Review the exact revision before approving hosted fork CI. Privileged jobs build from reviewed source and bind downloads to their own authorized run. Release authorization, registry environments and the site dispatch credential have separate owners.
+
+Merging a contributor's change into a branch in the main repository changes its trust context. Before introducing a protected intake branch, restrict each publishing environment explicitly to `main` and isolate cross-repository dispatch credentials. A deployment rule permitting every protected branch would also permit a newly protected `dev`. Check the ruleset, required checks and actual token permissions on a fork PR and on promotion to `main`.
+
+The GitLab example pins the official Python image from Docker Hub by its multi-platform manifest digest. The runner starts that image before verifying the OCR binary or toolkit package, so protected job credentials still depend on the trusted image publisher and runner. The example uses an OCR binary for `linux/amd64` and requires a runner with that image platform. The maintainer checks the digest monthly and when a security fix is available, verifies the official `linux/amd64` manifest, and exercises the installed toolkit before changing the pin. The configured Dependabot ecosystems do not update this GitLab YAML pin. [Docker image pinning](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions).
+
 ### Local GitLab telemetry
 
 The operator chooses a trusted local `glab` installation, authenticated context and private state directory. A person who can write an MR, note, reaction or project setting can influence observations. Those inputs cannot grant collection access, publish a finding or approve an MR.

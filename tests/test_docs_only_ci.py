@@ -1,7 +1,11 @@
 """The documentation shortcut is narrow and keeps protected check identities."""
 
+import hashlib
 import importlib.util
+import json
 import os
+import secrets
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -197,14 +201,21 @@ def test_documentation_rename_is_not_exempt(
 
 def test_required_job_names_and_full_fallback() -> None:
     expected = {
-        "ci.yml": {"test-ubuntu-latest-py3.12", "quality"},
-        "build.yml": {"build-distributions"},
-        "security.yml": {"sast-bandit", "dependency-audit", "secrets"},
+        "ci.yml": {"test-python312": "test-ubuntu-latest-py3.12", "quality": "quality"},
+        "build.yml": {"build": "build-distributions"},
+        "security.yml": {
+            "sast-bandit": "sast-bandit",
+            "dependency-audit": "dependency-audit",
+            "secrets": "secrets",
+        },
     }
     for name, required in expected.items():
         source = (ROOT / ".github/workflows" / name).read_text()
         jobs = yaml.safe_load(source)["jobs"]
-        assert required <= {job["name"] for job in jobs.values()}
+        for job, context in required.items():
+            assert jobs[job]["name"].endswith("|| '" + context + "' }}")
+            if jobs[job].get("needs") == "classify":
+                assert "!cancelled()" in jobs[job]["if"]
         assert "github.event_name == 'pull_request'" in source
         assert "needs.classify.outputs.docs_only != 'true'" in source
         assert jobs["classify"]["timeout-minutes"] == 5
@@ -219,6 +230,339 @@ def test_required_job_names_and_full_fallback() -> None:
     assert "github.event.before" in preview
     assert 'BASE=$(git rev-parse "${HEAD}^")' not in preview
     assert yaml.safe_load(preview)["jobs"]["classify"]["timeout-minutes"] == 5
+
+
+@pytest.mark.parametrize(
+    "filename", ["ci.yml", "build.yml", "security.yml", "codeql.yml", "dependency-review.yml"]
+)
+def test_required_pull_request_workflows_cover_intake_retargeting(filename: str) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())
+    trigger = workflow[True]["pull_request"]  # PyYAML reads YAML 1.1's unquoted "on" as true.
+    assert set(trigger["branches"]) == {"main", "dev"}
+    assert set(trigger["types"]) == {
+        "opened",
+        "synchronize",
+        "reopened",
+        "edited",
+        "ready_for_review",
+        "converted_to_draft",
+    }
+    trusted_repo = "github.event.pull_request.head.repo.full_name == github.repository"
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            action = step.get("uses", "")
+            if action.startswith("astral-sh/setup-uv@"):
+                assert step["with"]["save-cache"] is False
+                assert trusted_repo in step["with"]["enable-cache"]
+            elif action.startswith("actions/upload-artifact@"):
+                assert trusted_repo in step["if"]
+            elif action.startswith("github/codeql-action/analyze@"):
+                assert step["with"]["upload"] == "always"
+                assert trusted_repo in step["with"]["upload-database"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "deferred", "quick"),
+    [
+        ("ci.yml", ("test-python312", "test-matrix"), ("quality",)),
+        ("build.yml", ("build",), ()),
+        ("security.yml", ("sast-bandit", "dependency-audit"), ("secrets",)),
+        ("codeql.yml", ("analyze",), ()),
+        ("dependency-review.yml", (), ("review",)),
+    ],
+)
+def test_draft_check_contexts_cannot_supply_ready_check_results(
+    filename: str, deferred: tuple[str, ...], quick: tuple[str, ...]
+) -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())["jobs"]
+    for name in deferred:
+        assert "'draft-deferred-" in jobs[name]["name"]
+        assert "!github.event.pull_request.draft" in jobs[name]["if"]
+    for name in quick:
+        assert "'draft-" in jobs[name]["name"]
+        assert "pull_request.draft" not in jobs[name].get("if", "")
+        for dependency in jobs[name].get("needs", "").split():
+            assert "pull_request.draft" not in jobs[dependency].get("if", "")
+
+
+@pytest.mark.parametrize(
+    ("event", "pin_change", "valid_download"),
+    [
+        ("pull_request", "version", True),
+        ("pull_request", "digest", True),
+        ("workflow_dispatch", "version", True),
+        ("workflow_dispatch", "version", False),
+    ],
+)
+def test_native_coverage_install_checks_the_committed_pin_and_download(
+    tmp_path: Path, event: str, pin_change: str, valid_download: bool
+) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    manifest_path = tmp_path / "compatibility/ocr-support.json"
+    manifest_path.parent.mkdir()
+    versions = {"1.14.5": b"old verified asset", "1.14.6": b"new verified asset"}
+    assets = [
+        {
+            "version": version,
+            "status": "tested",
+            "assets": [
+                {
+                    "name": "opencodereview-linux-amd64",
+                    "size": len(payload),
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                }
+            ],
+        }
+        for version, payload in versions.items()
+    ]
+    manifest = {"recommended_version": "1.14.5", "releases": assets}
+    manifest_path.write_text(json.dumps(manifest))
+    _git(tmp_path, "add", "compatibility")
+    _git(tmp_path, "commit", "-qm", "base pin")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    version = "1.14.6" if pin_change == "version" else "1.14.5"
+    if pin_change == "digest":
+        assets[0]["assets"][0]["sha256"] = "0" * 64
+    manifest_path.write_text(json.dumps({**manifest, "recommended_version": version}))
+    _git(tmp_path, "add", "compatibility")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "candidate pin")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    manifest_path.write_text("{}")  # The mutable worktree does not select the binary.
+
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    downloader = runner_temp / "curl"
+    downloader.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        'while [ "$#" -gt 1 ]; do\n'
+        '  if [ "$1" = --output ]; then out=$2; shift; fi\n'
+        "  shift\n"
+        "done\n"
+        'test "$1" = "$EXPECTED_URL"\n'
+        'printf "%s" "$ASSET_BYTES" > "$out"\n'
+        'printf "%s" "$1"\n'
+    )
+    downloader.chmod(0o700)
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["test-matrix"]["steps"]
+    install = next(step for step in steps if step.get("id") == "native-ocr")
+    test = next(step for step in steps if step.get("name") == "Test with boundary coverage gates")
+    assert install["if"] == test["if"]
+    assert test["env"] == {
+        "OCR_FEDERATION_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
+        "OCR_GITLINK_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
+    }
+
+    output = runner_temp / "output"
+    selected_version = "1.14.5" if event == "pull_request" else version
+    payload = versions[selected_version].decode()
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", install["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{runner_temp}{os.pathsep}{os.environ['PATH']}",
+            "GITHUB_EVENT_NAME": event,
+            "PR_BASE": base,
+            "GITHUB_SHA": head,
+            "RUNNER_TEMP": str(runner_temp),
+            "GITHUB_OUTPUT": str(output),
+            "EXPECTED_URL": (
+                "https://github.com/alibaba/open-code-review/releases/download/"
+                f"v{selected_version}/opencodereview-linux-amd64"
+            ),
+            "ASSET_BYTES": payload if valid_download else payload.replace("verified", "modified"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert (result.returncode == 0) is valid_download, result.stderr
+    assert output.exists() is valid_download
+    if valid_download:
+        binary = Path(output.read_text().strip().removeprefix("binary="))
+        assert binary.is_relative_to(runner_temp) and binary.read_text() == payload
+        assert binary.stat().st_mode & 0o777 == 0o500
+    else:
+        assert "digest does not match" in result.stderr
+
+
+@pytest.mark.parametrize("real_scanner", [False, True])
+def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(
+    tmp_path: Path, real_scanner: bool
+) -> None:
+    scanner_binary = None
+    if real_scanner:
+        scanner_binary = shutil.which("gitleaks")
+        version = subprocess.check_output([ROOT / "scripts/gitleaks.sh", "--version"], text=True)
+        if scanner_binary is None or (
+            subprocess.check_output([scanner_binary, "version"], text=True).strip()
+            != version.strip()
+        ):
+            pytest.skip("the pinned Gitleaks CLI is unavailable")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "base policy")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    synthetic_value = secrets.token_hex(24)
+    if real_scanner:
+        (tmp_path / "example.py").write_text(f'api_key = "{synthetic_value}" # gitleaks:allow\n')
+        _git(tmp_path, "add", "example.py")
+        _git(tmp_path, "commit", "-qm", "add synthetic finding")
+        _git(tmp_path, "rm", "example.py")
+    (tmp_path / ".gitleaksignore").write_text("candidate suppression\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "candidate policy")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "update-ref", "refs/pull/42/head", head)
+    _git(tmp_path, "remote", "add", "origin", ".")
+    _git(tmp_path, "checkout", "--detach", base)
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
+    steps = workflow["jobs"]["secrets"]["steps"]
+    assert steps[0]["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    scanner = runner_temp / "gitleaks"
+    if scanner_binary is not None:
+        shutil.copyfile(scanner_binary, scanner)
+    else:
+        scanner.write_text(
+            "#!/bin/sh\n"
+            "set -eu\n"
+            'test "$(git rev-parse HEAD)" = "$PR_BASE"\n'
+            'test "$(git rev-parse FETCH_HEAD)" = "$PR_HEAD"\n'
+            "test ! -e .gitleaksignore\n"
+            'test "$5" = --ignore-gitleaks-allow\n'
+            'test "$6" = "--log-opts=--no-ext-diff --no-textconv --diff-merges=first-parent '
+            '$PR_BASE..$PR_HEAD"\n'
+            'touch "$RUNNER_TEMP/scanned"\n'
+        )
+    scanner.chmod(0o700)
+    environment = {
+        **os.environ,
+        "GITHUB_EVENT_NAME": "pull_request",
+        "PR_BASE": base,
+        "PR_HEAD": head,
+        "PR_NUMBER": "42",
+        "RUNNER_TEMP": str(runner_temp),
+    }
+    command = ["bash", "-e", "-o", "pipefail", "-c", steps[-1]["run"]]
+    if real_scanner:
+        environment.pop("GITLEAKS_CONFIG", None)
+        environment.pop("GITLEAKS_CONFIG_TOML", None)
+        run = subprocess.run(
+            command, cwd=tmp_path, env=environment, timeout=30, capture_output=True, text=True
+        )
+        assert run.returncode == 1
+        assert "leaks found: 1" in run.stderr
+        assert synthetic_value not in run.stdout + run.stderr
+        assert _git(tmp_path, "rev-parse", "HEAD") == base
+        assert not (tmp_path / ".gitleaksignore").exists()
+        return
+    subprocess.run(command, cwd=tmp_path, env=environment, timeout=10, check=True)
+    scanned = runner_temp / "scanned"
+    assert scanned.exists()
+
+    scanned.unlink()
+    environment["PR_HEAD"] = base
+    rejected = subprocess.run(
+        command, cwd=tmp_path, env=environment, timeout=10, capture_output=True, text=True
+    )
+    assert rejected.returncode != 0
+    assert "PR head moved after this event" in rejected.stderr
+    assert not scanned.exists()
+
+
+def test_gitleaks_upgrade_retains_the_protected_base_download(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    version = subprocess.check_output(
+        [ROOT / "scripts/gitleaks.sh", "--version"], text=True
+    ).strip()
+    wrapper = tmp_path / "scripts/gitleaks.sh"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f"GITLEAKS_VERSION={version}\n")
+    _git(tmp_path, "add", "scripts")
+    _git(tmp_path, "commit", "-qm", "protected base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    next_version = "999.0.0"
+    wrapper.write_text(f"GITLEAKS_VERSION={next_version}\n")
+    _git(tmp_path, "commit", "-qam", "upgrade wrapper")
+    _git(tmp_path, "checkout", "--detach", base)
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
+    steps = workflow["jobs"]["secrets"]["steps"]
+    assert steps[0]["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    install = next(
+        step["run"]
+        for step in steps
+        if step.get("name") == "Install checksum-pinned Gitleaks without a cache"
+    )
+    old_entry = next(line for line in install.splitlines() if f"{version}) digest=" in line)
+    new_entry = old_entry.replace(version, next_version, 1)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    curl.write_text('#!/bin/sh\nfor url do :; done\nprintf "%s\\n" "$url"\nexit 23\n')
+    curl.chmod(0o700)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+
+    def run_install(code: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", code],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    retained = run_install(install.replace(old_entry, f"{old_entry}\n{new_entry}", 1))
+    assert retained.returncode == 23
+    assert retained.stdout.strip().endswith(f"/v{version}/gitleaks_{version}_linux_x64.tar.gz")
+    missing = run_install(install.replace(old_entry, new_entry, 1))
+    assert missing.returncode == 1
+    assert missing.stdout == ""
+    assert "has no reviewed Linux x64 checksum" in missing.stderr
+
+
+@pytest.mark.parametrize(
+    ("ref", "allowed"),
+    [
+        ("refs/heads/main", True),
+        ("refs/heads/Main", False),
+        ("refs/heads/dev", False),
+        ("refs/tags/main", False),
+    ],
+)
+def test_ocr_compatibility_checks_the_exact_main_ref_before_checkout(
+    ref: str, allowed: bool
+) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ocr-compatibility.yml").read_text())
+    guard, checkout = workflow["jobs"]["discover"]["steps"][:2]
+    assert checkout["uses"].startswith("actions/checkout@")
+    result = subprocess.run(
+        ["bash", "-e", "-c", guard["run"]],
+        env={**os.environ, "GITHUB_REF": ref},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert (result.returncode == 0) is allowed, result.stderr
+    if not allowed:
+        assert "Run OCR compatibility from the main branch." in result.stderr
 
 
 def test_pr_cannot_replace_trusted_classifier(tmp_path: Path) -> None:

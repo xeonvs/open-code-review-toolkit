@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.5",
-  "recommended_version": "1.14.5",
+  "monitoring_floor": "1.14.6",
+  "recommended_version": "1.14.6",
   "releases": [
     {
       "assets": [
@@ -3632,6 +3632,63 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.5",
       "status": "tested",
       "version": "1.14.5"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "2b2e0ca708615f83970d3bb4713c6ac1a18bf22fb455816db33661ea3053bc9d",
+          "size": 64304384
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "24d043eefd63dadfbf64b1dcc49eb3430bf63c518d6b4d7627985a4e5f0c87a8",
+          "size": 61029138
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "a91fea039d7070f8155e8bdaac3b8324e97104fb510ac0fa97de40e622ee3fff",
+          "size": 62451874
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "14178ea02994a1857181ce8cba26cb0fd3ca7c9fbaf95cddd6e356d96314b9c3",
+          "size": 58785954
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "15793e1bc2ca115d42db6001888f51670166161b4cd8f45d46f5ab6a41cadf57",
+          "size": 64001536
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "289a12a3595a42b3c9ca89d3f189ea7c69b2c602d2126c9094050cd43c6b81e6",
+          "size": 59575808
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "923a4dec75cec46cbcf5224e1d66d56ebd6af7eb735c73032f8d3bc1e9752cb0",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.6.json",
+      "evidence_sha256": "55710402a0ec4446a7760196ee24f18af577718d0610a00098445a9050673344",
+      "human_conclusion": "The hosted Linux amd64 contracts passed. The toolkit accepts the new gitignore preview reason for independently verified ordinary diff records in mixed gitlink reviews. Native matching honors reopened directories and excludes tracked paths under a still-ignored parent. The toolkit sets its configured review language explicitly, and the viewer liveness change stays within native session storage.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.6-local-review.json",
+        "evidence_sha256": "32033351108062da67d65ca7e1473114b669759e0a01a902e2762dfff9b2943c"
+      },
+      "published_at": "2026-12-01T06:13:37Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.6",
+      "status": "tested",
+      "version": "1.14.6"
     }
   ],
   "runtime_support": {

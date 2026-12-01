@@ -125,7 +125,8 @@ def test_fresh_unsupported_reuse_conflicts_only_with_the_same_platform(
     module = load_script()
     manifest = module.core.load_json(module.settings.DEFAULT_MANIFEST)
     root = module.settings.ROOT
-    version = manifest["recommended_version"]
+    # This frozen release keeps both platform proofs in its local supplement.
+    version = "1.14.5"
     entry = next(item for item in manifest["releases"] if item["version"] == version)
     evidence = module.core.load_json(root / entry["evidence"])
     observations = evidence["contracts"]["observations"]

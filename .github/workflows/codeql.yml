@@ -2,7 +2,8 @@ name: CodeQL
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
   schedule:
     - cron: "29 3 * * 2"
   workflow_dispatch:
@@ -16,9 +17,15 @@ concurrency:
 
 jobs:
   analyze:
-    name: analyze-python
-    if: github.event.repository.private == false
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'non-pr-analyze-python' ||
+      github.event.pull_request.draft && 'draft-deferred-analyze-python' || 'analyze-python' }}
+    if: >-
+      github.event.repository.private == false &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       # CodeQL v4 controls overlay database caching separately from TRAP caching.
       # A full database is cheap for this repository and avoids per-run overlay caches.
@@ -30,8 +37,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: python
           trap-caching: false
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          upload: always
+          upload-database: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}

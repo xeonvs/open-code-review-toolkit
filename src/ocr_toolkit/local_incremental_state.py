@@ -8,13 +8,14 @@ import os
 import re
 import secrets
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fcntl import LOCK_EX, flock
 from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common.filesystem import fsync_directory, open_private_parent_directory
 from ocr_toolkit.evidence.repository import normalize_repo_path
+from ocr_toolkit.reporting.incremental import BASELINE_REASONS, BaselineGroups
 from ocr_toolkit.review_range import ReviewRange
 
 CACHE_NAME = "incremental.json"
@@ -25,8 +26,43 @@ MAX_FILES = 256
 MAX_STATE_BYTES = 2_000_000
 MAX_FINDINGS = 512
 MAX_FINDING_TEXT = 24_000
-STATE_SCHEMA = "ocr.local-incremental-state/v2"
-PREVIOUS_STATE_SCHEMA = "ocr.local-incremental-state/v1"
+STATE_SCHEMA = "ocr.local-incremental-state/v3"
+PREVIOUS_STATE_SCHEMA = "ocr.local-incremental-state/v2"
+_ORIGINAL_STATE_SCHEMA = "ocr.local-incremental-state/v1"
+MAX_GROUP_REPLAYS = 32
+MAX_REPLAY_ARGUMENT_BYTES = 2_048
+REPLAY_TOOLS = frozenset(
+    {
+        "code_search",
+        "file_find",
+        "file_read_diff",
+        "ocr_toolkit_evidence",
+        "ocr_toolkit_evidence_search",
+        "ocr_toolkit_evidence_coverage",
+    }
+)
+_SEARCH_PATTERN = re.compile(r"[A-Za-z0-9._/*?-]{1,256}\Z")
+_EVIDENCE_REPLAY_FIELDS = {
+    "ocr_toolkit_evidence": {
+        "action",
+        "kind",
+        "delta_kind",
+        "component",
+        "ref",
+        "page_size",
+        "cursor",
+        "id",
+    },
+    "ocr_toolkit_evidence_search": {
+        "query",
+        "kind",
+        "delta_kind",
+        "component",
+        "ref",
+        "max_results",
+    },
+    "ocr_toolkit_evidence_coverage": {"kind", "ref", "component", "path"},
+}
 PATH_RE = re.compile(r"[A-Za-z0-9._/-]{1,512}\Z")
 SHA_1 = re.compile(r"[a-f0-9]{40}\Z")
 SHA_256 = re.compile(r"[a-f0-9]{64}\Z")
@@ -55,14 +91,31 @@ class IncrementalError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class ToolReplay:
+    """Hold bounded admitted arguments and the digest of the witnessed result."""
+
+    tool: str
+    arguments: str = field(repr=False)
+    result: str
+
+    def payload(self) -> dict[str, str]:
+        return {"tool": self.tool, "arguments": self.arguments, "result": self.result}
+
+
+@dataclass(frozen=True, slots=True)
 class DependencyScope:
-    """Group membership and hashed current-side path dependencies."""
+    """Group membership, hashed head paths and reproducible tool observations."""
 
     members: tuple[str, ...]
     head_paths: tuple[str, ...]
+    replays: tuple[ToolReplay, ...] = ()
 
     def payload(self) -> dict[str, object]:
-        return {"members": list(self.members), "head_paths": list(self.head_paths)}
+        return {
+            "members": list(self.members),
+            "head_paths": list(self.head_paths),
+            "replays": [replay.payload() for replay in self.replays],
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +137,7 @@ class ReviewCache:
     native_rules_digest: str
     files: dict[str, CachedFile]
     preview_digest: str | None = None
+    baseline_groups: BaselineGroups | None = None
 
 
 def canonical_json(value: object) -> bytes:
@@ -110,6 +164,73 @@ def literal_path(value: object) -> bool:
     )
 
 
+def _query_text(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= 512
+        and bool(value.strip())
+        and all(character.isprintable() for character in value)
+    )
+
+
+def validated_replay_arguments(tool: str, raw: bytes) -> dict[str, Any]:
+    """Revalidate the closed argument families before any repository or MCP read."""
+
+    if (
+        not isinstance(tool, str)
+        or tool not in REPLAY_TOOLS
+        or len(raw) > MAX_REPLAY_ARGUMENT_BYTES
+    ):
+        raise IncrementalError("incremental tool replay exceeds its argument contract")
+    args = unique_json(raw)
+    if not isinstance(args, dict):
+        raise IncrementalError("incremental tool replay requires an argument object")
+    if tool == "file_read_diff":
+        paths = args.get("path_array")
+        valid = (
+            args.keys() == {"path_array"}
+            and isinstance(paths, list)
+            and 1 <= len(paths) <= MAX_FILES
+            and all(literal_path(path) for path in paths)
+        )
+    elif tool in {"code_search", "file_find"}:
+        search = tool == "code_search"
+        key = "search_text" if search else "query_name"
+        options = {"file_patterns", "use_perl_regexp"} if search else set()
+        patterns = args.get("file_patterns", [])
+        valid = (
+            args.keys() <= {"side", "case_sensitive", key} | options
+            and _query_text(args.get(key))
+            and (search or args[key].isascii())
+            and args.get("side", "new") in ("old", "new")
+            and type(args.get("case_sensitive", False)) is bool
+            and args.get("use_perl_regexp", False) is False
+            and isinstance(patterns, list)
+            and len(patterns) <= 16
+            and all(
+                isinstance(pattern, str)
+                and _SEARCH_PATTERN.fullmatch(pattern)
+                and not pattern.startswith("/")
+                and ".." not in pattern.split("/")
+                for pattern in patterns
+            )
+        )
+    else:
+        valid = (
+            args.keys() <= _EVIDENCE_REPLAY_FIELDS[tool]
+            and (tool != "ocr_toolkit_evidence" or args.get("action") in ("list", "get"))
+            and all(
+                item is None
+                or (type(item) is int and 0 <= item <= 1_000_000_000)
+                or _query_text(item)
+                for item in args.values()
+            )
+        )
+    if not valid:
+        raise IncrementalError("incremental tool replay arguments are unsupported")
+    return args
+
+
 def closed_finding(value: object, path: str) -> dict[str, Any] | None:
     if (
         not isinstance(value, dict)
@@ -119,11 +240,11 @@ def closed_finding(value: object, path: str) -> dict[str, Any] | None:
         or not value["content"].strip()
     ):
         return None
-    for key, field in value.items():
-        if isinstance(field, str):
-            if len(field) > MAX_FINDING_TEXT or (key in LINE_FIELDS and len(field) > 12):
+    for key, item in value.items():
+        if isinstance(item, str):
+            if len(item) > MAX_FINDING_TEXT or (key in LINE_FIELDS and len(item) > 12):
                 return None
-        elif key not in LINE_FIELDS or type(field) is not int or not 1 <= field <= 1_000_000_000:
+        elif key not in LINE_FIELDS or type(item) is not int or not 1 <= item <= 1_000_000_000:
             return None
     return dict(value)
 
@@ -131,13 +252,16 @@ def closed_finding(value: object, path: str) -> dict[str, Any] | None:
 def _cache_from_payload(raw: object) -> ReviewCache:
     if not isinstance(raw, dict):
         raise IncrementalError("incremental state has an unsupported shape")
-    legacy = raw.get("schema") == PREVIOUS_STATE_SCHEMA
+    schema = raw.get("schema")
+    legacy = schema == _ORIGINAL_STATE_SCHEMA
     keys = {"schema", "base_sha", "head_sha", "inputs", "rules", "files"}
     if not legacy:
         keys.add("preview")
+    if schema == STATE_SCHEMA:
+        keys.update({"baseline_groups", "scopes"})
     if (
         raw.keys() != keys
-        or raw["schema"] not in (STATE_SCHEMA, PREVIOUS_STATE_SCHEMA)
+        or schema not in (STATE_SCHEMA, PREVIOUS_STATE_SCHEMA, _ORIGINAL_STATE_SCHEMA)
         or (not legacy and not _sha256(raw["preview"]))
         or any(
             not isinstance(raw[key], str) or not SHA_256.fullmatch(raw[key])
@@ -148,6 +272,8 @@ def _cache_from_payload(raw: object) -> ReviewCache:
     ):
         raise IncrementalError("incremental state has an unsupported shape")
     files = {}
+    scopes = _stored_scopes(raw["scopes"]) if schema == STATE_SCHEMA else {}
+    scope_refs = set()
     count = 0
     file_keys = {"mode", "blob", "source_head", "source_run", "findings"}
     if not legacy:
@@ -176,14 +302,26 @@ def _cache_from_payload(raw: object) -> ReviewCache:
             if finding is None:
                 raise IncrementalError("incremental state finding has an unsupported shape")
             findings.append(finding)
+        scope_value = file.get("scope")
+        if schema == STATE_SCHEMA and scope_value is not None:
+            if not isinstance(scope_value, str) or scope_value not in scopes:
+                raise IncrementalError("incremental file scope reference is invalid")
+            scope_refs.add(scope_value)
+            scope = scopes[scope_value]
+            if path not in scope.members:
+                raise IncrementalError("incremental file scope reference disagrees with membership")
+        else:
+            scope = _dependency_scope(scope_value, path, replays=False)
         files[path] = CachedFile(
             file["mode"],
             file["blob"],
             file["source_head"],
             file["source_run"],
             tuple(findings),
-            _dependency_scope(file.get("scope"), path),
+            scope,
         )
+    if scope_refs != scopes.keys():
+        raise IncrementalError("incremental state contains unreferenced group scopes")
     for item in files.values():
         if item.scope is not None and any(
             member not in files
@@ -199,6 +337,7 @@ def _cache_from_payload(raw: object) -> ReviewCache:
         raw["rules"],
         files,
         raw.get("preview"),
+        _baseline_groups(raw.get("baseline_groups"), files),
     )
 
 
@@ -206,12 +345,75 @@ def _sha256(value: object) -> bool:
     return isinstance(value, str) and SHA_256.fullmatch(value) is not None
 
 
-def _dependency_scope(value: object, path: str) -> DependencyScope | None:
+def _baseline_groups(value: object, files: dict[str, CachedFile]) -> BaselineGroups | None:
     if value is None:
         return None
     if (
         not isinstance(value, dict)
-        or value.keys() != {"members", "head_paths"}
+        or value.keys() != {"total", "qualified", "reasons"}
+        or type(total := value["total"]) is not int
+        or not 1 <= total <= len(files)
+        or type(qualified := value["qualified"]) is not int
+        or qualified != len({item.scope.members for item in files.values() if item.scope})
+        or qualified > total
+        or not isinstance(reasons := value["reasons"], dict)
+        or not reasons.keys() <= BASELINE_REASONS
+        or any(
+            type(count) is not int or not 1 <= count <= total - qualified
+            for count in reasons.values()
+        )
+        or sum(reasons.values()) < total - qualified
+    ):
+        raise IncrementalError("incremental baseline group diagnostics are invalid")
+    return BaselineGroups(total, qualified, tuple(sorted(reasons.items())))
+
+
+def _tool_replays(value: object) -> tuple[ToolReplay, ...]:
+    if not isinstance(value, list) or len(value) > MAX_GROUP_REPLAYS:
+        raise IncrementalError("incremental group replay list is invalid")
+    replays = []
+    seen = set()
+    for item in value:
+        if (
+            not isinstance(item, dict)
+            or item.keys() != {"tool", "arguments", "result"}
+            or not isinstance(tool := item["tool"], str)
+            or tool not in REPLAY_TOOLS
+            or not isinstance(arguments := item["arguments"], str)
+            or len(raw := arguments.encode()) > MAX_REPLAY_ARGUMENT_BYTES
+            or not isinstance(args := validated_replay_arguments(tool, raw), dict)
+            or canonical_json(args) != raw
+            or not _sha256(item["result"])
+            or (tool, arguments) in seen
+        ):
+            raise IncrementalError("incremental tool replay is invalid")
+        seen.add((tool, arguments))
+        replays.append(ToolReplay(tool, arguments, item["result"]))
+    return tuple(replays)
+
+
+def _stored_scopes(value: object) -> dict[str, DependencyScope]:
+    if not isinstance(value, dict) or len(value) > MAX_FILES:
+        raise IncrementalError("incremental group scope map is invalid")
+    scopes = {}
+    for path, item in value.items():
+        if (
+            not literal_path(path)
+            or (scope := _dependency_scope(item, path, replays=True)) is None
+            or scope.members[0] != path
+        ):
+            raise IncrementalError("incremental group scope key disagrees with membership")
+        scopes[path] = scope
+    return scopes
+
+
+def _dependency_scope(value: object, path: str, *, replays: bool) -> DependencyScope | None:
+    if value is None:
+        return None
+    if (
+        not isinstance(value, dict)
+        or value.keys()
+        != ({"members", "head_paths", "replays"} if replays else {"members", "head_paths"})
         or not isinstance(members := value["members"], list)
         or not 1 <= len(members) <= MAX_FILES
         or any(not literal_path(member) for member in members)
@@ -222,7 +424,9 @@ def _dependency_scope(value: object, path: str) -> DependencyScope | None:
         or sorted(set(head_paths)) != head_paths
     ):
         raise IncrementalError("incremental file dependency scope is invalid")
-    return DependencyScope(tuple(members), tuple(head_paths))
+    return DependencyScope(
+        tuple(members), tuple(head_paths), _tool_replays(value["replays"]) if replays else ()
+    )
 
 
 def cache_path_for(home: Path, checkout: Path) -> Path:
@@ -336,17 +540,24 @@ def read_cache(path: Path) -> ReviewCache | None:
 
 
 def write_cache(path: Path, cache: ReviewCache) -> None:
-    files = {
-        path: {
+    files = {}
+    scopes: dict[str, DependencyScope] = {}
+    for member, item in cache.files.items():
+        scope_ref = None
+        if item.scope is not None:
+            if not item.scope.members:
+                raise IncrementalError("incremental group scope lacks members")
+            scope_ref = item.scope.members[0]
+            if scopes.setdefault(scope_ref, item.scope) != item.scope:
+                raise IncrementalError("incremental group scope is inconsistent")
+        files[member] = {
             "mode": item.mode,
             "blob": item.blob,
             "source_head": item.source_head,
             "source_run": item.source_run,
             "findings": list(item.findings),
-            "scope": item.scope.payload() if item.scope is not None else None,
+            "scope": scope_ref,
         }
-        for path, item in cache.files.items()
-    }
     payload = {
         "schema": STATE_SCHEMA,
         "base_sha": cache.review_range.base,
@@ -354,7 +565,9 @@ def write_cache(path: Path, cache: ReviewCache) -> None:
         "inputs": cache.inputs_digest,
         "rules": cache.native_rules_digest,
         "files": files,
+        "scopes": {anchor: scope.payload() for anchor, scope in scopes.items()},
         "preview": cache.preview_digest,
+        "baseline_groups": cache.baseline_groups.payload() if cache.baseline_groups else None,
     }
     _cache_from_payload(payload)
     raw = canonical_json(payload)

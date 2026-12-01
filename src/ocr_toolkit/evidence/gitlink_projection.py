@@ -42,6 +42,7 @@ _PREVIEW_REASONS = frozenset(
         "default_path",
         "secret_exclude",
         "provider_directory",
+        "gitignore",
         "deleted",
         "binary",
         "too_large",
@@ -583,7 +584,7 @@ def verify_gitlink_projection(reader: GitRepositoryReader, projection: GitlinkPr
 
 
 def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[RawDiffEntry, ...]:
-    """Accept only the complete 1.13.3 preview for the independently proven diff."""
+    """Verify native preview records against the independently proven Git diff."""
 
     try:
         payload = json.loads(raw)
