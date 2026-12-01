@@ -15,6 +15,8 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
+Toolkit 0.16.0 uses OCR 1.14.5. The 1.14.6 instructions below apply to builds containing the 0.16.1 qualification. Match the manifest from the installed toolkit release before changing the binary.
+
 On Linux amd64, verify the
 download in a private directory before installing the executable:
 
@@ -209,7 +211,7 @@ The historical 1.11.2 Linux amd64 evidence verifies SHA-256 `fad3c62314478822c1e
 
 The contiguous 1.9.7 through 1.9.8 promotion combines the repository-owned hosted Linux qualification with adjacent upstream source review. It also repeats the required 1.9.8 contract probes through the checksum-verified Darwin arm64 artifact. Multi-tool MCP initialization, fixed tool discovery and dispatch, and owner-only session persistence remain compatible with the M5 design: the toolkit may expose several fixed tools from its one built-in process, while an isolated `HOME` contains OCR's `.opencodereview/sessions` state for deterministic cleanup. Gemini and Bedrock are optional upstream provider capabilities that the toolkit neither selects nor configures; mirror-aware installation is outside the toolkit-owned download path; native severity retains the structured result fields already consumed; and human-audience progress routing does not affect the toolkit's agent-audience invocation. Therefore this promotion requires no toolkit CI behavior adaptation beyond version and checksum pins. These source observations establish capability only; the M5 production-path tests remain responsible for proving the toolkit's composition and containment.
 
-An automatic-safe result is not an automatic stable release. It must still pass a normal protected compatibility PR and a separate signed stable-release PR. If a dedicated OCR update bot credential is not configured, the workflow publishes the exact patch as an artifact and records the resume action in the issue; the default `GITHUB_TOKEN` is intentionally not used to create a PR that would fail to trigger the full protected workflow set.
+For an automatic-safe result, the workflow publishes the exact patch as an artifact and records the next step on the issue. A maintainer reviews the patch and opens the compatibility PR through protected intake. Stable publication requires a separate signed release PR.
 
 ### OCR 1.11.3 — toolkit 0.9.0 target
 

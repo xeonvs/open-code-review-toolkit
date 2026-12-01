@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: uv
     directory: /
+    target-branch: dev
     schedule:
       interval: monthly
       day: monday
@@ -17,6 +18,7 @@ updates:
     open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: monthly
       day: monday

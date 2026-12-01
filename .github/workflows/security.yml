@@ -2,6 +2,8 @@ name: Security
 
 on:
   pull_request:
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -16,6 +18,7 @@ concurrency:
 jobs:
   classify:
     name: classify-documentation
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -43,8 +46,11 @@ jobs:
           echo "$result" >> "$GITHUB_OUTPUT"
 
   sast-bandit:
-    name: sast-bandit
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'non-pr-sast-bandit' ||
+      github.event.pull_request.draft && 'draft-deferred-sast-bandit' || 'sast-bandit' }}
     needs: classify
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -52,45 +58,84 @@ jobs:
         if: needs.classify.outputs.docs_only != 'true'
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.classify.outputs.docs_only != 'true'
         with:
-          version: "0.13.8"
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          enable-cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          save-cache: false
       - if: needs.classify.outputs.docs_only != 'true'
         run: ./scripts/quality.sh security
 
   dependency-audit:
-    name: dependency-audit
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'non-pr-dependency-audit' ||
+      github.event.pull_request.draft && 'draft-deferred-dependency-audit' || 'dependency-audit' }}
     needs: classify
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.classify.outputs.docs_only != 'true'
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.classify.outputs.docs_only != 'true'
         with:
-          version: "0.13.8"
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          enable-cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          save-cache: false
       - if: needs.classify.outputs.docs_only != 'true'
         run: ./scripts/dependency-audit.sh
 
   secrets:
-    name: secrets
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'non-pr-secrets' ||
+      github.event.pull_request.draft && 'draft-secrets' || 'secrets' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read # Gitleaks reads PR refs; comments are disabled.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Scan candidate history as Git objects while keeping the base scanner
+          # policy and checkout. Gitleaks reads config and ignores from its source.
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Load pinned Gitleaks version
+      - name: Install checksum-pinned Gitleaks without a cache
         run: |
-          version=$(./scripts/gitleaks.sh --version)
-          echo "GITLEAKS_VERSION=${version}" >> "${GITHUB_ENV}"
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+          version=$(sed -n 's/^GITLEAKS_VERSION=\([0-9][0-9.]*\)$/\1/p' scripts/gitleaks.sh)
+          case "${version}" in
+            8.30.1) digest=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+            *) echo "Gitleaks version has no reviewed Linux x64 checksum" >&2; exit 1 ;;
+          esac
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 60 --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
+          cd "${RUNNER_TEMP}"
+          printf '%s  %s\n' "${digest}" "${archive}" | sha256sum --check --strict
+          tar -xzf "${archive}" gitleaks
+          test "$(./gitleaks version)" = "${version}"
+      - name: Scan immutable Git history
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_COMMENTS: "false"
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          scan_args=(--redact=100 --exit-code=1 --log-level=warn)
+          if [[ "${GITHUB_EVENT_NAME}" == pull_request ]]; then
+            [[ "${PR_BASE}" =~ ^[0-9a-f]{40}$ && "${PR_HEAD}" =~ ^[0-9a-f]{40}$ ]]
+            [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ ]]
+            test "$(git rev-parse HEAD)" = "${PR_BASE}"
+            git fetch --no-tags --recurse-submodules=no origin "refs/pull/${PR_NUMBER}/head"
+            test "$(git rev-parse FETCH_HEAD)" = "${PR_HEAD}"
+            options="--no-ext-diff --no-textconv --diff-merges=first-parent ${PR_BASE}..${PR_HEAD}"
+            scan_args+=(--ignore-gitleaks-allow "--log-opts=${options}")
+          fi
+          "${RUNNER_TEMP}/gitleaks" git "${scan_args[@]}" .

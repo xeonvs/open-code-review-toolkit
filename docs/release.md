@@ -55,8 +55,6 @@ and exact resume action.
 
 ## Development builds
 
-For external changes, the maintainer records release credit only after the contribution has been accepted into the release tree. Use the conditional Towncrier `Contributors` category and the public PR number. Verify the generated section once in the changelog and in the extracted GitHub Release body, before the final comparison link.
-
 Every non-release push to protected `main` with a product or release-relevant change runs the **TestPyPI development build** workflow. A proved documentation-only or internal CI/test-only push skips that build; the closed development classifier accepts only explicitly allowed Markdown, workflow, classifier, and Python test paths in the exact GitHub push range from event.before to github.sha and fails into the artifact route on unknown evidence, renames, or product/package changes. The pull-request classifier remains narrower: only Markdown can skip full PR checks. The immutable workflow run number produces `<next-version>.devN` (for example `0.3.0.devN` after the 0.2.0 release); rerunning the same run reuses the version and succeeds only when the already-published filenames and SHA-256 values match the reviewed artifacts. Source tests, coverage, security, CodeQL, dependency review, and the package smoke gate already bind the protected pull-request tree, so this main-push workflow does not repeat them. It owns the new boundary instead: TestPyPI Trusted Publishing, attestations, exact `testpypi.yml` PEP 740 publisher and subject verification, bounded HTTPS readback, and smoke-installation of the exact development wheel and sdist with `--no-deps` after installing the reviewed hash-locked binary runtime dependencies. Each environment runs `pip check` and real installed MCP/schema probes.
 
 Development builds never create tags or GitHub Releases and never publish to production PyPI. TestPyPI is public disclosure, so only reviewed pull requests may reach `main`.
@@ -65,6 +63,19 @@ Development builds never create tags or GitHub Releases and never publish to pro
 ## Stable release
 
 Prepare `release/vX.Y.Z` locally from synchronized `main`. Update `.release-version`, `.release-source-date-epoch`, package metadata, documentation, checksum-pinned examples and their `docs/configuration.md` default table, and the Towncrier changelog. Run `tests/test_environment_contract.py` with the focused release/documentation contracts before the release PR so the published example and documented pin agree. Reconcile the active plan and release history as described below. The pull request title must be exactly `Release vX.Y.Z`. Required CI, security, CodeQL, Dependency Review, and build checks must pass before squash merge. Because TestPyPI is public disclosure, the protected feature/release review includes the privacy and license gate before either publication path.
+
+For external changes, record release credit after accepting the contribution
+into the release tree. Use the conditional Towncrier `Contributors` category
+and the public PR number. Verify the generated section occurs once in the
+changelog and once in the extracted GitHub Release body, before the final
+comparison link.
+
+After marking the pull request ready, verify the full ready-check jobs for its
+current head and current `main` base. Draft, manual and scheduled jobs use
+different GitHub Actions check names. The release authorizer requires each
+strict main ruleset check's successful conclusion from its configured app at
+the reviewed head, then reconciles the squash parent and tree against the
+reviewed pair.
 
 The focused release set includes `tests/test_release_authorization.py`,
 `tests/test_release_receipt.py`, `tests/test_release_notes.py`,
@@ -85,7 +96,9 @@ Squash-merging that exact repository-owned release PR is the only human publicat
 7. creates an annotated `vX.Y.Z` tag and GitHub Release with wheel, sdist, `runtime-requirements.txt`, `SHA256SUMS`, `artifact-hashes.json`, `release-receipt.json`, and the matching `CHANGELOG.md` section;
 8. reads back the complete asset set and immutable Release before closing the tracked issues.
 
-After a successful Release run that published a GitHub Release, the separate `site-release-notify.yml` workflow can request a promotional-site refresh. It tolerates a short, bounded GitHub jobs-API consistency delay by retrying only the read-only publication-job lookup, then checks the latest stable immutable Release and its v2 receipt before one dispatch of the site workflow. Missing, malformed, unsuccessful, or persistently unfinished job evidence fails closed. Runs that did not publish a release do not dispatch. The site owns its own checks, current-main identity and publication path; a site notification failure does not change the toolkit's published artifacts or release receipts. A release notification alone does not authorize an initial site launch.
+After a successful Release run, the separate `site-release-notify.yml` workflow can request a promotional-site refresh. Its read-only verification job checks the Release workflow identity and the exact run, attempt and source commit in the jobs API. It retries an unfinished publication job for a bounded interval. A successful publication job records the tag and SHA-256 of the immutable v2 receipt it verified. The notifier checks that evidence against the latest stable GitHub Release before one dispatch. A fresh receipt must identify the triggering run and attempt. Recovery binds a reused, unchanged receipt to the current publication job through the recorded digest and retains the receipt's original identity. Missing, malformed, unsuccessful or persistently unfinished evidence blocks dispatch. The site owns its own checks, current-main identity and publication path, including any initial launch authorization.
+
+The dispatch job uses the `site-release-notification` GitHub Actions environment. Restrict its deployment policy to the `main` branch, place `OCR_SITE_DISPATCH_TOKEN` in that environment, and remove the repository-level copy before opening `dev` intake. Give the credential only the access needed to dispatch the site workflow. The verification job uses the repository's read-only Actions token. A site notification failure leaves the toolkit's published artifacts and release receipts in place.
 
 The runtime lock is exported once from the reviewed `uv.lock` without default dependency groups. The same workflow artifact supplies it to registry verification before the GitHub Release exists. `artifact-hashes.json` remains the exact wheel/sdist map; receipt v2 records the lock separately under `auxiliary_assets`. `SHA256SUMS`, GitHub attestations, draft recovery and immutable asset readback include the lock. Recovery rejects a missing or conflicting auxiliary digest in the receipt, a changed or extra asset, and a missing asset in a published Release; an incomplete draft may receive its missing exact asset and does not accept a v1 receipt for a v2 release. Historical published v1 receipts remain immutable and are handled by their original release workflow revision.
 
@@ -98,7 +111,7 @@ Registry reruns are fail-closed. An absent release may be published and an exact
 - TestPyPI development Trusted Publisher: workflow `testpypi.yml`, environment `testpypi-public-disclosure`.
 - TestPyPI stable Trusted Publisher: workflow `release.yml`, environment `testpypi-public-disclosure`.
 - PyPI Trusted Publisher: workflow `release.yml`, environment `pypi-production`.
-- Both environments restrict deployment to protected `main` and do not add a second manual approval after the release PR merge.
+- Both environments explicitly allow only the `main` branch and retain the release PR merge as the human publication approval.
 - The `main` ruleset requires pull requests, linear history, signed commits, resolved conversations, required merge checks, and blocks deletion and force pushes.
 - Public security features include secret scanning and push protection, private vulnerability reporting, Dependabot, CodeQL, Dependency Review, OpenSSF Scorecard, and immutable releases.
 

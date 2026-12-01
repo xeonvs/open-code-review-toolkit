@@ -2,6 +2,8 @@ name: Dependency review
 
 on:
   pull_request:
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -12,13 +14,13 @@ concurrency:
 
 jobs:
   review:
-    name: dependency-review
+    name: ${{ github.event.pull_request.draft && 'draft-dependency-review' || 'dependency-review' }}
     if: github.event.repository.private == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate

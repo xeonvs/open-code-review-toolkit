@@ -32,6 +32,7 @@ concurrency:
 jobs:
   discover:
     name: discover-stable-releases
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -121,10 +122,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: setup_uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         continue-on-error: true
         with:
-          version: "0.13.8"
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
           enable-cache: true
           save-cache: false
       - id: setup_python
@@ -181,7 +184,7 @@ jobs:
       issues: write
     name: assess-complete-chain
     needs: [discover, qualify]
-    if: ${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -246,40 +249,3 @@ jobs:
             /tmp/ocr-chain-update.patch
           if-no-files-found: error
           retention-days: 2
-      - name: Open automatic-safe compatibility PR when bot credential is configured
-        if: needs.qualify.result == 'success' && github.ref == 'refs/heads/main' && !inputs.qualification_only && steps.chain.outputs.classification == 'automatic-safe'
-        env:
-          GH_TOKEN: ${{ secrets.OCR_UPDATE_BOT_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-          TARGET_VERSION: ${{ steps.chain.outputs.target }}
-        run: |
-          if [ -z "${GH_TOKEN}" ]; then
-            echo "OCR_UPDATE_BOT_TOKEN is not configured; patch artifact and issue are the resume path."
-            exit 0
-          fi
-          version=${TARGET_VERSION}
-          branch="automation/ocr-${version}"
-          bot_login=$(gh api user --jq .login)
-          if [ "${bot_login}" = "github-actions[bot]" ]; then
-            echo "OCR_UPDATE_BOT_TOKEN must identify a non-Actions bot so PR workflows run." >&2
-            exit 1
-          fi
-          git config user.name "OCR compatibility automation"
-          git config user.email "ocr-compatibility@users.noreply.github.com"
-          gh auth setup-git
-          git fetch origin "${branch}" || true
-          git switch -C "${branch}" "${GITHUB_SHA}"
-          git add compatibility/ocr-support.json compatibility/evidence/ \
-            src/ocr_toolkit/preflight.py src/ocr_toolkit/_qualified_handoffs.json examples/gitlab/ocr-review.gitlab-ci.yml \
-            changelog.d/
-          git commit -m "Target OCR ${version}"
-          git push --force-with-lease="${branch}" origin "${branch}"
-          existing=$(gh pr list --repo "${REPOSITORY}" --state open --head "${branch}" --json number --jq '.[0].number // empty')
-          if [ -z "${existing}" ]; then
-            gh pr create --repo "${REPOSITORY}" \
-              --base main \
-              --head "${branch}" \
-              --title "Target OCR ${version}" \
-              --label dependencies \
-              --body "Checksum-verified automatic-safe OCR compatibility update. Machine evidence and the exact generated patch are attached to workflow run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. This PR does not publish a release; merge remains subject to every protected check and the separate stable release workflow."
-          fi

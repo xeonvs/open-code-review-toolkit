@@ -5,7 +5,7 @@ Thank you for improving Open Code Review Toolkit. Keep changes focused, add regr
 Participation in this project is governed by the [Code of Conduct](CODE_OF_CONDUCT.md). Report conduct incidents through its private enforcement route rather than a public issue.
 
 1. Search open and closed issues and PRs for the same problem. For a bug or feature, use the existing issue or open one before submitting a patch. Put the expected and observed behavior, minimal synthetic input, or feature acceptance criteria there. For a suspected vulnerability, use [private reporting](SECURITY.md) from the start. A small editorial correction or automated dependency update can use the PR alone.
-2. Fork the repository and create a topic branch from the current intake branch. During the transition to protected `dev`, use `main` until a maintainer opens `dev` for contributions. Maintainers can retarget existing PRs after the new branch checks are operational.
+2. Fork the repository and create a topic branch from the current intake branch. During the transition to protected `dev`, use `main` until a maintainer opens `dev` for contributions. Maintainers can retarget existing PRs after the new branch checks are operational. [Protected contributor intake](docs/contributor-intake.md)
 3. Install the locked development environment with `uv sync --frozen`.
 4. Follow the [planning workflow](docs/development.md#planning-and-documentation-lifecycle). Maintainers own the shared release plan and reconcile accepted external work there.
 5. Add a Towncrier fragment for user-visible changes and run the [applicable checks](docs/development.md).

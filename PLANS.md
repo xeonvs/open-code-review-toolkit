@@ -26,10 +26,10 @@ Review the new contributor's entire repository history, fix incremental qualific
 | Requirement | Outcome | Queue | Status |
 | --- | --- | --- | --- |
 | REQ-001 | Inspect external submissions and observed GitHub disclosure surfaces | WQ-01 | done |
-| REQ-002 | Protect dev intake and isolate privileged publication | WQ-02 | pending |
-| REQ-003 | Qualify #351/#354 and implement #352–353 | WQ-03 | pending |
-| REQ-004 | Review #346–350 and qualify #355 | WQ-04 | pending |
-| REQ-005 | Document contribution rules and conditional release credit | WQ-02, WQ-05 | in_progress |
+| REQ-002 | Protect dev intake and isolate privileged publication | WQ-02 | in_progress |
+| REQ-003 | Qualify #351/#354 and implement #352–353 | WQ-03 | in_progress |
+| REQ-004 | Review #346–350 and qualify #355 | WQ-04 | done |
+| REQ-005 | Document contribution rules and conditional release credit | WQ-02, WQ-05 | done |
 | REQ-006 | Deliver and reconcile 0.16.1 | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -67,11 +67,11 @@ At b93ec7d the three changed files cover local opt-in qualification, its tests a
 | Item | Work and exit evidence | Requirements | Status |
 | --- | --- | --- | --- |
 | WQ-01 | Inventory submissions, review immutable diff, logs, token permissions, artifacts, CI triggers and settings. Record limits below. | REQ-001 | done |
-| WQ-02 | Land maintainer-owned bootstrap on protected main. Restrict both publishing environments to branch main only and verify the external Trusted Publishers. Scope site dispatch credentials to the trusted main workflow/environment. Configure approval for all outside collaborators. Set up dev protections, runnable Build/CodeQL on dev, and a required base-controlled source/target admission gate. Permit external forks only into dev, maintainer-owned dev promotion and authorized release branches into main. Account explicitly for maintenance bots and bootstrap. Test denial and intended paths before retargeting #354. Synchronize contribution guide and template with rollout. | REQ-002, REQ-005 | pending |
-| WQ-03 | Retarget and review #354 at the new merge base, retain author credit, replace premature issue closing keywords, address diagnostic bounds. #352 uses closed per-group reason counts with overlapping reasons and no paths/arguments. #353 extends file-level reuse to unchanged non-Python blobs and replays bounded deterministic searches on immutable inputs; qualify only complete equivalent observations including dependencies, result order, truncation and failures. Recheck uncertain groups. | REQ-003 | pending |
-| WQ-04 | Integrate development tooling #346, certifi #347, regex #348, httpx2 #349 and six action updates #350. Check upstream commit identities, permissions, cache defaults and artifact changes before updating action pins. Reconcile overlapping lock changes and test the combined tree. For #355 inspect upstream gitignore/preview semantics, verify exact assets, Linux and applicable native handoffs and consumer behavior before promotion to OCR 1.14.6. | REQ-004 | pending |
-| WQ-05 | Add conditional Towncrier Contributors category, maintainer-reviewed public handle and accepted PR link once per contributor. Verify populated and empty releases, canonical changelog section and final comparison link. | REQ-005 | pending |
-| WQ-06 | Review assembled range, merge protected promotion, verify TestPyPI dev, prepare signed release/v0.16.1 PR, archive and reconcile per release guide. | REQ-006 | pending |
+| WQ-02 | Land maintainer-owned bootstrap on protected main. Restrict both publishing environments to branch main only and verify the external Trusted Publishers. Scope site dispatch credentials to the trusted main workflow/environment. Configure approval for all outside collaborators. Set up dev protections, runnable Build/CodeQL on dev, and a required base-controlled source/target admission gate. Permit external forks only into dev, maintainer-owned dev promotion and authorized release branches into main. Account explicitly for maintenance bots and bootstrap. Test denial and intended paths before retargeting #354. Synchronize contribution guide and template with rollout. | REQ-002, REQ-005 | in_progress |
+| WQ-03 | Retarget and review #354 at the new merge base, retain author credit, replace premature issue closing keywords, address diagnostic bounds. #352 uses closed per-group reason counts with overlapping reasons and no paths/arguments. #353 extends file-level reuse to unchanged non-Python blobs and replays bounded deterministic searches on immutable inputs; qualify only complete equivalent observations including dependencies, result order, truncation and failures. Recheck uncertain groups. | REQ-003 | in_progress |
+| WQ-04 | Integrate development tooling #346, certifi #347, regex #348, httpx2 #349 and six action updates #350. Check upstream commit identities, permissions, cache defaults and artifact changes before updating action pins. Reconcile overlapping lock changes and test the combined tree. For #355 inspect upstream gitignore/preview semantics, verify exact assets, Linux and applicable native handoffs and consumer behavior before promotion to OCR 1.14.6. | REQ-004 | done |
+| WQ-05 | Add conditional Towncrier Contributors category, maintainer-reviewed public handle and accepted PR link once per contributor. Verify populated and empty releases, canonical changelog section and final comparison link. | REQ-005 | done |
+| WQ-06 | After the bootstrap draft and maintainer approval, merge the protected promotion, verify TestPyPI on the resulting push to main, then prepare the signed release/v0.16.1 PR and reconcile published artifacts. | REQ-006 | pending |
 
 ### Locked Decisions
 
@@ -85,7 +85,7 @@ Fork validation uses GitHub-hosted pull_request jobs with SHA-pinned actions, re
 
 ### Verification
 
-Use a fork PR to verify dev CI and actual runner permission banners, external-to-main denial, eligible dev promotion, changed-head reapproval, and dev exclusion from both registry environments. Check release authorization on its existing protected path. Bind the admission gate to policy an external workflow cannot override; a same-named check from any Actions workflow alone is insufficient. Verify admin bypass is limited and auditable. Allow the sole maintainer to promote via a reviewed PR without creating an impossible self-approval requirement. Require maintainer review of external changes, especially workflows, runnable build/test scripts, dependencies and CODEOWNERS.
+On a same-repository dev push and a dev-to-main promotion, verify effective job permissions and exclusion of publishing OIDC and site credentials from PR-controlled jobs. Use a fork PR to verify dev CI and actual runner permission banners, external-to-main denial, eligible dev promotion, changed-head reapproval, and dev exclusion from both registry environments. Check release authorization on its existing protected path. Bind the admission gate to policy an external workflow cannot override; a same-named check from any Actions workflow alone is insufficient. Verify admin bypass is limited and auditable. Allow the sole maintainer to promote via a reviewed PR without creating an impossible self-approval requirement. Require maintainer review of external changes, especially workflows, runnable build/test scripts, dependencies and CODEOWNERS.
 
 For #351–353 exercise installed incremental review across successive heads, an editor setting, a disallowed key, bounded diagnostics, changed and unchanged search results, deleted and newly matching files, failed/incomplete calls, changed policy and the issue's 23-file/two-change case. Compare findings with fresh full review. Run focused tests, quality, Gitleaks, dependency audit, aggregate security and own-tool review, installed package smoke and the release contracts named in docs/release.md. Versioned dependency CI and hosted ruleset checks must cover the exact promotion tree.
 
@@ -93,7 +93,9 @@ For #351–353 exercise installed incremental review across successive heads, an
 
 The maintainer intake work is tracked in [#356](https://github.com/xeonvs/open-code-review-toolkit/issues/356). The external contribution stays in #354. The contribution guide and forms now put reusable synthetic evidence on the issue; the PR records implementation, verification and attribution. Maintainers own the shared release plan and credit accepted work through Towncrier.
 
-The approved 4b395cbe rerun completed with all 17 checks successful, including quality and both platform matrices. All five revised workflow log archives, the revised unpacked wheel/sdist and the SARIF artifact passed the redacted signature scan. Revised job banners again showed only read permissions. The SARIF contained zero results. These observations supersede the initial approval state below. The maintainer's comment is public; branch protections, remote settings and the PR base are still at their original values. Documentation contracts passed (43 tests).
+The maintainer branch integrates #346–350, qualifies OCR 1.14.6 with official assets and exercises the installed wheel on Linux amd64 using the pinned GitLab Python image. Empty and populated Towncrier previews verified conditional contributor credit. Publication and the hosted intake transition remain pending. A real self-review of c5750fd..d37c88d completed all 21 selected files and identified documentation corrections. Two incremental attempts on the first commit failed before a model response when using the staged executable. With governed MCP enabled, official OCR 1.14.6 exercised a complete fresh review and recorded the reason, with one completed gateway call and no reused files.
+
+The approved 4b395cbe rerun completed with all 17 checks successful, including quality and both platform matrices. All five revised workflow log archives, the revised unpacked wheel/sdist and the SARIF artifact passed the redacted signature scan. Revised job banners again showed only read permissions. The SARIF contained zero results. These observations supersede the initial approval state below. The maintainer's comment is public; branch protections, remote settings and the PR base are still at their original values.
 
 At b93ec7d all five workflows ran on pull_request, attempt 2. Attempt 1 lists zero jobs. Six test jobs, build, scanners and dependency review passed. Quality stopped on Ruff RUF059 before mypy. At 4b395cbe Ruff passes on the exact revised test file; all five new workflows initially returned action_required. Local diff whitespace validation passed. A manual static review covered the changed files and supporting environment handoff. The managed diff scan rejected the resolvable worktree before creating a scan ID. Repeat it on the assembled release range before merge.
 
@@ -109,7 +111,7 @@ Protect dev before admitting any external code. A PR from dev in the same reposi
 
 ### Resume Point
 
-WQ-02. Prepare the trusted bootstrap and explicit main-only environments, verify the site credential boundary and exercise both branch routes before enabling dev intake or retargeting #354.
+Review the maintainer bootstrap draft. Before enabling dev intake or retargeting #354, restrict both registry environments to named main, migrate the site credential, configure protected intake and verify both branch routes using docs/contributor-intake.md. Recheck the contributor head and outstanding requests.
 
 ### Plan Fidelity Check
 

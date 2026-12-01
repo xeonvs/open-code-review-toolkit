@@ -197,14 +197,21 @@ def test_documentation_rename_is_not_exempt(
 
 def test_required_job_names_and_full_fallback() -> None:
     expected = {
-        "ci.yml": {"test-ubuntu-latest-py3.12", "quality"},
-        "build.yml": {"build-distributions"},
-        "security.yml": {"sast-bandit", "dependency-audit", "secrets"},
+        "ci.yml": {"test-python312": "test-ubuntu-latest-py3.12", "quality": "quality"},
+        "build.yml": {"build": "build-distributions"},
+        "security.yml": {
+            "sast-bandit": "sast-bandit",
+            "dependency-audit": "dependency-audit",
+            "secrets": "secrets",
+        },
     }
     for name, required in expected.items():
         source = (ROOT / ".github/workflows" / name).read_text()
         jobs = yaml.safe_load(source)["jobs"]
-        assert required <= {job["name"] for job in jobs.values()}
+        for job, context in required.items():
+            assert jobs[job]["name"].endswith("|| '" + context + "' }}")
+            if jobs[job].get("needs") == "classify":
+                assert "!cancelled()" in jobs[job]["if"]
         assert "github.event_name == 'pull_request'" in source
         assert "needs.classify.outputs.docs_only != 'true'" in source
         assert jobs["classify"]["timeout-minutes"] == 5
@@ -219,6 +226,111 @@ def test_required_job_names_and_full_fallback() -> None:
     assert "github.event.before" in preview
     assert 'BASE=$(git rev-parse "${HEAD}^")' not in preview
     assert yaml.safe_load(preview)["jobs"]["classify"]["timeout-minutes"] == 5
+
+
+@pytest.mark.parametrize(
+    "filename", ["ci.yml", "build.yml", "security.yml", "codeql.yml", "dependency-review.yml"]
+)
+def test_required_pull_request_workflows_cover_intake_retargeting(filename: str) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())
+    trigger = workflow[True]["pull_request"]  # PyYAML reads YAML 1.1's unquoted "on" as true.
+    assert set(trigger["branches"]) == {"main", "dev"}
+    assert set(trigger["types"]) == {
+        "opened",
+        "synchronize",
+        "reopened",
+        "edited",
+        "ready_for_review",
+        "converted_to_draft",
+    }
+    trusted_repo = "github.event.pull_request.head.repo.full_name == github.repository"
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            action = step.get("uses", "")
+            if action.startswith("astral-sh/setup-uv@"):
+                assert step["with"]["save-cache"] is False
+                assert trusted_repo in step["with"]["enable-cache"]
+            elif action.startswith("actions/upload-artifact@"):
+                assert trusted_repo in step["if"]
+            elif action.startswith("github/codeql-action/analyze@"):
+                assert step["with"]["upload"] == "always"
+                assert trusted_repo in step["with"]["upload-database"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "deferred", "quick"),
+    [
+        ("ci.yml", ("test-python312", "test-matrix"), ("quality",)),
+        ("build.yml", ("build",), ()),
+        ("security.yml", ("sast-bandit", "dependency-audit"), ("secrets",)),
+        ("codeql.yml", ("analyze",), ()),
+        ("dependency-review.yml", (), ("review",)),
+    ],
+)
+def test_draft_check_contexts_cannot_supply_ready_check_results(
+    filename: str, deferred: tuple[str, ...], quick: tuple[str, ...]
+) -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())["jobs"]
+    for name in deferred:
+        assert "'draft-deferred-" in jobs[name]["name"]
+        assert "!github.event.pull_request.draft" in jobs[name]["if"]
+    for name in quick:
+        assert "'draft-" in jobs[name]["name"]
+        assert "pull_request.draft" not in jobs[name].get("if", "")
+        for dependency in jobs[name].get("needs", "").split():
+            assert "pull_request.draft" not in jobs[dependency].get("if", "")
+
+
+def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "base policy")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / ".gitleaksignore").write_text("candidate suppression\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "candidate policy")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "update-ref", "refs/pull/42/head", head)
+    _git(tmp_path, "remote", "add", "origin", ".")
+    _git(tmp_path, "checkout", "--detach", base)
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
+    steps = workflow["jobs"]["secrets"]["steps"]
+    assert steps[0]["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    scanner = runner_temp / "gitleaks"
+    scanner.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        'test "$(git rev-parse HEAD)" = "$PR_BASE"\n'
+        'test "$(git rev-parse FETCH_HEAD)" = "$PR_HEAD"\n'
+        "test ! -e .gitleaksignore\n"
+        'test "$5" = --ignore-gitleaks-allow\n'
+        'test "$6" = "--log-opts=--no-ext-diff --no-textconv --diff-merges=first-parent '
+        '$PR_BASE..$PR_HEAD"\n'
+        'touch "$RUNNER_TEMP/scanned"\n'
+    )
+    scanner.chmod(0o700)
+    environment = {
+        **os.environ,
+        "GITHUB_EVENT_NAME": "pull_request",
+        "PR_BASE": base,
+        "PR_HEAD": head,
+        "PR_NUMBER": "42",
+        "RUNNER_TEMP": str(runner_temp),
+    }
+    command = ["bash", "-e", "-o", "pipefail", "-c", steps[-1]["run"]]
+    subprocess.run(command, cwd=tmp_path, env=environment, timeout=10, check=True)
+    scanned = runner_temp / "scanned"
+    assert scanned.exists()
+
+    scanned.unlink()
+    environment["PR_HEAD"] = base
+    rejected = subprocess.run(command, cwd=tmp_path, env=environment, timeout=10, check=False)
+    assert rejected.returncode != 0
+    assert not scanned.exists()
 
 
 def test_pr_cannot_replace_trusted_classifier(tmp_path: Path) -> None:

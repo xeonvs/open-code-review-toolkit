@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
   workflow_dispatch:
 
 permissions:
@@ -41,8 +43,11 @@ jobs:
           echo "$result" >> "$GITHUB_OUTPUT"
 
   test-python312:
-    name: test-ubuntu-latest-py3.12
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'manual-test-ubuntu-latest-py3.12' ||
+      github.event.pull_request.draft && 'draft-deferred-test-ubuntu-py3.12' || 'test-ubuntu-latest-py3.12' }}
     needs: classify
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -53,11 +58,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.classify.outputs.docs_only != 'true'
         with:
-          version: "0.13.8"
-          enable-cache: true
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          enable-cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           save-cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: needs.classify.outputs.docs_only != 'true'
@@ -71,7 +78,10 @@ jobs:
 
   test-matrix:
     needs: classify
-    name: test-${{ matrix.os }}-py${{ matrix.python }}
+    name: >-
+      ${{ github.event_name != 'pull_request' && format('manual-test-{0}-py{1}', matrix.os, matrix.python) ||
+      github.event.pull_request.draft && 'draft-deferred-test-matrix' || format('test-{0}-py{1}', matrix.os, matrix.python) }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     continue-on-error: ${{ matrix.advisory }}
     env:
       UV_PYTHON: ${{ matrix.python }}
@@ -92,11 +102,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.classify.outputs.docs_only != 'true'
         with:
-          version: "0.13.8"
-          enable-cache: true
+          version: "0.13.10"
+          require-checksums: true
+          checksum: >-
+            ${{ fromJSON('{
+              "Linux": {"X64": "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"},
+              "macOS": {
+                "ARM64": "e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d",
+                "X64": "153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4"
+              }
+            }')[runner.os][runner.arch] }}
+          enable-cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           save-cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: needs.classify.outputs.docs_only != 'true'
@@ -130,8 +149,11 @@ jobs:
           done
 
   quality:
-    name: quality
+    name: >-
+      ${{ github.event_name != 'pull_request' && 'manual-quality' ||
+      github.event.pull_request.draft && 'draft-quality' || 'quality' }}
     needs: classify
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,10 +161,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.classify.outputs.docs_only != 'true'
         with:
-          version: "0.13.8"
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          enable-cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          save-cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: needs.classify.outputs.docs_only != 'true'
         with:

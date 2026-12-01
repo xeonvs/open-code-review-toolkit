@@ -61,6 +61,8 @@ jobs:
     needs: classify
     if: >-
       github.event.repository.private == false &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) &&
       needs.classify.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -81,6 +83,31 @@ jobs:
       tree: ${{ steps.authorize.outputs.tree }}
       version: ${{ steps.authorize.outputs.version }}
     steps:
+      - name: Verify the historical recovery policy reference before checkout
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs['pull-request-number'] }}
+          VERSION: ${{ inputs.version }}
+          MERGE: ${{ inputs['merge-commit'] }}
+          HEAD: ${{ inputs['reviewed-head'] }}
+          BASE: ${{ inputs['reviewed-base'] }}
+        shell: bash
+        run: |
+          [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ && "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "${MERGE}" =~ ^[0-9a-f]{40}$ && "${HEAD}" =~ ^[0-9a-f]{40}$ && "${BASE}" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" |
+            jq -e --arg repo "${GITHUB_REPOSITORY}" --argjson number "${PR_NUMBER}" \
+              --arg version "${VERSION}" --arg head "${HEAD}" --arg merge "${MERGE}" --arg base "${BASE}" '
+                .number == $number and .merged == true and .merge_commit_sha == $merge and
+                .base.repo.full_name == $repo and .base.ref == "main" and .base.sha == $base and
+                .head.repo.full_name == $repo and .head.ref == ("release/v" + $version) and
+                .head.sha == $head and .title == ("Release v" + $version)
+              ' >/dev/null
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${MERGE}" |
+            jq -e --arg merge "${MERGE}" --arg base "${BASE}" '
+              .sha == $merge and (.parents | length) == 1 and .parents[0].sha == $base
+            ' >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Authorization code must come from protected policy that predates the
@@ -201,9 +228,11 @@ jobs:
           ref: ${{ needs.authorize.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.8"
+          version: "0.13.10"
+          require-checksums: true
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
       - run: uv sync --locked
       - id: validate
         name: Validate the authorized release merge
@@ -522,6 +551,7 @@ jobs:
           name: reviewed-release-distributions
           path: .
       - name: Publish tag and GitHub Release
+        id: publish
         env:
           EXPECTED_COMMIT: ${{ needs.authorize.outputs.commit }}
           EXPECTED_BASE: ${{ needs.authorize.outputs.base }}
@@ -613,6 +643,7 @@ jobs:
             /tmp/github-release-upload-assets.json)
           case "${receipt_count}" in
             0)
+              receipt_mode=created
               test "${release_is_draft}" = true || {
                 echo "published GitHub Release is missing its receipt" >&2
                 exit 1
@@ -634,6 +665,7 @@ jobs:
                 --output release-receipt.json
               ;;
             1)
+              receipt_mode=reused
               bounded_release_download release-receipt.json release-receipt.json 1048576
               python scripts/release_receipt.py \
                 --version "${VERSION}" \
@@ -785,3 +817,17 @@ jobs:
           done <<EOF
           $(printf '%s' "${ISSUES}" | tr ',' '\n')
           EOF
+          echo "site_tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "receipt_sha=${receipt_sha}" >> "${GITHUB_OUTPUT}"
+          echo "receipt_mode=${receipt_mode}" >> "${GITHUB_OUTPUT}"
+      # The notifier reads this exact completion step through the jobs API for
+      # the triggering attempt. The digest also binds an existing recovery receipt.
+      - name: Site release receipt ${{ steps.publish.outputs.site_tag }} ${{ steps.publish.outputs.receipt_sha }} ${{ steps.publish.outputs.receipt_mode }}
+        env:
+          TAG: ${{ steps.publish.outputs.site_tag }}
+          RECEIPT_SHA: ${{ steps.publish.outputs.receipt_sha }}
+          RECEIPT_MODE: ${{ steps.publish.outputs.receipt_mode }}
+        shell: bash
+        run: |
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "${RECEIPT_SHA}" =~ ^[0-9a-f]{64}$ ]]
+          [[ "${RECEIPT_MODE}" == created || "${RECEIPT_MODE}" == reused ]]

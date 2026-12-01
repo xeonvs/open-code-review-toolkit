@@ -333,7 +333,7 @@ def test_distribution_build_is_a_bounded_pull_request_gate() -> None:
     pull_request_block = workflow.split("  pull_request:", 1)[1].split("\n\npermissions:", 1)[0]
 
     assert "pull_request:" in workflow
-    assert "branches: [main]" in workflow
+    assert "branches: [main, dev]" in pull_request_block
     assert "  push:" not in workflow
     assert "paths:" not in pull_request_block
     assert "timeout-minutes: 15" in workflow
@@ -352,7 +352,7 @@ def test_ci_matrix_covers_supported_python_minors_and_os_boundaries() -> None:
     assert "  push:" not in workflow
     assert "continue-on-error: ${{ matrix.advisory }}" in workflow
     assert "test-python312:" in workflow
-    assert "name: test-ubuntu-latest-py3.12" in workflow
+    assert "|| 'test-ubuntu-latest-py3.12' }}" in workflow
     assert "  test-matrix:\n    needs: classify" in workflow
     assert workflow.count("--ignore=tests/test_installed_policy_e2e.py") == 2
     assert "run: uv run --no-sync pytest -q\n" in workflow
