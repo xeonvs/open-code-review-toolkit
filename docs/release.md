@@ -71,11 +71,14 @@ changelog and once in the extracted GitHub Release body, before the final
 comparison link.
 
 After marking the pull request ready, verify the full ready-check jobs for its
-current head and current `main` base. Draft, manual and scheduled jobs use
-different GitHub Actions check names. The release authorizer requires each
-strict main ruleset check's successful conclusion from its configured app at
-the reviewed head, then reconciles the squash parent and tree against the
-reviewed pair.
+current head and current `main` base. Before squash merge, verify the exact
+intake record for the live release PR, including its number, target, base, head
+and current protected policy SHA even when the app-bound check succeeded.
+Follow the [protected intake procedure](contributor-intake.md#merging-a-reviewed-pr).
+Draft, manual and scheduled jobs use different GitHub Actions check names.
+The release authorizer requires each strict main ruleset check's successful
+conclusion from its configured app at the reviewed head, then reconciles the
+squash parent and tree against the reviewed pair.
 
 The focused release set includes `tests/test_release_authorization.py`,
 `tests/test_release_receipt.py`, `tests/test_release_notes.py`,
@@ -129,7 +132,10 @@ After publication, independently verify the immutable release, workflow, tag, re
 Recovery dispatch is bound to the original release PR, version, merge commit,
 reviewed head, and protected reviewed base. It executes the same trusted-base
 authorizer, accepts only exact registry bytes and the existing immutable
-receipt's closed release identity, and rejects unknown receipt fields. Draft
+receipt's closed release identity, and rejects unknown receipt fields. When
+a prior dispatch created the receipt, resume through a new recovery dispatch
+from `main`. A PR-triggered rerun can resume a receipt created by its own
+workflow run. Draft
 GitHub Releases are retained and addressed by their numeric release ID until
 publication because tag lookup does not expose private drafts reliably. Every
 numeric-ID read, asset upload, and publication step revalidates the expected

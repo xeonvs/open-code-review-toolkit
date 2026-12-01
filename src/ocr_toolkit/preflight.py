@@ -10,7 +10,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -307,35 +306,36 @@ def local_review_executable_qualified(
 def stage_local_review_executable(
     executable: str, version: str | None, capability: NativeCapability, session_home: Path
 ) -> str | None:
-    """Stage the verified bytes under the private home used for the whole review."""
+    """Stage verified bytes as `ocr` under the session's unique private directory."""
 
     assets = qualified_local_review_assets(version, capability)
     if not assets:
         return None
-    staged = None
+    staged = session_home / "ocr"
+    descriptor = -1
     ready = False
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w+b", prefix="qualified-ocr-", dir=session_home, delete=False
-        ) as output:
-            staged = Path(output.name)
+        descriptor = os.open(staged, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
+        with os.fdopen(descriptor, "wb", closefd=False) as output:
             if not _check_local_review_asset(executable, assets, output):
                 return None
             output.flush()
-            os.fchmod(output.fileno(), 0o500)
-        if not os.access(staged, os.X_OK):
-            return None
-        ready = True
-        return str(staged)
+            os.fchmod(descriptor, 0o500)
+        ready = os.path.samestat(os.fstat(descriptor), staged.lstat()) and os.access(
+            staged, os.X_OK
+        )
+        return str(staged) if ready else None
     except OSError:
         return None
     finally:
-        if staged is not None and not ready:
-            # The review still owns teardown of the enclosing private home.
+        if descriptor >= 0:
             try:
-                staged.unlink(missing_ok=True)
+                if not ready and os.path.samestat(os.fstat(descriptor), staged.lstat()):
+                    staged.unlink()
             except OSError:
                 pass
+            finally:
+                os.close(descriptor)
 
 
 def _check_local_review_asset(

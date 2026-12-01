@@ -96,7 +96,15 @@ jobs:
         run: |
           [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ && "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "${MERGE}" =~ ^[0-9a-f]{40}$ && "${HEAD}" =~ ^[0-9a-f]{40}$ && "${BASE}" =~ ^[0-9a-f]{40}$ ]]
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" |
+          read_github_metadata() {
+            curl --fail --silent --show-error --proto '=https' \
+              --connect-timeout 10 --max-time 30 --max-filesize 1048576 \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2026-03-10' \
+              --oauth2-bearer "${GH_TOKEN}" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/$1"
+          }
+          read_github_metadata "pulls/${PR_NUMBER}" |
             jq -e --arg repo "${GITHUB_REPOSITORY}" --argjson number "${PR_NUMBER}" \
               --arg version "${VERSION}" --arg head "${HEAD}" --arg merge "${MERGE}" --arg base "${BASE}" '
                 .number == $number and .merged == true and .merge_commit_sha == $merge and
@@ -104,7 +112,7 @@ jobs:
                 .head.repo.full_name == $repo and .head.ref == ("release/v" + $version) and
                 .head.sha == $head and .title == ("Release v" + $version)
               ' >/dev/null
-          gh api "repos/${GITHUB_REPOSITORY}/commits/${MERGE}" |
+          read_github_metadata "git/commits/${MERGE}" |
             jq -e --arg merge "${MERGE}" --arg base "${BASE}" '
               .sha == $merge and (.parents | length) == 1 and .parents[0].sha == $base
             ' >/dev/null
@@ -680,6 +688,11 @@ jobs:
                 --hashes artifact-hashes.json \
                 --runtime-requirements runtime-requirements.txt \
                 --validate-existing release-receipt.json
+              if [[ "${GITHUB_EVENT_NAME}" == pull_request ]] &&
+                ! jq -e --argjson run "${GITHUB_RUN_ID}" '.workflow.run_id == $run' release-receipt.json >/dev/null; then
+                echo "This receipt was created by another run. Use the main-branch release recovery dispatch." >&2
+                exit 1
+              fi
               ;;
             *) echo "duplicate GitHub Release receipt asset" >&2; exit 1 ;;
           esac

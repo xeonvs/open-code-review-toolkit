@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -225,6 +228,100 @@ def test_dependabot_action_changes_are_same_action_pin_updates() -> None:
         ),
         pull,
     )[0]
+
+
+def action_patch(patch: str) -> dict[str, Any]:
+    lines = patch.split("\n")
+    return {
+        "filename": ".github/workflows/ci.yml",
+        "status": "modified",
+        "patch": patch,
+        "additions": sum(line.startswith("+") for line in lines),
+        "deletions": sum(line.startswith("-") for line in lines),
+    }
+
+
+def test_dependabot_can_update_several_pins_in_place() -> None:
+    old = f"    - uses: org/first@{BASE} # v1"
+    new = f"    - uses: org/first@{HEAD} # v2"
+    old_second = old.replace("first", "second")
+    new_second = new.replace("first", "second")
+    patch = (
+        f"@@ -2,2 +2,2 @@\n-{old}\n-{old_second}\n+{new}\n+{new_second}\n"
+        f"@@ -17 +17 @@ another job\n-{old_second}\n+{new_second}"
+    )
+    pull = replace(bot_pr(), source="dependabot/github_actions/update")
+    assert gate.admission(comparison(action_patch(patch), commits=[signed_bot_commit()]), pull)[0]
+
+
+@pytest.mark.parametrize("movement", ["reorder", "relocate", "different-hunk", "indent", "old-pin"])
+def test_dependabot_rejects_non_in_place_action_updates(movement: str) -> None:
+    old = f"    - uses: org/first@{BASE} # v1"
+    new = f"    - uses: org/first@{HEAD} # v2"
+    old_second = old.replace("first", "second")
+    new_second = new.replace("first", "second")
+    patches = {
+        "reorder": f"@@ -2,2 +2,2 @@\n-{old}\n-{old_second}\n+{new_second}\n+{new}",
+        "relocate": f"@@ -2,2 +2,2 @@\n-{old}\n     - run: echo check\n+{new}",
+        "different-hunk": f"@@ -2 +1,0 @@\n-{old}\n@@ -13,0 +13 @@\n+{new}",
+        "indent": f"@@ -2 +2 @@\n-{old}\n+  {new}",
+        "old-pin": f"@@ -2 +2 @@\n-{old}\n+{old.replace('# v1', '# v2')}",
+    }
+    pull = replace(bot_pr(), source="dependabot/github_actions/update")
+    assert not gate.admission(
+        comparison(action_patch(patches[movement]), commits=[signed_bot_commit()]), pull
+    )[0]
+
+
+@pytest.mark.parametrize(
+    "app_id,client_id,private_key,exit_code,enabled",
+    [
+        ("", "", "", 0, False),
+        ("123", "client-id", "private-key", 0, True),
+        ("123", "", "", 1, False),
+        ("", "client-id", "private-key", 1, False),
+        ("", "", "private-key", 1, False),
+        ("123", "client-id", "", 1, False),
+        ("invalid-id", "client-id", "private-key", 1, False),
+    ],
+)
+def test_publisher_configuration_is_validated_before_requesting_a_token(
+    tmp_path: Path, app_id: str, client_id: str, private_key: str, exit_code: int, enabled: bool
+) -> None:
+    workflow = ROOT / ".github/workflows/contributor-intake.yml"
+    steps = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["jobs"]["evaluate"]["steps"]
+    validation, publisher = (
+        next(step for step in steps if step.get("id") == target)
+        for target in (
+            "publisher-config",
+            "publisher",
+        )
+    )
+    assert steps.index(validation) < steps.index(publisher)
+    assert publisher["if"] == "steps.publisher-config.outputs.enabled == 'true'"
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", validation["run"]],
+        env={
+            **os.environ,
+            "GITHUB_OUTPUT": str(output),
+            "INTAKE_APP_ID": app_id,
+            "INTAKE_APP_CLIENT_ID": client_id,
+            "INTAKE_APP_PRIVATE_KEY": private_key,
+        },
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == exit_code
+    if enabled:
+        assert output.read_text() == "enabled=true\n"
+    else:
+        assert not output.exists()
+    if exit_code:
+        assert "or clear all three for advisory mode" in result.stderr
+        assert "private-key" not in result.stderr + result.stdout
 
 
 def pull_json(pull: Any, *, title: str = "Change") -> dict[str, Any]:

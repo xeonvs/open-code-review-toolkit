@@ -1201,7 +1201,13 @@ def test_issue_upsert_updates_the_canonical_issue() -> None:
     assert calls[0][1] == "PATCH"
     assert calls[0][2] is not None
     assert calls[0][2]["state"] == "open"
-    assert "fix: synthetic parser correction" in calls[0][2]["body"]
+    body = calls[0][2]["body"]
+    assert "fix: synthetic parser correction" in body
+    assert "`ocr-compatibility-chain`" in body
+    assert "`ocr-chain-update.patch`" in body
+    assert "dispatch **OCR compatibility** from `main`" in body
+    assert "Leave `tag` and `after_tag` empty" in body
+    assert "update bot credential" not in body
 
 
 def test_failed_qualification_upsert_updates_the_canonical_issue() -> None:

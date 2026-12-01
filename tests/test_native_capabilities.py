@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import stat
 
 import pytest
 from hypothesis import given
@@ -119,6 +120,72 @@ def test_reuse_requires_the_exact_verified_executable_bytes(tmp_path, monkeypatc
     binary.write_bytes(b"rebuilt asset")
     assert binary.stat().st_size == len(original)
     assert not preflight.local_review_executable_qualified(str(binary), version, capability)
+
+
+def test_staging_uses_the_canonical_basename_and_verified_bytes(tmp_path, monkeypatch):
+    asset = b"verified bytes"
+    binary = tmp_path / "release-asset"
+    binary.write_bytes(asset)
+    session = tmp_path / "session"
+    session.mkdir(mode=0o700)
+    identity = (len(asset), hashlib.sha256(asset).hexdigest())
+    capability = "local_review_incremental"
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS, "1.14.9", {capability: frozenset({identity})}
+    )
+
+    staged = session / "ocr"
+    assert preflight.stage_local_review_executable(
+        str(binary), "1.14.9", capability, session
+    ) == str(staged)
+    assert staged.read_bytes() == asset
+    assert stat.S_IMODE(staged.stat().st_mode) == 0o500
+    assert list(session.iterdir()) == [staged]
+
+    other_session = tmp_path / "other-session"
+    other_session.mkdir(mode=0o700)
+    binary.write_bytes(b"incorrect byte")
+    assert (
+        preflight.stage_local_review_executable(str(binary), "1.14.9", capability, other_session)
+        is None
+    )
+    assert list(other_session.iterdir()) == []
+    assert staged.read_bytes() == asset
+
+
+@pytest.mark.parametrize("existing", ["file", "symlink", "dangling"])
+def test_staging_preserves_a_preexisting_basename(tmp_path, monkeypatch, existing):
+    asset = b"verified bytes"
+    binary = tmp_path / "release-asset"
+    binary.write_bytes(asset)
+    session = tmp_path / "session"
+    session.mkdir(mode=0o700)
+    identity = (len(asset), hashlib.sha256(asset).hexdigest())
+    capability = "local_review_continuation"
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS, "1.14.9", {capability: frozenset({identity})}
+    )
+    target = tmp_path / "existing-target"
+    staged = session / "ocr"
+    if existing == "file":
+        staged.write_bytes(b"existing bytes")
+    else:
+        if existing == "symlink":
+            target.write_bytes(b"existing bytes")
+        staged.symlink_to(target)
+
+    assert (
+        preflight.stage_local_review_executable(str(binary), "1.14.9", capability, session) is None
+    )
+    assert list(session.iterdir()) == [staged]
+    if existing == "file":
+        assert staged.read_bytes() == b"existing bytes"
+    else:
+        assert staged.readlink() == target
+        if existing == "symlink":
+            assert target.read_bytes() == b"existing bytes"
+        else:
+            assert not target.exists()
 
 
 def test_qualification_closes_descriptor_if_fdopen_fails(tmp_path, monkeypatch):

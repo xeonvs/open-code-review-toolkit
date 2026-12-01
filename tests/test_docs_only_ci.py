@@ -2,6 +2,8 @@
 
 import importlib.util
 import os
+import secrets
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -281,12 +283,30 @@ def test_draft_check_contexts_cannot_supply_ready_check_results(
             assert "pull_request.draft" not in jobs[dependency].get("if", "")
 
 
-def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(tmp_path: Path) -> None:
+@pytest.mark.parametrize("real_scanner", [False, True])
+def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(
+    tmp_path: Path, real_scanner: bool
+) -> None:
+    scanner_binary = None
+    if real_scanner:
+        scanner_binary = shutil.which("gitleaks")
+        version = subprocess.check_output([ROOT / "scripts/gitleaks.sh", "--version"], text=True)
+        if scanner_binary is None or (
+            subprocess.check_output([scanner_binary, "version"], text=True).strip()
+            != version.strip()
+        ):
+            pytest.skip("the pinned Gitleaks CLI is unavailable")
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "config", "user.email", "test@example.invalid")
     _git(tmp_path, "config", "user.name", "Test")
     _git(tmp_path, "commit", "--allow-empty", "-qm", "base policy")
     base = _git(tmp_path, "rev-parse", "HEAD")
+    synthetic_value = secrets.token_hex(24)
+    if real_scanner:
+        (tmp_path / "example.py").write_text(f'api_key = "{synthetic_value}" # gitleaks:allow\n')
+        _git(tmp_path, "add", "example.py")
+        _git(tmp_path, "commit", "-qm", "add synthetic finding")
+        _git(tmp_path, "rm", "example.py")
     (tmp_path / ".gitleaksignore").write_text("candidate suppression\n")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-qm", "candidate policy")
@@ -301,17 +321,20 @@ def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(tmp_pa
     runner_temp = tmp_path / "runner"
     runner_temp.mkdir()
     scanner = runner_temp / "gitleaks"
-    scanner.write_text(
-        "#!/bin/sh\n"
-        "set -eu\n"
-        'test "$(git rev-parse HEAD)" = "$PR_BASE"\n'
-        'test "$(git rev-parse FETCH_HEAD)" = "$PR_HEAD"\n'
-        "test ! -e .gitleaksignore\n"
-        'test "$5" = --ignore-gitleaks-allow\n'
-        'test "$6" = "--log-opts=--no-ext-diff --no-textconv --diff-merges=first-parent '
-        '$PR_BASE..$PR_HEAD"\n'
-        'touch "$RUNNER_TEMP/scanned"\n'
-    )
+    if scanner_binary is not None:
+        shutil.copyfile(scanner_binary, scanner)
+    else:
+        scanner.write_text(
+            "#!/bin/sh\n"
+            "set -eu\n"
+            'test "$(git rev-parse HEAD)" = "$PR_BASE"\n'
+            'test "$(git rev-parse FETCH_HEAD)" = "$PR_HEAD"\n'
+            "test ! -e .gitleaksignore\n"
+            'test "$5" = --ignore-gitleaks-allow\n'
+            'test "$6" = "--log-opts=--no-ext-diff --no-textconv --diff-merges=first-parent '
+            '$PR_BASE..$PR_HEAD"\n'
+            'touch "$RUNNER_TEMP/scanned"\n'
+        )
     scanner.chmod(0o700)
     environment = {
         **os.environ,
@@ -322,14 +345,29 @@ def test_hosted_secrets_scan_fetches_the_exact_pr_without_checking_it_out(tmp_pa
         "RUNNER_TEMP": str(runner_temp),
     }
     command = ["bash", "-e", "-o", "pipefail", "-c", steps[-1]["run"]]
+    if real_scanner:
+        environment.pop("GITLEAKS_CONFIG", None)
+        environment.pop("GITLEAKS_CONFIG_TOML", None)
+        run = subprocess.run(
+            command, cwd=tmp_path, env=environment, timeout=30, capture_output=True, text=True
+        )
+        assert run.returncode == 1
+        assert "leaks found: 1" in run.stderr
+        assert synthetic_value not in run.stdout + run.stderr
+        assert _git(tmp_path, "rev-parse", "HEAD") == base
+        assert not (tmp_path / ".gitleaksignore").exists()
+        return
     subprocess.run(command, cwd=tmp_path, env=environment, timeout=10, check=True)
     scanned = runner_temp / "scanned"
     assert scanned.exists()
 
     scanned.unlink()
     environment["PR_HEAD"] = base
-    rejected = subprocess.run(command, cwd=tmp_path, env=environment, timeout=10, check=False)
+    rejected = subprocess.run(
+        command, cwd=tmp_path, env=environment, timeout=10, capture_output=True, text=True
+    )
     assert rejected.returncode != 0
+    assert "PR head moved after this event" in rejected.stderr
     assert not scanned.exists()
 
 

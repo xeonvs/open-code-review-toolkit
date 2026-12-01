@@ -10,7 +10,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -31,7 +30,10 @@ SHA_RE = re.compile(r"[0-9a-f]{40}")
 LOGIN_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 RELEASE_REF_RE = re.compile(r"release/v([0-9]+\.[0-9]+\.[0-9]+)")
 ACTION_PIN_RE = re.compile(
-    r"\s*(?:-\s+)?uses:\s+([\w.-]+/[\w.-]+(?:/[\w./-]+)?)@[0-9a-f]{40}(?:\s+#.*)?\s*"
+    r"( *(?:- +)?uses: +[\w.-]+/[\w.-]+(?:/[\w./-]+)?@)([0-9a-f]{40})(?: +#[^\r\n]*)? *"
+)
+HUNK_HEADER_RE = re.compile(
+    r"@@ -([0-9]{1,10})(?:,([0-9]{1,10}))? \+([0-9]{1,10})(?:,([0-9]{1,10}))? @@(?: .*)?"
 )
 SUPPLY_LINE_RE = re.compile(
     r"(?:^\s*(?:-\s+)?(?:uses|image|include|index[-_]url|extra[-_]index[-_]url)\s*:"
@@ -297,19 +299,45 @@ def ordinary_fork_change(files: list[Any]) -> bool:
 
 
 def only_action_pin_updates(file: dict[str, Any]) -> bool:
-    changes = patch_lines(file)
-    if changes is None:
+    patch = file.get("patch")
+    if not isinstance(patch, str) or patch_lines(file) is None:
         return False
-    actions: list[Counter[str]] = []
-    for part in changes:
-        pins: Counter[str] = Counter()
-        for line in part:
-            match = ACTION_PIN_RE.fullmatch(line)
-            if not match:
+    next_line = 1
+    for hunk in re.split(r"\n(?=@@ )", patch.removesuffix("\n")):
+        header, *body = hunk.split("\n")
+        ranges = HUNK_HEADER_RE.fullmatch(header)
+        if not ranges:
+            return False
+        old_start, old_length, new_start, new_length = ranges.groups()
+        if old_start != new_start or (old_length or "1") != (new_length or "1"):
+            return False
+        if int(old_start) < next_line:
+            return False
+        count = int(old_length or "1")
+        next_line = int(old_start) + count
+        # Keep context positions on both sides so a moved pin cannot pair across them.
+        previous: list[tuple[str, str] | None] = []
+        updated: list[tuple[str, str] | None] = []
+        for line in body:
+            prefix = line[:1]
+            if prefix == " ":
+                previous.append(None)
+                updated.append(None)
+            elif prefix in {"-", "+"}:
+                pin = ACTION_PIN_RE.fullmatch(line[1:])
+                if not pin:
+                    return False
+                (previous if prefix == "-" else updated).append((pin[1], pin[2]))
+            else:
                 return False
-            pins[match[1]] += 1
-        actions.append(pins)
-    return actions[0] == actions[1]
+        if len(previous) != count or len(updated) != count:
+            return False
+        for old, new in zip(previous, updated, strict=True):
+            if old is None and new is None:
+                continue
+            if old is None or new is None or old[0] != new[0] or old[1] == new[1]:
+                return False
+    return True
 
 
 def genuine_dependabot(api: GitHub, pull: PullRequest) -> bool:

@@ -76,6 +76,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.classify.outputs.docs_only != 'true'
@@ -134,7 +135,10 @@ jobs:
             [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ ]]
             test "$(git rev-parse HEAD)" = "${PR_BASE}"
             git fetch --no-tags --recurse-submodules=no origin "refs/pull/${PR_NUMBER}/head"
-            test "$(git rev-parse FETCH_HEAD)" = "${PR_HEAD}"
+            if [[ "$(git rev-parse FETCH_HEAD)" != "${PR_HEAD}" ]]; then
+              echo "PR head moved after this event. Check the latest PR run." >&2
+              exit 1
+            fi
             options="--no-ext-diff --no-textconv --diff-merges=first-parent ${PR_BASE}..${PR_HEAD}"
             scan_args+=(--ignore-gitleaks-allow "--log-opts=${options}")
           fi

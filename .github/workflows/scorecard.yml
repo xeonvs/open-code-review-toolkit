@@ -20,6 +20,7 @@ jobs:
     name: analyze-supply-chain
     if: github.event.repository.private == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       security-events: write # Upload Scorecard SARIF to code scanning.
       id-token: write # Publish signed Scorecard results.

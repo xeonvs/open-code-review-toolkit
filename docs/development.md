@@ -74,8 +74,9 @@ fetches GitHub's PR head, checks the event SHA, and scans the complete candidate
 range as Git objects while leaving the base policy checked out. Trusted base
 configuration and ignore files apply. Candidate inline suppressions are
 disabled. The job reports a redacted result in the runner log and uploads no
-scanner artifact. Review changes to the hosted workflow before approving each
-new external head.
+scanner artifact. If the PR head has moved, inspect the run for its latest
+revision. Review changes to the hosted workflow before approving each new
+external head.
 
 `tests/test_installed_policy_e2e.py` builds both the direct wheel path and the sdist-to-wheel path, installs each into a clean environment, and exercises target decisions and nested guidance through the real stdio MCP. The required Ubuntu/Python 3.12 PR job owns this expensive behavioral check once; the other Python/OS jobs retain source tests, and the build and registry gates retain their distinct installed-artifact checks. It runs with a hostile repository shadow package, restricted `PATH`, owner-only artifacts, and the installed console entry point; keep package-boundary changes inside that test rather than replacing it with editable-install mocks.
 

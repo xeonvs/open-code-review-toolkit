@@ -908,6 +908,12 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     )
     assert "PYTHONPATH=src .venv/bin/python scripts/ocr_compat.py qualify" in qualify_job
     config = yaml.safe_load(workflow)
+    reject_ref = config["jobs"]["reject-ref"]
+    assert reject_ref["if"] == (
+        "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'"
+    )
+    assert reject_ref["permissions"] == {}
+    assert "Run OCR compatibility from the main branch." in reject_ref["steps"][0]["run"]
     for name in ("discover", "qualify"):
         permissions = config["jobs"][name].get("permissions", config["permissions"])
         assert permissions == "read-all" or (

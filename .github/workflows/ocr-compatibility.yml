@@ -30,6 +30,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  reject-ref:
+    name: Reject compatibility dispatch outside main
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: |
+          echo "Run OCR compatibility from the main branch." >&2
+          exit 1
+
   discover:
     name: discover-stable-releases
     if: github.ref == 'refs/heads/main'

@@ -48,9 +48,27 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Validate optional check publisher configuration
+        id: publisher-config
+        shell: bash
+        env:
+          INTAKE_APP_ID: ${{ vars.INTAKE_APP_ID }}
+          INTAKE_APP_CLIENT_ID: ${{ vars.INTAKE_APP_CLIENT_ID }}
+          INTAKE_APP_PRIVATE_KEY: ${{ secrets.INTAKE_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$INTAKE_APP_ID" && -z "$INTAKE_APP_CLIENT_ID" && -z "$INTAKE_APP_PRIVATE_KEY" ]]; then
+            exit 0
+          fi
+          if [[ ! "$INTAKE_APP_ID" =~ ^[1-9][0-9]{0,11}$ ||
+                ! "$INTAKE_APP_CLIENT_ID" =~ [^[:space:]] ||
+                ! "$INTAKE_APP_PRIVATE_KEY" =~ [^[:space:]] ]]; then
+            echo 'Configure INTAKE_APP_ID (numeric), INTAKE_APP_CLIENT_ID and INTAKE_APP_PRIVATE_KEY together, or clear all three for advisory mode.' >&2
+            exit 1
+          fi
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: publisher
-        if: vars.INTAKE_APP_CLIENT_ID != '' || vars.INTAKE_APP_ID != ''
+        if: steps.publisher-config.outputs.enabled == 'true'
         with:
           client-id: ${{ vars.INTAKE_APP_CLIENT_ID }}
           private-key: ${{ secrets.INTAKE_APP_PRIVATE_KEY }}

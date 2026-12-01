@@ -360,21 +360,26 @@ def test_manual_recovery_verifies_protected_policy_before_checkout(
     parent = "d" * 40 if scenario == "wrong_parent" else "b" * 40
     (tmp_path / "pr.json").write_text(json.dumps(pr))
     (tmp_path / "merge.json").write_text(json.dumps(commit_payload("a" * 40, "e" * 40, [parent])))
-    fake_gh = tmp_path / "gh"
-    fake_gh.write_text(
+    fake_curl = tmp_path / "curl"
+    fake_curl.write_text(
         "#!/bin/sh\n"
-        '[ "$1" = api ] || exit 1\n'
-        'case "$2" in\n'
-        '  "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER") cat pr.json ;;\n'
-        '  "repos/$GITHUB_REPOSITORY/commits/$MERGE") cat merge.json ;;\n'
+        'case " $* " in\n'
+        '  *" --max-time 30 --max-filesize 1048576 "*) ;;\n'
+        "  *) exit 1 ;;\n"
+        "esac\n"
+        "for url do :; done\n"
+        'case "$url" in\n'
+        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER") cat pr.json ;;\n'
+        '  "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$MERGE") cat merge.json ;;\n'
         "  *) exit 1 ;;\n"
         "esac\n"
     )
-    fake_gh.chmod(0o700)
+    fake_curl.chmod(0o700)
     environment = {
         **os.environ,
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_REPOSITORY": repository,
+        "GH_TOKEN": "synthetic-token",
         "PR_NUMBER": "5",
         "VERSION": "0.1.0",
         "HEAD": "c" * 40,

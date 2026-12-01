@@ -25,6 +25,7 @@ jobs:
       (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       # CodeQL v4 controls overlay database caching separately from TRAP caching.
       # A full database is cheap for this repository and avoids per-run overlay caches.
