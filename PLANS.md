@@ -1,6 +1,6 @@
 # Execution Plans
 
-## Active Plan: Toolkit 0.16.2 — incremental review efficiency and CI deduplication
+## Active Plan: Toolkit 0.16.2 — incremental review efficiency, Runner compatibility and CI deduplication
 
 plan_schema_version: 2
 Status: active
@@ -19,7 +19,7 @@ plan_mode_approved
 
 ### Requested Scope
 
-Deliver [#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368) and [#364](https://github.com/xeonvs/open-code-review-toolkit/issues/364) through one implementation draft targeting dev, then prepare the signed release PR.
+Deliver [#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368), [#364](https://github.com/xeonvs/open-code-review-toolkit/issues/364) and [#370](https://github.com/xeonvs/open-code-review-toolkit/issues/370) through one implementation draft targeting dev, then prepare the signed release PR.
 
 ### Requirement Traceability
 
@@ -29,6 +29,7 @@ Deliver [#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368) an
 | REQ-002 | Exact immutable read/search replay and native token measurements | WQ-02 | done |
 | REQ-003 | Separate preflight, preparation and MCP measurements | WQ-03 | done |
 | REQ-004 | Hosted CI qualification and resource cleanup | WQ-04 | done |
+| REQ-006 | Restore review and posting for ordinary GitLab Runner checkouts with externalized Git configuration | WQ-06 | done |
 | REQ-005 | Verified promotion, TestPyPI preview and signed release candidate | WQ-05 | pending |
 
 ### Explicit Non-Goals
@@ -41,7 +42,7 @@ Reuse evidence for identical inputs and environments. Publish only synthetic cas
 
 ### Inputs And Sources
 
-[#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368), [#364](https://github.com/xeonvs/open-code-review-toolkit/issues/364), the native qualification manifest, development and release guides, existing telemetry, provider check rules and [#366](https://github.com/xeonvs/open-code-review-toolkit/pull/366).
+[#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368), [#364](https://github.com/xeonvs/open-code-review-toolkit/issues/364), [#370](https://github.com/xeonvs/open-code-review-toolkit/issues/370), the native qualification manifest, development and release guides, existing telemetry, provider check rules and [#366](https://github.com/xeonvs/open-code-review-toolkit/pull/366).
 
 ### User Decisions And Answers
 
@@ -49,7 +50,7 @@ Patch release 0.16.2, one draft to dev, and final cleanup. The maintainer subseq
 
 ### Completed Baseline State
 
-Protected dev incorporates the preceding release workflow repair. The reported token count is an observation from one review. Milestone v0.16.2 tracks both issues.
+Protected dev incorporates the preceding release workflow repair. The reported token count is an observation from one review. Milestone v0.16.2 tracks the original two issues and the urgent Runner compatibility report.
 
 ### Current Work Queue
 
@@ -59,6 +60,7 @@ Protected dev incorporates the preceding release workflow repair. The reported t
 | WQ-02 | Qualify UTF-8/line/body truncation and 99/100/101 matches, PCRE and exclusions. Compare baseline, repeat and control for usage, groups and expected finding. | REQ-002 | done |
 | WQ-03 | Measure cold/warm preflight, preparation through first request, evidence construction and repeated query. Attribute time, RSS, Git work and bytes; optimize only measured costs. | REQ-003 | done |
 | WQ-04 | Verify existing route evidence for fork, draft and advisory intervals. The maintainer waived the new remote fixture. Keep unqualified trigger changes pending in #364. | REQ-004 | done |
+| WQ-06 | Qualify ordinary Runner-managed config includes in GitLab review and posting while retaining immutable coverage, ignored-path and credential boundaries. | REQ-006 | done |
 | WQ-05 | Review each logical change and aggregate diff. Merge ready dev PR, promote dev, verify development publication, prepare release PR and request permission. | REQ-005 | pending |
 
 ### Locked Decisions
@@ -73,6 +75,8 @@ Compare equivalent synthetic reviews with one controlled change. Report measured
 
 2026-12-02: #369 opened as a draft with both issue links. Synthetic follow-up against the same revisions and model with filtering disabled used 41,390 input plus output tokens compared with 83,606 on the previous release, and retained the known finding. Default-filter candidate baseline and follow-up qualified and carried the same finding. Installed-path measurements used a local development adapter; released executable binding remains unchanged. The collector reduced full tree listings from five to two with identical evidence and bootstrap bytes. The local preflight and MCP measurements are reported separately in #368.
 
+On the same synthetic MR range, review and post succeeded with and without a Runner include on 0.16.0. On 0.16.1 only the include case failed before OCR. With the correction, installed OCR reviewed the selected change and posting reported the tracked ignored file as incomplete coverage. The checkout config was unchanged. This used a local HTTPS forge fixture.
+
 Existing protected fork and draft runs corroborate distinct Actions and CodeQL app checks. After required checks passed, two prior merges took 17 s and 23 s, including cases with pending advisory runners. Required workflow triggers remain unchanged. No remote test infrastructure was created.
 
 ### Risks And Recovery
@@ -85,7 +89,7 @@ WQ-05: finish aggregate verification and obtain passing protected dev checks, th
 
 ### Plan Fidelity Check
 
-REQ-001 through REQ-005 cover both issues, native and hosted acceptance, measurements, cleanup, promotion and the authorization boundary.
+REQ-001 through REQ-006 cover the three issues, native and hosted acceptance, measurements, cleanup, promotion and the authorization boundary.
 
 ### Reconciliation Check
 

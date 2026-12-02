@@ -199,6 +199,28 @@ automatic approval while preserving publication of the safely reviewed subset.
 Any reused native work blocks a new automatic GitLab approval and preserves
 prior finding threads.
 
+GitLab Runner may externalize checkout credentials and Git settings through an
+unconditional `include.path` in the direct checkout's local config. Runner
+owns that configuration. Its settings grant no authority to select fewer files
+for review, mark a partial review complete, or publish configuration values.
+For an ordinary GitLab MR in this layout, preview and native review use a
+private Git directory with HEAD and index derived from the reviewed commit.
+The view uses local objects, disables Git transports and lazy fetches, and
+imports only the direct case-sensitivity setting and bounded checkout metadata
+for attributes, exclusions and shallow history. The external config is outside
+this projection. This boundary governs Git selection; the Runner and the OS
+account executing the job remain trusted.
+
+Review checks the projection again after OCR returns. Before a GitLab write,
+posting independently reconstructs selection and checks coverage. Missing
+proof stops publication; a proven exclusion blocks automatic approval.
+Conditional includes and changed gitlinks retain their separate restrictions.
+When hardening expands a check to another MR type, qualify both ordinary Runner
+layouts (with and without an include) through review and posting. Include a
+tracked, ignored change so the test observes partial coverage as well as a
+successful review. This guards against denying routine reviews or silently
+approving work that OCR skipped.
+
 Changed Git submodule pointers are a separate repository-coverage boundary.
 For an exact capability-qualified OCR version, the toolkit compares complete before/after Git
 trees, the explicit unfiltered diff, and the ordinary-file projection before
