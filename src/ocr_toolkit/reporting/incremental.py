@@ -23,7 +23,11 @@ BASELINE_REASONS = frozenset(
         "native_counters",
         "native_trace",
         "no_evidence_summary",
+        "read_truncated",
         "read_verification",
+        "search_capped",
+        "search_pathspec",
+        "search_regex",
         "search_tool",
         "unsupported_tool",
     }

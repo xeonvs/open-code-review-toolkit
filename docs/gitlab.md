@@ -171,11 +171,18 @@ publication: a missing receipt stays in the job and cannot publish findings or
 replace the previous review. A present v9-v13 receipt remains readable for
 historical diagnostics but blocks a new current MR publication.
 
-The GitLab checkout must contain a direct `.git` directory so the toolkit can
-bind the selection rules used by preview and production. A linked worktree or
-an external Git configuration include stops the review before OCR runs. The
-ordinary projection accepts regular files. Changed symlink entries and
-unsupported Git file-type transitions also stop before OCR.
+For ordinary merge requests, a direct GitLab Runner checkout can use an
+unconditional `include.path` in `.git/config`. Review and posting each
+construct a private Git view from the reviewed commit and local objects.
+The generated config preserves the direct `core.ignoreCase` setting and
+omits the external file, credential helpers and URL rewrites. Tracked ignored
+files still require verifiable exclusion evidence before publication.
+
+Use a direct `.git` directory. Conditional includes, separate worktree
+configuration and alternate object stores are unsupported on this isolated
+route. A change to a submodule pointer uses the separate gitlink qualification
+path. The ordinary projection accepts regular files; changed symlinks and
+unsupported file-type transitions stop before OCR.
 
 The provider validates same-project ownership, the current MR diff base/start/head/version, source H, actual target branch/T/protection, and selected policy branch/P/protection before OCR. Missing, pending, malformed, or contradictory diff data is unavailable or stale, not an empty review; a valid empty delta is a normal no-change case. `ocr-ci review` collects immutable evidence from actual code revisions, admits context under the selected policy capability, applies DLP and budgets, binds every immutable changed path to OCR's selected/excluded partition, runs OCR once, reconciles federation, validates the result, cleans private state, and attaches the ordinary receipt. `ocr-ci post` hostile-reads that receipt and independently checks the supplied selection against the Git diff; it rejects another `CI_JOB_ID` in a current-review result or preview/setup status when present. A successful result covers this MR only: no parent-MR lookup, chain review, integration claim, extra pipeline trigger, or merge is performed. Arbitrary valid branch names and a target with no parent MR are supported.
 

@@ -40,11 +40,19 @@ coverage owner. CI omits the two advisory macOS jobs for positively classified
 same-repository documentation-only pull requests and direct promotions from
 `dev` to `main`. Direct promotions still run the Linux tests and coverage.
 Manual runs, release-preparation pull requests, fork pull requests and uncertain
-classifications retain the full matrix. Once required checks pass for the verified head and base,
-an advisory job waiting for a runner can finish independently. Use a manual CI
-run to check macOS on a deferred change.
-Inspect any reported product regression before promotion. Report runner capacity
-separately from test failures and retry only the affected job when appropriate.
+classifications retain the full matrix. Once required checks pass for the
+verified head and base, an advisory job waiting for a runner can finish
+independently. Use a manual CI run to check macOS on a deferred change. Inspect
+any reported product regression before promotion and retry only the affected job
+when appropriate.
+
+When measuring CI latency, identify the required checks and their source apps
+from the target branch ruleset. Measure the interval from the last required
+success to the PR merge. Report that interval separately from runner time and
+advisory queue time. A job that never received a runner contributes zero runner
+time. An advisory cancellation can leave the workflow run marked failed even
+when all required checks passed.
+
 Bandit scans only the supported runtime package
 at medium-or-higher severity and confidence; tests and synthetic fixtures are
 outside that bounded gate.
@@ -69,9 +77,14 @@ reopening it, updating its head, or editing its base starts checks for the
 current GitHub test merge. Converting it to draft cancels in-progress review
 CI on that pull request and uses the draft jobs. Manual and scheduled job
 names also differ from the ready pull request contexts. Keep the existing
-ready jobs required and confirm the successful jobs for the current candidate
-and target before merging. See the [protected release path](release.md#stable-release)
-for the additional release authorization.
+ready jobs required and confirm the successful checks for the current candidate
+and target before merging. GitHub Actions reports `analyze-python` and the code
+scanning app reports the separate required `CodeQL` result. Finalize the title
+and body while the PR is a draft. GitHub sends title, body and base changes as
+`edited` events, and the required workflows listen for them to validate
+retargeting. Metadata edits after readiness can restart checks for the same
+test merge. See the [protected release path](release.md#stable-release) for the
+additional release authorization.
 
 Runtime code must remain compatible with the Python range and runtime dependencies declared in `pyproject.toml`; `uv.lock` owns the resolved dependency set. Tests must use synthetic data; public examples must use safe placeholder hosts and credentials while describing the real operating behavior rather than labelling the feature itself as synthetic. User-visible changes require a fragment in `changelog.d/`.
 Repository-only qualification tools and evidence live under `scripts/` and `compatibility/`; they are excluded from both published distributions. Validate the manifest with `PYTHONPATH=src python scripts/ocr_compat.py validate`.

@@ -30,13 +30,20 @@ from ocr_toolkit.evidence.gitlink_projection import (
 )
 from ocr_toolkit.evidence.gitlinks import changed_gitlinks, plan_gitlink_input, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
-from ocr_toolkit.ocr_result import TOOLKIT_RESULT_KEY, TOOLKIT_REVIEW_SELECTION_KEY
+from ocr_toolkit.ocr_result import (
+    TOOLKIT_RESULT_KEY,
+    TOOLKIT_RESULT_SCHEMA_VERSION,
+    TOOLKIT_REVIEW_SELECTION_KEY,
+)
+from ocr_toolkit.posting.workflow import verified_review_coverage
 from ocr_toolkit.pre_execution import (
     GITLINK_PROJECTION_UNQUALIFIED,
     GITLINK_STATUS_SCHEMA,
     read_pre_execution_status,
 )
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION, SUPPORTED_OCR_VERSIONS
+from ocr_toolkit.review_coverage import coverage_from_selection
+from ocr_toolkit.review_receipt import ReceiptReviewIdentity
 
 OLD_OID = "1" * 40
 NEW_OID = "2" * 40
@@ -139,6 +146,21 @@ def _ordinary_exclusion_fixture(root: Path) -> tuple[str, str]:
     _git(root, "add", "selected.py", "hidden.py")
     _git(root, "commit", "-qm", "head")
     return base, _git(root, "rev-parse", "HEAD")
+
+
+def _include_runner_config(root: Path) -> Path:
+    directory = root.with_name(root.name + ".tmp")
+    directory.mkdir()
+    runner_config = directory / ".gitlab-runner.ext.conf"
+    runner_config.write_text(
+        '[credential "https://gitlab.example.invalid"]\n'
+        "\thelper = store\n"
+        '[url "https://job-token@example.invalid/"]\n'
+        "\tinsteadOf = https://gitlab.example.invalid/\n",
+        encoding="utf-8",
+    )
+    _git(root, "config", "include.path", str(runner_config))
+    return runner_config
 
 
 @pytest.mark.parametrize("kind", ["added", "updated", "deleted"])
@@ -907,8 +929,66 @@ def test_projection_rejects_local_git_config_include(tmp_path: Path) -> None:
     plan = plan_gitlink_input(reader, base, head)
     assert plan is not None
     _git(tmp_path, "config", "include.path", "/tmp/unused-config")
+    home = tmp_path / "private"
+    home.mkdir(mode=0o700)
     with pytest.raises(RepositoryEvidenceError, match="includes"):
+        make_gitlink_projection(reader, plan, ordinary_config_home=home)
+    assert not list(home.iterdir())
+
+
+def test_ordinary_gitlab_projection_isolates_runner_include(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    base, head = _ordinary_exclusion_fixture(root)
+    _git(root, "config", "core.ignoreCase", "true")
+    reader = GitRepositoryReader(root, local_only=True)
+    plan = plan_review_input(reader, base, head)
+    original = make_gitlink_projection(reader, plan)
+    runner_config = _include_runner_config(root)
+    home = tmp_path / "private"
+    home.mkdir(mode=0o700)
+    directory = root / ".git"
+    config = (directory / "config").read_bytes()
+    index = (directory / "index").read_bytes()
+
+    with pytest.raises(RepositoryEvidenceError, match="includes are unsupported"):
         make_gitlink_projection(reader, plan)
+    projection = make_gitlink_projection(reader, plan, ordinary_config_home=home)
+
+    assert projection.original_diff == original.original_diff
+    assert projection.fingerprints == original.fingerprints
+    assert projection.line_counts == original.line_counts
+    env = projection.child_environment()
+    assert env["GIT_OBJECT_DIRECTORY"] == str(directory / "objects")
+    assert env["GIT_WORK_TREE"] == str(root)
+    sanitized = Path(env["GIT_DIR"]) / "config"
+    assert b"ignoreCase = true" in sanitized.read_bytes()
+    assert b"credential" not in sanitized.read_bytes() and b"include" not in sanitized.read_bytes()
+    assert b"job-token" not in sanitized.read_bytes()
+    assert (directory / "config").read_bytes() == config
+    assert (directory / "index").read_bytes() == index
+
+    # Runner may remove the external include after checkout. The file is not
+    # a Git input to the isolated projection.
+    runner_config.unlink()
+    verify_gitlink_projection(reader, projection)
+    sanitized.write_text("[core]\n\tbare = false\n", encoding="utf-8")
+    with pytest.raises(RepositoryEvidenceError, match="isolated Git config changed"):
+        verify_gitlink_projection(reader, projection)
+
+
+def test_ordinary_gitlab_projection_rejects_conditional_include(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    base, head = _ordinary_exclusion_fixture(root)
+    reader = GitRepositoryReader(root, local_only=True)
+    plan = plan_review_input(reader, base, head)
+    home = tmp_path / "private"
+    home.mkdir(mode=0o700)
+    _git(root, "config", "includeIf.onbranch:*.path", "/unused/synthetic-config")
+    with pytest.raises(RepositoryEvidenceError, match="includes are unsupported"):
+        make_gitlink_projection(reader, plan, ordinary_config_home=home)
+    assert not list(home.iterdir())
 
 
 def test_projection_rejects_bom_prefixed_local_git_config_include(tmp_path: Path) -> None:
@@ -1339,6 +1419,7 @@ def test_installed_ocr_gitlink_preview_qualification(
         "excluded-rename",
         "move",
         "ordinary",
+        "ordinary-runner",
         "ordinary-quoted",
         "ordinary-non-utf8",
     ],
@@ -1359,15 +1440,20 @@ def test_installed_ocr_projected_review_matches_native_manifest(
         "excluded-rename": _mixed_fixture,
         "move": _move_fixture,
         "ordinary": _ordinary_exclusion_fixture,
+        "ordinary-runner": _ordinary_exclusion_fixture,
         "ordinary-quoted": _ordinary_quoted_fixture,
         "ordinary-non-utf8": _ordinary_non_utf8_fixture,
     }
     base, head = fixtures[kind](repo) if kind in fixtures else _fixture(repo, kind)
-    reader = GitRepositoryReader(repo)
-    plan = plan_review_input(reader, base, head)
-    projection = make_gitlink_projection(reader, plan)
     home = tmp_path / "ocr-home"
     home.mkdir(mode=0o700)
+    if kind == "ordinary-runner":
+        _include_runner_config(repo)
+    reader = GitRepositoryReader(repo)
+    plan = plan_review_input(reader, base, head)
+    projection = make_gitlink_projection(
+        reader, plan, ordinary_config_home=home if kind == "ordinary-runner" else None
+    )
     env = projection.child_environment()
     env["HOME"] = str(home)
     args = [
@@ -1397,7 +1483,8 @@ def test_installed_ocr_projected_review_matches_native_manifest(
         timeout=30,
     )
     assert preview.returncode == 0 and preview.stderr == b""
-    if kind == "ordinary" and version == "1.14.5":
+    has_gitignore = kind in {"ordinary", "ordinary-runner"}
+    if has_gitignore and version == "1.14.5":
         # This qualified binary omits tracked gitignored files from preview.
         assert {entry.path for entry in projection.ordinary_diff} == {"hidden.py", "selected.py"}
         assert [item["path"] for item in json.loads(preview.stdout)["files"]] == ["selected.py"]
@@ -1410,7 +1497,7 @@ def test_installed_ocr_projected_review_matches_native_manifest(
     assert all(entry.status != "D" for entry in selected)
     if kind in {"added", "updated", "deleted"}:
         assert selected == projection.ordinary_diff
-    elif kind == "ordinary":
+    elif has_gitignore:
         assert [entry.path for entry in selected] == ["selected.py"]
         assert [(item.entry.path, item.reason) for item in selection.excluded] == [
             ("hidden.py", "gitignore")
@@ -1446,9 +1533,31 @@ def test_installed_ocr_projected_review_matches_native_manifest(
         )
     assert production.returncode == 0 and production.stderr == b""
     payload = json.loads(production.stdout)
-    qualify_review_manifest(
-        projection, selection, payload, require_fresh_complete=kind != "ordinary"
+    uses_proof = qualify_review_manifest(
+        projection, selection, payload, require_fresh_complete=not has_gitignore
     )
+    if kind == "ordinary-runner":
+        assert uses_proof
+        expected = coverage_from_selection(projection, selection)
+        payload[TOOLKIT_RESULT_KEY] = {
+            "review_coverage": expected.payload(),
+            "publication": {"state": "passed"},
+        }
+        payload[TOOLKIT_REVIEW_SELECTION_KEY] = review_selection_proof(projection, selection)
+        identity = ReceiptReviewIdentity(
+            source_sha=head,
+            target_sha=base,
+            target_protection="protected",
+            mr_author_id=42,
+            schema_version=TOOLKIT_RESULT_SCHEMA_VERSION,
+            policy_sha=base,
+            diff_base_sha=base,
+        )
+        monkeypatch.chdir(repo)
+        assert verified_review_coverage(payload, identity) == expected
+        del payload[TOOLKIT_REVIEW_SELECTION_KEY]
+        with pytest.raises(RepositoryEvidenceError, match="omitted"):
+            verified_review_coverage(payload, identity)
     if kind == "excluded-rename":
         (renamed,) = (
             record

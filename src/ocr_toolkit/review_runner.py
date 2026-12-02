@@ -99,6 +99,7 @@ from ocr_toolkit.evidence.budgets import EvidenceBudgetExceeded
 from ocr_toolkit.evidence.collect import collect_repository_evidence
 from ocr_toolkit.evidence.gitlink_projection import (
     GitlinkProjection,
+    GitProjectionConfigError,
     PreviewExclusion,
     RawDiffEntry,
     ReviewSelection,
@@ -1945,7 +1946,7 @@ def _verify_projection_after_execution(result_path: Path, projection: GitlinkPro
     """Reject review-input drift before any publication DLP work."""
 
     try:
-        verify_gitlink_projection(GitRepositoryReader(Path.cwd()), projection)
+        verify_gitlink_projection(GitRepositoryReader(Path.cwd(), local_only=True), projection)
     except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
         _discard_unadmitted_result(result_path)
         raise ReviewRunnerError("OCR review inputs drifted during model execution") from exc
@@ -2786,7 +2787,7 @@ def _run_background_qualified_review(
             )
             return 2, qualification
         try:
-            verify_gitlink_projection(GitRepositoryReader(Path.cwd()), projection)
+            verify_gitlink_projection(GitRepositoryReader(Path.cwd(), local_only=True), projection)
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewRunnerError("OCR review inputs drifted before model execution") from exc
     if state is not None:
@@ -4218,7 +4219,7 @@ def _run_evidence_review(
         gitlink_detected = False
         review_plan = None
         try:
-            reader = GitRepositoryReader(Path.cwd())
+            reader = GitRepositoryReader(Path.cwd(), local_only=True)
             plan_input = plan_gitlink_input if state.local else plan_review_input
             review_plan = plan_input(reader, refs.base, refs.head)
             if review_plan is not None and review_plan.changes:
@@ -4234,7 +4235,11 @@ def _run_evidence_review(
                 else:
                     gitlink_detected = True
             elif review_plan is not None:
-                projection = make_gitlink_projection(reader, review_plan)
+                projection = make_gitlink_projection(
+                    reader,
+                    review_plan,
+                    ordinary_config_home=session_home if not state.local else None,
+                )
         except RepositoryEvidenceError as exc:
             if review_plan is not None and review_plan.changes:
                 gitlink_detected = True
@@ -4244,7 +4249,10 @@ def _run_evidence_review(
                 except RepositoryEvidenceError:
                     pass
             if not gitlink_detected:
-                raise ReviewRunnerError("immutable review coverage could not be qualified") from exc
+                reason = "immutable review coverage could not be qualified"
+                if isinstance(exc, GitProjectionConfigError):
+                    reason += f": {exc}"
+                raise ReviewRunnerError(reason) from exc
             print(
                 "OCR gitlink qualification: immutable changed pointer is outside the "
                 "qualified subset; model review did not run",
@@ -4408,6 +4416,13 @@ def _run_evidence_review(
                     state.debug.capture("diagram.json", artifacts.diagram)
                     if not state.analysis.enabled:
                         state.debug.capture_native_trace()
+                if (
+                    (exit_code == 0 or partial)
+                    and projection is not None
+                    and projection.git_view_digest is not None
+                ):
+                    # Check the model's isolated Git inputs before removing their private home.
+                    _verify_projection_after_execution(result_path, projection)
             finally:
                 try:
                     try:
@@ -4437,7 +4452,7 @@ def _run_evidence_review(
                     forbidden += enrichment.forbidden_sources or tuple(
                         ForbiddenValue(v, "other") for v in enrichment.forbidden_publication
                     )
-                if projection is not None:
+                if projection is not None and projection.git_view_digest is None:
                     _verify_projection_after_execution(result_path, projection)
                 usage, publication_filtered, publication = _finalize_ocr_result(
                     result_path,

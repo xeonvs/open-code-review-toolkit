@@ -10,8 +10,10 @@ import selectors
 import stat
 import subprocess
 import time
-from contextlib import ExitStack
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 
 from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
@@ -51,6 +53,14 @@ _GITLINK_SELECTION_SCHEMA = "ocr.gitlink-selection/v1"
 _REVIEW_SELECTION_SCHEMA = "ocr.review-selection/v1"
 _LOCAL_INPUTS = (".gitignore", ".gitmodules", ".gitattributes")
 _GIT_METADATA_INPUTS = ("config", "config.worktree", "info/attributes", "info/exclude")
+_GIT_CONFIG_INCLUDE = re.compile(rb"(?im)^\s*\[\s*include(if)?(?:\s|\])")
+_GIT_VIEW_NAME = "ordinary-git-view"
+_GIT_VIEW_COPIED = ("info/attributes", "info/exclude", "shallow")
+_GIT_VIEW_INPUTS = ("config", "HEAD", "index", *_GIT_VIEW_COPIED)
+
+
+class GitProjectionConfigError(RepositoryEvidenceError):
+    """A fixed diagnostic about local Git config isolation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +105,7 @@ class GitlinkProjection:
     line_counts: tuple[tuple[str, int, int], ...]
     environment: tuple[tuple[str, str], ...]
     input_digest: str
+    git_view_digest: str | None = None
 
     def child_environment(self) -> dict[str, str]:
         return dict(self.environment)
@@ -116,7 +127,14 @@ class ReviewSelection:
     excluded: tuple[PreviewExclusion, ...]
 
 
-def _read_input(root: int, path: Path) -> bytes | None:
+@dataclass(frozen=True, slots=True)
+class _GitInputSnapshot:
+    digest: str
+    view_config: bytes | None = dataclass_field(repr=False)
+    view_files: tuple[tuple[str, bytes], ...] = dataclass_field(repr=False)
+
+
+def _read_input(root: int, path: Path, *, limit: int = _GIT_INPUT_LIMIT) -> bytes | None:
     parent = root
     try:
         for component in path.parts[:-1]:
@@ -138,7 +156,7 @@ def _read_input(root: int, path: Path) -> bytes | None:
             metadata = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
         except FileNotFoundError:
             return None
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > _GIT_INPUT_LIMIT:
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > limit:
             raise RepositoryEvidenceError("OCR local Git input is unsafe or too large")
         descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         try:
@@ -146,11 +164,19 @@ def _read_input(root: int, path: Path) -> bytes | None:
             if (
                 not stat.S_ISREG(opened.st_mode)
                 or not same_file_identity(opened, metadata)
-                or opened.st_size > _GIT_INPUT_LIMIT
+                or opened.st_size > limit
             ):
                 raise RepositoryEvidenceError("OCR local Git input changed or is unsafe")
-            payload = os.read(descriptor, _GIT_INPUT_LIMIT + 1)
-            if len(payload) > _GIT_INPUT_LIMIT or len(payload) != opened.st_size:
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                payload = stream.read(limit + 1)
+            after = os.fstat(descriptor)
+            named = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            if (
+                len(payload) != opened.st_size
+                or not same_file_identity(after, named)
+                or (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+                != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+            ):
                 raise RepositoryEvidenceError("OCR local Git input changed or is too large")
             return payload
         finally:
@@ -162,7 +188,51 @@ def _read_input(root: int, path: Path) -> bytes | None:
             os.close(parent)
 
 
-def _input_digest(root: Path, plan: GitlinkInputPlan) -> str:
+@contextmanager
+def _direct_git_input(root: Path) -> Iterator[tuple[int, int]]:
+    with ExitStack() as stack:
+        try:
+            root_fd, git_name = open_private_parent_directory(root / ".git", create=False)
+            stack.callback(os.close, root_fd)
+            git_fd = os.open(git_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+            stack.callback(os.close, git_fd)
+        except (OSError, ValueError) as exc:
+            raise GitProjectionConfigError(
+                "OCR Git projection requires a direct Git directory"
+            ) from exc
+        yield root_fd, git_fd
+
+
+def _input_digest_frame(path: Path, payload: bytes | None) -> bytes:
+    data = b"M" if payload is None else b"P" + hashlib.sha256(payload).digest()
+    return str(path).encode("utf-8") + b"\0" + data
+
+
+def _validate_direct_git_store(git_fd: int) -> os.stat_result:
+    try:
+        with ExitStack() as stack:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            objects = os.open("objects", flags, dir_fd=git_fd)
+            stack.callback(os.close, objects)
+            try:
+                info = os.open("info", flags, dir_fd=objects)
+            except FileNotFoundError:
+                return os.fstat(objects)
+            stack.callback(os.close, info)
+            for name in ("alternates", "http-alternates"):
+                try:
+                    os.stat(name, dir_fd=info, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                raise GitProjectionConfigError("OCR Git config isolation requires local objects")
+            return os.fstat(objects)
+    except OSError as exc:
+        raise GitProjectionConfigError("OCR Git config isolation requires local objects") from exc
+
+
+def _input_snapshot(
+    root: Path, plan: GitlinkInputPlan, *, allow_ordinary_include: bool
+) -> _GitInputSnapshot:
     paths = {Path(path) for path in _LOCAL_INPUTS}
     git_dir = Path(".git")
     paths.update(git_dir / path for path in _GIT_METADATA_INPUTS)
@@ -173,34 +243,128 @@ def _input_digest(root: Path, plan: GitlinkInputPlan) -> str:
                 break
             paths.update((directory / ".gitignore", directory / ".gitattributes"))
     digest = hashlib.sha256()
-    with ExitStack() as stack:
-        try:
-            root_fd, git_name = open_private_parent_directory(root / git_dir, create=False)
-            stack.callback(os.close, root_fd)
-            git_fd = os.open(git_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
-            stack.callback(os.close, git_fd)
-        except (OSError, ValueError) as exc:
-            # Linked worktrees have indirect configuration that is not pinned here.
-            raise RepositoryEvidenceError(
-                "OCR gitlink projection requires a direct Git directory"
-            ) from exc
+    view_config = None
+    metadata = {}
+    with _direct_git_input(root) as (root_fd, git_fd):
         for path in sorted(paths):
             payload = (
                 _read_input(git_fd, path.relative_to(git_dir))
                 if path.is_relative_to(git_dir)
                 else _read_input(root_fd, path)
             )
-            digest.update(str(path).encode("utf-8"))
-            digest.update(b"\0")
-            digest.update(b"M" if payload is None else b"P")
-            if payload is not None:
-                if path in configs and re.search(
-                    rb"(?im)^\s*\[\s*include(?:if)?(?:\s|\])",
-                    payload.removeprefix(b"\xef\xbb\xbf"),
-                ):
-                    raise RepositoryEvidenceError("OCR local Git config includes are unsupported")
-                digest.update(hashlib.sha256(payload).digest())
+            if payload is not None and path in configs:
+                includes = _GIT_CONFIG_INCLUDE.finditer(payload.removeprefix(b"\xef\xbb\xbf"))
+                for include in includes:
+                    if not allow_ordinary_include or path.name != "config" or include[1]:
+                        raise GitProjectionConfigError(
+                            "OCR local Git config includes are unsupported for this review"
+                        )
+                    view_config = payload
+            if path.is_relative_to(git_dir):
+                metadata[path.relative_to(git_dir).as_posix()] = payload
+            digest.update(_input_digest_frame(path, payload))
+        if view_config is not None:
+            if (
+                metadata["config.worktree"] is not None
+                or _read_input(git_fd, Path("commondir")) is not None
+            ):
+                raise GitProjectionConfigError(
+                    "OCR Git config isolation does not support separate common or worktree config"
+                )
+            objects = _validate_direct_git_store(git_fd)
+            digest.update(f"objects\0{objects.st_dev}:{objects.st_ino}\0".encode("ascii"))
+            metadata["shallow"] = _read_input(git_fd, Path("shallow"))
+            digest.update(_input_digest_frame(git_dir / "shallow", metadata["shallow"]))
+    view_files = tuple(
+        (name, payload) for name in _GIT_VIEW_COPIED if (payload := metadata.get(name)) is not None
+    )
+    return _GitInputSnapshot(digest.hexdigest(), view_config, view_files)
+
+
+def _private_git_view_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for name in _GIT_VIEW_INPUTS:
+                item = Path(name)
+                limit = 2 * _DIFF_OUTPUT_LIMIT if name == "index" else _GIT_INPUT_LIMIT
+                digest.update(_input_digest_frame(item, _read_input(descriptor, item, limit=limit)))
+        finally:
+            os.close(descriptor)
+    except (OSError, ValueError) as exc:
+        raise GitProjectionConfigError("OCR isolated Git config could not be verified") from exc
     return digest.hexdigest()
+
+
+def _direct_ignore_case(config: bytes, home: Path, environment: dict[str, str]) -> bytes:
+    # Ask Git to decode only one boolean in the pinned direct config. The
+    # external configuration is never opened, copied or passed to OCR.
+    completed = subprocess.run(
+        [
+            *read_only_git_prefix(),
+            "config",
+            "--no-includes",
+            "--file",
+            "-",
+            "--type=bool",
+            "--get",
+            "core.ignoreCase",
+        ],
+        input=config,
+        capture_output=True,
+        cwd=home,
+        env=environment,
+        timeout=_GIT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if completed.returncode == 1 and not completed.stdout and not completed.stderr:
+        return b"false"
+    if (
+        completed.returncode == 0
+        and not completed.stderr
+        and completed.stdout in (b"true\n", b"false\n")
+    ):
+        return completed.stdout.rstrip(b"\n")
+    raise GitProjectionConfigError("OCR could not read the direct Git config safely")
+
+
+def _prepare_private_git_view(
+    root: Path,
+    home: Path,
+    head: str,
+    environment: dict[str, str],
+    snapshot: _GitInputSnapshot,
+) -> Path:
+    view = home / _GIT_VIEW_NAME
+    assert snapshot.view_config is not None
+    try:
+        ignore_case = _direct_ignore_case(snapshot.view_config, home, environment)
+        view.mkdir(mode=0o700)
+        for name in ("info", "objects", "refs"):
+            (view / name).mkdir(mode=0o700)
+        for name, payload in snapshot.view_files:
+            (view / name).write_bytes(payload)
+        (view / "config").write_bytes(
+            b"[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
+            b"\thooksPath = /dev/null\n\tignoreCase = " + ignore_case + b"\n"
+        )
+        (view / "HEAD").write_text(f"{head}\n", encoding="ascii")
+        environment.update(
+            GIT_DIR=str(view),
+            GIT_WORK_TREE=str(root),
+            GIT_OBJECT_DIRECTORY=str(root / ".git" / "objects"),
+            GIT_ALLOW_PROTOCOL="",
+            GIT_NO_LAZY_FETCH="1",
+        )
+        # Preserve attribute lookup for files absent in the checkout using only
+        # the reviewed tree. No checkout or filter execution is requested.
+        _git_output(root, ["read-tree", "--", head], environment)
+    except GitProjectionConfigError:
+        raise
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise GitProjectionConfigError("OCR could not isolate local Git configuration") from exc
+    return view
 
 
 def _projection_environment(plan: GitlinkInputPlan) -> dict[str, str]:
@@ -696,13 +860,24 @@ def _patch_fingerprints(
 
 
 def make_gitlink_projection(
-    reader: GitRepositoryReader, plan: GitlinkInputPlan
+    reader: GitRepositoryReader,
+    plan: GitlinkInputPlan,
+    *,
+    ordinary_config_home: Path | None = None,
 ) -> GitlinkProjection:
     """Qualify the original range and freeze exact OCR Git inputs."""
 
     environment = _projection_environment(plan)
     root = reader.root
-    input_digest = _input_digest(root, plan)
+    allow_ordinary_include = ordinary_config_home is not None and not plan.changes
+    initial_inputs = _input_snapshot(root, plan, allow_ordinary_include=allow_ordinary_include)
+    view_digest = None
+    if initial_inputs.view_config is not None:
+        assert ordinary_config_home is not None
+        view = _prepare_private_git_view(
+            root, ordinary_config_home, plan.head_sha, environment, initial_inputs
+        )
+        view_digest = _private_git_view_digest(view)
     merge_base = (
         _git_output(root, ["merge-base", plan.base_sha, plan.head_sha], environment)
         .decode("ascii")
@@ -726,7 +901,10 @@ def make_gitlink_projection(
     ):
         raise RepositoryEvidenceError("OCR non-regular ordinary change is unsupported")
     fingerprints, line_counts = _patch_fingerprints(root, plan, environment, projected)
-    if input_digest != _input_digest(root, plan):
+    if (
+        initial_inputs.digest
+        != _input_snapshot(root, plan, allow_ordinary_include=allow_ordinary_include).digest
+    ):
         raise RepositoryEvidenceError("OCR local Git inputs changed during qualification")
     return GitlinkProjection(
         plan,
@@ -736,7 +914,8 @@ def make_gitlink_projection(
         fingerprints,
         line_counts,
         tuple(sorted(environment.items())),
-        input_digest,
+        initial_inputs.digest,
+        view_digest,
     )
 
 
@@ -744,12 +923,19 @@ def verify_gitlink_projection(reader: GitRepositoryReader, projection: GitlinkPr
     """Recheck every original endpoint, consulted input and projected record."""
 
     current = plan_review_input(reader, projection.plan.base_sha, projection.plan.head_sha)
+    isolate = projection.git_view_digest is not None
     if (
         current != projection.plan
-        or _input_digest(reader.root, projection.plan) != projection.input_digest
+        or _input_snapshot(reader.root, projection.plan, allow_ordinary_include=isolate).digest
+        != projection.input_digest
     ):
         raise RepositoryEvidenceError("OCR gitlink review inputs drifted")
     environment = projection.child_environment()
+    if (
+        isolate
+        and _private_git_view_digest(Path(environment["GIT_DIR"])) != projection.git_view_digest
+    ):
+        raise GitProjectionConfigError("OCR isolated Git config changed during review")
     if (
         _raw_diff(reader.root, projection.plan, environment, reveal_gitlinks=True)
         != projection.original_diff

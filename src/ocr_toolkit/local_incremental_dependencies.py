@@ -30,6 +30,7 @@ from ocr_toolkit.local_incremental_state import (
     RUN_ID,
     DependencyScope,
     IncrementalError,
+    IncrementalSearchError,
     ToolReplay,
     canonical_json,
     literal_path,
@@ -39,7 +40,22 @@ from ocr_toolkit.reporting.incremental import BaselineGroups
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_trace import NativeTraceSource
 
+_MAX_READ_LINES = 500
+_MAX_READ_LINE_BYTES = 2048
+_MAX_READ_BODY_BYTES = 256 * 1024
+_MAX_READ_METADATA_BYTES = 512  # Header and notes, excluding the file path.
 _READ_RANGE = re.compile(r"LINE_RANGE: ([0-9]{1,10})-([0-9]{1,10})\Z")
+_READ_LINE_NOTE = (
+    f"\nNote: Lines longer than {_MAX_READ_LINE_BYTES} bytes were cut mid-line and the omitted "
+    "bytes are not part of this result. Reason about the visible part only.\n"
+).encode()
+_READ_BODY_NOTE = (
+    f"\nNote: Output truncated at {_MAX_READ_BODY_BYTES} bytes. "
+    "Re-read the remaining lines with a narrower start_line/end_line range.\n"
+).encode()
+_READ_RANGE_NOTE = (
+    f"\nNote: Results truncated to {_MAX_READ_LINES} lines. Please narrow your line range.\n"
+).encode()
 _GROUP_TASKS = {"main_task", "plan_task", "review_filter_task", "memory_compression_task"}
 _GROUP_CALLS = REPLAY_TOOLS | {"file_read", "code_comment", "task_done", DIAGRAM_TOOL_NAME}
 _MAX_RESPONSE_CALLS = 128
@@ -84,9 +100,11 @@ class _ReadObservation:
     path: str
     revision: str
     start: int
-    end: int
+    requested_end: int | None
     total: int
-    content: bytes | None = field(repr=False)
+    result_digest: bytes | None = field(repr=False)
+    result_size: int = 0
+    truncated: bool = False
 
 
 def _read_observation(
@@ -127,50 +145,105 @@ def _read_observation(
         )
         if failure is None or not 1 <= (total := int(failure[1])) < requested_start:
             raise IncrementalError("native read failure has no deterministic range outcome")
-        return _ReadObservation(path, revision, requested_start, requested_end or 0, total, None)
-    header, truncated, source_range, body = response.split("\n", 3)
+        return _ReadObservation(path, revision, requested_start, requested_end, total, None)
+    header, truncation, source_range, _ = response.split("\n", 3)
     total_match = re.fullmatch(rf"File: {re.escape(path)} \(Total lines: ([0-9]{{1,10}})\)", header)
     range_match = _READ_RANGE.fullmatch(source_range)
-    if total_match is None or range_match is None or truncated != "IS_TRUNCATED: false":
-        raise IncrementalError("native read has no complete matching file response")
+    if (
+        total_match is None
+        or range_match is None
+        or truncation not in {"IS_TRUNCATED: true", "IS_TRUNCATED: false"}
+    ):
+        raise IncrementalError("native read has no matching file response")
     total = int(total_match[1])
-    start, end = map(int, range_match.groups())
-    if not 1 <= start == requested_start <= end == min(
-        total, requested_end or total
-    ) <= 1_000_000_000 or not body.endswith("\n"):
+    start, shown_end = map(int, range_match.groups())
+    end = min(total, requested_end or total)
+    if not start == requested_start <= shown_end <= end <= 1_000_000_000:
         raise IncrementalError("native read response range does not match its inputs")
-    lines = body[:-1].split("\n")
-    if len(lines) != end - start + 1:
-        raise IncrementalError("native read response has incomplete source lines")
-    contents = []
-    for number, line in enumerate(lines, start):
-        prefix = f"{number}|"
-        if not line.startswith(prefix):
-            raise IncrementalError("native read response has invalid line addresses")
-        contents.append(line.removeprefix(prefix))
-    return _ReadObservation(path, revision, start, end, total, _digest(contents))
+    raw = response.encode()
+    if len(raw) > _MAX_READ_BODY_BYTES + _MAX_READ_METADATA_BYTES + len(path):
+        raise IncrementalError("native read exceeds its result budget")
+    truncated = truncation == "IS_TRUNCATED: true"
+    if truncated and not raw.endswith((_READ_LINE_NOTE, _READ_BODY_NOTE, _READ_RANGE_NOTE)):
+        raise IncrementalError("native read has an unrecognized truncation notice")
+    return _ReadObservation(
+        path,
+        revision,
+        requested_start,
+        requested_end,
+        total,
+        hashlib.sha256(raw).digest(),
+        len(raw),
+        truncated,
+    )
+
+
+def _read_line(line: bytes) -> tuple[bytes, bool]:
+    size = len(line) - int(line.endswith(b"\r"))
+    if size <= _MAX_READ_LINE_BYTES:
+        return line[:size], False
+    cut = _MAX_READ_LINE_BYTES
+    # The source has already been validated as UTF-8. Back off over continuation bytes.
+    while (line[cut] & 0xC0) == 0x80:
+        cut -= 1
+    return line[:cut] + f" …[line truncated, {size - cut} more bytes omitted]".encode(), True
+
+
+def _matches_read(observation: _ReadObservation, lines: list[bytes]) -> bool:
+    if observation.total != len(lines):
+        return False
+    if observation.result_digest is None:
+        return observation.start > len(lines)
+
+    start = observation.start
+    end = min(observation.requested_end or len(lines), len(lines))
+    capped_end = min(end, start + _MAX_READ_LINES - 1)
+    line_cut = body_cut = False
+    body = bytearray()
+    shown_end = start - 1
+    for number in range(start, capped_end + 1):
+        text, cut = _read_line(lines[number - 1])
+        row = f"{number}|".encode() + text + b"\n"
+        size = len(body) + len(row)
+        if size > _MAX_READ_BODY_BYTES:
+            body_cut = True
+            break
+        # An impossible short trace result cannot drive reconstruction of a larger body.
+        if size > observation.result_size:
+            return False
+        body.extend(row)
+        shown_end = number
+        line_cut |= cut
+
+    range_cut = capped_end < end
+    truncated = "true" if line_cut or body_cut or range_cut else "false"
+    header = (
+        f"File: {observation.path} (Total lines: {observation.total})\n"
+        f"IS_TRUNCATED: {truncated}\nLINE_RANGE: {start}-{shown_end}\n"
+    ).encode()
+    response = bytearray(header)
+    response.extend(body)
+    if line_cut:
+        response.extend(_READ_LINE_NOTE)
+    if body_cut:
+        response.extend(_READ_BODY_NOTE)
+    if range_cut:
+        response.extend(_READ_RANGE_NOTE)
+    return (
+        len(response) == observation.result_size
+        and hashlib.sha256(response).digest() == observation.result_digest
+    )
 
 
 def _verified_windows(observations: set[_ReadObservation], blob: bytes) -> set[_ReadObservation]:
     if b"\0" in blob:
         return set()
     try:
-        lines = blob.decode("utf-8").split("\n") if blob else []
+        blob.decode("utf-8")
     except UnicodeError:
         return set()
-    return {
-        observation
-        for observation in observations
-        if len(lines) == observation.total
-        and (
-            observation.start > len(lines)
-            if observation.content is None
-            else _digest(
-                [line.removesuffix("\r") for line in lines[observation.start - 1 : observation.end]]
-            )
-            == observation.content
-        )
-    }
+    lines = blob.split(b"\n") if blob else []
+    return {observation for observation in observations if _matches_read(observation, lines)}
 
 
 def _groups(value: object, selected: set[str]) -> dict[str, tuple[str, ...]]:
@@ -297,14 +370,14 @@ class NativeDependencies:
         if kind == "llm_request":
             group.main_request |= task == "main_task"
         elif kind == "llm_response":
-            self._requested_tools(record.get("tool_calls"), group)
+            self._requested_tools(record.get("tool_calls"), group, task=task)
         elif kind == "llm_error":
             group.reasons.add("llm_error")
         else:
             self._tool(record, group)
 
     @staticmethod
-    def _requested_tools(value: object, group: _GroupObservation) -> None:
+    def _requested_tools(value: object, group: _GroupObservation, *, task: str) -> None:
         """Check model requests that native may reject before recording execution."""
 
         if value is None:
@@ -315,6 +388,10 @@ class NativeDependencies:
         for item in value:
             if not isinstance(item, dict) or not isinstance(name := item.get("name"), str):
                 group.reasons.add("invalid_arguments")
+            elif name == "approve_all_comments" and task == "review_filter_task":
+                # Native recognizes this response without dispatching a tool or removing a finding.
+                if item.get("arguments") != "{}":
+                    group.reasons.add("invalid_arguments")
             elif name == "code_comment":
                 group.requested_comments += 1
             elif name not in _GROUP_CALLS:
@@ -376,6 +453,8 @@ class NativeDependencies:
                     group.reasons.add(reason)
             else:
                 group.reasons.add("unsupported_tool")
+        except IncrementalSearchError as exc:
+            group.reasons.add(exc.reason)
         except (TypeError, ValueError, RecursionError):
             if tool == "code_comment" and ok:
                 # An ambiguously authored finding can be filed against a different group.
@@ -543,14 +622,18 @@ class NativeDependencies:
         for key in sorted(candidates):
             group = candidates[key]
             rejected = set()
-            if not group.reads <= verified:
-                rejected.add("read_verification")
+            rejected.update(
+                "read_truncated" if item.truncated else "read_verification"
+                for item in group.reads - verified
+            )
             replays = tuple(
                 sorted(group.replays, key=lambda item: (item.tool, item.arguments, item.result))
             )
             for replay in replays:
                 if not replay_verifier.verifies(replay):
-                    rejected.add(_replay_reason(replay.tool))
+                    rejected.add(
+                        replay_verifier.failure_reason(replay) or _replay_reason(replay.tool)
+                    )
             if rejected:
                 reasons.update(rejected)
                 continue

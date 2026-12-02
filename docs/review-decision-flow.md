@@ -138,7 +138,7 @@ flowchart TD
     gitlink_scope -- Yes --> gitlink_projection[Freeze original trees, ordinary diff,<br/>Git inputs and child overrides]
     gitlink_projection --> preview[Run exact OCR preview with<br/>toolkit-owned child environment]
     gitlink_check -- No, local --> preview
-    gitlink_check -- No, GitLab --> ordinary_projection[Freeze immutable ordinary diff<br/>and Git selection inputs]
+    gitlink_check -- No, GitLab --> ordinary_projection[Freeze immutable ordinary diff and Git inputs;<br/>isolate unconditional Runner include]
     ordinary_projection --> preview
     preview --> preview_ok{Preview accepted and applicable<br/>Git partition verified?}
     preview_ok -- Unclassified diagnostics --> preview_unclassified[Closed stage/count status;<br/>model not started]

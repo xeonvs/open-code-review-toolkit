@@ -21,6 +21,7 @@ from ocr_toolkit.evidence.model import EvidenceRecord, EvidenceSnapshot, RefRole
 from ocr_toolkit.evidence.repository import (
     GitRepositoryReader,
     RepositoryEvidenceError,
+    RepositoryObject,
     build_file_snapshot,
     file_deltas,
 )
@@ -116,8 +117,20 @@ def collect_repository_evidence(
     base_sha, head_sha = _commit_refs(reader, base_ref, head_ref)
     changed = reader.changed_paths(base_sha, head_sha)
     policy_sha = reader.resolve_commit(policy_ref) if policy_ref is not None else base_sha
-    base = build_file_snapshot(reader, base_sha, RefRole.BASE, paths=changed)
-    head = build_file_snapshot(reader, head_sha, RefRole.HEAD, paths=changed)
+    tree_entries: dict[str, tuple[RepositoryObject, ...]] = {}
+
+    def entries_at(commit_sha: str) -> tuple[RepositoryObject, ...]:
+        """Share the immutable tree only within this collection call."""
+        if commit_sha not in tree_entries:
+            tree_entries[commit_sha] = reader.list_objects(commit_sha)
+        return tree_entries[commit_sha]
+
+    base = build_file_snapshot(
+        reader, base_sha, RefRole.BASE, paths=changed, entries=entries_at(base_sha)
+    )
+    head = build_file_snapshot(
+        reader, head_sha, RefRole.HEAD, paths=changed, entries=entries_at(head_sha)
+    )
     base_paths = {record.source_path for record in base.records}
     head_paths = {record.source_path for record in head.records}
     base_coverage = []
@@ -128,6 +141,7 @@ def collect_repository_evidence(
         RefRole.BASE,
         changed_paths=changed,
         coverage_sink=base_coverage,
+        entries=entries_at(base_sha),
     )
     if include_policy_records:
         policy_facts, policy_diagnostics = collect_ref_facts(
@@ -135,6 +149,7 @@ def collect_repository_evidence(
             policy_sha,
             RefRole.POLICY,
             changed_paths=changed,
+            entries=entries_at(policy_sha),
         )
         policy_facts = [record for record in policy_facts if record.kind in POLICY_KINDS]
     else:
@@ -151,6 +166,7 @@ def collect_repository_evidence(
         RefRole.HEAD,
         changed_paths=changed,
         coverage_sink=head_coverage,
+        entries=entries_at(head_sha),
     )
     base = EvidenceSnapshot(
         base.ref,
@@ -306,10 +322,18 @@ def collect_repository_evidence(
         else:
             try:
                 target_files = build_file_snapshot(
-                    reader, target_sha, RefRole.TARGET, paths=changed
+                    reader,
+                    target_sha,
+                    RefRole.TARGET,
+                    paths=changed,
+                    entries=entries_at(target_sha),
                 )
                 target_facts, target_fact_diagnostics = collect_ref_facts(
-                    reader, target_sha, RefRole.TARGET, changed_paths=changed
+                    reader,
+                    target_sha,
+                    RefRole.TARGET,
+                    changed_paths=changed,
+                    entries=entries_at(target_sha),
                 )
             except RepositoryEvidenceError as exc:
                 if str(exc) != "repository tree exceeds the bounded entry limit":
