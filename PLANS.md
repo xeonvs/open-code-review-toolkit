@@ -1,5 +1,106 @@
 # Execution Plans
 
+## Active Plan: Toolkit 0.16.2 — incremental review efficiency and CI deduplication
+
+plan_schema_version: 2
+Status: active
+Release classification: release-required
+Target release: 0.16.2
+Next development marker: 0.17.0
+Last Updated: 2026-12-02
+
+### Goal
+
+Reduce repeated native OCR model work with verifiable incremental reuse, measure preparation and MCP costs, and qualify CI deduplication on protected PRs.
+
+### Plan Origin
+
+plan_mode_approved
+
+### Requested Scope
+
+Deliver [#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368) and [#364](https://github.com/xeonvs/open-code-review-toolkit/issues/364) through one implementation draft targeting dev, then prepare the signed release PR.
+
+### Requirement Traceability
+
+| Requirement | Outcome | Queue | Status |
+| --- | --- | --- | --- |
+| REQ-001 | One linked implementation draft and milestone | WQ-01 | in_progress |
+| REQ-002 | Exact immutable read/search replay and native token measurements | WQ-02 | in_progress |
+| REQ-003 | Separate preflight, preparation and MCP measurements | WQ-03 | in_progress |
+| REQ-004 | Hosted CI qualification and resource cleanup | WQ-04 | in_progress |
+| REQ-005 | Verified promotion, TestPyPI preview and signed release candidate | WQ-05 | pending |
+
+### Explicit Non-Goals
+
+Stable publication requires separate authorization. Workflow credentials and private review material stay outside test fixtures.
+
+### Constraints
+
+Reuse evidence for identical inputs and environments. Publish only synthetic cases and anonymous aggregates. Preserve existing replay budgets, DLP, attestation, fork isolation and required check identities.
+
+### Inputs And Sources
+
+The two linked issues, native qualification manifest, development and release guides, existing telemetry, provider check rules and the merged CI work in #366.
+
+### User Decisions And Answers
+
+Patch release 0.16.2, one draft to dev, a disposable GitHub test repository, and final cleanup. Use the existing native executable for local qualification.
+
+### Completed Baseline State
+
+Protected dev incorporates the preceding release workflow repair. The reported token count is an observation from one review. Milestone v0.16.2 tracks both issues.
+
+### Current Work Queue
+
+| Item | Work and exit evidence | Requirements | Status |
+| --- | --- | --- | --- |
+| WQ-01 | Push signed plan and create the linked draft. | REQ-001 | in_progress |
+| WQ-02 | Qualify UTF-8/line/body truncation and 99/100/101 matches, PCRE and exclusions. Compare baseline, repeat and control for usage, groups and expected finding. | REQ-002 | in_progress |
+| WQ-03 | Measure cold/warm preflight, preparation through first request, evidence construction and repeated query. Attribute time, RSS, Git work and bytes; optimize only measured costs. | REQ-003 | in_progress |
+| WQ-04 | Qualify body/title edits at pending/red/green, retarget, sync, ready and fork with actual required apps. Record elapsed vs runner time, transfer anonymous results and clean disposable resources. | REQ-004 | in_progress |
+| WQ-05 | Review each logical change and aggregate diff. Merge ready dev PR, promote dev, verify development publication, prepare release PR and request permission. | REQ-005 | pending |
+
+### Locked Decisions
+
+Observed native bytes and immutable dependencies determine reuse. Unknown outputs or unavailable proof cause a fresh review of the affected group. Gate changes to protected check behavior on hosted proof.
+
+### Verification
+
+Compare equivalent synthetic reviews with one controlled change. Report measured input/output/cached tokens and tool activity when available. Compare first and repeated requests on the same revision and verify evidence identity after optimization. Verify hosted merge eligibility and clean up before handoff.
+
+### Latest Validation Results
+
+Initial inspection located the complete-read and complete-search restrictions, existing aggregate telemetry and separate immutable-tree reads. Measurements and protected PR checks are pending.
+
+### Risks And Recovery
+
+Keep broad checks for uncertain CI events. Continue independent work when hosted access is unavailable. Use existing data first, isolate new model runs to synthetic fixtures, and remove temporary materials after retaining sanitized results.
+
+### Resume Point
+
+WQ-01: publish the linked draft and continue independent verification for WQ-02 through WQ-04.
+
+### Plan Fidelity Check
+
+REQ-001 through REQ-005 cover both issues, native and hosted acceptance, measurements, cleanup, promotion and the authorization boundary.
+
+### Reconciliation Check
+
+Use dev and the issue milestone as the development baseline. Keep open issues tracked through the release receipt.
+
+### Closure Gate
+
+Require applicable protected checks, completed qualification, measured results, cleanup, verified TestPyPI development artifacts and the signed release candidate.
+
+### Post-Close Delivery
+
+Stable publishing, tag, immutable Release, registry verification and issue closure follow explicit owner authorization.
+
+### Handoff Notes
+
+Preserve the exact reviewed commits and report unverified scenarios explicitly.
+
 ## Recently Completed
 
 - [x] 2026-12-01: Completed Toolkit 0.16.1 — contributor intake and incremental review; [full archived plan](docs/engineering/execution_history/plans/2026-12-01-toolkit-0-16-1-contributor-intake-and-incremental-review.md).
