@@ -14,6 +14,7 @@
 
 | Stable tag | Primary archived plan | Related context in the same archive |
 | --- | --- | --- |
+| `v0.16.2` | [Incremental review efficiency, Runner compatibility and CI deduplication](plans/2026-12-02-toolkit-0-16-2-incremental-review-efficiency-runner-compatibility-and-ci-dedupli.md) | #368 and #370. Protected promotion #371 and TestPyPI development build `0.17.0.dev157` passed. This prepublication snapshot preserves the stable delivery handoff. #364 remains open for hosted check-trigger verification. |
 | `v0.16.1` | [Contributor intake and incremental review](plans/2026-12-01-toolkit-0-16-1-contributor-intake-and-incremental-review.md) | #351–353, #355–356 and #358. Protected promotion #361 and TestPyPI development build `0.17.0.dev154` passed. This prepublication snapshot records the handoff for stable publication, immutable receipt verification and issue reconciliation. |
 | `v0.16.0` | [GitLab telemetry and local review recovery](plans/2026-11-30-toolkit-0-16-0-gitlab-telemetry-and-local-review-recovery.md) | #335–343. Feature #344 and the TestPyPI development build passed. This prepublication snapshot records the handoff for stable publication, immutable receipt verification and issue reconciliation. |
 | `v0.15.2` | [CI outcome DLP, OCR qualification, Analysis and local telemetry](plans/2026-11-28-toolkit-0-15-2-ci-outcome-dlp-ocr-qualification-analysis-and-local-telemetry.md) | #324–330, #332 and #333. Includes the local GitLab telemetry CLI and revision-scoped review history from #331. |

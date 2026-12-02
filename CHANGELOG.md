@@ -1,3 +1,15 @@
+## 0.16.2 - 2026-12-02
+
+### 🐛 Bug Fixes
+
+- Qualify bounded truncated reads, capped searches, PCRE and supported exclusion pathspecs for local incremental review. Reuse unchanged groups after verifying the native-visible result against immutable Git inputs. ([#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368))
+- Restore ordinary GitLab merge request reviews and posting on Runner checkouts with an external Git configuration include. Qualify the immutable diff using a private Git view that omits the external configuration and preserves tracked-file exclusion checks. ([#370](https://github.com/xeonvs/open-code-review-toolkit/issues/370))
+
+### 🛠 Maintenance
+
+- Start stable publication on protected main and verify historical rebuilds against the original source attestations before registry upload. Group scheduled minor and patch runtime dependency updates on dev. Skip advisory macOS jobs on internal documentation-only PRs and direct dev-to-main promotions. ([#364](https://github.com/xeonvs/open-code-review-toolkit/issues/364))
+
+
 ## 0.16.1 - 2026-12-01
 
 ### 🚀 Features
