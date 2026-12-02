@@ -25,10 +25,10 @@ Deliver [#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368) an
 
 | Requirement | Outcome | Queue | Status |
 | --- | --- | --- | --- |
-| REQ-001 | One linked implementation draft and milestone | WQ-01 | in_progress |
-| REQ-002 | Exact immutable read/search replay and native token measurements | WQ-02 | in_progress |
-| REQ-003 | Separate preflight, preparation and MCP measurements | WQ-03 | in_progress |
-| REQ-004 | Hosted CI qualification and resource cleanup | WQ-04 | in_progress |
+| REQ-001 | One linked implementation draft and milestone | WQ-01 | done |
+| REQ-002 | Exact immutable read/search replay and native token measurements | WQ-02 | done |
+| REQ-003 | Separate preflight, preparation and MCP measurements | WQ-03 | done |
+| REQ-004 | Hosted CI qualification and resource cleanup | WQ-04 | done |
 | REQ-005 | Verified promotion, TestPyPI preview and signed release candidate | WQ-05 | pending |
 
 ### Explicit Non-Goals
@@ -41,11 +41,11 @@ Reuse evidence for identical inputs and environments. Publish only synthetic cas
 
 ### Inputs And Sources
 
-The two linked issues, native qualification manifest, development and release guides, existing telemetry, provider check rules and the merged CI work in #366.
+[#368](https://github.com/xeonvs/open-code-review-toolkit/issues/368), [#364](https://github.com/xeonvs/open-code-review-toolkit/issues/364), the native qualification manifest, development and release guides, existing telemetry, provider check rules and [#366](https://github.com/xeonvs/open-code-review-toolkit/pull/366).
 
 ### User Decisions And Answers
 
-Patch release 0.16.2, one draft to dev, a disposable GitHub test repository, and final cleanup. Use the existing native executable for local qualification.
+Patch release 0.16.2, one draft to dev, and final cleanup. The maintainer subsequently waived the disposable hosted repository and fork exercise. Preserve the current required triggers and track the outstanding hosted proof in #364. Use the existing native executable for local qualification.
 
 ### Completed Baseline State
 
@@ -55,10 +55,10 @@ Protected dev incorporates the preceding release workflow repair. The reported t
 
 | Item | Work and exit evidence | Requirements | Status |
 | --- | --- | --- | --- |
-| WQ-01 | Push signed plan and create the linked draft. | REQ-001 | in_progress |
-| WQ-02 | Qualify UTF-8/line/body truncation and 99/100/101 matches, PCRE and exclusions. Compare baseline, repeat and control for usage, groups and expected finding. | REQ-002 | in_progress |
-| WQ-03 | Measure cold/warm preflight, preparation through first request, evidence construction and repeated query. Attribute time, RSS, Git work and bytes; optimize only measured costs. | REQ-003 | in_progress |
-| WQ-04 | Qualify body/title edits at pending/red/green, retarget, sync, ready and fork with actual required apps. Record elapsed vs runner time, transfer anonymous results and clean disposable resources. | REQ-004 | in_progress |
+| WQ-01 | Push signed plan and create the linked draft. | REQ-001 | done |
+| WQ-02 | Qualify UTF-8/line/body truncation and 99/100/101 matches, PCRE and exclusions. Compare baseline, repeat and control for usage, groups and expected finding. | REQ-002 | done |
+| WQ-03 | Measure cold/warm preflight, preparation through first request, evidence construction and repeated query. Attribute time, RSS, Git work and bytes; optimize only measured costs. | REQ-003 | done |
+| WQ-04 | Verify existing route evidence for fork, draft and advisory intervals. The maintainer waived the new remote fixture. Keep unqualified trigger changes pending in #364. | REQ-004 | done |
 | WQ-05 | Review each logical change and aggregate diff. Merge ready dev PR, promote dev, verify development publication, prepare release PR and request permission. | REQ-005 | pending |
 
 ### Locked Decisions
@@ -71,7 +71,9 @@ Compare equivalent synthetic reviews with one controlled change. Report measured
 
 ### Latest Validation Results
 
-Initial inspection located the complete-read and complete-search restrictions, existing aggregate telemetry and separate immutable-tree reads. Measurements and protected PR checks are pending.
+2026-12-02: #369 opened as a draft with both issue links. Synthetic follow-up against the same revisions and model with filtering disabled used 41,390 input plus output tokens compared with 83,606 on the previous release, and retained the known finding. Default-filter candidate baseline and follow-up qualified and carried the same finding. Installed-path measurements used a local development adapter; released executable binding remains unchanged. The collector reduced full tree listings from five to two with identical evidence and bootstrap bytes. The local preflight and MCP measurements are reported separately in #368.
+
+Existing protected fork and draft runs corroborate distinct Actions and CodeQL app checks. After required checks passed, two prior merges took 17 s and 23 s, including cases with pending advisory runners. Required workflow triggers remain unchanged. No remote test infrastructure was created.
 
 ### Risks And Recovery
 
@@ -79,7 +81,7 @@ Keep broad checks for uncertain CI events. Continue independent work when hosted
 
 ### Resume Point
 
-WQ-01: publish the linked draft and continue independent verification for WQ-02 through WQ-04.
+WQ-05: finish aggregate verification and obtain passing protected dev checks, then promote, verify TestPyPI and prepare the signed release PR. Keep #364 open for the outstanding hosted proof.
 
 ### Plan Fidelity Check
 
