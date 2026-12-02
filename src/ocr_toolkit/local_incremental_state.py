@@ -90,6 +90,14 @@ class IncrementalError(ValueError):
     """Incremental review inputs or coverage could not be proved."""
 
 
+class IncrementalSearchError(IncrementalError):
+    """Carry a bounded diagnostic for an unverified native search."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 @dataclass(frozen=True, slots=True)
 class ToolReplay:
     """Hold bounded admitted arguments and the digest of the witnessed result."""
@@ -97,6 +105,7 @@ class ToolReplay:
     tool: str
     arguments: str = field(repr=False)
     result: str
+    capped_search: bool = field(default=False, compare=False, repr=False)
 
     def payload(self) -> dict[str, str]:
         return {"tool": self.tool, "arguments": self.arguments, "result": self.result}
@@ -173,6 +182,17 @@ def _query_text(value: object) -> bool:
     )
 
 
+def _search_pathspec(value: object) -> bool:
+    if not isinstance(value, str) or len(value) > 256:
+        return False
+    pattern = value.removeprefix(":(exclude)")
+    return (
+        _SEARCH_PATTERN.fullmatch(pattern) is not None
+        and not pattern.startswith("/")
+        and ".." not in pattern.split("/")
+    )
+
+
 def validated_replay_arguments(tool: str, raw: bytes) -> dict[str, Any]:
     """Revalidate the closed argument families before any repository or MCP read."""
 
@@ -197,24 +217,27 @@ def validated_replay_arguments(tool: str, raw: bytes) -> dict[str, Any]:
         search = tool == "code_search"
         key = "search_text" if search else "query_name"
         options = {"file_patterns", "use_perl_regexp"} if search else set()
-        patterns = args.get("file_patterns", [])
         valid = (
             args.keys() <= {"side", "case_sensitive", key} | options
             and _query_text(args.get(key))
             and (search or args[key].isascii())
             and args.get("side", "new") in ("old", "new")
             and type(args.get("case_sensitive", False)) is bool
-            and args.get("use_perl_regexp", False) is False
-            and isinstance(patterns, list)
-            and len(patterns) <= 16
-            and all(
-                isinstance(pattern, str)
-                and _SEARCH_PATTERN.fullmatch(pattern)
-                and not pattern.startswith("/")
-                and ".." not in pattern.split("/")
-                for pattern in patterns
-            )
         )
+        if valid and search:
+            patterns = args.get("file_patterns", [])
+            if not (
+                isinstance(patterns, list)
+                and len(patterns) <= 16
+                and all(_search_pathspec(pattern) for pattern in patterns)
+            ):
+                raise IncrementalSearchError(
+                    "search_pathspec", "incremental search pathspec is unsupported"
+                )
+            if type(args.get("use_perl_regexp", False)) is not bool:
+                raise IncrementalSearchError(
+                    "search_regex", "incremental search regex mode must be a boolean"
+                )
     else:
         valid = (
             args.keys() <= _EVIDENCE_REPLAY_FIELDS[tool]

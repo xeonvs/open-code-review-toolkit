@@ -2,11 +2,12 @@
 
 import json
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
 from ocr_toolkit import local_incremental_replay
-from ocr_toolkit.evidence import CoverageRecord, CoverageState, EvidenceStore, RefRole
+from ocr_toolkit.evidence import CoverageRecord, CoverageState, EvidenceStore, RefRole, repository
 from ocr_toolkit.evidence.actions import ACTION_RECEIPT_BUCKETS, EVIDENCE_ACTIONS
 from ocr_toolkit.evidence.mcp import (
     COVERAGE_TOOL_NAME,
@@ -18,9 +19,11 @@ from ocr_toolkit.evidence.mcp import (
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_dependencies import NativeDependencies, dependency_path
 from ocr_toolkit.local_incremental_replay import ReplayVerifier, observed_replay
-from ocr_toolkit.local_incremental_state import IncrementalError, ToolReplay
+from ocr_toolkit.local_incremental_state import IncrementalError, IncrementalSearchError, ToolReplay
+from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange
 from tests.test_evidence_repository import git
+from tests.test_ocr_compat import load_script
 
 
 @pytest.fixture(scope="module")
@@ -104,27 +107,241 @@ def test_replay_reproduces_immutable_native_output_and_detects_changes(
     assert current.verifies(observed) is remains_valid
 
 
-def test_excess_search_matches_do_not_confirm_a_partial_observation(tmp_path):
+def _search_block(path, lines):
+    return (
+        f"File: {path}\nMatch lines: {len(lines)}\n"
+        + "".join(f"{number}|{line}\n" for number, line in enumerate(lines, start=1))
+        + "\n"
+    )
+
+
+def _search_note(files):
+    return (
+        f"Note: Showing the first 100 matches across {files} matching files. "
+        "Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n"
+    )
+
+
+def test_capped_search_binds_visible_matches_and_omitted_file_count(tmp_path, monkeypatch):
     git(tmp_path, "init", "-q")
-    (tmp_path / "status.md").write_text("ordinary text\n")
+    first = tmp_path / "first.md"
+    middle = tmp_path / "middle.md"
+    last = tmp_path / "z-last.md"
+    first.write_text("searchable line\n" * 99)
+    middle.write_text("searchable middle\n")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "base")
     base = git(tmp_path, "rev-parse", "HEAD")
-    (tmp_path / "status.md").write_text("searchable line\n" * 101)
-    git(tmp_path, "commit", "-qam", "head")
+    last.write_text("searchable initially omitted\n")
+    git(tmp_path, "add", last.name)
+    git(tmp_path, "commit", "-qm", "first cap")
+    capped_head = git(tmp_path, "rev-parse", "HEAD")
+    arguments = {"search_text": "searchable"}
+    first_block = _search_block(first.name, ["searchable line"] * 99)
+    full_prefix = first_block + _search_block(middle.name, ["searchable middle"])
+    capped = observed_replay("code_search", arguments, _search_note(3) + full_prefix)
+    uncapped = observed_replay("code_search", arguments, full_prefix)
+    reader = GitRepositoryReader(tmp_path)
+
+    def verifier(head):
+        return ReplayVerifier(reader, ReviewRange(base, head), None, lambda _: True)
+
+    assert verifier(capped_head).verifies(capped)
+    assert not verifier(capped_head).verifies(uncapped)
+    with monkeypatch.context() as global_limits:
+        global_limits.setattr(repository, "MAX_GIT_GREP_BYTES", 60)
+        limited = verifier(capped_head)
+        assert not limited.verifies(capped)
+        assert limited.failure_reason(capped) == "search_capped"
+
+    old_arguments = {**arguments, "side": "old"}
+    assert verifier(capped_head).verifies(
+        observed_replay("code_search", old_arguments, f"SIDE: old\nREVISION: {base}\n{full_prefix}")
+    )
+
+    last.write_text("searchable changed but omitted\n" * 2)
+    git(tmp_path, "commit", "-qam", "edit invisible matches")
+    assert verifier(git(tmp_path, "rev-parse", "HEAD")).verifies(capped)
+
+    last.write_text("no hits remain\n")
+    git(tmp_path, "commit", "-qam", "remove the cap")
+    current = verifier(git(tmp_path, "rev-parse", "HEAD"))
+    assert not current.verifies(capped)
+    assert current.failure_reason(capped) == "search_capped"
+    assert current.verifies(uncapped)
+
+    (tmp_path / "z-extra.md").write_text("searchable extra\n")
+    last.write_text("searchable last\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "add another matching file")
+    count_change = verifier(git(tmp_path, "rev-parse", "HEAD"))
+    assert not count_change.verifies(capped)
+    assert count_change.verifies(
+        observed_replay("code_search", arguments, _search_note(4) + full_prefix)
+    )
+
+
+def test_capped_search_rejects_unrepresentable_rows_even_after_the_prefix(tmp_path):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "first.md").write_text("searchable line\n" * 100)
+    (tmp_path / "z:7:ambiguous.md").write_text("searchable ambiguous line\n")
+    git(tmp_path, "add", "first.md")
+    git(tmp_path, "commit", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "ambiguous matching path")
     head = git(tmp_path, "rev-parse", "HEAD")
     verifier = ReplayVerifier(
         GitRepositoryReader(tmp_path), ReviewRange(base, head), None, lambda _: True
     )
-    arguments = {"search_text": "searchable"}
-    partial_output = (
-        "File: status.md\nMatch lines: 100\n"
-        + "".join(f"{line}|searchable line\n" for line in range(1, 101))
-        + "\n"
+    witnessed = _search_note(2) + _search_block("first.md", ["searchable line"] * 100)
+    assert not verifier.verifies(
+        observed_replay("code_search", {"search_text": "searchable"}, witnessed)
     )
-    with pytest.raises(IncrementalError, match="complete match limit"):
-        verifier._execute("code_search", arguments)
-    assert not verifier.verifies(observed_replay("code_search", arguments, partial_output))
+
+
+def test_search_unsupported_regex_and_pathspec_keep_a_private_reason(review_revisions):
+    root, base, _, head = review_revisions
+    verifier = ReplayVerifier(
+        GitRepositoryReader(root), ReviewRange(base, head), None, lambda _: True
+    )
+    invalid = observed_replay(
+        "code_search", {"search_text": "(", "use_perl_regexp": True}, "No matches found"
+    )
+    assert not verifier.verifies(invalid)
+    assert verifier.failure_reason(invalid) == "search_regex"
+    with pytest.raises(IncrementalSearchError) as error:
+        observed_replay(
+            "code_search",
+            {"search_text": "example", "file_patterns": [":(attr:worktree)*"]},
+            "No matches found",
+        )
+    assert error.value.reason == "search_pathspec"
+
+
+def test_search_pcre_match_limit_fails_closed(tmp_path):
+    git(tmp_path, "init", "-q")
+    source = tmp_path / "sample.md"
+    source.write_text("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!\n")
+    git(tmp_path, "add", source.name)
+    git(tmp_path, "commit", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "commit", "--allow-empty", "-qm", "head")
+    head = git(tmp_path, "rev-parse", "HEAD")
+    reader = GitRepositoryReader(tmp_path)
+    query = r"(*LIMIT_MATCH=1)(*NO_JIT)^(a+)+$"
+    failed = reader._run(["grep", "-P", "-e", query, head, "--", source.name])
+    if "not compiled with USE_LIBPCRE" in failed.stderr:
+        pytest.skip("installed Git does not provide PCRE search")
+    assert failed.returncode == 128 and "match limit" in failed.stderr.casefold()
+
+    verifier = ReplayVerifier(reader, ReviewRange(base, head), None, lambda _: True)
+    observed = observed_replay(
+        "code_search",
+        {"search_text": query, "use_perl_regexp": True, "file_patterns": [source.name]},
+        "No matches found",
+    )
+    assert not verifier.verifies(observed)
+    assert verifier.failure_reason(observed) == "search_regex"
+
+
+def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_ocr):
+    binary, version = qualified_native_ocr("OCR_FEDERATION_QUALIFY_BINARY")
+    compat = load_script()
+    if compat.core._version(version) < (1, 14, 6):
+        pytest.skip("search replay uses the OCR 1.14.6 boundary")
+    from ocr_qualification.comparison import ComparisonConversation, ToolCase
+
+    git_env = compat.execution._isolated_probe_environment(tmp_path / "git-home")
+    review_env = compat.execution._isolated_probe_environment(tmp_path / "review-home")
+    lines = ["release-note7: Résumé\r"] + ["release-note7"] * 98
+    contents = {
+        "docs/a.md": "".join(f"{line}\n" for line in lines),
+        "docs/b.md": "release-note8\n",
+        "docs/c.md": "release-note9\n",
+        "docs/excluded/manual.md": "release-note10\n",
+    }
+    root, base, head = compat.execution._synthetic_repo(tmp_path, git_env, context_files=contents)
+    (root / "docs/a.md").write_text("worktree only release-note11\n", encoding="utf-8")
+    (root / "docs/untracked.md").write_text("untracked release-note12\n", encoding="utf-8")
+    a_block = _search_block("docs/a.md", lines)
+    b_block = _search_block("docs/b.md", ["release-note8"])
+    literal = {"search_text": "release-note"}
+    cases = (
+        ({**literal, "file_patterns": ["docs/a.md"]}, a_block),
+        ({**literal, "file_patterns": ["docs/a.md", "docs/b.md"]}, a_block + b_block),
+        (
+            {
+                "search_text": r"(?<=release-)note[0-9]+",
+                "use_perl_regexp": True,
+                "file_patterns": ["docs/", ":(exclude)docs/excluded/"],
+            },
+            _search_note(3) + a_block + b_block,
+        ),
+        (
+            {
+                "search_text": r"(?<=return )1$",
+                "use_perl_regexp": True,
+                "file_patterns": [":(exclude)docs/"],
+                "side": "old",
+            },
+            f"SIDE: old\nREVISION: {base}\nFile: example.py\nMatch lines: 1\n2|    return 1\n\n",
+        ),
+    )
+    conversation = ComparisonConversation(
+        [ToolCase("code_search", arguments, ()) for arguments, _ in cases]
+    )
+    witnessed = {}
+
+    def script(request):
+        response = conversation(request)
+        for message in request["messages"]:
+            if message.get("role") == "tool":
+                witnessed[message["tool_call_id"]] = message["content"]
+        return response
+
+    with compat.peer._stub_gateway(tool_script=script) as url:
+        review_env.update(
+            OCR_LLM_URL=url,
+            OCR_LLM_TOKEN="synthetic-token",
+            OCR_LLM_MODEL="synthetic-model",
+            OCR_LLM_PROTOCOL="openai",
+            OCR_TELEMETRY_ENABLED="false",
+        )
+        output = compat.execution._run(
+            [
+                str(Path(binary).resolve()),
+                "review",
+                "--from",
+                base,
+                "--to",
+                head,
+                "--effort",
+                "low",
+                "--concurrency",
+                "1",
+                "--no-filter",
+                "--format",
+                "json",
+                "--audience",
+                "agent",
+            ],
+            cwd=root,
+            env=review_env,
+        )
+
+    assert conversation.complete
+    result = parse_result_outcome(json.loads(output))
+    assert result.kind == "clean" and result.completed_count == 1
+    assert (root / "docs/a.md").read_text(encoding="utf-8") == "worktree only release-note11\n"
+    assert (root / "docs/untracked.md").read_text(encoding="utf-8") == "untracked release-note12\n"
+    verifier = ReplayVerifier(
+        GitRepositoryReader(root), ReviewRange(base, head), None, lambda _: True
+    )
+    for index, (arguments, expected) in enumerate(cases):
+        actual = witnessed[f"comparison-{index}"]
+        assert actual == expected
+        assert verifier.verifies(observed_replay("code_search", arguments, actual))
 
 
 def test_duplicate_diff_paths_are_counted_against_the_aggregate_budget(
@@ -184,9 +401,13 @@ def test_replay_budget_counts_distinct_queries_and_keeps_verified_results(review
     (
         ("tracker__echo", '{"text":"external"}'),
         ("future_native_tool", "{}"),
-        ("code_search", '{"search_text":"[a-z]","use_perl_regexp":true}'),
+        ("code_search", '{"search_text":"[a-z]","use_perl_regexp":"true"}'),
         ("code_search", '{"search_text":"text","case_sensitive":"true"}'),
         ("code_search", '{"search_text":"text","file_patterns":["../outside"]}'),
+        ("code_search", '{"search_text":"text","file_patterns":[":(exclude)../outside"]}'),
+        ("code_search", '{"search_text":"text","file_patterns":[":(exclude)/absolute"]}'),
+        ("code_search", '{"search_text":"text","file_patterns":[":(attr:worktree)*"]}'),
+        ("code_search", '{"search_text":"text","file_patterns":[":(exclude,attr:worktree)*"]}'),
         ("code_search", '{"search_text":"text","search_text":"other"}'),
         ("file_find", '{"query_name":"private word"}'),
         ("file_read_diff", '{"path_array":["notes/release.md","status.md"]}'),
@@ -296,6 +517,11 @@ def test_incomplete_or_unbound_observation_cannot_create_replay(tool, arguments,
         ("changed_search", "search_tool"),
         ("unexecuted_call", "unsupported_tool"),
         ("unknown_call", "unsupported_tool"),
+        ("filter_keep_all", None),
+        ("filter_wrong_task", "unsupported_tool"),
+        ("filter_wrong_arguments", "invalid_arguments"),
+        ("filter_remove", "unsupported_tool"),
+        ("filter_dispatched", "unsupported_tool"),
         ("failed_tool", "failed_tool_call"),
         ("model_failure", "llm_error"),
         ("invalid_args", "invalid_arguments"),
@@ -366,6 +592,31 @@ def test_group_scope_uses_only_bound_and_reproducible_observations(
             observe("llm_response", tool_calls=[{"name": "future_native_tool"}])
         case "unknown_call":
             tool_call("future_native_tool", {}, "Native returned an observation")
+        case "filter_keep_all" | "filter_wrong_task" | "filter_wrong_arguments" | "filter_remove":
+            calls = [
+                {
+                    "id": "filter-approve",
+                    "name": "approve_all_comments",
+                    "arguments": "[]" if observation == "filter_wrong_arguments" else "{}",
+                }
+            ]
+            if observation == "filter_remove":
+                calls.append(
+                    {
+                        "id": "filter-remove",
+                        "name": "report_incorrect_comments",
+                        "arguments": '{"analysis":"Synthetic contradiction","comment_ids":["c-0"]}',
+                    }
+                )
+            observe(
+                "llm_response",
+                taskType="main_task"
+                if observation == "filter_wrong_task"
+                else "review_filter_task",
+                tool_calls=calls,
+            )
+        case "filter_dispatched":
+            tool_call("approve_all_comments", {}, "Unexpected executable tool observation")
         case "failed_tool":
             tool_call("file_find", {"query_name": "readme"}, "Tool failed", ok=False)
         case "invalid_args":

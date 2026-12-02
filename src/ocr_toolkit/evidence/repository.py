@@ -348,6 +348,7 @@ class GitRepositoryReader:
         patterns: tuple[str, ...],
         *,
         case_sensitive: bool,
+        use_perl_regexp: bool = False,
     ) -> bytes:
         """Return bounded, NUL-addressed immutable tree matches, without text converters."""
 
@@ -366,7 +367,7 @@ class GitRepositoryReader:
             args.append("-i")
         args.extend(
             [
-                "-F",
+                "-P" if use_perl_regexp else "-F",
                 "-n",
                 "-z",
                 "--no-color",
@@ -381,7 +382,7 @@ class GitRepositoryReader:
         )
         result = self._run_streamed(
             args,
-            timeout=self._timeout(10),
+            timeout=min(self._timeout(10), 10),
             text=False,
             local_only=True,
             max_bytes=MAX_GIT_GREP_BYTES,

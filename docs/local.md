@@ -187,13 +187,19 @@ source semantics or changes to shared selection, context, rules or model
 can require a full review.
 
 A direct source read can qualify when the toolkit verifies its result against
-an immutable file and the file remains unchanged. This includes a verified
-request for a line range beyond the end of the file. The toolkit can repeat
-bounded literal `code_search`, `file_find`, `file_read_diff` and built-in
-evidence queries over the new inputs. The group qualifies when every replay
-produces the same complete result. Changed results, incomplete evidence
-pages and ambiguous or unsupported tool requests require fresh review for
-that group. Groups newly reviewed in a narrowed run need fresh review again
+an immutable file and the file remains unchanged. This covers reads past EOF
+and native reads limited by line count, line length or rendered bytes. The
+verification includes the visible UTF-8 text, range, line addresses and
+omission notices. An edit in a hidden part of the read file requires fresh
+review of the dependent group.
+
+The toolkit repeats bounded `code_search`, `file_find`, `file_read_diff` and
+built-in evidence queries on the new inputs. For a capped native code search it
+compares the first 100 matches, their order and the matching-file count.
+Supported searches include literal and PCRE patterns and bounded
+`:(exclude)` file patterns. A changed visible result, an unsupported pathspec,
+a search that exceeds resource limits, or an incomplete evidence page calls
+for fresh review of that group. Groups newly reviewed in a narrowed run need fresh review again
 because OCR gave them a shorter comparison inventory.
 Dependency verification uses locally available Git objects before OCR runs.
 The report's native tool counters describe calls made by the fresh OCR

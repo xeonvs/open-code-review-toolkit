@@ -16,10 +16,15 @@ from ocr_toolkit.evidence.mcp import (
     TOOL_NAME,
     call_named_tool,
 )
-from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryObject
+from ocr_toolkit.evidence.repository import (
+    GitRepositoryReader,
+    RepositoryEvidenceError,
+    RepositoryObject,
+)
 from ocr_toolkit.evidence.store import EvidenceStore
 from ocr_toolkit.local_incremental_state import (
     IncrementalError,
+    IncrementalSearchError,
     ToolReplay,
     canonical_json,
     literal_path,
@@ -42,6 +47,7 @@ _EXTENSIONLESS = {
 _MAX_MATCHES = 100
 _MAX_RESULT_BYTES = 256 * 1024
 _MAX_REPLAY_CALLS = 64
+_SEARCH_CAP_PREFIX = f"Note: Showing the first {_MAX_MATCHES} matches across "
 
 
 def _complete_evidence_result(tool: str, args: dict[str, Any], payload: dict[str, Any]) -> bool:
@@ -79,6 +85,8 @@ def _complete_evidence_result(tool: str, args: dict[str, Any], payload: dict[str
 def _result_digest(tool: str, args: dict[str, Any], result: str) -> str:
     raw = result.encode()
     if not raw or len(raw) > _MAX_RESULT_BYTES:
+        if tool == "code_search" and _capped_search(args, result):
+            raise IncrementalSearchError("search_capped", "native capped search exceeds its budget")
         raise IncrementalError("incremental tool result exceeds its replay budget")
     if tool in _EVIDENCE_TOOLS:
         payload = unique_json(raw)
@@ -91,7 +99,12 @@ def _result_digest(tool: str, args: dict[str, Any], result: str) -> str:
 def observed_replay(tool: str, args: dict[str, Any], result: str) -> ToolReplay:
     raw = canonical_json(args)
     validated_replay_arguments(tool, raw)
-    return ToolReplay(tool, raw.decode(), _result_digest(tool, args, result))
+    return ToolReplay(
+        tool,
+        raw.decode(),
+        _result_digest(tool, args, result),
+        capped_search=tool == "code_search" and _capped_search(args, result),
+    )
 
 
 def _arg_texts(args: dict[str, Any]) -> Iterator[str]:
@@ -102,19 +115,25 @@ def _arg_texts(args: dict[str, Any]) -> Iterator[str]:
             yield from value
 
 
+def _capped_search(args: dict[str, Any], result: str) -> bool:
+    if args.get("side") == "old":
+        return result.startswith("SIDE: old\nREVISION: ") and result.split("\n", 2)[-1].startswith(
+            _SEARCH_CAP_PREFIX
+        )
+    return result.startswith(_SEARCH_CAP_PREFIX)
+
+
 def _render_search(raw: bytes, revision: str) -> str:
     if not raw:
         return "No matches found"
-    if len(raw) > _MAX_RESULT_BYTES or not raw.endswith(b"\n"):
-        raise IncrementalError("native search output is incomplete or exceeds its budget")
+    if not raw.endswith(b"\n"):
+        raise IncrementalError("native search output is incomplete")
     prefix = f"{revision}:".encode()
-    rows = raw[:-1].split(b"\n", _MAX_MATCHES)
-    if len(rows) > _MAX_MATCHES:
-        raise IncrementalError("native search exceeds the complete match limit")
+    rows = raw[:-1].split(b"\n")
     matches: dict[str, list[str]] = {}
-    for row in rows:
+    for index, row in enumerate(rows):
         name, number, value = row.split(b"\0", 2)
-        path, text = name.removeprefix(prefix).decode(), value.decode()
+        path = name.removeprefix(prefix).decode()
         if (
             not name.startswith(prefix)
             or not literal_path(path)
@@ -122,10 +141,19 @@ def _render_search(raw: bytes, revision: str) -> str:
             or b"\0" in value
         ):
             raise IncrementalError("native search match is ambiguous")
-        matches.setdefault(path, []).append(f"{int(number)}|{text}\n")
-    return "".join(
+        lines = matches.setdefault(path, [])
+        if index < _MAX_MATCHES:
+            lines.append(f"{int(number)}|{value.decode()}\n")
+    note = ""
+    if len(rows) > _MAX_MATCHES:
+        note = (
+            f"{_SEARCH_CAP_PREFIX}{len(matches)} matching files. Some files are partially shown "
+            "or omitted entirely. Narrow file_patterns to see the rest.\n"
+        )
+    return note + "".join(
         f"File: {path}\nMatch lines: {len(lines)}\n{''.join(lines)}\n"
         for path, lines in matches.items()
+        if lines
     )
 
 
@@ -181,6 +209,7 @@ class ReplayVerifier:
     authorize_text: Callable[[str], bool]
     trees: dict[str, tuple[RepositoryObject, ...]] = field(default_factory=dict)
     _observed: dict[tuple[str, str], str | None] = field(default_factory=dict)
+    _failures: dict[tuple[str, str], str | None] = field(default_factory=dict)
     _diffs: dict[str, str] | None = None
 
     def verifies(self, replay: ToolReplay) -> bool:
@@ -192,12 +221,26 @@ class ReplayVerifier:
             try:
                 args = validated_replay_arguments(replay.tool, replay.arguments.encode())
                 if all(self.authorize_text(value) for value in _arg_texts(args)):
+                    self._failures[key] = None
                     self._observed[key] = _result_digest(
                         replay.tool, args, self._execute(replay.tool, args)
                     )
+            except IncrementalSearchError as exc:
+                self._failures[key] = exc.reason
             except (ValueError, OSError, TimeoutExpired, RecursionError):
                 pass
         return self._observed[key] == replay.result
+
+    def failure_reason(self, replay: ToolReplay) -> str | None:
+        """Explain a failed search comparison without including its inputs or output."""
+
+        key = (replay.tool, replay.arguments)
+        if self._observed.get(key) == replay.result:
+            return None
+        reason = self._failures.get(key)
+        if reason is None and replay.capped_search and key in self._failures:
+            return "search_capped"
+        return reason
 
     def _tree(self, revision: str) -> tuple[RepositoryObject, ...]:
         if revision not in self.trees:
@@ -245,13 +288,20 @@ class ReplayVerifier:
         else:
             if any(entry.is_submodule for entry in tree):
                 raise IncrementalError("native search scope may follow Git submodules")
-            result = _render_search(
-                self.reader.grep_tree(
+            regex = args.get("use_perl_regexp", False)
+            try:
+                raw_matches = self.reader.grep_tree(
                     revision,
                     args["search_text"],
                     tuple(args.get("file_patterns", ())),
                     case_sensitive=args.get("case_sensitive", False),
-                ),
-                revision,
-            )
+                    use_perl_regexp=regex,
+                )
+            except (RepositoryEvidenceError, TimeoutExpired) as exc:
+                if regex:
+                    raise IncrementalSearchError(
+                        "search_regex", "native search regex could not be replayed completely"
+                    ) from exc
+                raise
+            result = _render_search(raw_matches, revision)
         return f"SIDE: old\nREVISION: {revision}\n{result}" if old else result
