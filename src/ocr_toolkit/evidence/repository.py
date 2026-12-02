@@ -959,8 +959,9 @@ def build_file_snapshot(
     role: RefRole,
     *,
     paths: tuple[str, ...] | None = None,
+    entries: tuple[RepositoryObject, ...] | None = None,
 ) -> EvidenceSnapshot:
-    """Build repository-file facts for a commit without reading file contents."""
+    """Build file facts, optionally using entries already read for this commit."""
 
     if role not in {RefRole.BASE, RefRole.HEAD, RefRole.TARGET}:
         raise RepositoryEvidenceError("file snapshot role must be base, head, or target")
@@ -973,7 +974,9 @@ def build_file_snapshot(
         if role in {RefRole.BASE, RefRole.TARGET}
         else TrustClass.SOURCE_REPOSITORY
     )
-    for entry in reader.list_objects(sha):
+    if entries is None:
+        entries = reader.list_objects(sha)
+    for entry in entries:
         if selected is not None and entry.path not in selected:
             continue
         if entry.is_symlink:
