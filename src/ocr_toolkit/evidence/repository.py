@@ -348,6 +348,7 @@ class GitRepositoryReader:
         patterns: tuple[str, ...],
         *,
         case_sensitive: bool,
+        use_perl_regexp: bool = False,
     ) -> bytes:
         """Return bounded, NUL-addressed immutable tree matches, without text converters."""
 
@@ -366,7 +367,7 @@ class GitRepositoryReader:
             args.append("-i")
         args.extend(
             [
-                "-F",
+                "-P" if use_perl_regexp else "-F",
                 "-n",
                 "-z",
                 "--no-color",
@@ -381,7 +382,7 @@ class GitRepositoryReader:
         )
         result = self._run_streamed(
             args,
-            timeout=self._timeout(10),
+            timeout=min(self._timeout(10), 10),
             text=False,
             local_only=True,
             max_bytes=MAX_GIT_GREP_BYTES,
@@ -959,8 +960,9 @@ def build_file_snapshot(
     role: RefRole,
     *,
     paths: tuple[str, ...] | None = None,
+    entries: tuple[RepositoryObject, ...] | None = None,
 ) -> EvidenceSnapshot:
-    """Build repository-file facts for a commit without reading file contents."""
+    """Build file facts, optionally using entries already read for this commit."""
 
     if role not in {RefRole.BASE, RefRole.HEAD, RefRole.TARGET}:
         raise RepositoryEvidenceError("file snapshot role must be base, head, or target")
@@ -973,7 +975,9 @@ def build_file_snapshot(
         if role in {RefRole.BASE, RefRole.TARGET}
         else TrustClass.SOURCE_REPOSITORY
     )
-    for entry in reader.list_objects(sha):
+    if entries is None:
+        entries = reader.list_objects(sha)
+    for entry in entries:
         if selected is not None and entry.path not in selected:
             continue
         if entry.is_symlink:

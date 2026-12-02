@@ -1133,6 +1133,46 @@ def test_changed_head_guidance_cannot_self_authorize_policy(tmp_path: Path) -> N
     assert not head_records
 
 
+def test_collection_reads_each_immutable_tree_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "agent@example.invalid")
+    _git(tmp_path, "config", "user.name", "Synthetic Agent")
+    manifest = tmp_path / "package.json"
+    (tmp_path / "AGENTS.md").write_text("Review security carefully.\n", encoding="utf-8")
+    manifest.write_text('{"dependencies": {"example": "1.0.0"}}\n', encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    manifest.write_text('{"dependencies": {"example": "2.0.0"}}\n', encoding="utf-8")
+    _git(tmp_path, "commit", "-qam", "head")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "checkout", "-q", "--detach", base)
+    manifest.write_text('{"dependencies": {"example": "3.0.0"}}\n', encoding="utf-8")
+    _git(tmp_path, "commit", "-qam", "actual target")
+    target = _git(tmp_path, "rev-parse", "HEAD")
+
+    list_objects = GitRepositoryReader.list_objects
+    scans = []
+
+    def count_tree(reader: GitRepositoryReader, ref: str) -> tuple[RepositoryObject, ...]:
+        scans.append(ref)
+        return list_objects(reader, ref)
+
+    monkeypatch.setattr(GitRepositoryReader, "list_objects", count_tree)
+    store = collect_repository_evidence(
+        tmp_path, base_ref=base, head_ref=head, policy_ref=base, target_ref=target
+    )
+
+    assert scans == [base, head, target]
+    assert store.policy is not None
+    assert any(record.source_path == "AGENTS.md" for record in store.policy.records)
+    assert store.target is not None
+    assert store.target.commit_sha == target
+    assert any(record.kind == "dependency.declared" for record in store.target.records)
+
+
 def test_source_guidance_content_is_not_read(tmp_path: Path) -> None:
     """Never include source guidance in the bounded blob read queue."""
 

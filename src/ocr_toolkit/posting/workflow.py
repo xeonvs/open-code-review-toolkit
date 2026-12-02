@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from ocr_toolkit import review_analysis
@@ -1011,33 +1012,39 @@ def verified_review_coverage(
 
     if identity.diff_base_sha is None:
         raise RepositoryEvidenceError("ordinary review has no original diff identity")
-    reader = GitRepositoryReader(Path.cwd())
+    reader = GitRepositoryReader(Path.cwd(), local_only=True)
     plan = plan_review_input(reader, identity.diff_base_sha, identity.source_sha)
     if plan.changes:
         raise RepositoryEvidenceError("ordinary review receipt contains a changed gitlink")
-    projection = make_gitlink_projection(reader, plan)
-    metadata = result.get(TOOLKIT_RESULT_KEY)
-    publication = metadata.get("publication") if isinstance(metadata, dict) else None
-    filtered = isinstance(publication, dict) and publication.get("state") == "publication-filtered"
-    has_selection_proof = TOOLKIT_REVIEW_SELECTION_KEY in result
-    if filtered or has_selection_proof:
-        selection = selection_from_review_proof(projection, result)
-    else:
-        selection = selection_from_manifest(projection, result)
-    if (
-        not filtered
-        and qualify_review_manifest(projection, selection, result) != has_selection_proof
-    ):
-        raise RepositoryEvidenceError("OCR ordinary selection proof is unexpected")
     try:
-        actual = coverage_from_selection(projection, selection)
-        claimed = parse_review_coverage(metadata["review_coverage"])
-    except (KeyError, TypeError, ReviewCoverageError) as exc:
-        raise RepositoryEvidenceError("ordinary review coverage is invalid") from exc
-    if claimed != actual:
-        raise RepositoryEvidenceError("ordinary review coverage disagrees with Git and OCR")
-    verify_gitlink_projection(reader, projection)
-    return actual
+        with TemporaryDirectory(prefix="ocr-post-git-view-") as home:
+            projection = make_gitlink_projection(reader, plan, ordinary_config_home=Path(home))
+            metadata = result.get(TOOLKIT_RESULT_KEY)
+            publication = metadata.get("publication") if isinstance(metadata, dict) else None
+            filtered = (
+                isinstance(publication, dict) and publication.get("state") == "publication-filtered"
+            )
+            has_selection_proof = TOOLKIT_REVIEW_SELECTION_KEY in result
+            if filtered or has_selection_proof:
+                selection = selection_from_review_proof(projection, result)
+            else:
+                selection = selection_from_manifest(projection, result)
+            if (
+                not filtered
+                and qualify_review_manifest(projection, selection, result) != has_selection_proof
+            ):
+                raise RepositoryEvidenceError("OCR ordinary selection proof is unexpected")
+            try:
+                actual = coverage_from_selection(projection, selection)
+                claimed = parse_review_coverage(metadata["review_coverage"])
+            except (KeyError, TypeError, ReviewCoverageError) as exc:
+                raise RepositoryEvidenceError("ordinary review coverage is invalid") from exc
+            if claimed != actual:
+                raise RepositoryEvidenceError("ordinary review coverage disagrees with Git and OCR")
+            verify_gitlink_projection(reader, projection)
+            return actual
+    except OSError as exc:
+        raise RepositoryEvidenceError("OCR ordinary Git review inputs are unavailable") from exc
 
 
 def verified_no_model_repository_coverage(status: PreExecutionStatus) -> RepositoryCoverage:

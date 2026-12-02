@@ -62,7 +62,7 @@ def _fixture(tmp_path, environment):
     return root, base, head, paths, changed
 
 
-def _mixed_fixture(tmp_path, environment):
+def _mixed_fixture(tmp_path, environment, *, bounded_tools=False):
     compat = load_script()
     paths = [f"file_{index:02}.{'md' if index % 2 else 'json'}" for index in range(23)]
     texts = {
@@ -75,7 +75,14 @@ def _mixed_fixture(tmp_path, environment):
     }
     texts[paths[7]] += f"See [configuration]({paths[6]}).\n"
     texts[paths[9]] += f"The setting is `{Path(paths[6]).stem}_state`.\n"
+    if bounded_tools:
+        appendix = "\n## Appendix\n" + "x" * 2045 + "🧪beyond\n"
+        appendix += "Example marker\n" * 128 + "\n" * 400 + "End of appendix.\n"
+        texts[paths[1]] += appendix
+        texts[paths[3]] += appendix
     initial = {path: text.replace("ready", "waiting") for path, text in texts.items()}
+    if bounded_tools:
+        initial[paths[1]] = initial[paths[1]].replace("End of appendix.", "End of examples.")
     first, *others = paths
     root, base, _ = compat.execution._synthetic_repo(
         tmp_path,
@@ -968,6 +975,21 @@ def test_native_incremental_reuses_21_markdown_and_json_files_after_unchanged_se
     )
 
 
+def test_native_incremental_reuses_bounded_markdown_results_and_rechecks_invalidated_groups(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path,
+        monkeypatch,
+        qualified_native_ocr,
+        capsys,
+        "flag",
+        False,
+        mixed=True,
+        bounded_tools=True,
+    )
+
+
 @pytest.mark.parametrize(
     ("tool", "arguments", "result"),
     (
@@ -1057,6 +1079,7 @@ def _native_incremental_case(
     mixed=False,
     diagnostics_only=False,
     advanced=False,
+    bounded_tools=False,
 ):
     qualifying_candidate = bool(os.environ.get("OCR_QUALIFY_CANDIDATE"))
     binary, _ = qualified_native_ocr(
@@ -1077,7 +1100,9 @@ def _native_incremental_case(
     monkeypatch.setenv("GIT_NO_LAZY_FETCH", "1")
 
     if mixed:
-        root, base, first, paths, texts = _mixed_fixture(tmp_path, environment)
+        root, base, first, paths, texts = _mixed_fixture(
+            tmp_path, environment, bounded_tools=bounded_tools
+        )
         rule = root / ".opencodereview" / "rule.json"
         rule.parent.mkdir(exist_ok=True)
         rule.write_text('{"include":["*.md"]}')
@@ -1095,6 +1120,9 @@ def _native_incremental_case(
     confirmed_search: set[str] = set()
     search_text = "Release notes" if mixed else "missing_synthetic_symbol"
     operator_token = "roverJune"
+    unqualified_reasons = (
+        "Unqualified groups by reason: search_pathspec 15, search_tool 1, unsupported_tool 1."
+    )
     evidence_path = paths[10]
     advanced_calls = {
         paths[6]: ("file_find", {"query_name": paths[10]}),
@@ -1106,6 +1134,40 @@ def _native_incremental_case(
             {"action": "list", "kind": "repository.file", "ref": "base", "page_size": 50},
         ),
     }
+    bounded_read, bounded_search, changed_read, changed_search = (
+        paths[3],
+        paths[5],
+        paths[11],
+        paths[13],
+    )
+    bounded_calls = {
+        bounded_read: (
+            ("file_read", {"file_path": bounded_read, "start_line": 4, "end_line": 540}),
+        ),
+        bounded_search: (
+            ("code_search", {"search_text": "Example marker", "file_patterns": [bounded_read]}),
+            (
+                "code_search",
+                {
+                    "search_text": "Example (marker|sample)",
+                    "use_perl_regexp": True,
+                    "file_patterns": ["*.md", f":(exclude){paths[1]}"],
+                },
+            ),
+        ),
+        changed_read: (("file_read", {"file_path": paths[1], "start_line": 4, "end_line": 540}),),
+        changed_search: (
+            (
+                "code_search",
+                {
+                    "search_text": "Example state is (ready|active)",
+                    "use_perl_regexp": True,
+                    "file_patterns": [paths[1]],
+                },
+            ),
+        ),
+    }
+    bounded_responses: dict[str, tuple[str, ...]] = {}
     diagram_on = False
     diagram_owner = paths[0]
     confirmed_diagram: set[str] = set()
@@ -1118,6 +1180,10 @@ def _native_incremental_case(
         updated_anchors = {
             path: text.replace("ready", "active") for path, text in comment_anchors.items()
         }
+        if bounded_tools:
+            edited_texts[paths[1]] = edited_texts[paths[1]].replace(
+                "End of appendix.", "End of material."
+            )
     else:
         edited_texts = {
             path: text.replace("return 2 +", "return 3 +") for path, text in texts.items()
@@ -1221,10 +1287,15 @@ def _native_incremental_case(
                 "ocr_toolkit_evidence",
                 {"action": "get", "id": page["records"][0]["id"]},
             )
+        elif bounded_tools and path in bounded_calls and len(names) <= len(bounded_calls[path]):
+            name, arguments = bounded_calls[path][len(names) - 1]
         elif "code_comment" not in names:
             rendered = [
                 message.get("content", "") for message in messages if message.get("role") == "tool"
             ]
+            if bounded_tools and path in bounded_calls:
+                with lock:
+                    bounded_responses[path] = tuple(rendered[1:])
             if DIAGRAM_TOOL_NAME in names and any(
                 '"received"' in response for response in rendered
             ):
@@ -1292,6 +1363,7 @@ def _native_incremental_case(
             )
             seen.clear()
             switches = ["--incremental"] if incremental else []
+            native_flags = [] if bounded_tools else ["--no-filter"]
             if analysis:
                 switches += ["--analysis-max-tokens-budget", "2"]
                 if analysis_input == "flag":
@@ -1319,7 +1391,7 @@ def _native_incremental_case(
                         head,
                         "--concurrency",
                         "2",
-                        "--no-filter",
+                        *native_flags,
                     ]
                 )
             captured = capsys.readouterr()
@@ -1334,10 +1406,7 @@ def _native_incremental_case(
                 assert "toolkit_incremental" in payload, captured.err
             if diagnostics_only:
                 assert "Incremental baseline: 17 groups, 0 qualified." in captured.err
-                assert (
-                    "Unqualified groups by reason: search_tool 16, unsupported_tool 1."
-                    in captured.err
-                )
+                assert unqualified_reasons in captured.err
                 assert all(
                     value not in captured.err
                     for value in (
@@ -1372,10 +1441,7 @@ def _native_incremental_case(
                 == baseline["toolkit_incremental"]["baseline_groups"]
             )
             assert not any(file.scope for file in cache.files.values())
-            assert (
-                "Unqualified groups by reason: search_tool 16, unsupported_tool 1."
-                in baseline_report
-            )
+            assert unqualified_reasons in baseline_report
             private_state = baseline_path.read_text()
             assert all(
                 value not in private_state + baseline_report
@@ -1410,6 +1476,28 @@ def _native_incremental_case(
                 else:
                     assert {item.tool for item in scope.replays} == {tool}
                     assert len(scope.replays) == (2 if path == evidence_path else 1)
+        if bounded_tools:
+            assert cache.baseline_groups is not None
+            assert not cache.baseline_groups.reasons, (cache.baseline_groups, baseline_report)
+            assert compat.peer._StubHandler.request_stages.count("filter") == len(paths)
+            assert "approve_all_comments" not in baseline["tool_calls"]["by_tool"]
+            assert set(bounded_responses) == set(bounded_calls)
+            for path, target in ((bounded_read, bounded_read), (changed_read, paths[1])):
+                (output,) = bounded_responses[path]
+                assert "IS_TRUNCATED: true\nLINE_RANGE: 4-503" in output
+                assert "10 more bytes omitted" in output and "🧪" not in output
+                scope = cache.files[path].scope
+                assert scope is not None and scope.head_paths == (dependency_path(target),)
+            for output in bounded_responses[bounded_search]:
+                assert "Showing the first 100 matches across 1 matching files" in output
+            for path, replays in ((bounded_search, 2), (changed_search, 1)):
+                scope = cache.files[path].scope
+                assert scope is not None and len(scope.replays) == replays
+            prior_read, prior_search = (
+                bounded_responses[changed_read],
+                bounded_responses[changed_search],
+            )
+            bounded_responses.clear()
         old_run = baseline["manifest"]["run_id"]
         changed_now.update(paths[1:3] if diagram else paths[:2])
         corrupted_path = paths[-1]
@@ -1439,6 +1527,16 @@ def _native_incremental_case(
         )
         if diagram:
             expected_fresh.add(diagram_owner)
+        if bounded_tools:
+            expected_fresh.update({changed_read, changed_search})
+            assert compat.peer._StubHandler.request_stages.count("filter") == (
+                len(paths) + len(expected_fresh)
+            )
+            assert set(bounded_responses) == {changed_read, changed_search}, narrowed[
+                "toolkit_incremental"
+            ]
+            assert bounded_responses[changed_read] == prior_read
+            assert bounded_responses[changed_search] != prior_search
         if (
             qualifying_candidate
             and narrowed["status"] == "complete"
@@ -1478,6 +1576,9 @@ def _native_incremental_case(
         )
         if diagram:
             assert "```mermaid" not in markdown
+            return
+        if bounded_tools:
+            assert {bounded_read, bounded_search} <= {item["path"] for item in carry["reused"]}
             return
         if mixed:
             assert carry["reused_count"] == 21

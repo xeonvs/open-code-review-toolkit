@@ -72,6 +72,7 @@ def collect_ref_facts(
     *,
     changed_paths: Iterable[str] = (),
     coverage_sink: list[CoverageRecord] | None = None,
+    entries: tuple[RepositoryObject, ...] | None = None,
 ) -> tuple[list[EvidenceRecord], list[str]]:
     """Collect supported facts from one immutable tree with explicit diagnostics."""
 
@@ -84,7 +85,8 @@ def collect_ref_facts(
     )
     changed_exact = tuple(sorted(set(changed_paths)))
     changed = {path.casefold() for path in changed_exact}
-    entries = reader.list_objects(commit_sha)
+    if entries is None:
+        entries = reader.list_objects(commit_sha)
     entries_by_path = {entry.path: entry for entry in entries}
     role_paths = selected_role_paths(tuple(entry.path for entry in entries))
     topology_entries = tuple(
