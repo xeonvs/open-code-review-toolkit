@@ -840,9 +840,22 @@ class IncrementalSession:
             if self.prior.preview_digest != _preview_digest(self.full):
                 self.reason = "The shared native diff preview changed."
                 return None
-            if prior_range.head == self.review_range.head or not reader.is_ancestor(
-                prior_range.head, self.review_range.head
-            ):
+            if prior_range == self.review_range:
+                baseline_groups = self.prior.baseline_groups
+                if baseline_groups is None or "diagram" not in dict(baseline_groups.reasons):
+                    self.reason = (
+                        "The previous baseline does not qualify for reuse on the same head."
+                    )
+                    return None
+                if not _verify_origins(reader, self.prior, self.current):
+                    self.reason = "Prior file identities could not be verified."
+                    return None
+                candidates = self._replay_candidates(reader, self.prior, selected, set())
+                if candidates and candidates < selected:
+                    return self._exclude(self.prior, candidates)
+                self.reason = "No partial selection qualified for reuse on the same head."
+                return None
+            if not reader.is_ancestor(prior_range.head, self.review_range.head):
                 self.reason = (
                     "Incremental reuse requires a new head descended from the prior review."
                 )

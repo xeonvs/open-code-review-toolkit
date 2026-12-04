@@ -1061,6 +1061,21 @@ def test_native_diagram_and_analysis_seed_independent_file_groups(
     )
 
 
+def test_native_diagram_baseline_reuses_other_groups_on_the_same_head(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path,
+        monkeypatch,
+        qualified_native_ocr,
+        capsys,
+        "flag",
+        True,
+        diagram=True,
+        same_head=True,
+    )
+
+
 def test_native_incomplete_carried_finding_returns_partial_after_delivery(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
@@ -1432,6 +1447,7 @@ def _native_incremental_case(
     source_reads,
     *,
     diagram=False,
+    same_head=False,
     drop=False,
     mixed=False,
     diagnostics_only=False,
@@ -1842,6 +1858,40 @@ def _native_incremental_case(
                 "qualified": len(baseline["groups"]) - 1,
                 "reasons": {"diagram": 1},
             }
+        if same_head:
+            assert confirmed_reads == set(direct_targets)
+            assert confirmed_search == {broad}
+            broad_scope = cache.files[broad].scope
+            assert broad_scope and {item.tool for item in broad_scope.replays} == {"code_search"}
+            narrowed, markdown = run("same-head", first)
+            assert seen == Counter({diagram_owner: 1})
+            assert narrowed["manifest"]["input"]["resolved_head"] == first
+            assert {item["path"] for item in narrowed["manifest"]["coverage"]["completed"]} == {
+                diagram_owner
+            }
+            carry = narrowed["toolkit_incremental"]
+            assert carry["reused_count"] == len(paths) - 1 and carry["dropped_findings"] == 0
+            assert {item["path"] for item in carry["reused"]} == set(paths) - {diagram_owner}
+            assert all(
+                item["source_head"] == first
+                and item["source_run"] == baseline["manifest"]["run_id"]
+                and len(item["findings"]) == 1
+                for item in carry["reused"]
+            )
+            assert "Native Coverage: selected 1; completed 1; reused 0" in markdown
+            assert "toolkit_analysis" not in narrowed and "```mermaid" not in markdown
+            assert len(observed_backgrounds[True]) == 1
+            assert observed_backgrounds[True] == observed_backgrounds[False]
+
+            refreshed, _ = run("refreshed", first)
+            assert seen == Counter(dict.fromkeys(paths, 1))
+            assert refreshed["toolkit_incremental"]["reused_count"] == 0
+            assert refreshed["toolkit_incremental"]["baseline_groups"] == {
+                "total": len(paths),
+                "qualified": len(paths),
+                "reasons": {},
+            }
+            return
         if source_reads:
             assert confirmed_reads == set(direct_targets)
             assert confirmed_search == {broad}

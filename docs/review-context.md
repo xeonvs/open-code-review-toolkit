@@ -38,9 +38,10 @@ tools. Only captured intent/protection facts add their conditional hints.
 The protected opening and optional diagram closing are budgeted before the
 overview and hints; clipping those optional hints never removes MCP records or
 their mandatory navigation. An impossible private projection bound is rejected.
-Local incremental runs reserve the same space with or without a diagram. The
-diagram guidance follows the shared file-review body, so both modes keep the
-same optional lines under the character and UTF-8 byte bounds.
+Local incremental runs with DLP enabled and no external MCP servers reserve
+the same space with or without a diagram. Diagram guidance follows the shared
+file-review body, so both modes keep the same optional lines under the character
+and UTF-8 byte bounds.
 The default bootstrap bound is 3000 characters and 32 KiB; the separate native
 preview still qualifies the exact produced background before model execution.
 The bound covers complete routing for combined metadata, enriched context,

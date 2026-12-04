@@ -257,8 +257,9 @@ cache before staging changes if it is still present.
 To generate a diagram on the first run, set `OCR_REVIEW_DIAGRAM_MODE=local`
 for that invocation. With `--incremental`, the full run can save its primary
 file-review baseline even when it also runs Analysis. A later file-only review
-can reuse groups when the file-review instructions, evidence and dependencies
-match. The group responsible for the full-change diagram requires fresh review.
+can reuse groups on the same committed head or after eligible edits when the
+file-review instructions, evidence and dependencies match. The group responsible
+for the full-change diagram requires fresh review.
 With a governed external MCP registry, `--incremental` runs the full review with
 the configured tools and skips reuse and baseline creation. The reason appears
 in the terminal, the Markdown report, and `toolkit_incremental.full_reason` in
