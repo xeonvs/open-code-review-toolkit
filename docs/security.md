@@ -86,6 +86,10 @@ approval adapter. Each row describes a property to preserve across upgrades.
 | --- | --- |
 | Git tree and diff size | Bound bytes and records while consuming the stream. Stop and reap the child on overflow or timeout. |
 | Review selection and exclusions | Compare selected and excluded entries to the immutable diff. Excluded or unaccounted changes prevent automatic approval. Recheck the reviewed identity at posting. |
+| Interrupted local review | Authenticate the private checkpoint and bind it to its original baseline, range, review inputs and preview. Recheck each completed group's dependencies before excluding its files from another model request. Preserve the incomplete outcome of the interrupted run. |
+| Native session trace | Bound input, record size, record count and retained diagnostic output. Verify the source identity and terminal record before trusting group observations. An incomplete trace requires fresh review. |
+| Provider billing errors | Bind diagnostics to the failed request. Expose a recognized category, counters and a validated reset time. Keep raw provider messages and private native traces out of published diagnostics. |
+| Analysis in a partial Git clone | Disable lazy fetch and Git transports in the native Analysis process. A missing object can limit the investigation. It cannot authorize contact with the configured remote. |
 | MCP tool discovery | Bind the exposed description and argument contract to operator policy. Live server metadata cannot add a model-facing capability. |
 | Results from multiple MCP servers | Track the origin of delivered material, including cached replies. Check arguments before dispatch to a different destination. |
 | Structured results and tool metadata | Apply publication checks to external keys, values and exposed metadata, including material absent from the visible prose. |

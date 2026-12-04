@@ -11,7 +11,7 @@ Last Updated: 2026-12-04
 
 ### Goal
 
-Reduce repeated model work on large or interrupted local reviews. Show which groups were saved, why other groups need a fresh review and the measured model requests avoided. Qualify upstream OCR releases through 1.14.9. The current recommendation is 1.14.6.
+Reduce repeated model work on large or interrupted local reviews. Show which groups were saved, why other groups need a fresh review and the measured model requests avoided. Qualify upstream OCR releases through 1.14.9. The starting recommendation was 1.14.6.
 
 ### Plan Origin
 
@@ -25,14 +25,14 @@ Open one draft implementation PR to dev. Include the released main history in it
 
 | Requirement | Outcome | Queue | Status |
 | --- | --- | --- | --- |
-| REQ-001 | Signed synchronized plan, ancestry-preserving implementation PR and milestone | WQ-01 | in_progress |
-| REQ-002 | Diagram bootstrap preserves independently provable file inputs | WQ-02 | pending |
-| REQ-003 | Bound large trace observation and report specific proof failures | WQ-03 | pending |
-| REQ-004 | Safely retain completed groups after provider failure | WQ-04 | pending |
-| REQ-005 | Distinguish spending-limit 429 from temporary rate limiting and verify actual retries | WQ-04 | pending |
-| REQ-006 | Diagnose the shared candidate failure and evaluate three adjacent releases | WQ-05 | pending |
-| REQ-007 | Reconcile CI resource usage and clean up obsolete repository resources | WQ-06 | pending |
-| REQ-008 | Self-review each change, verify the integrated series and protected release | WQ-07 | pending |
+| REQ-001 | Signed synchronized plan, ancestry-preserving implementation PR and milestone | WQ-01 | done |
+| REQ-002 | Diagram bootstrap preserves independently provable file inputs | WQ-02 | done |
+| REQ-003 | Bound large trace observation and report specific proof failures | WQ-03 | done |
+| REQ-004 | Safely retain completed groups after provider failure | WQ-04 | done |
+| REQ-005 | Distinguish spending-limit 429 from temporary rate limiting and verify actual retries | WQ-04 | in_progress |
+| REQ-006 | Diagnose the shared candidate failure and evaluate three adjacent releases | WQ-05 | in_progress |
+| REQ-007 | Reconcile CI resource usage and clean up obsolete repository resources | WQ-06 | in_progress |
+| REQ-008 | Self-review each change, verify the integrated series and protected release | WQ-07 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -61,13 +61,13 @@ Main points at released 0.16.2. The common ancestor of main and dev precedes the
 
 | Item | Work and exit evidence | Requirements | Status |
 | --- | --- | --- | --- |
-| WQ-01 | Compare synchronized tree to tag, review plan against approval before first commit and before push, open linked draft and apply milestone. | REQ-001 | in_progress |
-| WQ-02 | Reserve diagram-specific guidance space and render a shared byte-identical file navigation portion. Decide equivalence from bytes OCR actually saw. | REQ-002 | pending |
-| WQ-03 | Reproduce the 32,000,000-byte source cap. Separate diagnostic copy and dependency observation bounds, stream records and check identity, ordering, completion and stable source. | REQ-003 | pending |
-| WQ-04 | Persist fully proven complete groups to a separate private, atomic checkpoint after a confirmed provider failure. Preserve incomplete report, prior complete baseline, dependencies and findings. Classify spending vs rate limiting at the owner of the actual retries. | REQ-004, REQ-005 | pending |
-| WQ-05 | Compare control 1.14.6 and first failing candidate in the same environment, identify the exact handoff and safe failure class. Classify each upstream change against real toolkit consumers; requalify the bounded chain. | REQ-006 | pending |
-| WQ-06 | Use observed draft, ready, promotion and release events to compare CI with 0.16.2. Dry-run cleanup, preserve evidence and report actual storage changes. | REQ-007 | pending |
-| WQ-07 | Check each logical change and the final range, run the common synthetic series, promote through dev/main, verify TestPyPI and prepare signed stable PR. | REQ-008 | pending |
+| WQ-01 | Compare synchronized tree to tag, review plan against approval before first commit and before push, open linked draft and apply milestone. | REQ-001 | done |
+| WQ-02 | Reserve diagram-specific guidance space and render a shared byte-identical file navigation portion. Decide equivalence from bytes OCR actually saw. | REQ-002 | done |
+| WQ-03 | Reproduce the 32,000,000-byte source cap. Separate diagnostic copy and dependency observation bounds, stream records and check identity, ordering, completion and stable source. | REQ-003 | done |
+| WQ-04 | Persist fully proven complete groups to a separate private, atomic checkpoint after a confirmed provider failure. Preserve incomplete report, prior complete baseline, dependencies and findings. Classify spending vs rate limiting at the owner of the actual retries. | REQ-004, REQ-005 | in_progress |
+| WQ-05 | Compare control 1.14.6 and first failing candidate in the same environment, identify the exact handoff and safe failure class. Classify each upstream change against real toolkit consumers; requalify the bounded chain. | REQ-006 | in_progress |
+| WQ-06 | Use observed draft, ready, promotion and release events to compare CI with 0.16.2. Dry-run cleanup, preserve evidence and report actual storage changes. | REQ-007 | in_progress |
+| WQ-07 | Check each logical change and the final range, run the common synthetic series, promote through dev/main, verify TestPyPI and prepare signed stable PR. | REQ-008 | in_progress |
 
 ### Locked Decisions
 
@@ -80,23 +80,31 @@ Main points at released 0.16.2. The common ancestor of main and dev precedes the
 
 1. For #373 compare short, just-below/above clipping, multibyte and large inputs. On repeat, reuse independent groups, refresh diagram-dependent work and invalidate a changed visible dependency.
 2. For #374 exercise the exact source boundary and just above, oversized record, interrupted stream, foreign session and file replacement during observation. A valid large source yields group-specific decisions. Capture elapsed time, peak memory and retained diagnostic size; distinguish limit, unavailable and corrupt outcomes.
-3. For #375 interrupt a synthetic provider after several groups. Inspect the work actually submitted on restart, verify a known finding survives, and refresh unfinished groups and any changed dependency. Cover legacy state, corrupt state, interrupted writes and a result proving zero complete groups. Count real HTTP requests for spending-limit, temporary 429 with Retry-After, ambiguous response and malformed reset time, through process exit.
+3. For #375 interrupt a synthetic provider after several groups. Inspect the work actually submitted on restart, verify a known finding survives, and refresh unfinished groups and any changed dependency. Cover legacy state, corrupt state, interrupted writes, a restart between writing a newer complete baseline and removing its superseded checkpoint, and a result proving zero complete groups. Count real HTTP requests for spending-limit, temporary 429 with Retry-After, ambiguous response and malformed reset time, through process exit.
 4. Use one comparable corpus and settings for baseline, unchanged repeat, controlled failure, recovery and dependency mutation. Record group counts, actual model requests and available token counters. Mark unavailable counters explicitly. The issue's production token observations are motivation rather than acceptance targets.
-5. For 1.14.7 evaluate Analysis in partial clones under local-read policy, signature output in commit context, and expanded raw capture. Classify Antigravity separately. For 1.14.8 compare native zero-match search mode, directory versus missing-file reads and Analysis headings. Verify replay or safe fresh review for unfamiliar output. For 1.14.9 inspect context budgeting on tool-less retries, narrower Analysis reads, provider catalog/model refresh and binary detection against actual consumers.
+5. For 1.14.7 evaluate Analysis in partial clones with a required object missing; observe zero promisor contacts and a safe incomplete or skipped outcome under local-read policy. Check signature output in commit context, and expanded raw capture. Classify Antigravity separately. For 1.14.8 compare native zero-match search mode, directory versus missing-file reads and Analysis headings. Verify replay or safe fresh review for unfamiliar output. For 1.14.9 inspect context budgeting on tool-less retries, narrower Analysis reads, provider catalog/model refresh and binary detection against actual consumers.
 6. Rerun through v1.14.9, update existing per-tag issues and compare individual artifacts with aggregate assessment. Coordinate manifest, preflight, recommendation and installer pins for proven versions. Report only closed diagnostic identifiers externally.
 7. For #364 compare full matrices on the same tested tree, allocated runner time, time to last required status and advisory macOS queue separately. Avoid duplicate full validation for equivalent verified inputs. Reconcile plan, final diff, issue evidence and remaining open criteria before promotion.
 
 ### Latest Validation Results
 
-The synchronized index and working tree matched the tagged main tree before adding this plan. No candidate promotion has been established by the failed qualification run.
+The signed synchronization commit `bcad968` and tag `v0.16.2` have the same tree `1eafff5148120bdffeb66d6624b2069040e0d3fe`. Ancestry verification after the protected dev merge remains separate. [Draft #379](https://github.com/xeonvs/open-code-review-toolkit/pull/379) targets dev and shares the milestone with #373–378. Its draft CI ran the classifier and draft quality job in 27 allocated job-seconds total. Both test matrix entries were skipped. The earlier failed qualification evidence remains available.
+
+Cleanup removed five old cache entries (239,784,511 bytes), a superseded PR distribution artifact (1,286,042 bytes), and logs for five completed release-branch validation runs while preserving their run records. External readback showed two caches totaling 56,076,470 bytes and five artifacts totaling 1,306,920 bytes, including the stable recovery distribution and all four qualification artifacts. The private duplicate PR was reconciled and closed. Repository deletion remains an independent operator step requiring provider permissions; the draft parent record is preserved.
+
+A comparable installed-OCR series with one synthetic 17-file corpus measured 53 cold file-only requests. The same-head repeat after a 55-request diagram baseline sent three requests and carried 16 files. Following seven completed files and ten provider failures, recovery sent 31 requests and carried seven. A dependency mutation sent five requests and carried 14. All successful runs retained 17 expected findings. Request reductions against their matching cold controls were 50, 22 and 48. Tokens in this controlled model were synthetic; see #375 for the per-phase table. The spending-limit response produced six sends with no provider retry directive and one send when explicitly terminal. Native retry suppression remains open in #375.
+
+Three isolated Linux qualifications completed with compatible human-review-required results. The full harness and independent source review distinguished the native gitignore omission from the evolved missing-file diagnostic. Missing-object partial-clone Analysis contacted no promisor and the control demonstrated an observable transport. Official Linux OCR 1.14.9 also passed diagram, large trace, interrupted group and provider-retry controls. Keep the stable example's paired OCR and toolkit pins together until the release PR. After promotion dispatch the protected retained-window qualification with after_tag v1.14.6, through_tag v1.14.9 and qualification_only enabled; link each result to its existing issue.
+
+Scoped self-review identified corrections in checkpoint readback, trace retention, provider error classification and the native selection receipt. A rejected trace group now releases its retained evidence capacity for independent groups. A missing native manifest item requires its own preview evidence and the measured executable identity before it can count as excluded. Native binary searches were checked on the installed 1.14.6 macOS asset and isolated Linux 1.14.7–1.14.9 assets. Their search responses exclude binary content in the same cases as incremental replay.
 
 ### Risks And Recovery
 
-Take storage inventory before executing cleanup. Use the existing cleaner in dry-run mode; reserve current qualification and release recovery evidence, immutable Releases, and run metadata referenced by issues or receipts. Remove only obsolete duplicate artifacts, unused caches and old completed-run logs. Reread counts and bytes afterward; GitHub accounts for cache storage separately and excludes build logs from artifact storage quota. For private workspace cleanup check every branch for unique work, verify the shipped fix, then close the duplicate private PR. Remove only the redundant workspace if the draft record can be preserved; stop that operation if permissions or provider coupling prevent this. Maintain sensitive identities solely outside the public tree.
+Take storage inventory before executing cleanup. Use the cleaner for dry-run inventory, preserve bounded qualification artifacts before expiry, and delete only previously reviewed object IDs. For log-only cleanup use the logs endpoint. Reserve current qualification and release recovery evidence, immutable Releases, and run metadata referenced by issues or receipts. Remove only obsolete duplicate artifacts, unused caches and old completed-run logs. Reread counts and bytes afterward; GitHub accounts for cache storage separately and excludes build logs from artifact storage quota. For private workspace cleanup check every branch for unique work, verify the shipped fix, then close the duplicate private PR. Remove only the redundant workspace if the draft record can be preserved; stop that operation if permissions or provider coupling prevent this. Maintain sensitive identities solely outside the public tree.
 
 ### Resume Point
 
-WQ-01: commit the verified synchronized base and reviewed plan, then push once, open the linked draft and assign the milestone.
+WQ-04: retain native spending-limit suppression as an upstream dependency in #375. WQ-05: finish proof-bound GitLab readback and verify the retained qualification window from protected main. WQ-06/07: collect hosted routing evidence, finish integrated security and own-tool checks, and promote the reviewed tree.
 
 ### Plan Fidelity Check
 
@@ -108,7 +116,7 @@ Use current branch identities, issue and milestone state, qualified manifests an
 
 ### Closure Gate
 
-Verify protected dev merge ancestry, main promotion and installed development distributions on TestPyPI; prepare signed Release v0.16.3 from protected main. Archive the reconciled plan in that PR. Request fresh authorization before stable merge and publication.
+Verify protected dev merge ancestry, main promotion and installed development distributions on TestPyPI; prepare signed Release v0.16.3 from protected main. Archive the reconciled plan in that PR. Populate stable release metadata only with issues whose acceptance criteria are verified; milestone membership alone cannot authorize closure. Request fresh authorization before stable merge and publication.
 
 ### Post-Close Delivery
 
