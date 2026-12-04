@@ -229,7 +229,7 @@ def annotate_comment_fingerprints(
 
 
 def unique_publication_comments(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep the first exact finding, preserving the assigned occurrence markers."""
+    """Keep the first exact finding before assigning this run's occurrence markers."""
     seen: set[str] = set()
     unique = []
     for comment in comments:

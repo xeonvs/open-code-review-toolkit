@@ -510,6 +510,7 @@ def test_unfiltered_partial_coverage_carries_forward_matching_findings(
 ) -> None:
     result = _result("clean", comments=True)
     result["comments"][0]["severity"] = "low"
+    result["comments"].append(dict(result["comments"][0]))
     coverage = result["manifest"]["coverage"]
     if reason == "excluded":
         coverage["excluded"] = [
@@ -2017,4 +2018,5 @@ def test_exact_duplicates_use_one_inline_slot_before_posting_limit(
     assert [line for line, _, _ in posted] == [8, 8, 8, 8, 9]
     assert "Close the file." in posted[1][1]
     assert "high" in posted[2][1]
+    assert posted[2][2] == markers.occurrence_comment_fingerprint(first, 1)
     assert len({fingerprint for _, _, fingerprint in posted}) == 5
