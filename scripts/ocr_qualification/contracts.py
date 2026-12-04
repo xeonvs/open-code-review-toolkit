@@ -183,11 +183,12 @@ def _validate_contracts_for_version(
         ):
             core._fail("behavioral qualification omitted a required consumer check")
         handoffs = contracts.get("native_handoffs")
+        allowed = settings.ARCHIVED_NATIVE_HANDOFFS if archived else settings.NATIVE_HANDOFFS
         if (
             not isinstance(handoffs, list)
             or not all(isinstance(item, str) for item in handoffs)
             or handoffs != sorted(set(handoffs))
-            or not set(handoffs) <= settings.NATIVE_HANDOFFS
+            or not set(handoffs) <= allowed
             or not {"diagram_output", "gitlink_projection"} <= set(handoffs)
         ):
             core._fail("invalid native handoff qualification")

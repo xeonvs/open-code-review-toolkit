@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
@@ -31,6 +32,36 @@ def test_probe_local_rejects_readback_versions_before_binary_lookup(version, tmp
     )
     assert result == 1
     assert not (tmp_path / "evidence").exists()
+
+
+def test_archived_evidence_cannot_add_a_schema_five_handoff():
+    module = load_script()
+    path = module.settings.ROOT / "compatibility" / "evidence" / "ocr-1.14.2.json"
+    evidence = module.core.load_json(path)
+    assert evidence["schema_version"] == 4
+    module.contracts._validate_evidence_contracts("1.14.2", evidence, archived=True)
+    handoffs = evidence["contracts"]["native_handoffs"]
+    handoffs.append("gitignore_preview_exclusions")
+    handoffs.sort()
+    with pytest.raises(
+        module.core.CompatibilityError, match="invalid native handoff qualification"
+    ):
+        module.contracts._validate_evidence_contracts("1.14.2", evidence, archived=True)
+
+
+def test_private_probe_excerpt_retains_both_streams_with_independent_bounds(tmp_path):
+    module = load_script()
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; print('expired-stdout-' + 'o' * 1100 + '-assertion'); "
+        "print('expired-stderr-' + 'e' * 1100 + '-warning', file=sys.stderr); sys.exit(1)",
+    ]
+    with pytest.raises(module.core.CompatibilityError) as captured:
+        module.execution._run(command, cwd=tmp_path)
+    stderr, stdout = str(captured.value).split(": exit 1: ", 1)[1].splitlines()
+    assert stderr == "stderr: " + ("e" * 992) + "-warning"
+    assert stdout == "stdout: " + ("o" * 990) + "-assertion"
 
 
 def test_promotion_rolls_back_new_and_replaced_files_and_can_retry(tmp_path, monkeypatch):

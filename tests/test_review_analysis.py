@@ -13,6 +13,7 @@ import pytest
 
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
 from ocr_toolkit.result_contract import parse_result_outcome
+from ocr_toolkit.review_range import ReviewRange, admit_native_range
 from tests.test_ocr_compat import load_script
 
 RAW_MARKER = "Synthetic raw Analysis trace only."
@@ -136,6 +137,7 @@ def test_native_analysis_keeps_a_missing_promisor_blob_local(
     assert len(responses) == 1 and "Error" in responses[0] and marker not in responses[0]
     assert not list(Path(child["HOME"]).rglob("raw.jsonl"))
     payload = json.loads(result.read_text())
+    assert admit_native_range(payload, ReviewRange(base, head)) == ReviewRange(base, head)
     admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
     assert admitted and admitted["declared_completion"] == "partial"
     assert parse_result_outcome(payload).kind == "clean"

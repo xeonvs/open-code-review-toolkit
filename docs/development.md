@@ -197,14 +197,19 @@ unsupported outcome that contradicts a retained proof for the same executable.
 The local gitlink consumer records whether the verified candidate omitted a
 tracked Git-ignored path from its production manifest. Only the successful
 immutable preview and result exchange can add the handoff for that release.
-Public probe failures identify the affected native suite and a closed failure
-category. Local runs can show a bounded command-output excerpt.
+The hosted `qualify --public-log --status-output` invocation emits the affected
+native suite and a closed failure category after writing a valid status. Local
+runs can show independent bounded excerpts of standard error and output.
 
 When upstream changes Analysis Git access, run the opt-in partial-clone case in
-`tests/test_review_analysis.py` against the verified native binary. Its positive
-control reaches a loopback promisor for a missing object. The toolkit run must
-generate zero promisor contacts, preserve the successful primary review, admit
-the incomplete Analysis, and suppress inherited raw capture.
+`tests/test_review_analysis.py::test_native_analysis_keeps_a_missing_promisor_blob_local`.
+Set `OCR_GITLINK_QUALIFY_BINARY` to the verified executable. A candidate outside
+the tested manifest also requires `OCR_QUALIFY_CANDIDATE`, a JSON object with the
+verified `version`, `size` in bytes and `sha256`. Candidate executables run in
+isolated Linux. The positive control reaches a loopback promisor for a missing
+object. The toolkit run must generate zero promisor contacts, preserve the
+successful primary review at the requested immutable range, admit the
+incomplete Analysis, and suppress inherited raw capture.
 
 Keep observations about upstream defaults, language coverage and rule selection
 separate from blocking consumer checks. A new extension, a reordered group,

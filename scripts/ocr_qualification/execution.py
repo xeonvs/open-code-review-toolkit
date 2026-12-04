@@ -26,7 +26,11 @@ def _run(
     except subprocess.CalledProcessError as exc:
         # Pytest puts failure details on stdout. Both streams are private;
         # public qualification prints only the closed probe identifiers.
-        detail = ((exc.stderr or "").strip() or (exc.stdout or "").strip())[-2000:]
+        detail = "\n".join(
+            f"{name}: {excerpt[-1000:]}"
+            for name, stream in (("stderr", exc.stderr), ("stdout", exc.stdout))
+            if (excerpt := (stream or "").strip())
+        )
         raise core.CompatibilityError(
             f"contract command failed: {' '.join(command)}: exit {exc.returncode}: {detail}"
         ) from exc

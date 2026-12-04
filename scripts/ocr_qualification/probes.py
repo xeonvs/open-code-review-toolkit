@@ -253,6 +253,13 @@ def run_contracts(
             observations = meta.get("observation_ids")
             citations = meta.get("cited_observation_ids")
             try:
+                if admit_native_range(combined, ReviewRange(base, head)) is None:
+                    raise OcrResultContractError("missing combined Analysis review range")
+            except OcrResultContractError as exc:
+                raise core.QualificationContractMismatch(
+                    "combined Analysis review range mismatch", reason="range-contract"
+                ) from exc
+            try:
                 admitted = admit_analysis(combined, requested=True, forbidden=())
                 combined_outcome = parse_result_outcome(combined)
             except ValueError as exc:
