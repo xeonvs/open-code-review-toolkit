@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ocr_toolkit.review_trace import TraceObservation
 
 RESULT_KEY = "toolkit_incremental"
 BASELINE_REASONS = frozenset(
@@ -22,6 +25,9 @@ BASELINE_REASONS = frozenset(
         "narrowed_context",
         "native_counters",
         "native_trace",
+        "native_trace_corrupt",
+        "native_trace_truncated",
+        "native_trace_unavailable",
         "no_evidence_summary",
         "read_truncated",
         "read_verification",
@@ -41,6 +47,7 @@ class BaselineGroups:
     total: int
     qualified: int
     reasons: tuple[tuple[str, int], ...]
+    trace_observation: TraceObservation | None = None
 
     def payload(self) -> dict[str, object]:
         return {
@@ -54,6 +61,8 @@ class BaselineGroups:
         if not self.reasons:
             return (summary,)
         reasons = ", ".join(f"{reason} {count}" for reason, count in self.reasons)
+        if self.trace_observation is not None:
+            reasons += f" ({self.trace_observation.summary()})"
         return summary, f"Unqualified groups by reason: {reasons}."
 
 

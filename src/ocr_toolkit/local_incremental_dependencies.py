@@ -6,6 +6,7 @@ import hashlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from subprocess import TimeoutExpired
@@ -38,7 +39,7 @@ from ocr_toolkit.local_incremental_state import (
 )
 from ocr_toolkit.reporting.incremental import BaselineGroups
 from ocr_toolkit.review_range import ReviewRange
-from ocr_toolkit.review_trace import NativeTraceSource
+from ocr_toolkit.review_trace import NativeTraceSource, TraceObservation
 
 _MAX_READ_LINES = 500
 _MAX_READ_LINE_BYTES = 2048
@@ -294,7 +295,11 @@ class DependencyAssessment:
 
 
 def unqualified_groups(
-    payload: dict[str, object], selected: set[str], reason: str
+    payload: dict[str, object],
+    selected: set[str],
+    reason: str,
+    *,
+    trace_observation: TraceObservation | None = None,
 ) -> DependencyAssessment:
     try:
         total = len(_groups(payload.get("groups"), selected))
@@ -303,7 +308,8 @@ def unqualified_groups(
         if not isinstance(raw, list) or not 1 <= len(raw) <= len(selected):
             return DependencyAssessment({}, None)
         total, reason = len(raw), "group_partition"
-    return DependencyAssessment({}, BaselineGroups(total, 0, ((reason, total),)))
+        trace_observation = None
+    return DependencyAssessment({}, BaselineGroups(total, 0, ((reason, total),), trace_observation))
 
 
 @dataclass(slots=True)
@@ -318,21 +324,23 @@ class NativeDependencies:
     evidence_attempted: Counter[str] = field(default_factory=Counter)
     evidence_completed: Counter[str] = field(default_factory=Counter)
     groups: dict[str, _GroupObservation] = field(default_factory=dict)
+    trace_observation: TraceObservation | None = None
 
     @classmethod
     def inspect(
         cls, home: Path, root: Path, review_range: ReviewRange, *, diagram: bool = False
-    ) -> NativeDependencies | None:
-        source = None
+    ) -> tuple[NativeDependencies | None, TraceObservation]:
         try:
             source = NativeTraceSource(home, root, review_range)
-            dependencies = cls(review_range, diagram=diagram)
-            return dependencies if source.inspect(dependencies.observe) else None
         except (OSError, ValueError, RecursionError):
-            return None
-        finally:
-            if source is not None:
-                source.close()
+            return None, TraceObservation("unavailable")
+        with closing(source):
+            dependencies = cls(review_range, diagram=diagram)
+            observation = source.inspect(dependencies.observe)
+        if observation.status != "passed":
+            return None, observation
+        dependencies.trace_observation = observation
+        return dependencies, observation
 
     def observe(self, record: dict[str, Any]) -> None:
         kind = record.get("type")
@@ -527,7 +535,9 @@ class NativeDependencies:
             or self.session_id != manifest.get("run_id")
             or self.manifest_digest != _digest(manifest)
         ):
-            return all_unqualified("native_trace")
+            return unqualified_groups(
+                payload, selected, "native_trace_corrupt", trace_observation=self.trace_observation
+            )
         if (
             not isinstance(tool_calls, dict)
             or not isinstance(by_tool := tool_calls.get("by_tool"), dict)

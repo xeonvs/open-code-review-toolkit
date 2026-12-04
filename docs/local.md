@@ -159,6 +159,14 @@ ocr-ci review --local --incremental --analysis \
 
 Open `first.md` for the findings and the status of Behavior/Impact Analysis. This first command reviews the full selected range. After the report is written, look for `OCR incremental baseline saved` in the terminal. The terminal and report show how many groups qualified and count the reasons each unqualified group needs fresh review. One group can count toward several reasons. Zero qualified groups means the next run must review every file again. The impact assessment describes this commit.
 
+Dependency observation reads this run's private native session up to 128,000,000
+source bytes, 10,000 records and 4,000,000 bytes per record. When the trace cannot
+prove dependencies, the terminal and Markdown report include any observed byte
+and record counts. `native_trace_truncated` indicates an exceeded limit,
+`native_trace_unavailable` a missing, unreadable or changing trace, and
+`native_trace_corrupt` a malformed, incomplete or mismatched session. The
+[debug bundle](#private-debug-bundle) uses its own smaller capture limits.
+
 After committing your fix, run the second command in the same shell:
 
 ```sh

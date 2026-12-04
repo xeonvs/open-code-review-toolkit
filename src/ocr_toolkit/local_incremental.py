@@ -79,6 +79,7 @@ from ocr_toolkit.reporting.incremental import (
 from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
+from ocr_toolkit.review_trace import TraceObservation
 
 _MAX_ARGUMENT_BYTES = 32_000
 _MAX_DEPENDENCY_BYTES = 64_000
@@ -764,6 +765,7 @@ class IncrementalSession:
     rule_inputs_stable: bool = False
     complete: bool = False
     observed_dependencies: NativeDependencies | None = None
+    native_trace_observation: TraceObservation | None = None
     diagram_observed: bool = False
     file_summary: dict[str, object] | None = None
     file_review_inputs_equivalent: bool = True
@@ -905,7 +907,7 @@ class IncrementalSession:
 
     def observe_native_dependencies(self, session_home: Path) -> None:
         if self.full is not None and self.carried is None and self.file_review_inputs_equivalent:
-            self.observed_dependencies = NativeDependencies.inspect(
+            self.observed_dependencies, self.native_trace_observation = NativeDependencies.inspect(
                 session_home,
                 self.root,
                 self.review_range,
@@ -979,12 +981,21 @@ class IncrementalSession:
                     else None
                 )
                 if self.observed_dependencies is None:
-                    reason = "native_trace"
+                    observation = self.native_trace_observation
+                    reason = (
+                        f"native_trace_{observation.status}"
+                        if observation
+                        else "native_trace_unavailable"
+                    )
                     if self.carried is not None:
                         reason = "narrowed_context"
+                        observation = None
                     elif not self.file_review_inputs_equivalent:
                         reason = "diagram"
-                    assessment = unqualified_groups(payload, expected, reason)
+                        observation = None
+                    assessment = unqualified_groups(
+                        payload, expected, reason, trace_observation=observation
+                    )
                 else:
                     assessment = self.observed_dependencies.scopes(
                         self.root,
@@ -1092,6 +1103,7 @@ class IncrementalSession:
                 self.fresh_groups.total + len(carried_groups),
                 self.fresh_groups.qualified + len(carried_groups) - dropped,
                 tuple(sorted(reasons.items())),
+                self.fresh_groups.trace_observation,
             )
         self.pending = ReviewCache(
             self.review_range,

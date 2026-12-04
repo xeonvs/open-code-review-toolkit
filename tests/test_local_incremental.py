@@ -1060,11 +1060,23 @@ def test_incomplete_evidence_results_cannot_qualify_for_replay(tool, arguments, 
         observed_replay(tool, arguments, json.dumps(result))
 
 
+@pytest.mark.parametrize("trace_limited", [False, True])
 def test_native_incremental_names_why_every_group_is_unqualified(
-    tmp_path, monkeypatch, qualified_native_ocr, capsys
+    tmp_path, monkeypatch, qualified_native_ocr, capsys, trace_limited
 ):
+    """Deliver per-group or bounded-trace reasons without changing native coverage."""
+
+    if trace_limited:
+        monkeypatch.setattr("ocr_toolkit.review_trace.MAX_OBSERVED_SOURCE_BYTES", 1_000)
     _native_incremental_case(
-        tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, diagnostics_only=True
+        tmp_path,
+        monkeypatch,
+        qualified_native_ocr,
+        capsys,
+        "flag",
+        False,
+        diagnostics_only=True,
+        trace_limited=trace_limited,
     )
 
 
@@ -1088,6 +1100,7 @@ def _native_incremental_case(
     drop=False,
     mixed=False,
     diagnostics_only=False,
+    trace_limited=False,
     advanced=False,
     bounded_tools=False,
 ):
@@ -1133,7 +1146,9 @@ def _native_incremental_case(
     search_text = "Release notes" if mixed else "missing_synthetic_symbol"
     operator_token = "roverJune"
     unqualified_reasons = (
-        "Unqualified groups by reason: search_pathspec 15, search_tool 1, unsupported_tool 1."
+        "Unqualified groups by reason: native_trace_truncated 17 ("
+        if trace_limited
+        else "Unqualified groups by reason: search_pathspec 15, search_tool 1, unsupported_tool 1."
     )
     evidence_path = paths[10]
     advanced_calls = {
@@ -1434,6 +1449,8 @@ def _native_incremental_case(
             if diagnostics_only:
                 assert "Incremental baseline: 17 groups, 0 qualified." in captured.err
                 assert unqualified_reasons in captured.err
+                if trace_limited:
+                    assert "1001 source bytes read, source bytes limit reached)." in captured.err
                 assert all(
                     value not in captured.err
                     for value in (
@@ -1463,12 +1480,15 @@ def _native_incremental_case(
         assert not (root / ".review-context" / "incremental.json").exists()
         if diagnostics_only:
             assert cache.baseline_groups is not None
+            assert baseline["manifest"]["terminal_state"] == "complete"
             assert (
                 cache.baseline_groups.payload()
                 == baseline["toolkit_incremental"]["baseline_groups"]
             )
             assert not any(file.scope for file in cache.files.values())
             assert unqualified_reasons in baseline_report
+            if trace_limited:
+                assert "1001 source bytes read, source bytes limit reached)." in baseline_report
             private_state = baseline_path.read_text()
             assert all(
                 value not in private_state + baseline_report
