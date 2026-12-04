@@ -439,7 +439,7 @@ standalone direct-posting path; local review stays receipt-less and does not pos
 to GitLab. Pre-write checks leave a provider-side race; neither the diagram nor a comment-only
 outcome implies that an earlier bot approval was revoked.
 
-Within a single review, GitLab posting keeps the first copy of each exact finding after reviewer suppression and partial-review matching, before applying the posting limit. Distinct findings at the same location each retain a slot. Approval evaluates the full input finding set.
+Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. Approval evaluates the full input finding set.
 
 Pending drafts are not counted as published findings on a later partial retry.
 After a draft publish attempt fails or freshness changes, the transaction retains

@@ -2027,3 +2027,36 @@ def test_exact_duplicates_use_one_inline_slot_before_posting_limit(
         [] if suppress_high else [high_marker]
     )
     assert len({fingerprint for _, _, fingerprint in posted}) == len(expected_lines)
+
+
+def test_suppressed_remapped_finding_keeps_its_duplicate_off_the_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = {"path": "module.py", "existing_code": "work()", "content": "Check the result."}
+    previous = BotCommentRefs()
+    posted = []
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: previous)
+    monkeypatch.setattr(workflow, "remap_existing_code_location", lambda *a, **kw: ("module.py", 8))
+    monkeypatch.setattr(workflow, "post_review_note_bounded", lambda *_args: {"id": 1})
+    monkeypatch.setattr(workflow, "finalize_review_approval", lambda *a, **kw: 0)
+
+    def discussion(**kwargs: Any) -> gitlab.GitLabWriteResult:
+        posted.append((kwargs["path"], kwargs["line"], kwargs["fingerprint"]))
+        return gitlab.GitLabWriteResult("posted")
+
+    monkeypatch.setattr(workflow, "post_review_discussion", discussion)
+
+    def publish() -> None:
+        result = _result("clean")
+        result["comments"] = [dict(finding), dict(finding)]
+        assert workflow.post_results(gitlab_config(), result) == 0
+
+    publish()
+    assert len(posted) == 1
+    path, line, marker = posted.pop()
+    assert (path, line) == ("module.py", 8)
+    previous.suppressed_inline_keys.add((path, line))
+    previous.suppressed_fingerprints.add(marker)
+    publish()
+    assert posted == []

@@ -228,17 +228,20 @@ def annotate_comment_fingerprints(
             comment[existing_key] = occurrence_comment_fingerprint(comment, occurrence)
 
 
-def unique_publication_comments(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep the first publishable copy, ignoring its toolkit-assigned occurrence marker."""
-    seen: set[str] = set()
-    unique = []
-    for comment in comments:
-        fields = {key: value for key, value in comment.items() if key != "_ocr_fingerprint"}
+def unique_publication_comments(
+    original: list[dict[str, Any]], unsuppressed: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Publish one copy unless a reviewer suppressed any occurrence of that exact finding."""
+    eligible_ids = {id(comment) for comment in unsuppressed}
+    by_finding: dict[str, dict[str, Any] | None] = {}
+    for comment in original:
+        fields = {k: v for k, v in comment.items() if k != "_ocr_fingerprint"}
         key = json.dumps(fields, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-        if key not in seen:
-            seen.add(key)
-            unique.append(comment)
-    return unique
+        if id(comment) in eligible_ids:
+            by_finding.setdefault(key, comment)
+        else:
+            by_finding[key] = None
+    return [comment for comment in by_finding.values() if comment is not None]
 
 
 def legacy_comment_fingerprint(comment: dict[str, Any]) -> str | None:
