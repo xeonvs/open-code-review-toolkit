@@ -178,7 +178,11 @@ ocr-ci review --local --incremental \
   --stderr "$review_dir/after-fix.stderr" -- --from "$base" --to HEAD
 ```
 
-In `after-fix.md`, **Incremental review** shows the reused file count and identifies the earlier commit for each carried finding. The native coverage summary describes work performed in the new run. For example, if two files need fresh review and fifteen can be reused, those counts appear separately. The toolkit rechecks carried findings against the current source and disclosure rules.
+In `after-fix.md`, **Incremental review** shows reused groups and files, with
+the earlier commit and OCR run for each group. The native coverage summary
+describes work performed in the new run. For example, if two files need fresh
+review and fifteen can be reused, those counts appear separately. The toolkit
+rechecks carried findings against the current source and disclosure rules.
 
 If the toolkit cannot revalidate a carried finding, the result is incomplete.
 The report names the groups that require fresh review and the command exits
@@ -218,6 +222,14 @@ execution. The report explains why a full review was selected. Request fresh Ana
 with `--analysis` to review the full range again. If you enabled Analysis via
 `OCR_ANALYSIS`, unset it for a file-only follow-up.
 
+The number of model requests avoided is unknown without a comparable cold
+run measured at the model endpoint. A file or group can require several
+requests, and OCR can make shared requests for grouping or other tasks. In
+the controlled 17-file series, the matching cold reviews took 53 requests.
+The same-head repeat, interruption recovery and dependency edit took 3, 31
+and 5 requests respectively, reductions of 50, 22 and 48 requests.
+[Measured request series in #375](https://github.com/xeonvs/open-code-review-toolkit/issues/375#issuecomment-7408235034).
+
 The terminal prints the private baseline path after each successful save. Each
 physical worktree uses one owner-only baseline slot under
 `~/.ocr-toolkit-state/incremental/` outside Git. The slot belongs to the active
@@ -232,8 +244,11 @@ An admitted partial review after a provider failure can save a checkpoint
 alongside the baseline. The report keeps its partial status and the command
 exits with status 1. The toolkit keeps groups only when every file in the
 group completed, the full selection was available to OCR, and the trace
-proves the group's dependencies. The terminal prints the checkpoint path and
-the number of files it retained.
+proves the group's dependencies. The private report lists eligible groups
+and separates completed files outside those groups from unfinished files. It
+shows reasons when a dependency assessment is available. The terminal
+confirms the saved group and file counts and prints the checkpoint path after
+persistence succeeds.
 
 When the provider is available again, rerun `--incremental` with the same
 checkout, base, head, rules, model and selection, and choose new output paths.

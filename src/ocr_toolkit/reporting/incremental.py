@@ -58,12 +58,16 @@ class BaselineGroups:
 
     def lines(self) -> tuple[str, ...]:
         summary = f"Incremental baseline: {self.total} groups, {self.qualified} qualified."
+        reason = self.reason_line()
+        return (summary, reason) if reason else (summary,)
+
+    def reason_line(self) -> str:
         if not self.reasons:
-            return (summary,)
+            return ""
         reasons = ", ".join(f"{reason} {count}" for reason, count in self.reasons)
         if self.trace_observation is not None:
             reasons += f" ({self.trace_observation.summary()})"
-        return summary, f"Unqualified groups by reason: {reasons}."
+        return f"Unqualified groups by reason: {reasons}."
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +87,21 @@ class ReusedFile:
 
 
 @dataclass(frozen=True, slots=True)
+class CheckpointReport:
+    """Keep local checkpoint eligibility apart from durable state or review coverage."""
+
+    groups: tuple[tuple[str, ...], ...]
+    completed_files: int
+    unfinished_files: int
+    assessment: BaselineGroups | None
+    narrowed: bool = False
+
+    @property
+    def eligible_files(self) -> int:
+        return sum(map(len, self.groups))
+
+
+@dataclass(frozen=True, slots=True)
 class IncrementalReport:
     files: tuple[ReusedFile, ...]
     dropped_findings: int
@@ -90,6 +109,9 @@ class IncrementalReport:
     baseline_qualified_files: int | None = None
     unconfirmed_files: tuple[ReusedFile, ...] = ()
     baseline_groups: BaselineGroups | None = None
+    reused_groups: tuple[tuple[str, ...], ...] | None = None
+    baseline_members: tuple[tuple[str, ...], ...] = ()
+    checkpoint: CheckpointReport | None = None
 
     @property
     def incomplete(self) -> bool:

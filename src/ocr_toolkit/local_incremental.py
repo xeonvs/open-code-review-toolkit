@@ -78,6 +78,7 @@ from ocr_toolkit.provider_failure import provider_failure_projection
 from ocr_toolkit.reporting.incremental import (
     RESULT_KEY,
     BaselineGroups,
+    CheckpointReport,
     IncrementalReport,
     ReusedFile,
 )
@@ -742,6 +743,22 @@ def _verify_origins(
     return True
 
 
+def _verified_group_members(files: dict[str, CachedFile]) -> tuple[tuple[str, ...], ...]:
+    """List each anchored group once within the existing file and path bounds."""
+
+    paths = set(files)
+    return tuple(
+        sorted(
+            file.scope.members
+            for path, file in files.items()
+            if file.scope is not None
+            and file.scope.members
+            and path == file.scope.members[0]
+            and paths.issuperset(file.scope.members)
+        )
+    )
+
+
 @dataclass(slots=True)
 class IncrementalSession:
     """Plan an exclusion-only fresh run and retain separate local carry provenance."""
@@ -1019,7 +1036,6 @@ class IncrementalSession:
             self.complete = outcome.status == "complete" and completed == selected
             interrupted = (
                 self.carried is None
-                and self.observed_dependencies is not None
                 and outcome.operational_partial
                 and not outcome.budget_exceeded
                 and not outcome.waived_count
@@ -1027,12 +1043,17 @@ class IncrementalSession:
                 and (provider := provider_failure_projection(payload)) is not None
                 and provider.failed_requests > 0
             )
-            if interrupted:
-                assert self.observed_dependencies is not None
+            if interrupted and self.observed_dependencies is not None:
                 failed = _manifest_paths(coverage, "failed")
                 if any(
                     selected.get(path) != item for path, item in failed.items()
                 ) or not self.observed_dependencies.verifies_partial_items(completed, failed):
+                    self.fresh_groups = unqualified_groups(
+                        payload,
+                        expected,
+                        "native_trace_corrupt",
+                        trace_observation=self.native_trace_observation,
+                    ).groups
                     raise IncrementalError("incremental partial coverage has unbound identities")
             if self.complete or interrupted:
                 diagram_owner = (
@@ -1100,11 +1121,15 @@ class IncrementalSession:
             prior = carried[file.path]
             if len(file.findings) < len(prior.findings):
                 unconfirmed.update(prior.scope.members if prior.scope is not None else (file.path,))
+        confirmed = tuple(file for file in files if file.path not in unconfirmed)
         incremental = IncrementalReport(
-            tuple(file for file in files if file.path not in unconfirmed),
+            confirmed,
             dropped,
             self.reason,
             unconfirmed_files=tuple(file for file in files if file.path in unconfirmed),
+            reused_groups=_verified_group_members(
+                {file.path: carried[file.path] for file in confirmed}
+            ),
         )
         combined = (*report.comments, *(comment for item in files for comment in item.findings))
         if (
@@ -1123,7 +1148,23 @@ class IncrementalSession:
                     incremental,
                     baseline_qualified_files=qualified,
                     baseline_groups=self.pending.baseline_groups,
+                    baseline_members=_verified_group_members(self.pending.files)
+                    if not confirmed
+                    else (),
                 )
+        if report.outcome.operational_partial:
+            incremental = replace(
+                incremental,
+                checkpoint=CheckpointReport(
+                    _verified_group_members(self.pending_checkpoint.files)
+                    if self.pending_checkpoint is not None
+                    else (),
+                    report.outcome.completed_count,
+                    report.outcome.failed_count + report.outcome.waived_count,
+                    self.fresh_groups,
+                    narrowed=self.carried is not None,
+                ),
+            )
         result = bounded_incremental_result(projected, incremental)
         return result, replace(report, comments=combined, incremental=incremental)
 
@@ -1170,7 +1211,7 @@ class IncrementalSession:
             )
         diagnostics = None
         if not partial and self.fresh_groups is not None:
-            carried_groups = {item.scope.members for item in previous.values() if item.scope}
+            carried_groups = _verified_group_members(previous)
             dropped = sum(not unconfirmed.isdisjoint(group) for group in carried_groups)
             reasons = Counter(dict(self.fresh_groups.reasons))
             if dropped:
@@ -1224,8 +1265,9 @@ class IncrementalSession:
             if self.pending is None:
                 assert self.pending_checkpoint is not None
                 print(
-                    "OCR incremental checkpoint saved. Verified group dependencies for "
-                    f"{len(self.pending_checkpoint.files)} completed files.",
+                    "OCR incremental checkpoint saved. "
+                    f"Groups saved: {len(_verified_group_members(self.pending_checkpoint.files))}. "
+                    f"Files saved: {len(self.pending_checkpoint.files)}.",
                     file=sys.stderr,
                 )
                 print(

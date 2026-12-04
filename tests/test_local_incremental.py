@@ -42,7 +42,13 @@ from ocr_toolkit.local_incremental_state import (
 )
 from ocr_toolkit.ocr_result import encode_ocr_result, transform_ocr_result
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
-from ocr_toolkit.reporting.incremental import RESULT_KEY, IncrementalReport, ReusedFile
+from ocr_toolkit.providers.local import local_summary
+from ocr_toolkit.reporting.incremental import (
+    RESULT_KEY,
+    BaselineGroups,
+    IncrementalReport,
+    ReusedFile,
+)
 from ocr_toolkit.reporting.model import failed_report
 from ocr_toolkit.result_contract import CoverageFailure, ReviewOutcome
 from ocr_toolkit.review_range import ReviewRange
@@ -459,6 +465,7 @@ def test_partial_checkpoint_applies_finding_contract_to_retained_groups(
     )
     session.native_run, session.native_rules = _RUN, "d" * 64
     session.fresh_scopes = {kept: DependencyScope((kept,), ())}
+    session.fresh_groups = BaselineGroups(2, 1, (("search_tool", 1),))
     finding = {"path": kept, "content": "Retain the verified example finding.", "line": 2}
     extra = {
         "path": kept if extra_path_retained else unverified,
@@ -492,6 +499,14 @@ def test_partial_checkpoint_applies_finding_contract_to_retained_groups(
     result, delivered = session.admit(raw, report, forbidden=())
     assert delivered.outcome == outcome and delivered.comments == comments
     assert result["comments"] == list(comments)
+    summary = local_summary(delivered)
+    groups = 0 if extra_path_retained else 1
+    assert f"Checkpoint eligibility from this run: groups {groups}, files {groups}." in summary
+    assert f"Completed files outside eligible groups: {2 - groups}. Unfinished files: 1." in summary
+    assert "Unqualified groups by reason: search_tool 1." in summary
+    assert "Model requests avoided: unknown without a matching cold review." in summary
+    assert (f"- `{kept}`" in summary) is (not extra_path_retained)
+    assert "checkpoint saved" not in summary
     session.save()
 
     checkpoint = read_checkpoint(checkpoint_path_for(session.cache_path), session.signing_key, None)
@@ -905,7 +920,8 @@ def test_import_resolution_charges_qualified_keys_and_package_prefixes(
     assert visited == []
 
 
-def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
+@pytest.mark.parametrize("valid_finding", [False, True])
+def test_carried_group_admission_and_reporting_are_atomic(tmp_path, valid_finding):
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
     root, base, head, paths, _ = _fixture(tmp_path, environment)
@@ -913,7 +929,8 @@ def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
     scope = DependencyScope(group, ())
     reader = GitRepositoryReader(root)
     current = {path: reader.object_at(head, path) for path in group}
-    record = {"path": group[0], "start_line": 9999, "end_line": 9999, "content": "Old finding."}
+    line = 2 if valid_finding else 9999
+    record = {"path": group[0], "start_line": line, "end_line": line, "content": "Old finding."}
     assert all(entry is not None for entry in current.values())
     carried = {
         path: CachedFile(
@@ -942,13 +959,24 @@ def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
         outcome=ReviewOutcome("complete", "clean", False),
         publication={"state": "passed"},
     )
-    result, _ = session.admit({"status": "complete", "comments": []}, report, forbidden=())
-    assert result[RESULT_KEY]["dropped_findings"] == 1
+    result, admitted = session.admit({"status": "complete", "comments": []}, report, forbidden=())
+    assert result[RESULT_KEY]["dropped_findings"] == (0 if valid_finding else 1)
+    summary = local_summary(admitted)
+    assert (
+        "Toolkit coverage: groups reused 1, files reused 2."
+        if valid_finding
+        else "Toolkit coverage: groups reused 0, files reused 0."
+    ) in summary
+    grouped = f"- `{group[0]}`, `{group[1]}` from commit `{head}` and OCR run `{_RUN}`."
+    assert (grouped in summary) is valid_finding
+    assert all(f"`{path}` requires fresh review." in summary for path in group) is (
+        not valid_finding
+    )
     session.save()
     cache = read_cache(session.cache_path)
     assert cache is not None and {
         path for path, item in cache.files.items() if item.scope is None
-    } == set(group)
+    } == (set() if valid_finding else set(group))
 
 
 def test_static_dependency_qualification_follows_content_under_arbitrary_names(tmp_path):
@@ -1459,6 +1487,10 @@ def test_native_incremental_checkpoint_after_provider_failure(
         assert "selected 17; completed 7; reused 0; failed 10" in markdown
         assert baseline_path.read_bytes() == baseline_bytes
         assert "OCR incremental checkpoint saved" in diagnostics
+        assert "Groups saved: 6. Files saved: 6." in diagnostics
+        assert "Checkpoint eligibility from this run: groups 6, files 6." in markdown
+        assert "Completed files outside eligible groups: 1. Unfinished files: 10." in markdown
+        assert "Unqualified groups by reason: search_pathspec 1." in markdown
         assert stat.S_IMODE(checkpoint_path.stat().st_mode) == 0o600
         checkpoint = read_checkpoint(
             checkpoint_path, identity_key(baseline_path), read_cache(baseline_path)
@@ -1483,6 +1515,8 @@ def test_native_incremental_checkpoint_after_provider_failure(
             assert Peer.seen == set(paths) - qualified
             assert again["status"] == "partial"
             assert "Native Coverage: selected 11; completed 1; reused 0; failed 10" in again_report
+            assert "Checkpoint eligibility from this run: groups 0, files 0." in again_report
+            assert "Narrowed review inputs require fresh review" in again_report
             assert checkpoint_path.read_bytes() == saved_checkpoint
             assert baseline_path.read_bytes() == baseline_bytes
 
@@ -1505,7 +1539,10 @@ def test_native_incremental_checkpoint_after_provider_failure(
             for file in reused
         )
         assert any(finding["content"] == Peer.finding_text for finding in result["comments"])
-        assert f"Toolkit coverage: reused {len(excluded)}." in markdown
+        assert (
+            f"Toolkit coverage: groups reused {len(excluded)}, files reused {len(excluded)}."
+            in markdown
+        )
         assert "OCR incremental baseline saved" in diagnostics
         assert not checkpoint_path.exists()
         baseline = read_cache(baseline_path)
@@ -2108,7 +2145,7 @@ def _native_incremental_case(
             and len(item["findings"]) == 1
             for item in carry["reused"]
         )
-        assert f"Toolkit coverage: reused {len(paths) - len(expected_fresh)}." in markdown
+        assert f"files reused {len(paths) - len(expected_fresh)}." in markdown
         assert f"Reused from `{first}`" in markdown
         assert (
             f"Native Coverage: selected {len(expected_fresh)}; completed {len(expected_fresh)}; reused 0"
