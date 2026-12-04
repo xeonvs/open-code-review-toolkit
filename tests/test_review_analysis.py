@@ -26,7 +26,9 @@ def test_native_analysis_keeps_a_missing_promisor_blob_local(
 ):
     """Run the actual Analysis reader against a partial clone with a measured remote."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if tuple(map(int, version.split("."))) < (1, 14, 6):
+    binary = str(Path(binary).resolve(strict=True))
+    release = tuple(map(int, version.split(".")))
+    if release < (1, 14, 6):
         pytest.skip("This control covers the adjacent partial-clone behavior change")
     compat = load_script()
     git_env = compat.execution._isolated_probe_environment(tmp_path / "git-home")
@@ -110,22 +112,37 @@ def test_native_analysis_keeps_a_missing_promisor_blob_local(
                     OCR_LLM_MODEL="synthetic-model",
                     OCR_LLM_PROTOCOL="openai",
                     OCR_TELEMETRY_ENABLED="false",
-                    OCR_RAW_LOGGING="true",
                 )
+                arguments = [
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                    "--analysis",
+                    "--format",
+                    "json",
+                    "--audience",
+                    "agent",
+                ]
+                if release >= (1, 14, 7):
+                    direct = subprocess.run(
+                        [binary, "review", *arguments],
+                        cwd=clone,
+                        env=child,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    assert direct.returncode == 0, direct.stderr[-2000:]
+                    assert len(responses) == 1
+                    assert any(path.startswith("/source.git/info/refs") for path in contacts)
+                    responses.clear()
+                    contacts.clear()
+                child["OCR_RAW_LOGGING"] = "true"
                 code = review_runner.run_review(
                     result,
                     stderr,
-                    [
-                        "--from",
-                        base,
-                        "--to",
-                        head,
-                        "--analysis",
-                        "--format",
-                        "json",
-                        "--audience",
-                        "agent",
-                    ],
+                    arguments,
                     ocr_binary=binary,
                     child_environment=child,
                 )

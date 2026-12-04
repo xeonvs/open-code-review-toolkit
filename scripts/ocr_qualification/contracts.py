@@ -571,9 +571,20 @@ def effective_native_handoffs(
         local_qualified.add(gitignore)
     if hosted is not None and local_qualified:
         executable_proofs[hosted["name"]] = {**hosted, "capabilities": sorted(local_qualified)}
-    link = entry.get("local_review_evidence")
-    if link is not None:
-        for asset, observations in _local_review_supplement(entry, link, root):
+    supplements = (
+        ("local_review_evidence", "local-review", settings.LOCAL_REVIEW_HANDOFFS),
+        (
+            "gitignore_preview_evidence",
+            "gitignore-preview",
+            {gitignore: settings.GITIGNORE_PREVIEW_HANDOFF},
+        ),
+    )
+    for field, suffix, expected in supplements:
+        if field not in entry:
+            continue
+        for asset, observations in _native_handoff_supplement(
+            entry, entry[field], root, suffix=suffix, expected=expected
+        ):
             if asset == hosted and unsupported & observations.keys():
                 core._fail(
                     "fresh local-review outcomes contradict existing proof for the same asset"
@@ -584,11 +595,6 @@ def effective_native_handoffs(
                 **asset,
                 "capabilities": sorted(set(kept) | observations.keys()),
             }
-    if entry["version"] == "1.14.6":
-        for asset in executable_proofs.values():
-            if (asset["name"], asset["sha256"]) in settings.LEGACY_GITIGNORE_PREVIEW_ASSETS:
-                qualified.add(gitignore)
-                asset["capabilities"] = sorted(set(asset["capabilities"]) | {gitignore})
     if not executable_proofs:
         return sorted(qualified)
     return {
@@ -597,14 +603,19 @@ def effective_native_handoffs(
     }
 
 
-def _local_review_supplement(
-    entry: dict[str, Any], link: object, root: Path
+def _native_handoff_supplement(
+    entry: dict[str, Any],
+    link: object,
+    root: Path,
+    *,
+    suffix: str,
+    expected: dict[str, Any],
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     version = entry["version"]
     if (
         not isinstance(link, dict)
         or set(link) != {"evidence", "evidence_sha256"}
-        or link["evidence"] != f"compatibility/evidence/ocr-{version}-local-review.json"
+        or link["evidence"] != f"compatibility/evidence/ocr-{version}-{suffix}.json"
     ):
         core._fail("invalid local-review evidence link")
     receipt = _read_manifest_evidence(link, root, version)
@@ -631,13 +642,13 @@ def _local_review_supplement(
         if (
             not isinstance(observations, dict)
             or not observations
-            or not observations.keys() <= settings.LOCAL_REVIEW_HANDOFFS.keys()
+            or not observations.keys() <= expected.keys()
             or any(
                 not isinstance(proof, dict)
-                or proof.keys() != settings.LOCAL_REVIEW_HANDOFFS[name].keys()
+                or proof.keys() != expected[name].keys()
                 or any(
                     type(proof[key]) is not type(value) or proof[key] != value
-                    for key, value in settings.LOCAL_REVIEW_HANDOFFS[name].items()
+                    for key, value in expected[name].items()
                 )
                 for name, proof in observations.items()
             )

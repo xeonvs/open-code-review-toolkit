@@ -3680,6 +3680,10 @@
       ],
       "evidence": "compatibility/evidence/ocr-1.14.6.json",
       "evidence_sha256": "55710402a0ec4446a7760196ee24f18af577718d0610a00098445a9050673344",
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.6-gitignore-preview.json",
+        "evidence_sha256": "2198f5f7ee7de480595eac260aa0fc22139b070de1b3f6e652e906b94de6e6f3"
+      },
       "human_conclusion": "The hosted Linux amd64 contracts passed. The toolkit accepts the new gitignore preview reason for independently verified ordinary diff records in mixed gitlink reviews. Native matching honors reopened directories and excludes tracked paths under a still-ignored parent. The toolkit sets its configured review language explicitly, and the viewer liveness change stays within native session storage.",
       "local_review_evidence": {
         "evidence": "compatibility/evidence/ocr-1.14.6-local-review.json",

@@ -197,20 +197,23 @@ unsupported outcome that contradicts a retained proof for the same executable.
 The local gitlink consumer records whether the verified candidate omitted a
 tracked Git-ignored path from its production manifest. Only the successful
 immutable preview and result exchange can add the handoff for the exercised
-executable. The historical 1.14.6 control passed on the recorded Linux amd64
-and installed Darwin arm64 executables.
-The hosted `qualify --public-log --status-output` invocation emits the affected
-native suite and a closed failure category after writing a valid status. Local
-runs can show independent bounded excerpts of standard error and output.
+executable. The supplemental 1.14.6 receipt records the result of
+`tests/test_gitlinks.py::test_installed_ocr_toolkit_local_gitlink_route[updated]`
+on Linux amd64 and on the installed Darwin arm64 executable. The hosted
+`qualify --public-log --status-output` invocation reports closed identifiers
+for failures annotated by a probe after writing a valid status. Local runs can
+show bounded private excerpts of standard error and output. Share the closed
+identifiers in qualification issues and hosted logs.
 
 When upstream changes Analysis Git access, run the opt-in partial-clone case in
 `tests/test_review_analysis.py::test_native_analysis_keeps_a_missing_promisor_blob_local`.
-Set `OCR_GITLINK_QUALIFY_BINARY` to the verified executable. A candidate outside
-the tested manifest also requires `OCR_QUALIFY_CANDIDATE`, a JSON object with the
+Set `OCR_GITLINK_QUALIFY_BINARY` to the absolute path of the verified executable.
+A candidate outside the tested manifest also requires `OCR_QUALIFY_CANDIDATE`, a JSON object with the
 verified `version`, `size` in bytes and `sha256`. Candidate executables run in
 isolated Linux. The positive control reaches a loopback promisor for a missing
-object. The toolkit run must generate zero promisor contacts, preserve the
-successful primary review at the requested immutable range, admit the
+object. On OCR 1.14.7 and later the test also verifies that the same Analysis
+read reaches the promisor when invoked directly. The toolkit run must generate
+zero promisor contacts, preserve the successful primary review at the requested immutable range, admit the
 incomplete Analysis, and suppress inherited raw capture.
 
 Keep observations about upstream defaults, language coverage and rule selection

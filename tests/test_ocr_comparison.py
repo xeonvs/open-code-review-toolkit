@@ -287,7 +287,29 @@ def test_find_fixture_distinguishes_base_head_target_index_and_worktree(tmp_path
     assert "renamed-worktree.txt" in index_names
     assert {"renamed-worktree.txt", "renamed-untracked.txt"} <= worktree_names
     assert "renamed-old.txt" not in head_names | target_names | index_names | worktree_names
-    assert "deleted-only.txt" not in head_names | target_names | index_names | worktree_names
+    assert "deleted-only.txt" not in head_names
+    assert all("deleted-only.txt" in paths for paths in (target_names, index_names, worktree_names))
+
+
+@pytest.mark.parametrize("side", ["old", "new"])
+def test_missing_file_diagnostic_requires_the_requested_revision(side):
+    base, head = "a" * 40, "b" * 40
+    case = next(
+        case
+        for case in comparison_cases(base, head)
+        if case.name == "file_read"
+        and case.error
+        and case.alternatives
+        and case.arguments.get("side") == side
+    )
+    validate_tool_result(history(case, content=case.alternatives[1]), case, "comparison-0")
+    for wrong in case.wrong_revision_results:
+        with pytest.raises(CompatibilityError) as captured:
+            validate_tool_result(history(case, content=wrong), case, "comparison-0")
+        assert captured.value.reason == "range-contract"
+    with pytest.raises(CompatibilityError) as captured:
+        validate_tool_result(history(case, content="unrecognized error"), case, "comparison-0")
+    assert not hasattr(captured.value, "reason")
 
 
 def test_native_comparison_observes_immutable_sides(tmp_path, qualified_native_ocr):

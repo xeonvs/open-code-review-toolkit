@@ -26,6 +26,7 @@ class ToolCase:
     excludes: tuple[str, ...] = ()
     error: bool = False
     alternatives: tuple[str, ...] = ()
+    wrong_revision_results: tuple[str, ...] = ()
 
 
 def validate_side_schema(tools: object) -> None:
@@ -89,8 +90,9 @@ def validate_tool_result(messages: object, case: ToolCase, identity: str) -> Non
     if core.canonical_json(arguments) != core.canonical_json(case.arguments):
         core._fail("comparison probe changed native tool arguments")
     content = results[0].get("content")
-    if isinstance(content, str) and any(
-        marker in content for marker in case.excludes if marker in MARKERS
+    if isinstance(content, str) and (
+        content in case.wrong_revision_results
+        or any(marker in content for marker in case.excludes if marker in MARKERS)
     ):
         # Unique fixture content from a different Git object on this exact call.
         raise core.QualificationContractMismatch(
@@ -141,9 +143,10 @@ class ComparisonConversation:
 
 
 def _missing_file_case(
-    path: str, selector: dict[str, str], revision: str, *, forbidden: tuple[str, ...]
+    path: str, selector: dict[str, str], revision: str, opposite: str, *, forbidden: tuple[str, ...]
 ) -> ToolCase:
     prefix = f"SIDE: old\nREVISION: {revision}\n" if selector.get("side") == "old" else ""
+    wrong = f'file "{path}" does not exist in revision {opposite}.'
     return ToolCase(
         "file_read",
         {"file_path": path, **selector},
@@ -154,6 +157,7 @@ def _missing_file_case(
             f'Error executing tool file_read: {prefix}file "{path}" not found:',
             f'{prefix}file "{path}" does not exist in revision {revision}.',
         ),
+        wrong_revision_results=(prefix + wrong, f"SIDE: old\nREVISION: {opposite}\n{wrong}"),
     )
 
 
@@ -223,7 +227,8 @@ def comparison_cases(base: str, head: str) -> list[ToolCase]:
                     "deleted-only.txt",
                     selector,
                     head,
-                    forbidden=(*excluded_prefix, "DELETED_PAYLOAD"),
+                    base,
+                    forbidden=(*excluded_prefix, "DELETED_PAYLOAD", *MARKERS[2:]),
                 ),
                 ToolCase(
                     "file_find",
@@ -242,10 +247,14 @@ def comparison_cases(base: str, head: str) -> list[ToolCase]:
     cases.extend(
         [
             _missing_file_case(
-                "renamed-new.txt", {"side": "old"}, base, forbidden=("RENAMED_PAYLOAD",)
+                "renamed-new.txt", {"side": "old"}, base, head, forbidden=("RENAMED_PAYLOAD",)
             ),
             _missing_file_case(
-                "renamed-old.txt", {"side": "new"}, head, forbidden=("SIDE: old", "RENAMED_PAYLOAD")
+                "renamed-old.txt",
+                {"side": "new"},
+                head,
+                base,
+                forbidden=("SIDE: old", "RENAMED_PAYLOAD"),
             ),
         ]
     )
@@ -320,14 +329,15 @@ def _comparison_repository(root: Path) -> tuple[Path, str, str, dict[str, str]]:
     head = execution._run(["git", "rev-parse", "HEAD"], cwd=repo, env=git_env).strip()
     execution._run(["git", "checkout", "-b", "target", base], cwd=repo, env=git_env)
     execution._run(["git", "mv", "renamed-old.txt", "renamed-target.txt"], cwd=repo, env=git_env)
-    execution._run(["git", "rm", "deleted-only.txt"], cwd=repo, env=git_env)
+    (repo / "deleted-only.txt").write_text(MARKERS[2] + "\n", encoding="utf-8")
     (repo / "shared.txt").write_text(MARKERS[2] + "\n", encoding="utf-8")
-    execution._run(["git", "add", "shared.txt"], cwd=repo, env=git_env)
+    execution._run(["git", "add", "shared.txt", "deleted-only.txt"], cwd=repo, env=git_env)
     execution._run(["git", "commit", "-m", "unreviewed target"], cwd=repo, env=git_env)
     execution._run(
         ["git", "mv", "renamed-target.txt", "renamed-worktree.txt"], cwd=repo, env=git_env
     )
     (repo / "shared.txt").write_text(MARKERS[3] + "\n", encoding="utf-8")
+    (repo / "deleted-only.txt").write_text(MARKERS[3] + "\n", encoding="utf-8")
     (repo / "staged.txt").write_text("STAGED_PAYLOAD\n", encoding="utf-8")
     execution._run(["git", "add", "staged.txt"], cwd=repo, env=git_env)
     (repo / "untracked.txt").write_text("UNTRACKED_PAYLOAD\n", encoding="utf-8")
@@ -347,6 +357,7 @@ def comparison_sides_probe(binary: Path, directory: Path) -> dict[str, object]:
             ".git/index",
             "example.py",
             "shared.txt",
+            "deleted-only.txt",
             "renamed-worktree.txt",
             "renamed-untracked.txt",
             "staged.txt",

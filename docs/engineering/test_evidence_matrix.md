@@ -14,7 +14,9 @@ fixtures verify exact acceptance and overflow for source bytes, record bytes,
 record count and retained observer state. Other fixtures cover foreign records,
 interrupted writes, unavailable files and changing source metadata.
 The opt-in case in `test_local_incremental.py` uses `OCR_FEDERATION_QUALIFY_BINARY`
-to select a checksum-verified OCR executable qualified for the incremental handoff.
+to select a checksum-verified OCR executable. Normal runs use the retained
+per-executable incremental qualification. With `OCR_QUALIFY_CANDIDATE`, the
+fixture grants the handoff within the test after verifying the candidate's identity.
 With a synthetic model peer, it verifies aggregate group counts by reason in the
 delivered report and saved baseline.
 

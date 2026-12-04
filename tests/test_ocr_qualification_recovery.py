@@ -9,6 +9,7 @@ import sys
 from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -72,14 +73,88 @@ def test_gitignore_preview_qualification_binds_the_verified_hosted_executable():
     evidence = module.core.load_json(root / release["evidence"])
     capability = "gitignore_preview_exclusions"
     local = module.contracts.effective_native_handoffs(release, evidence, root)
+    expected = next(
+        asset for asset in release["assets"] if asset["name"] == "opencodereview-linux-amd64"
+    )
     assert [
-        asset["name"]
+        {key: asset[key] for key in expected}
         for asset in local["local_review_assets"]
         if capability in asset["capabilities"]
-    ] == ["opencodereview-linux-amd64"]
+    ] == [expected]
+    identity = evidence["contracts"]["observations"]["local_review_executable"]
+    identity["sha256"] = "0" * 64
+    with pytest.raises(module.core.CompatibilityError, match="verified executable asset"):
+        module.contracts._validate_evidence_contracts("1.14.9", evidence)
     del evidence["contracts"]["observations"]["local_review_executable"]
     with pytest.raises(module.core.CompatibilityError, match="requires the verified executable"):
         module.contracts._validate_evidence_contracts("1.14.9", evidence)
+
+
+def test_historical_gitignore_preview_requires_its_supplemental_observation(tmp_path):
+    module = load_script()
+    root = module.settings.ROOT
+    manifest = module.core.load_json(module.settings.DEFAULT_MANIFEST)
+    release = next(entry for entry in manifest["releases"] if entry["version"] == "1.14.6")
+    evidence = module.core.load_json(root / release["evidence"])
+    capability = "gitignore_preview_exclusions"
+    proven = module.contracts.effective_native_handoffs(release, evidence, root)
+    assert {
+        asset["name"]
+        for asset in proven["local_review_assets"]
+        if capability in asset["capabilities"]
+    } == {"opencodereview-linux-amd64", "opencodereview-darwin-arm64"}
+    link = release.pop("gitignore_preview_evidence")
+    assert (
+        capability
+        not in module.contracts.effective_native_handoffs(release, evidence, root)["capabilities"]
+    )
+
+    receipt = module.core.load_json(root / link["evidence"])
+    receipt["runs"][0]["native_handoffs"][capability]["manifest_omission_verified"] = False
+    path = tmp_path / link["evidence"]
+    path.parent.mkdir(parents=True)
+    payload = module.core.canonical_json(receipt)
+    path.write_bytes(payload)
+    link["evidence_sha256"] = hashlib.sha256(payload).hexdigest()
+    release["gitignore_preview_evidence"] = link
+    release.pop("local_review_evidence")
+    with pytest.raises(
+        module.core.CompatibilityError, match="invalid local-review handoff observation"
+    ):
+        module.contracts.effective_native_handoffs(release, evidence, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "values,qualified",
+    [
+        (["omitted"], True),
+        (["present"], False),
+        (["not-exercised"], False),
+        ([], None),
+        (["omitted", "present"], None),
+        (["unknown"], None),
+    ],
+)
+def test_native_gitlink_junit_qualifies_only_one_observed_omission(
+    monkeypatch, tmp_path, values, qualified
+):
+    module = load_script()
+    suite = ElementTree.Element("testsuite")
+    case = ElementTree.SubElement(
+        suite, "testcase", name="test_installed_ocr_toolkit_local_gitlink_route[updated]"
+    )
+    properties = ElementTree.SubElement(case, "properties")
+    for value in values:
+        ElementTree.SubElement(
+            properties, "property", name="gitignore_preview_exclusions", value=value
+        )
+    monkeypatch.setattr(module.handoffs, "_consumer_cases", lambda *_args, **_kwargs: suite)
+    if qualified is None:
+        with pytest.raises(module.core.QualificationStageError, match="did not record"):
+            module.handoffs.consumer_handoffs(tmp_path / "ocr", "1.14.6", tmp_path, None)
+    else:
+        capabilities = module.handoffs.consumer_handoffs(tmp_path / "ocr", "1.14.6", tmp_path, None)
+        assert ("gitignore_preview_exclusions" in capabilities) is qualified
 
 
 def test_promotion_rolls_back_new_and_replaced_files_and_can_retry(tmp_path, monkeypatch):
@@ -207,7 +282,17 @@ def test_fresh_unsupported_reuse_conflicts_only_with_the_same_platform(
         ]
 
 
-def test_analysis_contract_failure_is_seen_before_reuse_probes(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "defect,reason,message",
+    [
+        ("metadata", "analysis-contract", "did not emit report metadata"),
+        ("missing-range", "range-contract", "combined Analysis review range mismatch"),
+        ("reversed-range", "range-contract", "combined Analysis review range mismatch"),
+    ],
+)
+def test_analysis_contract_failure_is_seen_before_reuse_probes(
+    tmp_path, monkeypatch, defect, reason, message
+):
     module = load_script()
     binary = tmp_path / "candidate"
     binary.write_bytes(b"synthetic binary")
@@ -245,6 +330,31 @@ def test_analysis_contract_failure_is_seen_before_reuse_probes(tmp_path, monkeyp
         ]
         result["summary"].update(input_tokens=2, output_tokens=1, total_tokens=3)
         result["tool_calls"] = {"total": 1, "by_tool": {"file_read": 1}}
+        if "--analysis" in command and defect != "metadata":
+            result.update(
+                schema_version="ocr.review-with-analysis/v2",
+                review_status="complete",
+                analysis="A synthetic source observation. [[obs-1]]",
+                analysis_meta={
+                    "schema_version": "ocr.review-analysis/v2",
+                    "execution_status": "completed",
+                    "submission_accepted": True,
+                    "declared_completion": "partial",
+                    "observation_ids": ["obs-1"],
+                    "cited_observation_ids": ["obs-1"],
+                    "usage": {"input_tokens": 2, "output_tokens": 1, "total_tokens": 3},
+                },
+            )
+            if defect == "missing-range":
+                del result["manifest"]
+            else:
+                result["manifest"]["input"].update(
+                    requested_from=head,
+                    requested_head=base,
+                    resolved_base=head,
+                    resolved_head=base,
+                    exact_range=f"{head}..{base}",
+                )
         return json.dumps(result)
 
     monkeypatch.setattr(module.execution, "_run", candidate)
@@ -262,11 +372,9 @@ def test_analysis_contract_failure_is_seen_before_reuse_probes(tmp_path, monkeyp
         "consumer_handoffs",
         lambda *_a, **_kw: ["diagram_output", "gitlink_projection"],
     )
-    with pytest.raises(
-        module.core.QualificationContractMismatch, match="did not emit report metadata"
-    ) as failure:
+    with pytest.raises(module.core.QualificationContractMismatch, match=message) as failure:
         module.probes.run_contracts(binary, "1.14.5", tmp_path)
-    assert failure.value.reason == "analysis-contract"
+    assert failure.value.reason == reason
 
 
 @pytest.mark.parametrize(
