@@ -48,6 +48,10 @@ class _NativeTraceUnavailable(NativeTraceError):
     """A private, unambiguous trace source could not be opened."""
 
 
+class NativeTraceObservationLimit(NativeTraceError):
+    """The visitor reached its independent retained-state limit."""
+
+
 @dataclass(frozen=True, slots=True)
 class TraceObservation:
     """Carry only the outcome and value-free counters of dependency observation."""
@@ -55,7 +59,10 @@ class TraceObservation:
     status: Literal["passed", "truncated", "unavailable", "corrupt"]
     source_bytes_read: int | None = None
     records_observed: int | None = None
-    limit: Literal["source bytes", "record bytes", "record count", "output bytes"] | None = None
+    limit: (
+        Literal["source bytes", "record bytes", "record count", "output bytes", "observer state"]
+        | None
+    ) = None
 
     def summary(self) -> str:
         """Render only fixed labels and observed sizes."""
@@ -99,6 +106,16 @@ def _private(metadata: os.stat_result, *, directory: bool) -> None:
         or (not directory and metadata.st_nlink != 1)
     ):
         raise _NativeTraceUnavailable("unsafe native trace source")
+
+
+def _same_snapshot(before: os.stat_result, current: os.stat_result) -> bool:
+    """Compare file identity and mutation metadata from two snapshots."""
+
+    return same_file_identity(before, current) and (
+        before.st_size,
+        before.st_mtime_ns,
+        before.st_ctime_ns,
+    ) == (current.st_size, current.st_mtime_ns, current.st_ctime_ns)
 
 
 def _calls(value: object, *, response: bool = False) -> list[dict[str, object]]:
@@ -338,14 +355,15 @@ class NativeTraceSource:
                 before = os.fstat(stream.fileno())
                 _private(before, directory=False)
                 capture = self._project(stream, names[0][:-6], max_output_bytes, observe)
-                after = os.fstat(stream.fileno())
-                _private(after, directory=False)
-                named = os.stat(names[0], dir_fd=parent, follow_symlinks=False)
-                changed = not same_file_identity(before, named) or (
-                    before.st_size,
-                    before.st_mtime_ns,
-                    before.st_ctime_ns,
-                ) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                try:
+                    after = os.fstat(stream.fileno())
+                    _private(after, directory=False)
+                    named = os.stat(names[0], dir_fd=parent, follow_symlinks=False)
+                    changed = not (_same_snapshot(before, after) and _same_snapshot(before, named))
+                except (OSError, _NativeTraceUnavailable):
+                    if observe is None:
+                        raise
+                    changed = True
                 facts = {
                     **capture.facts,
                     "source_bytes_observed": before.st_size,
@@ -406,6 +424,10 @@ class NativeTraceSource:
                 )
                 if observe is not None:
                     observe(value)
+            except NativeTraceObservationLimit:
+                limit = "observer state"
+                truncated = True
+                break
             except (ValueError, RecursionError):
                 if observe is None:
                     raise

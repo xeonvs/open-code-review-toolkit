@@ -7,11 +7,16 @@ This matrix records what the repository test suite proves and, equally important
 The private JSONL fixtures in `test_review_trace.py` cross the same descriptor,
 session binding, streaming parser and group dependency assessment used by
 `ocr-ci review --local --incremental`. Sessions at 32,000,000 and 32,000,001 bytes
-produce distinct group reasons while the diagnostic projection stays capped.
-Exact observation limits, overflows, foreign records, interrupted writes,
-unavailable files and source replacement have independent checks. The qualified
-native OCR case in `test_local_incremental.py` verifies per-group reasons through
-the delivered report and saved baseline using a synthetic model peer.
+produce the same expected group-reason counts while the diagnostic projection
+stays capped. Temporarily setting the observation limit to 32,000,000 bytes
+accepts the first session and rejects the second as truncated. Reduced-limit
+fixtures verify exact acceptance and overflow for source bytes, record bytes,
+record count and retained observer state. Other fixtures cover foreign records,
+interrupted writes, unavailable files and changing source metadata.
+The opt-in case in `test_local_incremental.py` uses `OCR_FEDERATION_QUALIFY_BINARY`
+to select a checksum-verified OCR executable qualified for the incremental handoff.
+With a synthetic model peer, it verifies aggregate group counts by reason in the
+delivered report and saved baseline.
 
 ## Immutable ordinary-review coverage
 

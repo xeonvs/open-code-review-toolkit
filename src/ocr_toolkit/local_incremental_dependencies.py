@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from subprocess import TimeoutExpired
 from time import monotonic
-from typing import Any
+from typing import Any, TypeVar
 
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.actions import UNATTRIBUTED_ACTION, validate_action_counts
@@ -40,7 +40,11 @@ from ocr_toolkit.local_incremental_state import (
 )
 from ocr_toolkit.reporting.incremental import BaselineGroups
 from ocr_toolkit.review_range import ReviewRange
-from ocr_toolkit.review_trace import NativeTraceSource, TraceObservation
+from ocr_toolkit.review_trace import (
+    NativeTraceObservationLimit,
+    NativeTraceSource,
+    TraceObservation,
+)
 
 _MAX_READ_LINES = 500
 _MAX_READ_LINE_BYTES = 2048
@@ -61,6 +65,10 @@ _READ_RANGE_NOTE = (
 _GROUP_TASKS = {"main_task", "plan_task", "review_filter_task", "memory_compression_task"}
 _GROUP_CALLS = REPLAY_TOOLS | {"file_read", "code_comment", "task_done", DIAGRAM_TOOL_NAME}
 _MAX_RESPONSE_CALLS = 128
+_MAX_TOOL_NAME_CHARS = 128
+_MAX_TOOL_NAMES = 128
+_MAX_RETAINED_OBSERVATIONS = 4_096
+_Observation = TypeVar("_Observation")
 _DIAGRAM_SUMMARY_STATES = {
     "pending",
     "received",
@@ -279,11 +287,11 @@ def _groups(value: object, selected: set[str]) -> dict[str, tuple[str, ...]]:
 
 @dataclass(slots=True)
 class _GroupObservation:
+    members: frozenset[str]
     main_request: bool = False
     reasons: set[str] = field(default_factory=set)
     summary_digests: set[bytes] = field(default_factory=set)
     diagram_called: bool = False
-    comment_paths: set[str] = field(default_factory=set)
     requested_comments: int = 0
     observed_comments: int = 0
     reads: set[_ReadObservation] = field(default_factory=set)
@@ -310,7 +318,6 @@ def unqualified_groups(
         if not isinstance(raw, list) or not 1 <= len(raw) <= len(selected):
             return DependencyAssessment({}, None)
         total, reason = len(raw), "group_partition"
-        trace_observation = None
     return DependencyAssessment({}, BaselineGroups(total, 0, ((reason, total),), trace_observation))
 
 
@@ -329,6 +336,8 @@ class NativeDependencies:
     trace_observation: TraceObservation | None = None
     done_items: dict[str, str] = field(default_factory=dict)
     failed_items: dict[str, str] = field(default_factory=dict)
+    _group_members: set[str] = field(default_factory=set)
+    _retained_observations: int = 0
 
     @classmethod
     def inspect(
@@ -371,9 +380,10 @@ class NativeDependencies:
                 or not SHA_256.fullmatch(fingerprint)
                 or path in self.done_items
                 or path in self.failed_items
-                or len(self.done_items) + len(self.failed_items) >= MAX_FILES
             ):
                 raise IncrementalError("native terminal item is ambiguous")
+            if len(self.done_items) + len(self.failed_items) >= MAX_FILES:
+                raise NativeTraceObservationLimit("native terminal items exceed their bound")
             items = self.done_items if kind == "review_item_done" else self.failed_items
             items[path] = fingerprint
 
@@ -392,14 +402,20 @@ class NativeDependencies:
             if task not in {"grouping_task", "re_location_task"} or kind == "tool_call":
                 raise IncrementalError("native source dependencies have no attributable group")
             return
-        parts = key.split(",", MAX_FILES)
-        if (
-            len(parts) > MAX_FILES
-            or parts != sorted(set(parts))
-            or any(not literal_path(path) for path in parts)
-        ):
-            raise IncrementalError("native dependency group paths are ambiguous")
-        group = self.groups.setdefault(key, _GroupObservation())
+        group = self.groups.get(key)
+        if group is None:
+            parts = key.split(",", MAX_FILES)
+            if len(self._group_members) + len(parts) > MAX_FILES:
+                raise NativeTraceObservationLimit("native group membership exceeds its bound")
+            members = frozenset(parts)
+            if (
+                parts != sorted(members)
+                or not self._group_members.isdisjoint(members)
+                or any(not literal_path(path) for path in parts)
+            ):
+                raise IncrementalError("native dependency group paths are ambiguous")
+            self._group_members.update(members)
+            group = self.groups[key] = _GroupObservation(members)
         if kind == "llm_request":
             group.main_request |= task == "main_task"
         elif kind == "llm_response":
@@ -434,6 +450,10 @@ class NativeDependencies:
         tool = record.get("tool_name")
         if not isinstance(tool, str):
             raise IncrementalError("native dependency tool identity is unavailable")
+        if len(tool) > _MAX_TOOL_NAME_CHARS or (
+            tool not in self.tools and len(self.tools) >= _MAX_TOOL_NAMES
+        ):
+            raise NativeTraceObservationLimit("native tool identities exceed their bound")
         self.tools[tool] += 1
         ok = record.get("ok") is True
         if tool == "code_comment":
@@ -464,10 +484,12 @@ class NativeDependencies:
                 reason = "evidence_action"
                 if args != {"action": "summary"}:
                     raise IncrementalError("unqualified evidence summary arguments")
-                group.summary_digests.add(self._summary(response))
+                self._retain(group.summary_digests, self._summary(response))
             elif tool == "file_read":
                 reason = "read_verification" if ok else "failed_tool_call"
-                group.reads.add(_read_observation(args, response, self.review_range, ok=ok))
+                self._retain(
+                    group.reads, _read_observation(args, response, self.review_range, ok=ok)
+                )
             elif tool == "code_comment":
                 reason = "comment_attribution"
                 comments = args.get("comments")
@@ -475,24 +497,38 @@ class NativeDependencies:
                     raise IncrementalError("native comment origin is unavailable")
                 for comment in comments:
                     path = comment.get("path") if isinstance(comment, dict) else None
-                    if not isinstance(path, str) or not literal_path(path):
+                    if not isinstance(path, str) or path not in group.members:
                         raise IncrementalError("native comment origin is unavailable")
-                    group.comment_paths.add(path)
             elif tool in REPLAY_TOOLS:
                 reason = _replay_reason(tool)
-                group.replays.add(observed_replay(tool, args, response))
-                if len(group.replays) > MAX_GROUP_REPLAYS:
+                replay = observed_replay(tool, args, response)
+                if len(group.replays) >= MAX_GROUP_REPLAYS and replay not in group.replays:
+                    self._retained_observations -= len(group.replays)
                     group.replays.clear()
                     group.reasons.add(reason)
+                else:
+                    self._retain(group.replays, replay)
             else:
                 group.reasons.add("unsupported_tool")
         except IncrementalSearchError as exc:
             group.reasons.add(exc.reason)
+        except NativeTraceObservationLimit:
+            raise
         except (TypeError, ValueError, RecursionError):
             if tool == "code_comment" and ok:
                 # An ambiguously authored finding can be filed against a different group.
                 reason = "comment_attribution"
             group.reasons.add(reason if ok else "failed_tool_call")
+
+    def _retain(self, entries: set[_Observation], value: _Observation) -> None:
+        """Charge unique proof entries before retaining them across records."""
+
+        if value in entries:
+            return
+        if self._retained_observations >= _MAX_RETAINED_OBSERVATIONS:
+            raise NativeTraceObservationLimit("native dependency observations exceed their bound")
+        entries.add(value)
+        self._retained_observations += 1
 
     def _evidence_action(self, tool: str, args: dict[str, Any], *, ok: bool) -> str | None:
         if tool == TOOL_NAME:
@@ -593,8 +629,7 @@ class NativeDependencies:
             any(
                 "comment_attribution" in group.reasons
                 or group.requested_comments != group.observed_comments
-                or group.comment_paths - set(groups[key])
-                for key, group in self.groups.items()
+                for group in self.groups.values()
             )
             or not isinstance(warnings, list)
             or any(

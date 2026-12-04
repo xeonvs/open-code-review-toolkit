@@ -6,11 +6,13 @@ import json
 import os
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from ocr_toolkit import review_trace
+from ocr_toolkit import local_incremental_dependencies, review_trace
+from ocr_toolkit.evidence.mcp import TOOL_NAME
 from ocr_toolkit.local_incremental_dependencies import NativeDependencies, unqualified_groups
 from ocr_toolkit.review_debug import DebugBundle
 from ocr_toolkit.review_range import ReviewRange
@@ -546,6 +548,72 @@ def test_failed_dependency_observation_reports_only_fixed_reason_and_counts(
     assert SENTINEL not in line
 
 
+@pytest.mark.parametrize(
+    ("kind", "bound"),
+    [
+        ("paths", "MAX_FILES"),
+        ("tool count", "_MAX_TOOL_NAMES"),
+        ("tool length", "_MAX_TOOL_NAME_CHARS"),
+        ("proof entries", "_MAX_RETAINED_OBSERVATIONS"),
+    ],
+)
+def test_dependency_observer_bounds_retained_identities_and_proofs(
+    native, monkeypatch, kind, bound
+) -> None:
+    """Keep retained dependency state bounded independently of source bytes."""
+
+    home, repository, path, rows = native
+    for row in rows[2:4]:
+        row.update(
+            type="tool_call",
+            tool_name=TOOL_NAME,
+            arguments='{"action":"summary"}',
+            result="{}",
+            ok=True,
+        )
+    rows[4].update(type="session_end", run_manifest={"run_id": SESSION})
+    exact = 2
+    if kind == "paths":
+        rows[3]["filePath"] = "b.py"
+    elif kind == "tool count":
+        rows[3]["tool_name"] = "task_done"
+    elif kind == "tool length":
+        exact = len(TOOL_NAME)
+    else:
+        rows[3]["result"] = '{"summary":"updated"}'
+    write_rows(path, rows[:5])
+
+    monkeypatch.setattr(local_incremental_dependencies, bound, exact)
+    dependencies, observation = NativeDependencies.inspect(home, repository, RANGE)
+    assert dependencies is not None
+    assert observation.status == "passed"
+
+    monkeypatch.setattr(local_incremental_dependencies, bound, exact - 1)
+    dependencies, observation = NativeDependencies.inspect(home, repository, RANGE)
+    assert dependencies is None
+    assert observation.status == "truncated"
+    assert observation.limit == "observer state"
+    assert observation.records_observed in {3, 4}
+
+
+def test_partition_fallback_keeps_independent_trace_counts() -> None:
+    """An invalid partition can still report independently measured trace limits."""
+
+    observation = review_trace.TraceObservation("truncated", 42, 3, "record bytes")
+    assessment = unqualified_groups(
+        {"groups": [{"files": ["a.py", "a.py"]}]},
+        {"a.py", "b.py"},
+        "native_trace_truncated",
+        trace_observation=observation,
+    )
+    assert assessment.groups is not None
+    assert assessment.groups.payload()["reasons"] == {"group_partition": 1}
+    assert assessment.groups.lines()[1] == (
+        "Unqualified groups by reason: group_partition 1 "
+        "(3 records observed, 42 source bytes read, record bytes limit reached)."
+    )
+
+
 def test_pinned_session_home_survives_path_replacement_and_closes(native) -> None:
     home, repository, _, _ = native
     source = NativeTraceSource(home, repository, RANGE)
@@ -593,12 +661,13 @@ def test_failed_or_absent_binding_keeps_its_diagnostic_state(native, tmp_path, b
         bundle.close()
 
 
-@pytest.mark.parametrize("change", ["append", "replace", "rewrite"])
+@pytest.mark.parametrize("change", ["append", "replace", "rewrite", "unlink"])
 @pytest.mark.parametrize("inspect", [False, True])
 def test_source_changes_cannot_be_reported_as_complete_capture(
     native, monkeypatch, change, inspect
 ) -> None:
-    home, repository, path, _ = native
+    home, repository, path, rows = native
+    size = path.stat().st_size
     project = NativeTraceSource._project
 
     def change_after_read(self, stream, session_id, max_output_bytes, observe=None):
@@ -612,6 +681,8 @@ def test_source_changes_cannot_be_reported_as_complete_capture(
             with path.open("r+b") as output:
                 output.write(b" ")
             os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        elif change == "unlink":
+            path.unlink()
         else:
             with path.open("ab") as output:
                 output.write(SENTINEL.encode())
@@ -622,13 +693,44 @@ def test_source_changes_cannot_be_reported_as_complete_capture(
         if inspect:
             observed = []
             observation = source.inspect(lambda record: observed.append(record["type"]))
-            assert observation.status == "unavailable"
+            assert observation == review_trace.TraceObservation("unavailable", size, len(rows))
             assert observed[0] == "session_start" and observed[-1] == "session_end"
+            return
+        if change == "unlink":
+            with pytest.raises((OSError, NativeTraceError)):
+                source.capture()
             return
         capture = source.capture()
     assert capture.facts["source_changed"] is True
     assert capture.facts["status"] == "degraded"
     assert SENTINEL.encode() not in capture.content
+
+
+@pytest.mark.parametrize("attribute", ["st_size", "st_mtime_ns", "st_ctime_ns"])
+def test_last_named_snapshot_must_match_opened_source(native, monkeypatch, attribute) -> None:
+    """A later metadata observation can independently demonstrate source drift."""
+
+    home, repository, path, rows = native
+    metadata = path.stat()
+    named_snapshot = SimpleNamespace(
+        **{
+            name: getattr(metadata, name) + int(name == attribute)
+            for name in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        }
+    )
+    stat_source = os.stat
+
+    def observe_last_metadata(candidate, *args, **kwargs):
+        """Replace only the final directory-relative metadata observation."""
+
+        if candidate == path.name and kwargs.get("dir_fd") is not None:
+            return named_snapshot
+        return stat_source(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", observe_last_metadata)
+    with closing(NativeTraceSource(home, repository, RANGE)) as source:
+        observation = source.inspect(lambda _: None)
+    assert observation == review_trace.TraceObservation("unavailable", metadata.st_size, len(rows))
 
 
 @pytest.mark.parametrize(
