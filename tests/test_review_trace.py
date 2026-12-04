@@ -580,7 +580,7 @@ def test_dependency_observer_bounds_retained_identities_and_proofs(
     elif kind == "tool length":
         exact = len(TOOL_NAME)
     else:
-        rows[3]["result"] = '{"summary":"updated"}'
+        rows[3]["filePath"] = "b.py"
     write_rows(path, rows[:5])
 
     monkeypatch.setattr(local_incremental_dependencies, bound, exact)
@@ -594,6 +594,23 @@ def test_dependency_observer_bounds_retained_identities_and_proofs(
     assert observation.status == "truncated"
     assert observation.limit == "observer state"
     assert observation.records_observed in {3, 4}
+
+
+def test_dependency_observer_reports_overlap_at_exact_membership_limit(native, monkeypatch) -> None:
+    """Distinguish overlapping groups from valid membership beyond the budget."""
+
+    home, repository, path, rows = native
+    rows[2].update(type="llm_request", filePath="b.py", messages=[])
+    rows[3].update(type="llm_request", filePath="a.py,b.py", messages=[])
+    rows[4].update(type="session_end", run_manifest={"run_id": SESSION})
+    write_rows(path, rows[:5])
+    monkeypatch.setattr(local_incremental_dependencies, "MAX_FILES", 2)
+
+    dependencies, observation = NativeDependencies.inspect(home, repository, RANGE)
+    assert dependencies is None
+    assert observation.status == "corrupt"
+    assert observation.limit is None
+    assert observation.records_observed == 4
 
 
 def test_partition_fallback_keeps_independent_trace_counts() -> None:

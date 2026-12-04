@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ocr_toolkit import local_incremental_replay
+from ocr_toolkit import local_incremental_dependencies, local_incremental_replay
 from ocr_toolkit.evidence import CoverageRecord, CoverageState, EvidenceStore, RefRole, repository
 from ocr_toolkit.evidence.actions import ACTION_RECEIPT_BUCKETS, EVIDENCE_ACTIONS
 from ocr_toolkit.evidence.mcp import (
@@ -690,7 +690,9 @@ def test_group_scope_uses_only_bound_and_reproducible_observations(
         )
 
 
-def _assess_observed_groups(root, review_range, groups, warnings=(), *, completed=None):
+def _assess_observed_groups(
+    root, review_range, groups, warnings=(), *, completed=None, summary_count=None
+):
     store = EvidenceStore()
     summary = evidence_summary(store)
     run = "00000000-0000-4000-8000-000000000001"
@@ -717,6 +719,8 @@ def _assess_observed_groups(root, review_range, groups, warnings=(), *, complete
     for path in selected - (selected if completed is None else completed):
         deps.observe({"type": "review_item_failed", "filePath": path, "fingerprint": "a" * 64})
     deps.observe({"type": "session_end", "run_manifest": manifest})
+    if summary_count is None:
+        summary_count = len(groups)
     return deps.scopes(
         root,
         {
@@ -727,8 +731,8 @@ def _assess_observed_groups(root, review_range, groups, warnings=(), *, complete
         },
         selected,
         {
-            "attempted": dict.fromkeys(ACTION_RECEIPT_BUCKETS, 0) | {"summary": len(groups)},
-            "completed": dict.fromkeys(EVIDENCE_ACTIONS, 0) | {"summary": len(groups)},
+            "attempted": dict.fromkeys(ACTION_RECEIPT_BUCKETS, 0) | {"summary": summary_count},
+            "completed": dict.fromkeys(EVIDENCE_ACTIONS, 0) | {"summary": summary_count},
         },
         path_admitted=lambda _: True,
         argument_admitted=lambda _: True,
@@ -736,6 +740,45 @@ def _assess_observed_groups(root, review_range, groups, warnings=(), *, complete
         file_summary=summary,
         completed=completed,
     )
+
+
+@pytest.mark.parametrize("kind", ["replay", "summary"])
+def test_saturated_group_leaves_proof_capacity_for_independent_group(
+    review_revisions, monkeypatch, kind
+):
+    """Continue reconciling rejected groups' calls without retaining unused proof."""
+
+    root, base, _, head = review_revisions
+    monkeypatch.setattr(local_incremental_dependencies, "_MAX_RETAINED_OBSERVATIONS", 2)
+    if kind == "replay":
+        monkeypatch.setattr(local_incremental_dependencies, "MAX_GROUP_REPLAYS", 1)
+        tool, reason, summary_count = "file_find", "search_tool", 2
+        arguments = ({"query_name": f"missing{index}"} for index in range(3))
+        outputs = ["// The file was not found"] * 3
+    else:
+        tool, reason, summary_count = TOOL_NAME, "evidence_action", 5
+        arguments = [{"action": "summary"}] * 3
+        outputs = [json.dumps({"state": index}) for index in range(3)]
+    calls = [
+        {
+            "type": "tool_call",
+            "tool_name": tool,
+            "arguments": json.dumps(args, separators=(",", ":")),
+            "result": output,
+            "ok": True,
+        }
+        for args, output in zip(arguments, outputs, strict=True)
+    ]
+    result = _assess_observed_groups(
+        root,
+        ReviewRange(base, head),
+        {"status.md": calls, "notes/release.md": []},
+        summary_count=summary_count,
+    )
+    assert set(result.scopes) == {"notes/release.md"}
+    assert result.groups is not None
+    assert result.groups.qualified == 1
+    assert result.groups.reasons == ((reason, 1),)
 
 
 @pytest.mark.parametrize("with_completed_group", (False, True))

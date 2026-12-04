@@ -290,12 +290,14 @@ class _GroupObservation:
     members: frozenset[str]
     main_request: bool = False
     reasons: set[str] = field(default_factory=set)
-    summary_digests: set[bytes] = field(default_factory=set)
+    summary_digest: bytes | None = None
+    summary_conflict: bool = False
     diagram_called: bool = False
     requested_comments: int = 0
     observed_comments: int = 0
     reads: set[_ReadObservation] = field(default_factory=set)
     replays: set[ToolReplay] = field(default_factory=set)
+    replay_overflow: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,7 +407,7 @@ class NativeDependencies:
         group = self.groups.get(key)
         if group is None:
             parts = key.split(",", MAX_FILES)
-            if len(self._group_members) + len(parts) > MAX_FILES:
+            if len(parts) > MAX_FILES:
                 raise NativeTraceObservationLimit("native group membership exceeds its bound")
             members = frozenset(parts)
             if (
@@ -414,6 +416,8 @@ class NativeDependencies:
                 or any(not literal_path(path) for path in parts)
             ):
                 raise IncrementalError("native dependency group paths are ambiguous")
+            if len(self._group_members) + len(members) > MAX_FILES:
+                raise NativeTraceObservationLimit("native group membership exceeds its bound")
             self._group_members.update(members)
             group = self.groups[key] = _GroupObservation(members)
         if kind == "llm_request":
@@ -484,7 +488,7 @@ class NativeDependencies:
                 reason = "evidence_action"
                 if args != {"action": "summary"}:
                     raise IncrementalError("unqualified evidence summary arguments")
-                self._retain(group.summary_digests, self._summary(response))
+                self._observe_summary(group, response)
             elif tool == "file_read":
                 reason = "read_verification" if ok else "failed_tool_call"
                 self._retain(
@@ -500,11 +504,14 @@ class NativeDependencies:
                     if not isinstance(path, str) or path not in group.members:
                         raise IncrementalError("native comment origin is unavailable")
             elif tool in REPLAY_TOOLS:
+                if group.replay_overflow:
+                    return
                 reason = _replay_reason(tool)
                 replay = observed_replay(tool, args, response)
                 if len(group.replays) >= MAX_GROUP_REPLAYS and replay not in group.replays:
                     self._retained_observations -= len(group.replays)
                     group.replays.clear()
+                    group.replay_overflow = True
                     group.reasons.add(reason)
                 else:
                     self._retain(group.replays, replay)
@@ -520,15 +527,33 @@ class NativeDependencies:
                 reason = "comment_attribution"
             group.reasons.add(reason if ok else "failed_tool_call")
 
-    def _retain(self, entries: set[_Observation], value: _Observation) -> None:
-        """Charge unique proof entries before retaining them across records."""
+    def _observe_summary(self, group: _GroupObservation, response: str) -> None:
+        """Retain one matching candidate and release it permanently on conflict."""
 
-        if value in entries:
+        if group.summary_conflict:
             return
+        summary_digest = self._summary(response)
+        if group.summary_digest is None:
+            self._charge_observation()
+            group.summary_digest = summary_digest
+        elif group.summary_digest != summary_digest:
+            group.summary_digest = None
+            group.summary_conflict = True
+            self._retained_observations -= 1
+
+    def _charge_observation(self) -> None:
+        """Charge a proof entry before retaining it across records."""
+
         if self._retained_observations >= _MAX_RETAINED_OBSERVATIONS:
             raise NativeTraceObservationLimit("native dependency observations exceed their bound")
-        entries.add(value)
         self._retained_observations += 1
+
+    def _retain(self, entries: set[_Observation], value: _Observation) -> None:
+        """Retain a distinct proof entry under the shared observation limit."""
+
+        if value not in entries:
+            self._charge_observation()
+            entries.add(value)
 
     def _evidence_action(self, tool: str, args: dict[str, Any], *, ok: bool) -> str | None:
         if tool == TOOL_NAME:
@@ -653,7 +678,7 @@ class NativeDependencies:
             or Counter(actions["completed"]) != self.evidence_completed
         ):
             return all_unqualified("evidence_counters")
-        expected_summaries = {_digest(file_summary)} if file_summary is not None else set()
+        expected_summary = _digest(file_summary) if file_summary is not None else None
         reasons = Counter[str]()
         candidates = {}
         for key, group in self.groups.items():
@@ -664,9 +689,11 @@ class NativeDependencies:
                 rejected.add("missing_main_request")
             if self.diagram and diagram_owner in groups[key]:
                 rejected.add("diagram")
-            if not group.summary_digests:
+            if group.summary_conflict:
+                rejected.add("evidence_action")
+            elif group.summary_digest is None:
                 rejected.add("no_evidence_summary")
-            elif group.summary_digests != expected_summaries:
+            elif group.summary_digest != expected_summary:
                 rejected.add("evidence_action")
             if any(not path_admitted(item.path) for item in group.reads):
                 rejected.add("read_verification")
