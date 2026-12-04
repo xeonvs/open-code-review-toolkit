@@ -635,18 +635,6 @@ def write_checkpoint(
     )
 
 
-def clear_checkpoint(path: Path) -> None:
-    directory, name = _private_cache_parent(path)
-    try:
-        try:
-            os.unlink(name, dir_fd=directory)
-        except FileNotFoundError:
-            return
-        fsync_directory(directory)
-    finally:
-        os.close(directory)
-
-
 def _cache_payload(cache: ReviewCache) -> dict[str, object]:
     files = {}
     scopes: dict[str, DependencyScope] = {}
@@ -679,13 +667,15 @@ def _cache_payload(cache: ReviewCache) -> dict[str, object]:
     }
 
 
-def write_cache(path: Path, cache: ReviewCache) -> None:
+def write_cache(path: Path, cache: ReviewCache, *, retire_checkpoint: bool = False) -> None:
     payload = _cache_payload(cache)
     _cache_from_payload(payload)
-    _write_state(path, payload)
+    _write_state(path, payload, retire_checkpoint=retire_checkpoint)
 
 
-def _write_state(path: Path, payload: dict[str, object]) -> None:
+def _write_state(
+    path: Path, payload: dict[str, object], *, retire_checkpoint: bool = False
+) -> None:
     raw = canonical_json(payload)
     if len(raw) > MAX_STATE_BYTES:
         raise IncrementalError("incremental state exceeds its byte limit")
@@ -702,6 +692,14 @@ def _write_state(path: Path, payload: dict[str, object]) -> None:
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
+        if retire_checkpoint:
+            # Retire only after the replacement is ready, but before it can become visible.
+            try:
+                os.unlink(checkpoint_path_for(path).name, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+            else:
+                fsync_directory(directory)
         os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
         created = False
         fsync_directory(directory)

@@ -25,7 +25,9 @@ from ocr_toolkit.local_incremental_dependencies import dependency_path
 from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
 from ocr_toolkit.local_incremental_replay import observed_replay
 from ocr_toolkit.local_incremental_state import (
+    MAX_FINDING_TEXT,
     MAX_FINDINGS,
+    MAX_STATE_BYTES,
     CachedFile,
     DependencyScope,
     IncrementalError,
@@ -267,10 +269,10 @@ def test_private_checkpoint_authenticates_worktree_and_prior_baseline(tmp_path, 
     assert read_cache(baseline_path) == baseline
 
 
-@pytest.mark.parametrize("fail_write", [False, True])
+@pytest.mark.parametrize("failure", [None, "invalid", "oversize", "fsync", "replace"])
 @pytest.mark.parametrize("prior_present", [False, True])
-def test_complete_baseline_replacement_retires_checkpoint_first(
-    tmp_path, monkeypatch, fail_write, prior_present
+def test_complete_baseline_preparation_precedes_checkpoint_retirement(
+    tmp_path, monkeypatch, capsys, failure, prior_present
 ):
     root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
     session = _prepare_session(root, base, head, operator_home)
@@ -295,18 +297,55 @@ def test_complete_baseline_replacement_retires_checkpoint_first(
         write_cache(session.cache_path, prior)
     write_checkpoint(checkpoint_path, checkpoint, session.signing_key, prior)
     assert read_checkpoint(checkpoint_path, session.signing_key, prior) == checkpoint
+    checkpoint_bytes = checkpoint_path.read_bytes()
     session.pending = checkpoint
+    if failure == "invalid":
+        session.pending = replace(checkpoint, native_rules_digest="invalid")
+    elif failure == "oversize":
+        finding = {"path": kept, "content": "x" * MAX_FINDING_TEXT}
+        findings = (finding,) * (MAX_STATE_BYTES // MAX_FINDING_TEXT + 1)
+        session.pending = replace(
+            checkpoint, files={kept: replace(checkpoint.files[kept], findings=findings)}
+        )
 
-    def replace_after_retirement(path, cache):
+    original_replace = os.replace
+    original_fsync = os.fsync
+    observed = []
+
+    def observe_sync(descriptor):
+        if stat.S_ISREG(os.fstat(descriptor).st_mode):
+            assert checkpoint_path.read_bytes() == checkpoint_bytes
+            observed.append("prepared")
+            if failure == "fsync":
+                raise OSError("replacement staging interrupted")
+        elif observed == ["prepared"]:
+            assert not checkpoint_path.exists()
+            observed.append("retired")
+        original_fsync(descriptor)
+
+    def replace_after_retirement(source, destination, **kwargs):
+        assert destination == session.cache_path.name
+        assert observed == ["prepared", "retired"]
         assert not checkpoint_path.exists()
-        if fail_write:
+        observed.append("replace")
+        if failure == "replace":
             raise OSError("replacement interrupted")
-        write_cache(path, cache)
+        original_replace(source, destination, **kwargs)
 
-    monkeypatch.setattr(local_incremental, "write_cache", replace_after_retirement)
-    session.save()
-    assert read_cache(session.cache_path) == (prior if fail_write else checkpoint)
-    session.cache_path.unlink(missing_ok=fail_write and not prior_present)
+    with monkeypatch.context() as write:
+        write.setattr(os, "fsync", observe_sync)
+        write.setattr(os, "replace", replace_after_retirement)
+        session.save()
+    assert read_cache(session.cache_path) == (prior if failure else checkpoint)
+    assert not list(checkpoint_path.parent.glob(".*.tmp"))
+    assert ("could not retain private review state" in capsys.readouterr().err) == bool(failure)
+    if failure in {"invalid", "oversize", "fsync"}:
+        assert observed == (["prepared"] if failure == "fsync" else [])
+        assert checkpoint_path.read_bytes() == checkpoint_bytes
+        assert read_checkpoint(checkpoint_path, session.signing_key, prior) == checkpoint
+        return
+    assert observed == ["prepared", "retired", "replace"]
+    session.cache_path.unlink(missing_ok=bool(failure) and not prior_present)
     next_session = _prepare_session(root, base, head, operator_home)
     assert (
         next_session is not None and next_session.prior is None and next_session.checkpoint is None

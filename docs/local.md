@@ -263,10 +263,13 @@ the review inputs makes the checkpoint ineligible.
 If a narrowed retry fails again, the toolkit keeps the original checkpoint.
 Groups first completed during that retry still need fresh review.
 
-After a successful retry, the toolkit retires the checkpoint before replacing
-the normal baseline.
-State persistence or cleanup errors appear in the terminal. The review report
-and exit status still reflect the delivered review.
+When the retry produces an eligible replacement baseline, the toolkit
+validates it and flushes it to a private temporary file before retiring the
+checkpoint. If preparation fails, the previous state stays available.
+Once the checkpoint is retired, the toolkit installs the new baseline
+atomically. If replacement itself fails, the previous baseline stays in
+place. State errors appear in the terminal. The review report and exit
+status still reflect the delivered review.
 
 Groups first reviewed in the narrower retry need the full comparison
 inventory to qualify for reuse on a later commit. Run the file-only review

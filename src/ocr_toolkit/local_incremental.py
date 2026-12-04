@@ -59,7 +59,6 @@ from ocr_toolkit.local_incremental_state import (
     cache_path_for,
     canonical_json,
     checkpoint_path_for,
-    clear_checkpoint,
     closed_finding,
     identity_key,
     literal_path,
@@ -1283,9 +1282,7 @@ class IncrementalSession:
                     checkpoint_path, self.pending_checkpoint, self.signing_key, self.prior
                 )
             else:
-                # Retire first so deleting a later baseline cannot reactivate this checkpoint.
-                clear_checkpoint(checkpoint_path)
-                write_cache(self.cache_path, self.pending)
+                write_cache(self.cache_path, self.pending, retire_checkpoint=True)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
             print("OCR incremental review: could not retain private review state", file=sys.stderr)
         else:
