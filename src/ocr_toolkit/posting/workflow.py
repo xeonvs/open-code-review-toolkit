@@ -106,6 +106,7 @@ from ocr_toolkit.posting.markers import (
     annotate_comment_fingerprints,
     build_summary_run_marker,
     is_own_bot_note,
+    unique_publication_comments,
 )
 from ocr_toolkit.posting.payloads import build_marked_note_body
 from ocr_toolkit.posting.result import (
@@ -1324,6 +1325,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         return 1 if strict_posting() else 0
 
     annotate_comment_fingerprints(comments)
+    comments = unique_publication_comments(comments)
 
     comments, suppressed_count = filter_suppressed_comments(comments, previous_bot_comment_refs)
     if suppressed_count:
