@@ -4156,6 +4156,7 @@ def _run_evidence_review(
                 protected_policy_fallback=(
                     identity.target_protection == "unprotected" and identity.has_protected_policy
                 ),
+                reserve_diagram_space=state.incremental and not servers and dlp_enabled,
             )
             write_private_text(artifacts.bootstrap, bootstrap)
             if state.debug is not None:
@@ -4340,6 +4341,7 @@ def _run_evidence_review(
                         context_hints=enrichment.bootstrap_hints
                         if enrichment is not None
                         else None,
+                        reserve_diagram_space=True,
                     )
                 state.incremental_session = local_incremental.prepare(
                     artifacts,

@@ -1289,13 +1289,15 @@ def prepare(
         reason = "native configuration and rules"
         raw_config = read_ocr_config()
         equivalent = True
+        matching_bootstrap = True
         if diagram_run_id is not None:
             file_runtime = _file_review_runtime(raw_config, diagram_run_id)
-            equivalent = (
-                file_runtime is not None
-                and file_only_bootstrap is not None
-                and file_summary is not None
+            matching_bootstrap = (
+                file_only_bootstrap is not None
                 and equivalent_file_review_bootstrap(bootstrap, file_only_bootstrap)
+            )
+            equivalent = (
+                file_runtime is not None and matching_bootstrap and file_summary is not None
             )
             if equivalent:
                 assert file_runtime is not None and file_only_bootstrap is not None
@@ -1371,7 +1373,11 @@ def prepare(
         )
         if diagram:
             session.reason = "A change diagram requires a full review."
-            if not equivalent:
+            if not matching_bootstrap:
+                session.reason += (
+                    " The bounded diagram background did not match the file-review background."
+                )
+            elif not equivalent:
                 session.reason += (
                     " File-review inputs could not be separated from diagram guidance."
                 )

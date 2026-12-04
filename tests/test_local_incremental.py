@@ -17,6 +17,7 @@ from ocr_toolkit.config_writer import write_ocr_config
 from ocr_toolkit.context.dlp import ForbiddenMatcher
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import repository_artifacts
+from ocr_toolkit.evidence.project import _DIAGRAM_GUIDANCE
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_dependencies import dependency_path
 from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
@@ -44,9 +45,18 @@ from tests.test_ocr_compat import load_script
 _RUN = "11111111-1111-1111-1111-111111111111"
 
 
-def _fixture(tmp_path, environment):
+def _fixture(tmp_path, environment, *, guidance_overview=False):
     compat = load_script()
     paths = sorted(f"module_{index:02}.py" for index in range(17))
+    guidance = {}
+    if guidance_overview:
+        paths = [
+            f"example_package_{index:02}_with_policy_guidance/{path}"
+            for index, path in enumerate(paths)
+        ]
+        guidance = {
+            str(Path(path).with_name("AGENTS.md")): "Check example values.\n" for path in paths
+        }
     baseline = "".join(f"def value_{index}():\n    return 1 + {index}\n" for index in range(20))
     changed = baseline.replace("return 1 +", "return 2 +")
     first, *others = paths
@@ -56,7 +66,7 @@ def _fixture(tmp_path, environment):
         source_path=first,
         baseline=baseline,
         changed=changed,
-        context_files=dict.fromkeys(others, baseline),
+        context_files={**dict.fromkeys(others, baseline), **guidance},
     )
     head = _edit(root, environment, dict.fromkeys(others, changed))
     return root, base, head, paths, changed
@@ -1107,7 +1117,9 @@ def _native_incremental_case(
         rule.parent.mkdir(exist_ok=True)
         rule.write_text('{"include":["*.md"]}')
     else:
-        root, base, first, paths, previous_text = _fixture(tmp_path, environment)
+        root, base, first, paths, previous_text = _fixture(
+            tmp_path, environment, guidance_overview=diagram
+        )
         texts = dict.fromkeys(paths, previous_text)
     monkeypatch.chdir(root)
     seen: Counter[str] = Counter()
@@ -1171,6 +1183,7 @@ def _native_incremental_case(
     diagram_on = False
     diagram_owner = paths[0]
     confirmed_diagram: set[str] = set()
+    observed_backgrounds: dict[bool, set[bytes]] = {True: set(), False: set()}
     changed_now = set()
     if mixed:
         edited_texts = {path: text.replace("ready", "active") for path, text in texts.items()}
@@ -1201,6 +1214,20 @@ def _native_incremental_case(
         path = compat.peer._StubHandler._review_path(messages)
         assert path in paths
         if not names:
+            if diagram:
+                # The exact private background has to reach the native model prompt.
+                bootstrap = repository_artifacts(root).bootstrap.read_bytes().decode("utf-8")
+                assert "Optional overview truncated" in bootstrap
+                assert any(
+                    bootstrap.rstrip("\n") in (message.get("content") or "") for message in messages
+                )
+                assert bootstrap.endswith(_DIAGRAM_GUIDANCE) == diagram_on
+                file_review = bootstrap.removesuffix(_DIAGRAM_GUIDANCE)
+                normalized = re.sub(
+                    r"- head: `[0-9a-f]{40}`\n", "- head: <review head>\n", file_review, count=1
+                )
+                with lock:
+                    observed_backgrounds[diagram_on].add(normalized.encode("utf-8"))
             reviewed = set()
             for message in messages:
                 content = message.get("content")
@@ -1454,6 +1481,12 @@ def _native_incremental_case(
             assert "```mermaid" in baseline_report
             assert cache.files[diagram_owner].scope is None
             assert all(cache.files[path].scope is not None for path in paths[1:])
+            assert cache.baseline_groups is not None
+            assert cache.baseline_groups.payload() == {
+                "total": len(baseline["groups"]),
+                "qualified": len(baseline["groups"]) - 1,
+                "reasons": {"diagram": 1},
+            }
         if source_reads:
             assert confirmed_reads == set(direct_targets)
             assert confirmed_search == {broad}
@@ -1576,6 +1609,8 @@ def _native_incremental_case(
         )
         if diagram:
             assert "```mermaid" not in markdown
+            assert len(observed_backgrounds[True]) == 1
+            assert observed_backgrounds[True] == observed_backgrounds[False]
             return
         if bounded_tools:
             assert {bounded_read, bounded_search} <= {item["path"] for item in carry["reused"]}
