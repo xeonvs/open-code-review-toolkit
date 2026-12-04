@@ -25,6 +25,7 @@ class ToolCase:
     contains: tuple[str, ...]
     excludes: tuple[str, ...] = ()
     error: bool = False
+    alternatives: tuple[str, ...] = ()
 
 
 def validate_side_schema(tools: object) -> None:
@@ -99,6 +100,7 @@ def validate_tool_result(messages: object, case: ToolCase, identity: str) -> Non
         not isinstance(content, str)
         or any(value not in content for value in case.contains)
         or any(value in content for value in case.excludes)
+        or (case.alternatives and not any(value in content for value in case.alternatives))
     ):
         core._fail(f"comparison probe returned the wrong immutable side or rejection: {identity}")
 
@@ -138,7 +140,24 @@ class ComparisonConversation:
         return {"name": case.name, "arguments": json.dumps(case.arguments)}, identity
 
 
-def comparison_cases(base: str) -> list[ToolCase]:
+def _missing_file_case(
+    path: str, selector: dict[str, str], revision: str, *, forbidden: tuple[str, ...]
+) -> ToolCase:
+    prefix = f"SIDE: old\nREVISION: {revision}\n" if selector.get("side") == "old" else ""
+    return ToolCase(
+        "file_read",
+        {"file_path": path, **selector},
+        (prefix,) if prefix else (),
+        forbidden,
+        error=True,
+        alternatives=(
+            f'Error executing tool file_read: {prefix}file "{path}" not found:',
+            f'{prefix}file "{path}" does not exist in revision {revision}.',
+        ),
+    )
+
+
+def comparison_cases(base: str, head: str) -> list[ToolCase]:
     """Exercise default/new/old, side-relative paths and malformed selectors."""
     cases: list[ToolCase] = []
     for side in (None, "new", "old"):
@@ -196,9 +215,15 @@ def comparison_cases(base: str) -> list[ToolCase]:
                 ToolCase(
                     "file_read",
                     {"file_path": "deleted-only.txt", **selector},
-                    (*prefix, "DELETED_PAYLOAD") if old else ("Error", "deleted-only.txt"),
-                    excluded_prefix if old else (*excluded_prefix, "DELETED_PAYLOAD"),
-                    error=not old,
+                    (*prefix, "DELETED_PAYLOAD"),
+                    excluded_prefix,
+                )
+                if old
+                else _missing_file_case(
+                    "deleted-only.txt",
+                    selector,
+                    head,
+                    forbidden=(*excluded_prefix, "DELETED_PAYLOAD"),
                 ),
                 ToolCase(
                     "file_find",
@@ -216,19 +241,11 @@ def comparison_cases(base: str) -> list[ToolCase]:
         )
     cases.extend(
         [
-            ToolCase(
-                "file_read",
-                {"file_path": "renamed-new.txt", "side": "old"},
-                ("SIDE: old", f"REVISION: {base}", "Error"),
-                ("RENAMED_PAYLOAD",),
-                error=True,
+            _missing_file_case(
+                "renamed-new.txt", {"side": "old"}, base, forbidden=("RENAMED_PAYLOAD",)
             ),
-            ToolCase(
-                "file_read",
-                {"file_path": "renamed-old.txt", "side": "new"},
-                ("Error",),
-                ("SIDE: old", "RENAMED_PAYLOAD"),
-                error=True,
+            _missing_file_case(
+                "renamed-old.txt", {"side": "new"}, head, forbidden=("SIDE: old", "RENAMED_PAYLOAD")
             ),
         ]
     )
@@ -346,7 +363,7 @@ def comparison_sides_probe(binary: Path, directory: Path) -> dict[str, object]:
         "--untracked-files=all",
     ]
     before_status = execution._run(status_args, cwd=repo, env=git_env)
-    script = ComparisonConversation(comparison_cases(base))
+    script = ComparisonConversation(comparison_cases(base, head))
     env = execution._isolated_probe_environment(root / "review-home")
     with peer._stub_gateway(tool_script=script) as url:
         env.update(

@@ -81,20 +81,39 @@ def consumer_handoffs(
 ) -> list[str]:
     """Exercise the verified executable through toolkit gitlink and diagram routes."""
 
-    _consumer_cases(
-        binary,
-        version,
-        directory,
-        executable,
-        "native-core",
-        "OCR_GITLINK_QUALIFY_BINARY",
-        (
-            "tests/test_gitlinks.py::test_installed_ocr_toolkit_local_gitlink_route[updated]",
-            "tests/diagrams/test_native.py::test_qualified_native_diagram_handoff_preserves_review_and_checkout[flow]",
-        ),
-        expected=2,
-    )
-    return ["diagram_output", "gitlink_projection"]
+    with core.probe("native-handoffs", operation="native-core"):
+        suite = _consumer_cases(
+            binary,
+            version,
+            directory,
+            executable,
+            "native-core",
+            "OCR_GITLINK_QUALIFY_BINARY",
+            (
+                "tests/test_gitlinks.py::test_installed_ocr_toolkit_local_gitlink_route[updated]",
+                "tests/diagrams/test_native.py::test_qualified_native_diagram_handoff_preserves_review_and_checkout[flow]",
+            ),
+            expected=2,
+        )
+        assert suite is not None
+        cases = suite.findall(
+            "testcase[@name='test_installed_ocr_toolkit_local_gitlink_route[updated]']"
+        )
+        readings = (
+            cases[0].findall("properties/property[@name='gitignore_preview_exclusions']")
+            if len(cases) == 1
+            else []
+        )
+        if len(readings) != 1 or readings[0].get("value") not in {
+            "omitted",
+            "present",
+            "not-exercised",
+        }:
+            core._fail("native gitlink consumer did not record its Git ignore observation")
+    capabilities = ["diagram_output", "gitlink_projection"]
+    if readings[0].get("value") == "omitted":
+        capabilities.append("gitignore_preview_exclusions")
+    return capabilities
 
 
 def local_review_handoffs(
@@ -125,18 +144,19 @@ def local_review_handoffs(
         if not required <= flags:
             unsupported.append(capability)
             continue
-        compatible = _consumer_cases(
-            binary,
-            version,
-            directory,
-            executable,
-            capability,
-            "OCR_FEDERATION_QUALIFY_BINARY",
-            (test,),
-            expected=expected,
-            unsupported_reason=settings.UNSUPPORTED_LOCAL_HANDOFF + capability,
-        )
-        if compatible:
+        with core.probe("native-handoffs", operation=capability):
+            suite = _consumer_cases(
+                binary,
+                version,
+                directory,
+                executable,
+                capability,
+                "OCR_FEDERATION_QUALIFY_BINARY",
+                (test,),
+                expected=expected,
+                unsupported_reason=settings.UNSUPPORTED_LOCAL_HANDOFF + capability,
+            )
+        if suite is not None:
             observed[capability] = settings.LOCAL_REVIEW_HANDOFFS[capability]
         else:
             unsupported.append(capability)
@@ -200,7 +220,7 @@ def _consumer_cases(
     *,
     expected: int,
     unsupported_reason: str | None = None,
-) -> bool:
+) -> ElementTree.Element | None:
     """Verify official asset identity and count completed live consumer exchanges."""
 
     executable.verify_file(binary)
@@ -224,6 +244,9 @@ def _consumer_cases(
             "-q",
             "-o",
             "addopts=",
+            "-o",
+            "junit_family=xunit1",
+            "--tb=short",
             "--junitxml",
             str(junit),
             *cases,
@@ -241,7 +264,7 @@ def _consumer_cases(
         core._fail(f"native consumer tests did not complete {suite_name}")
     skipped = suite.findall("testcase/skipped")
     if not skipped and suite.get("skipped") == "0":
-        return True
+        return suite
     if (
         unsupported_reason is not None
         and skipped
@@ -251,5 +274,5 @@ def _consumer_cases(
             for result in skipped
         )
     ):
-        return False
+        return None
     core._fail(f"native consumer tests did not complete {suite_name}")

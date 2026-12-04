@@ -107,6 +107,26 @@ def test_replay_reproduces_immutable_native_output_and_detects_changes(
     assert current.verifies(observed) is remains_valid
 
 
+@pytest.mark.parametrize("old", [False, True])
+@pytest.mark.parametrize("regex", [False, True])
+def test_search_miss_replay_requires_the_observed_mode(review_revisions, old, regex):
+    root, base, _reviewed, head = review_revisions
+    arguments = {"search_text": "ABSENT", "use_perl_regexp": regex, "side": "old" if old else "new"}
+    prefix = f"SIDE: old\nREVISION: {base}\n" if old else ""
+    modes = [
+        "literal. If you intended a regex search, set use_perl_regexp: true.",
+        "regex (use_perl_regexp: true).",
+    ]
+    verifier = ReplayVerifier(
+        GitRepositoryReader(root), ReviewRange(base, head), None, lambda _: True
+    )
+    for mode in modes:
+        result = f"{prefix}No matches found\nSearch mode: {mode}"
+        assert verifier.verifies(observed_replay("code_search", arguments, result)) is (
+            mode == modes[regex]
+        )
+
+
 def _search_block(path, lines):
     return (
         f"File: {path}\nMatch lines: {len(lines)}\n"

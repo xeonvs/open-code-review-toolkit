@@ -295,6 +295,8 @@ def run_contracts(
                 **reuse_proofs,
             }
         )
+        if "gitignore_preview_exclusions" in demonstrated:
+            handoff_proofs["gitignore_preview_exclusions"] = settings.GITIGNORE_PREVIEW_HANDOFF
     with core.probe("budget"):
         budget = numeric._budget_result_probe(binary, directory)
     with core.probe("numeric-controls"):

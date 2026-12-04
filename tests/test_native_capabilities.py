@@ -84,6 +84,24 @@ def test_query_admission_follows_explicit_qualification_not_url_syntax(monkeypat
     )
 
 
+def test_preview_only_gitignore_omissions_require_exact_qualification(monkeypatch):
+    monkeypatch.setattr(
+        native_capabilities,
+        "_QUALIFIED_HANDOFFS",
+        {
+            "1.14.6": frozenset({"gitlink_projection"}),
+            "1.14.7": frozenset({"gitlink_projection", "gitignore_preview_exclusions"}),
+            "1.14.8": frozenset({"gitlink_projection"}),
+            "1.14.9": frozenset({"gitignore_preview_exclusions"}),
+        },
+    )
+    assert native_capabilities.native_omits_gitignore_exclusions("1.14.6")
+    assert native_capabilities.native_omits_gitignore_exclusions("1.14.7")
+    assert not native_capabilities.native_omits_gitignore_exclusions("1.14.8")
+    assert not native_capabilities.native_omits_gitignore_exclusions("1.14.9")
+    assert not native_capabilities.native_omits_gitignore_exclusions("1.14.10")
+
+
 def test_review_reuse_requires_its_own_exact_handoff(monkeypatch):
     monkeypatch.setattr(
         native_capabilities,

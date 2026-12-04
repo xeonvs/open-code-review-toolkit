@@ -29,6 +29,7 @@ class QualificationStageError(CompatibilityError):
         self.reason = reason
         self.probe: str | None = None
         self.category: str | None = None
+        self.operation: str | None = None
 
 
 class QualificationContractMismatch(QualificationStageError):
@@ -42,7 +43,7 @@ class QualificationContractMismatch(QualificationStageError):
 
 
 @contextmanager
-def probe(name: str) -> Iterator[None]:
+def probe(name: str, *, operation: str | None = None) -> Iterator[None]:
     """Keep a closed diagnostic for inconclusive probes without exposing process data."""
 
     if name not in {
@@ -62,6 +63,11 @@ def probe(name: str) -> Iterator[None]:
         "selection-observations",
     }:
         raise ValueError("unknown qualification probe")
+    if operation is not None and (
+        name != "native-handoffs"
+        or operation not in {"native-core", *settings.LOCAL_REVIEW_HANDOFFS}
+    ):
+        raise ValueError("unknown qualification operation")
     try:
         yield
     except QualificationStageError:
@@ -86,7 +92,7 @@ def probe(name: str) -> Iterator[None]:
                 break
             cause = cause.__cause__
         error = QualificationStageError(str(exc), phase="contracts", reason="contract-probe-failed")
-        error.probe, error.category = name, category
+        error.probe, error.category, error.operation = name, category, operation
         raise error from exc
 
 

@@ -200,6 +200,7 @@ def _validate_contracts_for_version(
                 "chatgpt_auth": {"login_required": True, "store_admitted": True},
                 "diagram_output": {"consumer": "toolkit-local", "rendered": True},
                 "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
+                "gitignore_preview_exclusions": settings.GITIGNORE_PREVIEW_HANDOFF,
                 **settings.LOCAL_REVIEW_HANDOFFS,
             }
             proofs = observations.get("native_handoffs")

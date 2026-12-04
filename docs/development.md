@@ -194,6 +194,18 @@ Future candidate receipts record supported and unsupported reuse handoffs
 against the hosted Linux amd64 executable. A refresh rejects a fresh
 unsupported outcome that contradicts a retained proof for the same executable.
 
+The local gitlink consumer records whether the verified candidate omitted a
+tracked Git-ignored path from its production manifest. Only the successful
+immutable preview and result exchange can add the handoff for that release.
+Public probe failures identify the affected native suite and a closed failure
+category. Local runs can show a bounded command-output excerpt.
+
+When upstream changes Analysis Git access, run the opt-in partial-clone case in
+`tests/test_review_analysis.py` against the verified native binary. Its positive
+control reaches a loopback promisor for a missing object. The toolkit run must
+generate zero promisor contacts, preserve the successful primary review, admit
+the incomplete Analysis, and suppress inherited raw capture.
+
 Keep observations about upstream defaults, language coverage and rule selection
 separate from blocking consumer checks. A new extension, a reordered group,
 a renamed Markdown heading or an equivalent rule glob can change a report

@@ -311,9 +311,10 @@ def test_optional_handoff_accepts_only_explicit_unsupported_exchange(
         with pytest.raises(module.core.CompatibilityError, match="did not complete reuse"):
             module.handoffs._consumer_cases(*args, expected=1, unsupported_reason=reason)
     else:
-        assert module.handoffs._consumer_cases(*args, expected=1, unsupported_reason=reason) is (
-            outcome == "passed"
-        )
+        assert (
+            module.handoffs._consumer_cases(*args, expected=1, unsupported_reason=reason)
+            is not None
+        ) is (outcome == "passed")
 
 
 @pytest.mark.parametrize("code", [-9, 1, 0])

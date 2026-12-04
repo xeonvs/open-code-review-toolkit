@@ -4704,13 +4704,18 @@ def run_review(
             stderr_file = stack.enter_context(_open_private_artifact(stderr_path, "stderr"))
             if os.path.samestat(os.fstat(result_file.fileno()), os.fstat(stderr_file.fileno())):
                 raise ReviewRunnerError("result and stderr paths must be different")
+            environment = _ocr_child_environment(child_environment)
+            if "--analysis" in ocr_args:
+                # Native Analysis can ask Git to fill missing objects in a partial clone.
+                # Keep its source reads local even if repository or caller settings allow fetching.
+                environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
             completed = subprocess.run(
                 [ocr_binary, "review", *ocr_args],
                 check=False,
                 stdin=subprocess.DEVNULL,
                 stdout=result_file,
                 stderr=stderr_file,
-                env=_ocr_child_environment(child_environment),
+                env=environment,
             )
     except OSError as exc:
         raise ReviewRunnerError(f"could not execute OCR: {exc}") from exc

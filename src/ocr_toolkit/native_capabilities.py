@@ -12,6 +12,7 @@ NativeCapability = Literal[
     "chatgpt_auth",
     "diagram_output",
     "gitlink_projection",
+    "gitignore_preview_exclusions",
     "inference_query",
     "local_review_continuation",
     "local_review_incremental",
@@ -60,9 +61,11 @@ def supports_native_capability(version: str | None, capability: NativeCapability
 
 
 def native_omits_gitignore_exclusions(version: str | None) -> bool:
-    """Recognize the qualified version reporting Git-ignored paths only in preview."""
+    """Recognize releases proven to report Git-ignored paths only in preview."""
 
-    return version == "1.14.6" and supports_native_capability(version, "gitlink_projection")
+    return supports_native_capability(version, "gitlink_projection") and (
+        version == "1.14.6" or supports_native_capability(version, "gitignore_preview_exclusions")
+    )
 
 
 def supports_incremental_selection(version: str | None) -> bool:

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ocr_toolkit import review_runner
+from ocr_toolkit import native_capabilities, review_runner
 from ocr_toolkit.evidence import gitlink_projection
 from ocr_toolkit.evidence.artifacts import prepare_artifact_directory, repository_artifacts
 from ocr_toolkit.evidence.gitlink_projection import (
@@ -1573,7 +1573,11 @@ def test_installed_ocr_projected_review_matches_native_manifest(
 
 @pytest.mark.parametrize("kind", ["updated", "only"])
 def test_installed_ocr_toolkit_local_gitlink_route(
-    tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch, qualified_native_ocr
+    tmp_path: Path,
+    kind: str,
+    monkeypatch: pytest.MonkeyPatch,
+    qualified_native_ocr,
+    record_property,
 ) -> None:
     """Exercise the toolkit and real OCR together without a paid model or forge."""
 
@@ -1655,6 +1659,15 @@ def test_installed_ocr_toolkit_local_gitlink_route(
     repo.mkdir()
     reports_gitignore = kind == "updated" and tuple(map(int, version.split("."))) >= (1, 14, 6)
     if reports_gitignore:
+        if os.environ.get("OCR_QUALIFY_CANDIDATE"):
+            # Exercise the candidate's provisional handoff only in this test.
+            # Promotion derives the packaged capability from observed coverage.
+            capabilities = native_capabilities._QUALIFIED_HANDOFFS[version]
+            monkeypatch.setitem(
+                native_capabilities._QUALIFIED_HANDOFFS,
+                version,
+                capabilities | {"gitignore_preview_exclusions"},
+            )
         base, head = _gitignore_fixture(repo)
     elif kind == "only":
         base, head = _gitlink_only_fixture(repo)
@@ -1737,4 +1750,17 @@ def test_installed_ocr_toolkit_local_gitlink_route(
                 "main.php",
                 "nested/kept.php",
             }
+            ignored = {"nested/ignored.php", "locked/ignored.php"}
+            native_excluded = {
+                item["path"]
+                for item in coverage["excluded"]
+                if item["exclude_reason"] == "gitignore"
+            }
+            assert native_excluded <= ignored
+            record_property(
+                "gitignore_preview_exclusions",
+                "omitted" if ignored - native_excluded else "present",
+            )
             assert "3 of 5 ordinary diff record(s) completed" in markdown
+        elif kind == "updated":
+            record_property("gitignore_preview_exclusions", "not-exercised")
