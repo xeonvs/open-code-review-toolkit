@@ -7,7 +7,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -44,15 +44,15 @@ _SPENDING_CODES = frozenset({"budget_exceeded", "insufficient_quota", "spending_
 _THROTTLING_CODES = frozenset(
     {"rate_limit_error", "rate_limit_exceeded", "rate_limited", "too_many_requests"}
 )
-_LIMIT_CODE = re.compile(r"[a-z0-9_]{1,56}_limit_exceeded", re.ASCII)
-_SPENDING_MESSAGE = re.compile(r"\bspending[ _-]+limit\b", re.IGNORECASE | re.ASCII)
 _EXHAUSTED_SPENDING_MESSAGE = re.compile(
-    r"\bspending[ _-]+limit(?: is| was| has been)? (?:exceeded|reached|exhausted)\b",
+    r"\A\s*(?:(?:the|your|account|api[ _-]key|daily|monthly|project|organization)[ _-]+){0,3}"
+    r"spending[ _-]+limit(?: is| was| has been)? (?:exceeded|reached|exhausted)"
+    r"(?=\s*(?:\Z|[.!]))",
     re.IGNORECASE | re.ASCII,
 )
 _RESET_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+    r"(?P<second>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
+    r"(?:\.(?P<fraction>[0-9]+))?(?P<offset>Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
 )
 _RequestIdentity = tuple[str, str, int]
 
@@ -146,12 +146,15 @@ def _unique_error_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _reset_at(value: object) -> datetime | None:
-    """Project a valid offset-qualified RFC 3339 timestamp to UTC."""
+    """Project a valid RFC 3339 timestamp to UTC, rounding up to microseconds."""
 
-    if not isinstance(value, str) or _RESET_TIMESTAMP.fullmatch(value) is None:
+    if not isinstance(value, str) or (stamp := _RESET_TIMESTAMP.fullmatch(value)) is None:
         return None
+    fraction = stamp["fraction"] or ""
+    microseconds = int(fraction[:6].ljust(6, "0")) + bool(fraction[6:].strip("0"))
     try:
-        return datetime.fromisoformat(value).astimezone(UTC)
+        second = datetime.fromisoformat(stamp["second"] + stamp["offset"]).astimezone(UTC)
+        return second + timedelta(microseconds=microseconds)
     except (ValueError, OverflowError):
         return None
 
@@ -178,18 +181,11 @@ def _spending_error(value: object) -> _SpendingExhaustion | None:
         for field in ("code", "type")
         if isinstance(code := error.get(field), str) and len(code) <= 72 and code.isascii()
     }
-    if (codes.get("code") or codes.get("type")) in _THROTTLING_CODES:
+    if codes.get("code") in _THROTTLING_CODES:
         return None
-    message = error.get("message")
-    if not isinstance(message, str):
-        message = ""
-    if not (
-        _SPENDING_CODES.intersection(codes.values())
-        or _EXHAUSTED_SPENDING_MESSAGE.search(message)
-        or (
-            _SPENDING_MESSAGE.search(message)
-            and any(_LIMIT_CODE.fullmatch(code) for code in codes.values())
-        )
+    if _SPENDING_CODES.isdisjoint(codes.values()) and not (
+        isinstance(message := error.get("message"), str)
+        and _EXHAUSTED_SPENDING_MESSAGE.match(message)
     ):
         return None
     for fields in (error, envelope) if error is not envelope else (error,):

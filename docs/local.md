@@ -393,8 +393,9 @@ flowchart LR
 For a failed local review, `detail=spending-exhausted` means the private OCR
 session recorded a spending or quota error for a request whose final HTTP
 status was `429`. If the provider supplied a valid reset time, the diagnostic
-includes `reset_at` in UTC. Wait for that reset or restore the account balance
-or limit before retrying. An unclassified `429` keeps `detail=http-rate-limited`
+includes `reset_at` in UTC for the requests with a known reset. Check the
+account balance or limit for spending failures without a reported reset. A
+`429` with unknown cause keeps `detail=http-rate-limited`
 and includes a bounded `retry_after_seconds` when the response supplied one.
 The provider SDK owns retries during execution. Some SDKs omit details from
 flat error bodies, which leaves only the HTTP status available for diagnosis.

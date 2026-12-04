@@ -17,7 +17,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
@@ -4599,7 +4599,8 @@ def _closed_provider_failure_projection(
         return provider_failure_projection(result, trace=trace)
     finally:
         if trace is not None:
-            trace.close()
+            with suppress(OSError):
+                trace.close()
 
 
 def _failed_review_result_is_partial(
@@ -4732,7 +4733,8 @@ def run_review(
                 for detail, _count in provider_projection.details
             ):
                 guidance = (
-                    "Wait for the reported spending-limit reset or raise the limit before rerunning."
+                    "Wait for the reported spending-limit reset for requests with a known reset. "
+                    "For spending failures without a reset, check the provider balance or raise the limit."
                     if provider_projection.spending_reset_at is not None
                     else "Check the provider balance or raise the spending limit before rerunning."
                 )

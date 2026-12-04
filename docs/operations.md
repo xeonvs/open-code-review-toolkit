@@ -261,12 +261,13 @@ When OCR exits nonzero with a valid bounded `ocr.llm-retry-report/v1`, the toolk
 
 The review step emits at most one closed line beginning `OCR provider diagnostics:`. It distinguishes HTTP `402` as `http-payment-required` and `429` as `http-rate-limited`, includes a shared bounded status only when every terminal failure has that status, and includes only non-zero failed, cancelled, retried, total-retry, and recovered request counters. Mixed terminal details are sorted and count-aggregated rather than emitted per request. These protocol facts do not prove ordinary throttling, a spending policy, or cost reservation from the requested output cap. The line is local operator feedback, not toolkit telemetry, a receipt field, a DLP input, a GitLab summary field, or an approval signal.
 
-A terminal HTTP 429 can include `retry_after_seconds`. This is the longest observed provider delay among terminal 429 attempts, rounded up to whole seconds. The toolkit accepts positive numeric hints of up to one day. Treat the value as a suggested interval before retrying. The native client owns retries during the run.
+A terminal HTTP 429 can include `retry_after_seconds`. This is the longest observed provider delay among terminal `http-rate-limited` attempts, rounded up to whole seconds. The toolkit accepts positive numeric hints of up to one day. Treat the value as a suggested interval before retrying. The native client owns retries during the run.
 
 Standalone local review can refine a terminal `429` to `spending-exhausted` when
 the bound native session's failed request carries an explicit spending or quota
 error. The local diagnostic adds the latest valid provider `reset_at` in UTC
-when spending-limited requests supply it. The original HTTP detail and retry
+for spending-limited requests that supply it, rounding finer precision up to
+the next microsecond when needed. The original HTTP detail and retry
 hint remain the fallback when the native SDK omits the body or the session or
 error cannot be verified. See [local troubleshooting](local.md#provider-spending-limits-and-throttling).
 

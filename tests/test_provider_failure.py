@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
+from ocr_toolkit import review_runner
 from ocr_toolkit.provider_failure import (
     MAX_ATTEMPTS_PER_REQUEST,
     ProviderFailureDetail,
@@ -20,6 +22,7 @@ from ocr_toolkit.provider_failure import (
     provider_failure_reason,
     render_provider_diagnostics,
 )
+from ocr_toolkit.review_range import ReviewRange
 
 
 def _error_attempt(*, status: int, error_class: str, phase: str, number: int = 1) -> dict[str, Any]:
@@ -98,21 +101,26 @@ def _terminal_429():
     return result
 
 
-def _terminal_trace(result, body, *, status="passed", **overrides):
+def _terminal_trace(result, body, *, later_errors=(), status="passed", **overrides):
+    error_prefix = (
+        'POST "https://synthetic.invalid/v1/messages?private=query": '
+        "429 Too Many Requests (Request-ID: private-id) "
+    )
     row = {
         "type": "llm_error",
         "sessionId": result["session_id"],
         "filePath": "/private/repository/file.py",
         "taskType": "main_task",
         "request_no": 1,
-        "error": f'POST "https://synthetic.invalid/v1/messages?private=query": '
-        f"429 Too Many Requests (Request-ID: private-id) {body}",
+        "error": error_prefix + body,
         **overrides,
     }
     trace = Mock()
 
     def inspect(observe):
         observe(row)
+        for request_no, error in later_errors:
+            observe({**row, "request_no": request_no, "error": error_prefix + error})
         return SimpleNamespace(status=status)
 
     trace.inspect.side_effect = inspect
@@ -136,12 +144,25 @@ def _terminal_trace(result, body, *, status="passed", **overrides):
             None,
         ),
         ({"message": "api_key spending limit exceeded"}, True, None),
+        ({"message": "No spending limit was exceeded; too many concurrent requests"}, False, None),
+        ({"message": "Spending limit exceeded messages are disabled"}, False, None),
+        ({"message": "Spending limit exceeded: false"}, False, None),
         ({"code": "rate_limit_exceeded", "reset_at": "2026-12-05T00:00:00Z"}, False, None),
         (
             {"code": "rate_limit_exceeded", "message": "Check requests and spending limit"},
             False,
             None,
         ),
+        (
+            {
+                "code": "requests_per_minute_limit_exceeded",
+                "type": "rate_limit_error",
+                "message": "Request limit exceeded; check your spending limit in the dashboard",
+            },
+            False,
+            None,
+        ),
+        ({"code": "rate_limit_exceeded", "type": "insufficient_quota"}, False, None),
         (
             {
                 "type": "rate_limit_error",
@@ -155,6 +176,16 @@ def _terminal_trace(result, body, *, status="passed", **overrides):
         ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00"}, True, None),
         ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00Z\nprivate"}, True, None),
         ({"code": "insufficient_quota", "reset_at": "0001-01-01T00:00:00+12:00"}, True, None),
+        (
+            {"type": "insufficient_quota", "reset_at": "2026-12-05T00:00:00.123456789Z"},
+            True,
+            "2026-12-05T00:00:00.123457Z",
+        ),
+        (
+            {"type": "insufficient_quota", "reset_at": "2026-12-04T23:59:59.999999001Z"},
+            True,
+            "2026-12-05T00:00:00Z",
+        ),
         ({"code": "insufficient_quota", "message": "x" * 16_384}, False, None),
     ],
 )
@@ -189,6 +220,50 @@ def test_unbound_or_invalid_spending_metadata_preserves_the_protocol_fallback(
     assert provider_failure_projection(
         result, trace=_terminal_trace(result, body, status=status, **overrides)
     ) == provider_failure_projection(result)
+
+
+def test_mixed_spending_and_throttle_guidance_survives_optional_trace_close_failure(
+    tmp_path, monkeypatch, capsys
+):
+    requests = []
+    for request_no, delay in enumerate((120000, 90000, 30000), 1):
+        attempt = _error_attempt(status=429, error_class="rate_limited", phase="http")
+        attempt["retry_after_ms"] = delay
+        requests.append({**_request("failed", [attempt]), "request_no": request_no})
+    result = _result(requests)
+    result["session_id"] = _terminal_429()["session_id"]
+    trace = _terminal_trace(
+        result,
+        '{"code":"insufficient_quota","reset_at":"2026-12-05T00:00:00Z"}',
+        later_errors=(
+            (2, '{"code":"budget_exceeded"}'),
+            (3, '{"code":"rate_limit_exceeded"}'),
+        ),
+    )
+    trace.close.side_effect = OSError("private close failure")
+
+    def run(argv, *, stdout, **_kwargs):
+        stdout.write(json.dumps(result).encode())
+        return subprocess.CompletedProcess(argv, 1)
+
+    monkeypatch.setattr(review_runner, "NativeTraceSource", lambda *_args: trace)
+    monkeypatch.setattr(review_runner.subprocess, "run", run)
+    assert (
+        review_runner.run_review(
+            tmp_path / "result.json",
+            tmp_path / "stderr.txt",
+            ["--format", "json"],
+            provider_trace=(tmp_path, ReviewRange("a" * 40, "b" * 40)),
+        )
+        == 1
+    )
+    trace.close.assert_called_once_with()
+    diagnostic = capsys.readouterr().err
+    assert "details=http-rate-limited:1,spending-exhausted:2" in diagnostic
+    assert "retry_after_seconds=30 reset_at=2026-12-05T00:00:00Z" in diagnostic
+    assert "spending-limit reset for requests with a known reset" in diagnostic
+    assert "For spending failures without a reset, check the provider balance" in diagnostic
+    assert "private" not in diagnostic
 
 
 @pytest.mark.parametrize(

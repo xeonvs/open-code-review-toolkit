@@ -39,8 +39,8 @@ def test_native_http_429_retry_ownership(
     spending,
 ):
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version != "1.14.6":
-        pytest.skip("request counts characterize the installed OCR 1.14.6 SDK")
+    if version not in {"1.14.6", "1.14.9"}:
+        pytest.skip("request counts characterize the qualified OCR 1.14.6 and 1.14.9 SDKs")
     compat = load_script()
     home = tmp_path / "home"
     environment = compat.execution._isolated_probe_environment(home)
@@ -69,8 +69,11 @@ def test_native_http_429_retry_ownership(
                 if case != "transient" or len(self.attempts) == 1:
                     error = {
                         "code": "api_key_limit_exceeded",
-                        "message": "api_key spending limit exceeded synthetic-private-marker",
-                        "extra": {"reset_at": "2026-12-05T01:00:00+01:00"},
+                        "message": "api_key spending limit exceeded",
+                        "extra": {
+                            "reset_at": "2026-12-05T01:00:00+01:00",
+                            "private": "synthetic-private-marker",
+                        },
                     }
                     if case == "transient":
                         error = {"code": "rate_limit_exceeded", "message": "Synthetic throttle"}
