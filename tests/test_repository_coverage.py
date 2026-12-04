@@ -10,15 +10,20 @@ from pathlib import Path
 
 import pytest
 
-from ocr_toolkit import preflight, review_runner
+from ocr_toolkit import native_capabilities, preflight, review_runner
 from ocr_toolkit.evidence.gitlink_projection import (
+    PreviewExclusion,
     gitlink_selection_proof,
     make_gitlink_projection,
 )
 from ocr_toolkit.evidence.gitlinks import plan_gitlink_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
-from ocr_toolkit.ocr_result import TOOLKIT_GITLINK_SELECTION_KEY, TOOLKIT_RESULT_KEY
+from ocr_toolkit.ocr_result import (
+    TOOLKIT_GITLINK_SELECTION_KEY,
+    TOOLKIT_RESULT_KEY,
+    TOOLKIT_REVIEW_SELECTION_KEY,
+)
 from ocr_toolkit.posting import workflow
 from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.posting.transaction import PostingTransaction
@@ -51,7 +56,13 @@ from ocr_toolkit.review_receipt import (
     toolkit_receipt_is_valid,
 )
 from tests.support import gitlab_config, native_range_input
-from tests.test_gitlinks import _fixture, _gitlink_only_fixture, _mixed_fixture, _move_fixture
+from tests.test_gitlinks import (
+    _fixture,
+    _gitignore_fixture,
+    _gitlink_only_fixture,
+    _mixed_fixture,
+    _move_fixture,
+)
 from tests.test_result_contract import manifest_result
 from tests.test_review_receipt_v11 import _receipt_v11
 from tests.test_review_receipt_v13 import CURRENT_RANGE, _receipt_v13
@@ -335,8 +346,181 @@ def test_post_rebuilds_native_partial_coverage_and_rejects_tampering(
     result["manifest"]["coverage"]["selected"] = []
     result["manifest"]["coverage"]["completed"] = []
     result["manifest"]["input"]["source_artifact_sha256"] = hashlib.sha256().hexdigest()
-    with pytest.raises(RepositoryEvidenceError, match="fresh complete"):
+    with pytest.raises(RepositoryEvidenceError, match="omitted an immutable diff item"):
         workflow.verified_partial_repository_coverage(result, identity)
+
+
+@pytest.mark.parametrize("filter_publication", [False, True])
+def test_partial_gitlink_post_requires_preview_and_qualified_omission_executable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filter_publication: bool
+) -> None:
+    base, head = _gitignore_fixture(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    reader = GitRepositoryReader(tmp_path)
+    plan = plan_gitlink_input(reader, base, head)
+    assert plan is not None
+    projection = make_gitlink_projection(reader, plan)
+    ignored = {"nested/ignored.php", "locked/ignored.php"}
+    selected = tuple(entry for entry in projection.ordinary_diff if entry.path not in ignored)
+    excluded = tuple(
+        PreviewExclusion(entry, "gitignore")
+        for entry in projection.ordinary_diff
+        if entry.path in ignored
+    )
+    asset = (58_000_000, "a" * 64)
+    version = preflight.RECOMMENDED_OCR_VERSION
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS,
+        version,
+        {"gitignore_preview_exclusions": frozenset({asset})},
+    )
+    findings = complete_review_payload(
+        tool_calls={"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
+    )
+    findings["comments"] = [{"path": "main.php", "line": 2, "content": "Check the limit."}]
+    if filter_publication:
+        findings["comments"].append(
+            {"path": "main.php", "line": 2, "content": "synthetic-secret-token"}
+        )
+    manifest = findings["manifest"]
+    assert isinstance(manifest, dict)
+    rows = [
+        {"path": entry.path, "item_id": item_id, "fingerprint": digest}
+        for entry, (item_id, digest) in zip(
+            projection.ordinary_diff, projection.fingerprints, strict=True
+        )
+        if entry.path not in ignored
+    ]
+    manifest.update(
+        input={
+            **native_range_input(base, head),
+            "source_artifact_sha256": gitlink_selection_proof(projection, selected)[
+                "source_artifact_sha256"
+            ],
+        },
+        execution={"ocr_version": f"v{version}"},
+        coverage={
+            "selected": rows,
+            "excluded": [],
+            "completed": rows,
+            "reused": [],
+            "failed": [],
+            "waived": [],
+        },
+    )
+    identity = replace(
+        DEFAULT_IDENTITY,
+        source_sha=head,
+        policy_sha=base,
+        target_sha=base,
+        diff_base_sha=base,
+        diff_start_sha=base,
+        diff_head_sha=head,
+    )
+    composition = MCPComposition(
+        payload={},
+        capabilities=(MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, True),),
+        external_servers=(),
+        secret_values=(),
+    )
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(findings))
+    with pytest.raises(
+        review_runner.ReviewRunnerError, match="selected/excluded partition"
+    ) as no_asset:
+        review_runner._finalize_ocr_result(
+            result_path,
+            composition,
+            identity,
+            None,
+            SUMMARY_ACTION_COUNTS,
+            forbidden=(),
+            projection=projection,
+            selected_diff=selected,
+            excluded_diff=excluded,
+        )
+    assert str(no_asset.value.__cause__) == "OCR review manifest omitted excluded work"
+    result_path.write_text(json.dumps(findings))
+    review_runner._finalize_ocr_result(
+        result_path,
+        composition,
+        identity,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=("synthetic-secret-token",),
+        projection=projection,
+        selected_diff=selected,
+        excluded_diff=excluded,
+        omission_asset=asset,
+    )
+    result = json.loads(result_path.read_text())
+    receipt_identity = receipt_review_identity(result[TOOLKIT_RESULT_KEY])
+    assert receipt_identity is not None
+    actual = workflow.verified_partial_repository_coverage(result, receipt_identity)
+    assert actual.ordinary_completed == 3 and actual.ordinary_changed == 5
+    assert actual.ordinary_excluded == 2
+    assert ("manifest" not in result) is filter_publication
+    assert len(result["comments"]) == 1
+    assert "synthetic-secret-token" not in result_path.read_text()
+    proof = result.pop(TOOLKIT_REVIEW_SELECTION_KEY)
+    with pytest.raises(
+        RepositoryEvidenceError,
+        match=r"omitted an immutable diff item|filtered selection identities are invalid",
+    ):
+        workflow.verified_partial_repository_coverage(result, receipt_identity)
+    if filter_publication:
+        result[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(projection, selected)
+        with pytest.raises(RepositoryEvidenceError, match="omissions lack a preview proof"):
+            workflow.verified_partial_repository_coverage(result, receipt_identity)
+        missing_count = deepcopy(result)
+        metadata = missing_count[TOOLKIT_RESULT_KEY]
+        assert metadata["schema_version"] == 14
+        del metadata["publication"]["original"]["excluded"]
+        assert not toolkit_receipt_is_valid(metadata)
+        with pytest.raises(RepositoryEvidenceError, match="original exclusion count is invalid"):
+            workflow.verified_partial_repository_coverage(missing_count, receipt_identity)
+
+        def unexpected_gitlab_read(*_args):
+            pytest.fail("A current filtered Gitlink receipt without exclusions reached GitLab")
+
+        monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", unexpected_gitlab_read)
+        assert workflow.post_results(gitlab_config(), missing_count) == 1
+
+        del result[TOOLKIT_GITLINK_SELECTION_KEY]
+        assert proof["omissions"]["version"] == version
+        assert len(proof["omissions"]["item_ids"]) == 2
+        wrong_item = deepcopy(proof)
+        wrong_item["omissions"]["item_ids"][0] = rows[0]["item_id"]
+        result[TOOLKIT_REVIEW_SELECTION_KEY] = wrong_item
+        with pytest.raises(RepositoryEvidenceError, match="filtered omission proof is invalid"):
+            workflow.verified_partial_repository_coverage(result, receipt_identity)
+    result[TOOLKIT_REVIEW_SELECTION_KEY] = proof
+    proof["omission_executable"]["sha256"] = "b" * 64
+    with pytest.raises(
+        RepositoryEvidenceError, match=r"omitted excluded work|filtered omission proof is invalid"
+    ):
+        workflow.verified_partial_repository_coverage(result, receipt_identity)
+
+    # The preview still requires nested/kept.php, even when OCR leaves it out.
+    omitted = next(record for record in rows if record["path"] == "nested/kept.php")
+    rows.remove(omitted)
+    result_path.write_text(json.dumps(findings))
+    with pytest.raises(
+        review_runner.ReviewRunnerError, match="selected/excluded partition"
+    ) as missing:
+        review_runner._finalize_ocr_result(
+            result_path,
+            composition,
+            identity,
+            None,
+            SUMMARY_ACTION_COUNTS,
+            forbidden=(),
+            projection=projection,
+            selected_diff=selected,
+            excluded_diff=excluded,
+            omission_asset=asset,
+        )
+    assert str(missing.value.__cause__) == "OCR review manifest omitted selected work"
 
 
 def test_dlp_filtered_gitlink_review_keeps_safe_finding_and_verifiable_coverage(

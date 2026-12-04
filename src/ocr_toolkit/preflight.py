@@ -58,7 +58,7 @@ DEFAULT_REQUEST_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "open-code-review-ci-preflight/1.0",
 }
-RECOMMENDED_OCR_VERSION = "1.14.6"
+RECOMMENDED_OCR_VERSION = "1.14.9"
 SUPPORTED_OCR_VERSIONS = (
     "1.14.0",
     "1.14.1",
@@ -67,6 +67,9 @@ SUPPORTED_OCR_VERSIONS = (
     "1.14.4",
     "1.14.5",
     "1.14.6",
+    "1.14.7",
+    "1.14.8",
+    "1.14.9",
 )
 DEPRECATED_OCR_VERSIONS = ()
 # Retain the public constant as the recommended pin, not as the runtime acceptance policy.
@@ -301,6 +304,14 @@ def local_review_executable_qualified(
 ) -> bool:
     """Match the resolved executable's complete bytes to a qualified consumer."""
 
+    return qualified_local_executable_identity(executable, version, capability) is not None
+
+
+def qualified_local_executable_identity(
+    executable: str, version: str | None, capability: NativeCapability
+) -> tuple[int, str] | None:
+    """Return the size and digest of an admitted consumer executable."""
+
     return _check_local_review_asset(executable, qualified_local_review_assets(version, capability))
 
 
@@ -340,42 +351,45 @@ def stage_local_review_executable(
 
 def _check_local_review_asset(
     executable: str, assets: frozenset[tuple[int, str]], copy_to: BinaryIO | None = None
-) -> bool:
+) -> tuple[int, str] | None:
     if not assets:
-        return False
+        return None
     descriptor = -1
     try:
         descriptor = os.open(executable, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         before = os.fstat(descriptor)
         expected = {sha256 for size, sha256 in assets if size == before.st_size}
         if not expected or not stat.S_ISREG(before.st_mode):
-            return False
+            return None
         with os.fdopen(descriptor, "rb", closefd=False) as stream:
             digest = hashlib.sha256()
             remaining = before.st_size
             while remaining:
                 block = stream.read(min(64 * 1024, remaining))
                 if not block:
-                    return False
+                    return None
                 digest.update(block)
                 if copy_to is not None:
                     copy_to.write(block)
                 remaining -= len(block)
             if stream.read(1):
-                return False
+                return None
             after = os.fstat(stream.fileno())
             named = os.stat(executable, follow_symlinks=False)
-            return (
+            sha256 = digest.hexdigest()
+            if (
                 os.path.samestat(after, named)
                 and (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
                 == (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
-                and digest.hexdigest() in expected
-            )
+                and sha256 in expected
+            ):
+                return after.st_size, sha256
     except OSError:
-        return False
+        return None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
+    return None
 
 
 def _models_url() -> str:

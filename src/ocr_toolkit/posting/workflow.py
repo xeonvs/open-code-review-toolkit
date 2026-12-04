@@ -32,11 +32,8 @@ from ocr_toolkit.diagrams.sources import DiagramSourceReader
 from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.gitlink_projection import (
     make_gitlink_projection,
-    qualify_gitlink_manifest,
-    qualify_review_manifest,
-    selected_gitlink_manifest_entries,
+    receipted_manifest_selection,
     selected_gitlink_proof_entries,
-    selection_from_manifest,
     selection_from_review_proof,
     verify_gitlink_projection,
 )
@@ -49,7 +46,6 @@ from ocr_toolkit.ocr_result import (
     TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
     TOOLKIT_RESULT_KEY,
     TOOLKIT_RESULT_SCHEMA_VERSION,
-    TOOLKIT_REVIEW_SELECTION_KEY,
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
@@ -983,12 +979,17 @@ def verified_partial_repository_coverage(
     metadata = result.get(TOOLKIT_RESULT_KEY)
     publication = metadata.get("publication") if isinstance(metadata, dict) else None
     if isinstance(publication, dict) and publication.get("state") == "publication-filtered":
-        selected = selected_gitlink_proof_entries(projection, result)
+        selected = selected_gitlink_proof_entries(
+            projection,
+            result,
+            require_excluded_count=identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+        )
     else:
         if TOOLKIT_GITLINK_SELECTION_KEY in result:
             raise RepositoryEvidenceError("OCR gitlink selection proof is unexpected")
-        selected = selected_gitlink_manifest_entries(projection, result)
-        qualify_gitlink_manifest(projection, selected, result)
+        selected = receipted_manifest_selection(
+            projection, result, require_fresh_complete=True
+        ).selected
     try:
         actual = coverage_from_projection(projection, selected, state="partial")
     except RepositoryCoverageError as exc:
@@ -1024,16 +1025,11 @@ def verified_review_coverage(
             filtered = (
                 isinstance(publication, dict) and publication.get("state") == "publication-filtered"
             )
-            has_selection_proof = TOOLKIT_REVIEW_SELECTION_KEY in result
-            if filtered or has_selection_proof:
-                selection = selection_from_review_proof(projection, result)
-            else:
-                selection = selection_from_manifest(projection, result)
-            if (
-                not filtered
-                and qualify_review_manifest(projection, selection, result) != has_selection_proof
-            ):
-                raise RepositoryEvidenceError("OCR ordinary selection proof is unexpected")
+            selection = (
+                selection_from_review_proof(projection, result)
+                if filtered
+                else receipted_manifest_selection(projection, result)
+            )
             try:
                 actual = coverage_from_selection(projection, selection)
                 claimed = parse_review_coverage(metadata["review_coverage"])
@@ -1292,6 +1288,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         summary_outcome = publication_outcome_for_summary(outcome, publication)
     except OcrResultContractError as exc:
         return invalid_ocr_schema_exit(config, str(exc))
+    if ordinary_coverage is not None:
+        summary_outcome = replace(summary_outcome, excluded_count=ordinary_coverage.excluded)
     coverage_diagnostics = normalize_coverage_diagnostics(
         summary_outcome,
         warnings,

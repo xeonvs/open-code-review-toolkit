@@ -84,6 +84,33 @@ def test_query_admission_follows_explicit_qualification_not_url_syntax(monkeypat
     )
 
 
+def test_preview_only_gitignore_omissions_require_exact_qualification(tmp_path, monkeypatch):
+    executable = tmp_path / "ocr"
+    payload = b"synthetic qualified binary"
+    executable.write_bytes(payload)
+    identity = (len(payload), hashlib.sha256(payload).hexdigest())
+    capability = "gitignore_preview_exclusions"
+    monkeypatch.setattr(
+        native_capabilities,
+        "_QUALIFIED_LOCAL_ASSETS",
+        {
+            "1.14.6": {capability: frozenset({identity})},
+            "1.14.7": {"local_review_incremental": frozenset({identity})},
+        },
+    )
+    assert (
+        preflight.qualified_local_executable_identity(str(executable), "1.14.6", capability)
+        == identity
+    )
+    assert (
+        preflight.qualified_local_executable_identity(str(executable), "1.14.7", capability) is None
+    )
+    executable.write_bytes(payload.upper())
+    assert (
+        preflight.qualified_local_executable_identity(str(executable), "1.14.6", capability) is None
+    )
+
+
 def test_review_reuse_requires_its_own_exact_handoff(monkeypatch):
     monkeypatch.setattr(
         native_capabilities,

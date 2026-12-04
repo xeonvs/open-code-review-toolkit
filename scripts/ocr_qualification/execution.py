@@ -24,9 +24,15 @@ def _run(
             timeout=timeout,
         )
     except subprocess.CalledProcessError as exc:
-        stderr = (exc.stderr or "").strip()[-2000:]
+        # Pytest puts failure details on stdout. Both streams are private;
+        # public qualification prints only the closed probe identifiers.
+        detail = "\n".join(
+            f"{name}: {excerpt[-1000:]}"
+            for name, stream in (("stderr", exc.stderr), ("stdout", exc.stdout))
+            if (excerpt := (stream or "").strip())
+        )
         raise core.CompatibilityError(
-            f"contract command failed: {' '.join(command)}: exit {exc.returncode}: {stderr}"
+            f"contract command failed: {' '.join(command)}: exit {exc.returncode}: {detail}"
         ) from exc
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise core.CompatibilityError(

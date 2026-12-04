@@ -3,12 +3,16 @@
 import pytest
 
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
+from ocr_toolkit.evidence.artifacts import write_private_text
 from ocr_toolkit.evidence.mcp import call_tool, evidence_summary
 from ocr_toolkit.evidence.model import EvidenceRecord, EvidenceSnapshot, RefRole
 from ocr_toolkit.evidence.project import (
+    _DIAGRAM_GUIDANCE,
+    DEFAULT_BOOTSTRAP_MAX_BYTES,
     DEFAULT_BOOTSTRAP_MAX_CHARS,
     MANDATORY_EVIDENCE_INSTRUCTION,
     _clip,
+    equivalent_file_review_bootstrap,
     render_bootstrap,
 )
 from ocr_toolkit.evidence.review_context import merge_request_context_record
@@ -17,6 +21,7 @@ from ocr_toolkit.mcp_config import MCPCapability
 from tests.test_review_context import _context
 
 DIAGRAM_CAPABILITY = MCPCapability("ocr_toolkit_evidence", (DIAGRAM_TOOL_NAME,), True)
+FILE_CAPABILITY = MCPCapability("ocr_toolkit_evidence", (), True)
 
 
 def bootstrap_store(values=("a", "b", "a", None)) -> EvidenceStore:
@@ -84,6 +89,53 @@ def test_refs_and_output_instructions_survive_clipping_together():
     assert len(rendered) <= 2200 and len(rendered.encode()) <= 2600
     with pytest.raises(ValueError, match="preserve required evidence navigation"):
         render_bootstrap(store, capabilities=(DIAGRAM_CAPABILITY,), max_chars=500)
+
+
+@pytest.mark.parametrize(
+    "count, material, max_chars, max_bytes, ordinary_clips, incremental_clips",
+    (
+        (8, "x" * 60, DEFAULT_BOOTSTRAP_MAX_CHARS, DEFAULT_BOOTSTRAP_MAX_BYTES, False, False),
+        (20, "x" * 60, DEFAULT_BOOTSTRAP_MAX_CHARS, DEFAULT_BOOTSTRAP_MAX_BYTES, False, True),
+        (50, "x" * 60, DEFAULT_BOOTSTRAP_MAX_CHARS, DEFAULT_BOOTSTRAP_MAX_BYTES, True, True),
+        (20, "é😀" * 20, 7_950, 3_000, True, True),
+    ),
+    ids=("unclipped", "diagram-only-threshold", "large-overview", "utf8-byte-limit"),
+)
+def test_incremental_bootstraps_keep_identical_file_review_bytes(
+    tmp_path, count, material, max_chars, max_bytes, ordinary_clips, incremental_clips
+):
+    store = bootstrap_store()
+    store.diagnostics = [f"Overview {index:03d} {material}" for index in range(count)]
+    bounds = {"max_chars": max_chars, "max_bytes": max_bytes}
+    ordinary = render_bootstrap(store, capabilities=(FILE_CAPABILITY,), **bounds)
+    file_only = render_bootstrap(
+        store, capabilities=(FILE_CAPABILITY,), reserve_diagram_space=True, **bounds
+    )
+    augmented = render_bootstrap(store, capabilities=(DIAGRAM_CAPABILITY,), **bounds)
+    file_path, diagram_path = (tmp_path / name for name in ("file.md", "diagram.md"))
+    write_private_text(file_path, file_only)
+    write_private_text(diagram_path, augmented)
+    file_bytes, diagram_bytes = file_path.read_bytes(), diagram_path.read_bytes()
+
+    assert ("Optional overview truncated" in ordinary) == ordinary_clips
+    assert ("Optional overview truncated" in file_only) == incremental_clips
+    assert material.encode("utf-8") in file_bytes
+    assert len(augmented) <= max_chars and len(diagram_bytes) <= max_bytes
+    assert diagram_bytes == file_bytes + _DIAGRAM_GUIDANCE.encode("utf-8")
+    assert equivalent_file_review_bootstrap(augmented, file_only)
+    assert equivalent_file_review_bootstrap(augmented, ordinary) == (not incremental_clips)
+
+
+def test_diagram_equivalence_rejects_any_non_suffix_change():
+    store = bootstrap_store()
+    store.diagnostics = ["Synthetic café overview"]
+    file_only = render_bootstrap(store, capabilities=(FILE_CAPABILITY,), reserve_diagram_space=True)
+    augmented = render_bootstrap(store, capabilities=(DIAGRAM_CAPABILITY,))
+    assert equivalent_file_review_bootstrap(augmented, file_only)
+    assert not equivalent_file_review_bootstrap(file_only, file_only)
+    assert not equivalent_file_review_bootstrap(augmented.replace("café", "cafe\u0301"), file_only)
+    assert not equivalent_file_review_bootstrap(augmented + "\n", file_only)
+    assert not equivalent_file_review_bootstrap(_DIAGRAM_GUIDANCE + file_only, file_only)
 
 
 @pytest.mark.parametrize("chars,bytes_", ((255, 1024), (7951, 1024), (2300, 1023), (2300, 65537)))

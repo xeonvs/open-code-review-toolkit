@@ -95,9 +95,14 @@ def local_summary(report: ReviewReport) -> str:
     lines.extend(report_sections(report.comments, report.diagnostics, report.warnings))
     if report.incremental is not None:
         reuse = report.incremental
-        lines.extend(
-            ["", "### Incremental review", "", f"Toolkit coverage: reused {len(reuse.files)}."]
-        )
+        coverage = f"Toolkit coverage: reused {len(reuse.files)}."
+        if reuse.reused_groups is not None:
+            coverage = (
+                f"Toolkit coverage: groups reused {len(reuse.reused_groups)}, "
+                f"files reused {len(reuse.files)}."
+            )
+        lines.extend(["", "### Incremental review", "", coverage])
+        lines.append("Model requests avoided: unknown without a matching cold review.")
         if reuse.full_reason:
             lines.append(f"Full review selected. {reuse.full_reason}")
         if reuse.baseline_qualified_files is not None:
@@ -107,13 +112,50 @@ def local_summary(report: ReviewReport) -> str:
             )
         if reuse.baseline_groups is not None:
             lines.extend(reuse.baseline_groups.lines())
+        if reuse.baseline_members:
+            lines.extend(["", "Groups eligible for the baseline:"])
+            lines.extend(f"- {_group_paths(group)}" for group in reuse.baseline_members)
+        if (checkpoint := reuse.checkpoint) is not None:
+            completed_ineligible = checkpoint.completed_files - checkpoint.eligible_files
+            lines.extend(
+                [
+                    "",
+                    f"Checkpoint eligibility from this run: groups {len(checkpoint.groups)}, "
+                    f"files {checkpoint.eligible_files}.",
+                    f"Completed files outside eligible groups: {completed_ineligible}. "
+                    f"Unfinished files: {checkpoint.unfinished_files}.",
+                ]
+            )
+            reason = checkpoint.assessment.reason_line() if checkpoint.assessment else ""
+            if checkpoint.filtered:
+                lines.append("The filtered publication result could not seed a checkpoint.")
+            elif reason:
+                lines.append(reason)
+            elif completed_ineligible and checkpoint.narrowed:
+                lines.append(
+                    "Narrowed review inputs require fresh review for newly completed groups."
+                )
+            elif completed_ineligible:
+                lines.append("Group refusal reasons: unavailable.")
+            lines.extend(f"- {_group_paths(group)}" for group in checkpoint.groups)
         if reuse.dropped_findings:
             lines.append(
                 f"Prior findings dropped during current validation: {reuse.dropped_findings}."
             )
         if reuse.files or reuse.unconfirmed_files:
             lines.append("")
+        reused_by_path = {file.path: file for file in reuse.files}
+        grouped_paths: set[str] = set()
+        for group in reuse.reused_groups or ():
+            source = reused_by_path[group[0]]
+            grouped_paths.update(group)
+            lines.append(
+                f"- {_group_paths(group)} from commit {inline_code(source.source_head)} "
+                f"and OCR run {inline_code(source.source_run)}."
+            )
         for file in reuse.files:
+            if file.path in grouped_paths:
+                continue
             lines.append(
                 f"- {inline_code(file.path, escape_controls=True)} from commit "
                 f"{inline_code(file.source_head)} and OCR run {inline_code(file.source_run)}."
@@ -142,6 +184,10 @@ def local_summary(report: ReviewReport) -> str:
         if detail:
             lines.append(detail)
     return "\n".join(lines)
+
+
+def _group_paths(group: tuple[str, ...]) -> str:
+    return ", ".join(inline_code(path, escape_controls=True) for path in group)
 
 
 def local_report_parts(report: ReviewReport) -> Iterator[str]:

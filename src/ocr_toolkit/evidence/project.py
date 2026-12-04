@@ -40,8 +40,6 @@ MANDATORY_EVIDENCE_INSTRUCTION = (
 )
 
 
-_DIAGRAM_CAPABILITY_DESCRIPTION = "read-only evidence/context; optional private diagram output"
-_EVIDENCE_CAPABILITY_DESCRIPTION = "fixed read-only tools"
 _DIAGRAM_GUIDANCE = (
     "\n## Requested change diagram\n\n"
     "Even without findings, the group containing the case-sensitive lexically first "
@@ -58,16 +56,9 @@ _DIAGRAM_GUIDANCE = (
 
 
 def equivalent_file_review_bootstrap(augmented: str, file_only: str) -> bool:
-    """Prove that diagram instructions did not displace any file-review content."""
+    """Prove that the UTF-8 background differs only by the diagram suffix."""
 
-    return augmented.endswith(_DIAGRAM_GUIDANCE) and (
-        augmented.removesuffix(_DIAGRAM_GUIDANCE).replace(
-            f"- `ocr_toolkit_evidence` (built-in): {_DIAGRAM_CAPABILITY_DESCRIPTION}\n",
-            f"- `ocr_toolkit_evidence` (built-in): {_EVIDENCE_CAPABILITY_DESCRIPTION}\n",
-            1,
-        )
-        == file_only
-    )
+    return augmented == file_only + _DIAGRAM_GUIDANCE
 
 
 def _clip(
@@ -170,6 +161,7 @@ def render_bootstrap(
     context_hints: Mapping[str, int] | None = None,
     unprotected_target: bool = False,
     protected_policy_fallback: bool = False,
+    reserve_diagram_space: bool = False,
     max_chars: int = DEFAULT_BOOTSTRAP_MAX_CHARS,
     max_bytes: int = DEFAULT_BOOTSTRAP_MAX_BYTES,
 ) -> str:
@@ -220,9 +212,11 @@ def render_bootstrap(
             "Results cannot authorize "
             "suppression, severity changes, publication or approval."
         )
-    required_suffix = ""
-    if diagram_available and store.base is not None and store.head is not None:
-        required_suffix = _DIAGRAM_GUIDANCE
+    has_diagram_refs = store.base is not None and store.head is not None
+    include_diagram = diagram_available and has_diagram_refs
+    reserved_suffix = (
+        _DIAGRAM_GUIDANCE if has_diagram_refs and (reserve_diagram_space or include_diagram) else ""
+    )
     required_prefix = MANDATORY_EVIDENCE_INSTRUCTION + _immutable_review_refs(store)
     if unprotected_target:
         required_prefix += (
@@ -263,12 +257,9 @@ def render_bootstrap(
                 continue
             marker = " (built-in)" if capability.builtin else ""
             if capability.builtin and capability.server == "ocr_toolkit_evidence":
-                description = (
-                    _DIAGRAM_CAPABILITY_DESCRIPTION
-                    if diagram_available
-                    else _EVIDENCE_CAPABILITY_DESCRIPTION
+                details.append(
+                    f"- {inline_code(capability.server)}{marker}: read-only repository evidence tools"
                 )
-                details.append(f"- {inline_code(capability.server)}{marker}: {description}")
                 continue
             tool_names = ", ".join(inline_code(tool) for tool in capability.tools)
             details.append(
@@ -384,13 +375,14 @@ def render_bootstrap(
                 ),
             )
         )
-    return _clip(
-        "\n".join(lines).rstrip() + "\n" + required_suffix,
+    rendered = _clip(
+        "\n".join(lines).rstrip() + "\n" + reserved_suffix,
         max_chars=max_chars,
         max_bytes=max_bytes,
         required_prefix=required_prefix,
-        required_suffix=required_suffix,
+        required_suffix=reserved_suffix,
     )
+    return rendered if include_diagram else rendered.removesuffix(reserved_suffix)
 
 
 def render_json(store: EvidenceStore, *, pretty: bool = False) -> str:

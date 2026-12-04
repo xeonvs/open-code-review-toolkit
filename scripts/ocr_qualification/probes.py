@@ -253,6 +253,13 @@ def run_contracts(
             observations = meta.get("observation_ids")
             citations = meta.get("cited_observation_ids")
             try:
+                if admit_native_range(combined, ReviewRange(base, head)) is None:
+                    raise OcrResultContractError("missing combined Analysis review range")
+            except OcrResultContractError as exc:
+                raise core.QualificationContractMismatch(
+                    "combined Analysis review range mismatch", reason="range-contract"
+                ) from exc
+            try:
                 admitted = admit_analysis(combined, requested=True, forbidden=())
                 combined_outcome = parse_result_outcome(combined)
             except ValueError as exc:
@@ -295,6 +302,8 @@ def run_contracts(
                 **reuse_proofs,
             }
         )
+        if "gitignore_preview_exclusions" in demonstrated:
+            handoff_proofs["gitignore_preview_exclusions"] = settings.GITIGNORE_PREVIEW_HANDOFF
     with core.probe("budget"):
         budget = numeric._budget_result_probe(binary, directory)
     with core.probe("numeric-controls"):

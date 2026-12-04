@@ -58,27 +58,34 @@ from ocr_toolkit.local_incremental_state import (
     ReviewCache,
     cache_path_for,
     canonical_json,
+    checkpoint_path_for,
     closed_finding,
     identity_key,
     literal_path,
     read_cache,
+    read_checkpoint,
     read_input,
     unique_json,
     write_cache,
+    write_checkpoint,
 )
 from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
 from ocr_toolkit.native_capabilities import supports_incremental_selection
 from ocr_toolkit.ocr_result import encode_ocr_result, max_result_bytes
 from ocr_toolkit.posting.suggestions import bounded_source_range
+from ocr_toolkit.provider_failure import provider_failure_projection
+from ocr_toolkit.reporting.dlp import admission_dlp_state
 from ocr_toolkit.reporting.incremental import (
     RESULT_KEY,
     BaselineGroups,
+    CheckpointReport,
     IncrementalReport,
     ReusedFile,
 )
 from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
+from ocr_toolkit.review_trace import TraceObservation
 
 _MAX_ARGUMENT_BYTES = 32_000
 _MAX_DEPENDENCY_BYTES = 64_000
@@ -736,6 +743,22 @@ def _verify_origins(
     return True
 
 
+def _verified_group_members(files: dict[str, CachedFile]) -> tuple[tuple[str, ...], ...]:
+    """List each anchored group once within the existing file and path bounds."""
+
+    paths = set(files)
+    return tuple(
+        sorted(
+            file.scope.members
+            for path, file in files.items()
+            if file.scope is not None
+            and file.scope.members
+            and path == file.scope.members[0]
+            and paths.issuperset(file.scope.members)
+        )
+    )
+
+
 @dataclass(slots=True)
 class IncrementalSession:
     """Plan an exclusion-only fresh run and retain separate local carry provenance."""
@@ -752,6 +775,8 @@ class IncrementalSession:
     native_version: str = ""
     checkout_scope: str | None = None
     child_environment: dict[str, str] = field(default_factory=dict, repr=False)
+    checkpoint: ReviewCache | None = None
+    signing_key: bytes = field(default=b"", repr=False)
     allow_reuse: bool = True
     reason: str = "No compatible prior review is available."
     full: dict[str, PreviewFile] | None = None
@@ -764,12 +789,14 @@ class IncrementalSession:
     rule_inputs_stable: bool = False
     complete: bool = False
     observed_dependencies: NativeDependencies | None = None
+    native_trace_observation: TraceObservation | None = None
     diagram_observed: bool = False
     file_summary: dict[str, object] | None = None
     file_review_inputs_equivalent: bool = True
     fresh_scopes: dict[str, DependencyScope] = field(default_factory=dict)
     fresh_groups: BaselineGroups | None = None
     pending: ReviewCache | None = None
+    pending_checkpoint: ReviewCache | None = None
     store: EvidenceStore | None = field(default=None, repr=False)
 
     def select(self, preview_stdout: bytes) -> list[str] | None:
@@ -796,7 +823,23 @@ class IncrementalSession:
                 self.full = None
                 self.reason = "The selected paths could not be qualified for incremental reuse."
                 return None
-            if not self.allow_reuse or self.prior is None:
+            if not self.allow_reuse:
+                return None
+            checkpoint = self.checkpoint
+            if (
+                checkpoint is not None
+                and checkpoint.review_range == self.review_range
+                and checkpoint.inputs_digest == self.digest
+                and checkpoint.preview_digest == _preview_digest(self.full)
+                and checkpoint.files.keys() < selected
+                and _verify_origins(reader, checkpoint, self.current)
+            ):
+                candidates = self._replay_candidates(
+                    reader, checkpoint, set(checkpoint.files), set()
+                )
+                if candidates:
+                    return self._exclude(checkpoint, candidates)
+            if self.prior is None:
                 return None
             prior_range = self.prior.review_range
             if (
@@ -814,9 +857,22 @@ class IncrementalSession:
             if self.prior.preview_digest != _preview_digest(self.full):
                 self.reason = "The shared native diff preview changed."
                 return None
-            if prior_range.head == self.review_range.head or not reader.is_ancestor(
-                prior_range.head, self.review_range.head
-            ):
+            if prior_range == self.review_range:
+                baseline_groups = self.prior.baseline_groups
+                if baseline_groups is None or "diagram" not in dict(baseline_groups.reasons):
+                    self.reason = (
+                        "The previous baseline does not qualify for reuse on the same head."
+                    )
+                    return None
+                if not _verify_origins(reader, self.prior, self.current):
+                    self.reason = "Prior file identities could not be verified."
+                    return None
+                candidates = self._replay_candidates(reader, self.prior, selected, set())
+                if candidates and candidates < selected:
+                    return self._exclude(self.prior, candidates)
+                self.reason = "No partial selection qualified for reuse on the same head."
+                return None
+            if not reader.is_ancestor(prior_range.head, self.review_range.head):
                 self.reason = (
                     "Incremental reuse requires a new head descended from the prior review."
                 )
@@ -849,27 +905,40 @@ class IncrementalSession:
             if not candidates:
                 self.reason = "No previously reviewed files are independent of the edits."
                 return None
-            verifier = ReplayVerifier(
-                reader,
-                self.review_range,
-                self.store,
-                lambda value: _replay_text_admitted(value, self.matcher),
-                trees={self.review_range.head: tuple(self.current.values())},
-            )
-            candidates = _scoped_candidates(self.prior, candidates, changes, verifier)
+            candidates = self._replay_candidates(reader, self.prior, candidates, changes)
             if not candidates:
                 self.reason = "No prior group has verified dependencies unaffected by the edits."
                 return None
-            args, excluded = _option(self.args, "--exclude")
-            patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
-            if len(patterns) > _MAX_ARGUMENT_BYTES:
-                self.reason = "The native exclusion argument exceeded its limit."
-                return None
-            self.proposed = {path: self.prior.files[path] for path in sorted(candidates)}
-            return [*args, "--exclude", patterns]
+            return self._exclude(self.prior, candidates)
         except (ValueError, OSError, SyntaxError, TimeoutExpired, RecursionError):
             self.reason = "The current selection or dependency inputs could not be qualified."
             return None
+
+    def _replay_candidates(
+        self,
+        reader: GitRepositoryReader,
+        prior: ReviewCache,
+        candidates: set[str],
+        changes: set[str],
+    ) -> set[str]:
+        assert self.current is not None
+        verifier = ReplayVerifier(
+            reader,
+            self.review_range,
+            self.store,
+            lambda value: _replay_text_admitted(value, self.matcher),
+            trees={self.review_range.head: tuple(self.current.values())},
+        )
+        return _scoped_candidates(prior, candidates, changes, verifier)
+
+    def _exclude(self, prior: ReviewCache, candidates: set[str]) -> list[str] | None:
+        args, excluded = _option(self.args, "--exclude")
+        patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
+        if len(patterns) > _MAX_ARGUMENT_BYTES:
+            self.reason = "The native exclusion argument exceeded its limit."
+            return None
+        self.proposed = {path: prior.files[path] for path in sorted(candidates)}
+        return [*args, "--exclude", patterns]
 
     def confirm(self, preview_stdout: bytes) -> bool:
         """Require identical preview rows except the intended user exclusions."""
@@ -905,7 +974,7 @@ class IncrementalSession:
 
     def observe_native_dependencies(self, session_home: Path) -> None:
         if self.full is not None and self.carried is None and self.file_review_inputs_equivalent:
-            self.observed_dependencies = NativeDependencies.inspect(
+            self.observed_dependencies, self.native_trace_observation = NativeDependencies.inspect(
                 session_home,
                 self.root,
                 self.review_range,
@@ -965,7 +1034,29 @@ class IncrementalSession:
                 )
             self.native_run, self.native_rules = run, rules
             self.complete = outcome.status == "complete" and completed == selected
-            if self.complete:
+            interrupted = (
+                self.carried is None
+                and outcome.operational_partial
+                and not outcome.budget_exceeded
+                and not outcome.waived_count
+                and any(item.classification == "provider" for item in outcome.failed_items)
+                and (provider := provider_failure_projection(payload)) is not None
+                and provider.failed_requests > 0
+            )
+            completed_paths = None if self.complete else set(completed)
+            if (self.complete or interrupted) and self.observed_dependencies is not None:
+                failed = _manifest_paths(coverage, "failed") if interrupted else {}
+                if any(
+                    selected.get(path) != item for path, item in failed.items()
+                ) or not self.observed_dependencies.verifies_terminal_items(completed, failed):
+                    self.fresh_groups = unqualified_groups(
+                        payload,
+                        expected,
+                        "native_trace_corrupt",
+                        completed=completed_paths,
+                    ).groups
+                    return self.complete
+            if self.complete or interrupted:
                 diagram_owner = (
                     min(
                         (
@@ -979,12 +1070,25 @@ class IncrementalSession:
                     else None
                 )
                 if self.observed_dependencies is None:
-                    reason = "native_trace"
+                    observation = self.native_trace_observation
+                    reason = (
+                        f"native_trace_{observation.status}"
+                        if observation
+                        else "native_trace_unavailable"
+                    )
                     if self.carried is not None:
                         reason = "narrowed_context"
+                        observation = None
                     elif not self.file_review_inputs_equivalent:
                         reason = "diagram"
-                    assessment = unqualified_groups(payload, expected, reason)
+                        observation = None
+                    assessment = unqualified_groups(
+                        payload,
+                        expected,
+                        reason,
+                        trace_observation=observation,
+                        completed=completed_paths,
+                    )
                 else:
                     assessment = self.observed_dependencies.scopes(
                         self.root,
@@ -996,6 +1100,7 @@ class IncrementalSession:
                         diagram_owner=diagram_owner,
                         file_summary=self.file_summary,
                         store=self.store,
+                        completed=completed_paths,
                     )
                 self.fresh_scopes, self.fresh_groups = assessment.scopes, assessment.groups
             return self.complete
@@ -1021,29 +1126,69 @@ class IncrementalSession:
             prior = carried[file.path]
             if len(file.findings) < len(prior.findings):
                 unconfirmed.update(prior.scope.members if prior.scope is not None else (file.path,))
+        confirmed = tuple(file for file in files if file.path not in unconfirmed)
         incremental = IncrementalReport(
-            tuple(file for file in files if file.path not in unconfirmed),
+            confirmed,
             dropped,
             self.reason,
             unconfirmed_files=tuple(file for file in files if file.path in unconfirmed),
+            reused_groups=_verified_group_members(
+                {file.path: carried[file.path] for file in confirmed}
+            ),
         )
         combined = (*report.comments, *(comment for item in files for comment in item.findings))
+        publication = report.publication
+        admitted = admission_dlp_state(publication)
+        original = publication.get("original") if publication is not None else None
+        filtered_partial = (
+            admitted == "publication-filtered"
+            and isinstance(original, dict)
+            and original.get("operational_partial") is True
+        )
+        assessment = self.fresh_groups if not filtered_partial else None
         if (
-            self.complete
-            and self.current is not None
+            self.current is not None
             and self.full is not None
-            and report.outcome.status == "complete"
-            and report.publication is not None
-            and report.publication.get("state") in {"passed", "private-sanitized"}
+            and admitted in {"passed", "private-sanitized"}
         ):
-            self._stage(report.comments, files, unconfirmed=unconfirmed)
+            if self.complete and report.outcome.status == "complete":
+                self._stage(report.comments, files, unconfirmed=unconfirmed)
+            elif report.outcome.operational_partial and self.fresh_scopes:
+                self._stage(report.comments, (), partial=True)
+                if (
+                    self.pending_checkpoint is None
+                    and assessment is not None
+                    and assessment.qualified
+                ):
+                    reasons = Counter(dict(assessment.reasons))
+                    reasons["finding_admission"] += assessment.qualified
+                    assessment = replace(
+                        assessment, qualified=0, reasons=tuple(sorted(reasons.items()))
+                    )
             if self.pending is not None:
                 qualified = sum(item.scope is not None for item in self.pending.files.values())
                 incremental = replace(
                     incremental,
                     baseline_qualified_files=qualified,
                     baseline_groups=self.pending.baseline_groups,
+                    baseline_members=_verified_group_members(self.pending.files)
+                    if not confirmed
+                    else (),
                 )
+        if report.outcome.operational_partial or filtered_partial:
+            incremental = replace(
+                incremental,
+                checkpoint=CheckpointReport(
+                    _verified_group_members(self.pending_checkpoint.files)
+                    if self.pending_checkpoint is not None
+                    else (),
+                    report.outcome.completed_count,
+                    report.outcome.failed_count + report.outcome.waived_count,
+                    assessment,
+                    narrowed=self.carried is not None,
+                    filtered=filtered_partial,
+                ),
+            )
         result = bounded_incremental_result(projected, incremental)
         return result, replace(report, comments=combined, incremental=incremental)
 
@@ -1053,8 +1198,15 @@ class IncrementalSession:
         files: tuple[ReusedFile, ...],
         *,
         unconfirmed: frozenset[str] | set[str] = frozenset(),
+        partial: bool = False,
     ) -> None:
         assert self.full is not None and self.current is not None
+        if partial:
+            comments = tuple(
+                comment
+                for comment in comments
+                if isinstance(path := comment.get("path"), str) and path in self.fresh_scopes
+            )
         if len(comments) > MAX_FINDINGS:
             return
         by_path: dict[str, list[dict[str, Any]]] = {}
@@ -1067,7 +1219,7 @@ class IncrementalSession:
         previous = self.carried or {}
         snapshot = {}
         for path, item in self.full.items():
-            if not item.selected:
+            if not item.selected or (partial and path not in self.fresh_scopes):
                 continue
             entry = self.current[path]
             from_prior = reuse.get(path)
@@ -1082,8 +1234,8 @@ class IncrementalSession:
                 else self.fresh_scopes.get(path),
             )
         diagnostics = None
-        if self.fresh_groups is not None:
-            carried_groups = {item.scope.members for item in previous.values() if item.scope}
+        if not partial and self.fresh_groups is not None:
+            carried_groups = _verified_group_members(previous)
             dropped = sum(not unconfirmed.isdisjoint(group) for group in carried_groups)
             reasons = Counter(dict(self.fresh_groups.reasons))
             if dropped:
@@ -1092,8 +1244,9 @@ class IncrementalSession:
                 self.fresh_groups.total + len(carried_groups),
                 self.fresh_groups.qualified + len(carried_groups) - dropped,
                 tuple(sorted(reasons.items())),
+                self.fresh_groups.trace_observation,
             )
-        self.pending = ReviewCache(
+        pending = ReviewCache(
             self.review_range,
             self.digest,
             self.native_rules,
@@ -1101,12 +1254,17 @@ class IncrementalSession:
             _preview_digest(self.full),
             diagnostics,
         )
+        if partial:
+            self.pending_checkpoint = pending
+        else:
+            self.pending = pending
 
     def save(self) -> None:
-        """Persist only a successfully delivered, completely covered local report."""
+        """Persist coverage only after successful delivery of the local report."""
 
-        if self.pending is None:
+        if self.pending is None and self.pending_checkpoint is None:
             return
+        checkpoint_path = checkpoint_path_for(self.cache_path)
         try:
             if (
                 self.checkout_scope is not None
@@ -1116,10 +1274,30 @@ class IncrementalSession:
                 != self.checkout_scope
             ):
                 raise IncrementalError("incremental checkout moved before state capture")
-            write_cache(self.cache_path, self.pending)
+            if self.pending is None:
+                assert self.pending_checkpoint is not None
+                if read_cache(self.cache_path) != self.prior:
+                    raise IncrementalError("incremental baseline changed before checkpoint capture")
+                write_checkpoint(
+                    checkpoint_path, self.pending_checkpoint, self.signing_key, self.prior
+                )
+            else:
+                write_cache(self.cache_path, self.pending, retire_checkpoint=True)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
             print("OCR incremental review: could not retain private review state", file=sys.stderr)
         else:
+            if self.pending is None:
+                assert self.pending_checkpoint is not None
+                print(
+                    "OCR incremental checkpoint saved. "
+                    f"Groups saved: {len(_verified_group_members(self.pending_checkpoint.files))}. "
+                    f"Files saved: {len(self.pending_checkpoint.files)}.",
+                    file=sys.stderr,
+                )
+                print(
+                    f"Private incremental checkpoint path {str(checkpoint_path)!a}", file=sys.stderr
+                )
+                return
             qualified = sum(item.scope is not None for item in self.pending.files.values())
             print(
                 f"OCR incremental baseline saved. Verified group dependencies for {qualified} of "
@@ -1289,13 +1467,15 @@ def prepare(
         reason = "native configuration and rules"
         raw_config = read_ocr_config()
         equivalent = True
+        matching_bootstrap = True
         if diagram_run_id is not None:
             file_runtime = _file_review_runtime(raw_config, diagram_run_id)
-            equivalent = (
-                file_runtime is not None
-                and file_only_bootstrap is not None
-                and file_summary is not None
+            matching_bootstrap = (
+                file_only_bootstrap is not None
                 and equivalent_file_review_bootstrap(bootstrap, file_only_bootstrap)
+            )
+            equivalent = (
+                file_runtime is not None and matching_bootstrap and file_summary is not None
             )
             if equivalent:
                 assert file_runtime is not None and file_only_bootstrap is not None
@@ -1346,10 +1526,16 @@ def prepare(
             ),
             "sha256",
         ).hex()
+        checkpoint = None
         try:
             prior = read_cache(cache_path)
         except (ValueError, OSError, RecursionError):
             prior = None
+        else:
+            try:
+                checkpoint = read_checkpoint(checkpoint_path_for(cache_path), signing_key, prior)
+            except (ValueError, OSError, RecursionError):
+                pass
         session = IncrementalSession(
             root,
             cache_path,
@@ -1363,6 +1549,8 @@ def prepare(
             native_version=native_version or "",
             checkout_scope=checkout_scope,
             child_environment=child_environment,
+            checkpoint=checkpoint,
+            signing_key=signing_key,
             allow_reuse=allow_reuse and not diagram,
             diagram_observed=diagram_run_id is not None,
             file_summary=file_summary,
@@ -1371,7 +1559,11 @@ def prepare(
         )
         if diagram:
             session.reason = "A change diagram requires a full review."
-            if not equivalent:
+            if not matching_bootstrap:
+                session.reason += (
+                    " The bounded diagram background did not match the file-review background."
+                )
+            elif not equivalent:
                 session.reason += (
                     " File-review inputs could not be separated from diagram guidance."
                 )

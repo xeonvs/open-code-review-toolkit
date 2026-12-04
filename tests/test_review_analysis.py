@@ -1,20 +1,163 @@
 """Exercise the qualified native Analysis handoff and its private CLI boundary."""
 
+import http.server
 import json
 import os
 import stat
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
 from ocr_toolkit.result_contract import parse_result_outcome
+from ocr_toolkit.review_range import ReviewRange, admit_native_range
 from tests.test_ocr_compat import load_script
 
 RAW_MARKER = "Synthetic raw Analysis trace only."
 REPORT_TEXT = "The example returns a different value."
 FORBIDDEN_REPORT = "provider credential synthetic-model-access-token"
+
+
+def test_native_analysis_keeps_a_missing_promisor_blob_local(
+    tmp_path, monkeypatch, qualified_native_ocr
+):
+    """Run the actual Analysis reader against a partial clone with a measured remote."""
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    binary = str(Path(binary).resolve(strict=True))
+    release = tuple(map(int, version.split(".")))
+    if release < (1, 14, 6):
+        pytest.skip("This control covers the adjacent partial-clone behavior change")
+    compat = load_script()
+    git_env = compat.execution._isolated_probe_environment(tmp_path / "git-home")
+    run_git = compat.execution._run
+    unseen = "analysis-context.txt"
+    marker = "CONTENT_NOT_LOCAL_TO_THE_REVIEW"
+    origin, base, head = compat.execution._synthetic_repo(
+        tmp_path, git_env, context_files={unseen: marker + "\n"}
+    )
+    run_git(["git", "config", "uploadpack.allowFilter", "true"], cwd=origin, env=git_env)
+    clone = tmp_path / "partial"
+    run_git(
+        ["git", "clone", "--no-checkout", "--filter=blob:none", origin.as_uri(), str(clone)],
+        cwd=tmp_path,
+        env=git_env,
+    )
+    stage = tmp_path / "local-object"
+    for rev in (base, head):
+        stage.write_text(run_git(["git", "show", f"{rev}:example.py"], cwd=origin, env=git_env))
+        run_git(["git", "hash-object", "-w", str(stage)], cwd=clone, env=git_env)
+    oid = run_git(["git", "rev-parse", f"{head}:{unseen}"], cwd=origin, env=git_env).strip()
+    inventory = run_git(
+        ["git", "rev-list", "--objects", "--all", "--missing=print"], cwd=clone, env=git_env
+    )
+    assert f"?{oid}" in inventory.splitlines()
+
+    contacts = []
+    responses = []
+
+    class Promisor(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            contacts.append(self.path)
+            self.send_error(404)
+
+        def log_message(self, _format, *_args):
+            pass
+
+    def analysis_script(request):
+        if not (
+            received := [
+                message.get("content")
+                for message in request["messages"]
+                if message.get("role") == "tool" and message.get("tool_call_id") == "missing-blob"
+            ]
+        ):
+            return {
+                "name": "file_read",
+                "arguments": json.dumps({"side": "new", "file_path": unseen, "start_line": 1}),
+            }, "missing-blob"
+        responses.extend(received)
+        return {
+            "name": "submit_analysis",
+            "arguments": json.dumps(
+                {"markdown": "Source inspection was incomplete.", "declared_completion": "partial"}
+            ),
+        }, "partial-analysis"
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Promisor) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            remote = f"http://127.0.0.1:{server.server_port}/source.git"
+            run_git(["git", "remote", "set-url", "origin", remote], cwd=clone, env=git_env)
+            attempt = subprocess.run(
+                ["git", "cat-file", "-p", oid],
+                cwd=clone,
+                env=git_env,
+                capture_output=True,
+                check=False,
+                timeout=10,
+            )
+            assert attempt.returncode != 0 and contacts
+            contacts.clear()
+            result, stderr = tmp_path / "native.json", tmp_path / "native.stderr"
+            child = compat.execution._isolated_probe_environment(tmp_path / "review-home")
+            monkeypatch.chdir(clone)
+            with compat.peer._stub_gateway(analysis_script=analysis_script) as gateway:
+                child.update(
+                    OCR_LLM_URL=gateway,
+                    OCR_LLM_TOKEN="synthetic-token",
+                    OCR_LLM_MODEL="synthetic-model",
+                    OCR_LLM_PROTOCOL="openai",
+                    OCR_TELEMETRY_ENABLED="false",
+                )
+                arguments = [
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                    "--analysis",
+                    "--format",
+                    "json",
+                    "--audience",
+                    "agent",
+                ]
+                if release >= (1, 14, 7):
+                    direct = subprocess.run(
+                        [binary, "review", *arguments],
+                        cwd=clone,
+                        env=child,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    assert direct.returncode == 0, direct.stderr[-2000:]
+                    assert len(responses) == 1
+                    assert any(path.startswith("/source.git/info/refs") for path in contacts)
+                    responses.clear()
+                    contacts.clear()
+                child["OCR_RAW_LOGGING"] = "true"
+                code = review_runner.run_review(
+                    result,
+                    stderr,
+                    arguments,
+                    ocr_binary=binary,
+                    child_environment=child,
+                )
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+    assert code == 0, stderr.read_text()[-2000:]
+    assert not contacts
+    assert len(responses) == 1 and "Error" in responses[0] and marker not in responses[0]
+    assert not list(Path(child["HOME"]).rglob("raw.jsonl"))
+    payload = json.loads(result.read_text())
+    assert admit_native_range(payload, ReviewRange(base, head)) == ReviewRange(base, head)
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and admitted["declared_completion"] == "partial"
+    assert parse_result_outcome(payload).kind == "clean"
 
 
 def test_skipped_git_view_keeps_only_the_operator_explanation():
@@ -266,7 +409,9 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         f"with open({str(calls_path)!r}, 'a', encoding='utf-8') as calls:\n"
         "    print(json.dumps({'args': args, 'home': str(home), 'leaked_env': "
         "any(key in os.environ for key in ('OCR_ANALYSIS', 'OCR_ANALYSIS_MAX_TOKENS_BUDGET', "
-        "'OCR_RAW_LOGGING', 'OCR_HOME'))}), file=calls)\n"
+        "'OCR_RAW_LOGGING', 'OCR_HOME')), "
+        "'git_fetch': [os.environ.get('GIT_NO_LAZY_FETCH'), os.environ.get('GIT_ALLOW_PROTOCOL')]}), "
+        "file=calls)\n"
         "if '--preview' in args:\n"
         "    print('{\"files\": []}')\n"
         "else:\n"
@@ -295,6 +440,8 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     monkeypatch.setenv("OCR_ANALYSIS", "true")
     monkeypatch.setenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", "30")
     monkeypatch.setenv("OCR_RAW_LOGGING", "true")
+    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "https")
     monkeypatch.setenv("OCR_DLP_ENABLED", "false")
     monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
 
@@ -333,6 +480,8 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         "40",
     ]
     assert not (preview["leaked_env"] or review["leaked_env"])
+    assert preview["git_fetch"] == ["0", "https"]
+    assert review["git_fetch"] == ["1", ""]
     assert preview["home"] == review["home"] and not Path(review["home"]).exists()
     serialized = result.read_text(encoding="utf-8") if result.exists() else ""
     if exit_code == int(partial) and expected_exit == exit_code:

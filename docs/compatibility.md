@@ -17,8 +17,8 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-On Linux amd64, verify the download in a private directory before installing
-the executable.
+When the installed toolkit release recommends OCR 1.14.9, verify the Linux
+amd64 download in a private directory before installing the executable.
 
 ```sh
 (
@@ -26,8 +26,8 @@ the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.6/opencodereview-linux-amd64
-  echo 'a91fea039d7070f8155e8bdaac3b8324e97104fb510ac0fa97de40e622ee3fff  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.9/opencodereview-linux-amd64
+  echo '0aa015188399050504beb5dff362f4ca1932e1a5fc3a035a98c8076a55130617  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -36,9 +36,17 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.14.6 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6)
+release tag to verify the downloads in CI. [OCR 1.14.9 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.9)
 
-## Changes in OCR 1.13.11 through 1.14.6
+The continuation, incremental review and Git-ignore omission handoffs for
+OCR 1.14.7 through 1.14.9 are qualified on the official Linux amd64
+executables. Other official binaries may pass version preflight. If their
+manifest omits a Git-ignored row when the toolkit verifies projected coverage,
+the handoff fails. On Apple Silicon, keep the qualified OCR 1.14.6 Darwin
+arm64 executable for `--continue-local` and `--incremental`. Newer Darwin
+executables start a full review for these options until qualified.
+
+## Changes in OCR 1.13.11 through 1.14.9
 
 | OCR | Effect on toolkit users | Other upstream changes |
 | --- | --- | --- |
@@ -49,11 +57,20 @@ release tag to verify the downloads in CI. [OCR 1.14.6 release assets](https://g
 | [1.14.1](https://github.com/alibaba/open-code-review/releases/tag/v1.14.1) | Analysis reports include token usage. Native workspace tools reject named pipes before opening them. | Skill guidance and GitFlic/Gerrit example scripts concern upstream integrations. |
 | [1.14.2](https://github.com/alibaba/open-code-review/releases/tag/v1.14.2) | A byte-order mark is accepted when detecting Objective-C source, improving native rule selection. | Turkish documentation and editor localization and Go standard-library refactoring add no toolkit configuration. |
 | [1.14.3](https://github.com/alibaba/open-code-review/releases/tag/v1.14.3) | Native `code_search` gives the model a recovery hint for an invalid Perl regular expression. The model can correct it or retry with literal matching. | OCR updates its embedded OpenTelemetry dependency. Upstream documents the extension override for rule includes and its own GitHub Actions trigger, and adds a French README. |
-| [1.14.4](https://github.com/alibaba/open-code-review/releases/tag/v1.14.4) | Default selection excludes common C and C++ test and benchmark paths, including `src/parser_test.cpp` and headers under `tests/`. Native code search preserves binary matches. OCR trims and validates the configured LLM URL. | Retry reports are stored in the private native session. The upstream GitHub review skill and Vietnamese translation do not change toolkit commands. |
+| [1.14.4](https://github.com/alibaba/open-code-review/releases/tag/v1.14.4) | Default selection excludes common C and C++ test and benchmark paths, including `src/parser_test.cpp` and headers under `tests/`. Native repository code search excludes binary files with `git grep -I`. OCR trims and validates the configured LLM URL. | Retry reports are stored in the private native session. The upstream GitHub review skill and Vietnamese translation do not change toolkit commands. |
 | [1.14.5](https://github.com/alibaba/open-code-review/releases/tag/v1.14.5) | Native OCR supports an absolute `OCR_HOME` for persistent storage. Local ChatGPT preflight checks the selected auth store. ChatGPT requests gain session affinity for cache routing. | Delegated execution belongs to the OpenCode plugin. Upstream CI reports include file coverage. Toolkit publishes its own MR summary. |
 | [1.14.6](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6) | Native previews retain tracked paths excluded by the committed root `.gitignore` and honor negated directory patterns. The production manifest can omit these previewed exclusions. For GitLab and qualified local gitlink review, the toolkit reconciles these exclusions against the preview. Ordinary GitLab posting requires a selection proof when the production manifest omits them. The partial gitlink route independently verifies its effective coverage. The affected review can publish comments and remains ineligible for automatic approval. | The native session viewer distinguishes running sessions from aborted sessions. The upstream `OCR_LANGUAGE` fallback applies when native config leaves the language empty. The toolkit writes its configured review language explicitly. |
+| [1.14.7](https://github.com/alibaba/open-code-review/releases/tag/v1.14.7) | Native Analysis can fetch missing objects in a partial clone. The toolkit explicitly disables those fetches and disables unowned raw capture, which now includes Analysis attempts. The qualified Linux amd64 executable can reconcile Git-ignore omissions against the immutable preview. | The Antigravity plugin is a separate integration. Native commit-message background omits Git signature output. The toolkit resolves its commit selection to an immutable range and supplies its own background. |
+| [1.14.8](https://github.com/alibaba/open-code-review/releases/tag/v1.14.8) | Incremental replay recognizes the exact literal and regex forms of an empty native search result after checking the actual immutable Git result. Directory and missing-file read errors still require fresh review for affected groups. Analysis heading changes pass through to the admitted report. | OpenCode's dependency change applies to its own plugin. |
+| [1.14.9](https://github.com/alibaba/open-code-review/releases/tag/v1.14.9) | Native applies context limits when retrying without tools. Analysis identifies its OCR build and narrows captured context reads. The toolkit supplies background, consumes the existing Analysis outcome and usage, and verifies that the immutable primary review still completes. | The standalone provider catalog, built-in model refresh, binary sniff optimization in `scan`, and upstream Node 24 Actions changes require no toolkit configuration. |
 
 ## Qualification lanes
+
+The adjacent OCR 1.14.7–1.14.9 releases passed the production qualification
+suite in Linux amd64 Docker using verified release assets and the locked
+toolkit dependencies. OCR 1.14.6 was the tested baseline for all three.
+The [support manifest](../compatibility/ocr-support.json) records the adjacent
+comparison for each candidate and its reviewed consumer impact.
 
 The live suite exercises the interfaces used by the toolkit on a verified
 candidate binary. The evidence records which sampled fixture paths were

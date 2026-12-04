@@ -183,11 +183,12 @@ def _validate_contracts_for_version(
         ):
             core._fail("behavioral qualification omitted a required consumer check")
         handoffs = contracts.get("native_handoffs")
+        allowed = settings.ARCHIVED_NATIVE_HANDOFFS if archived else settings.NATIVE_HANDOFFS
         if (
             not isinstance(handoffs, list)
             or not all(isinstance(item, str) for item in handoffs)
             or handoffs != sorted(set(handoffs))
-            or not set(handoffs) <= settings.NATIVE_HANDOFFS
+            or not set(handoffs) <= allowed
             or not {"diagram_output", "gitlink_projection"} <= set(handoffs)
         ):
             core._fail("invalid native handoff qualification")
@@ -200,6 +201,7 @@ def _validate_contracts_for_version(
                 "chatgpt_auth": {"login_required": True, "store_admitted": True},
                 "diagram_output": {"consumer": "toolkit-local", "rendered": True},
                 "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
+                "gitignore_preview_exclusions": settings.GITIGNORE_PREVIEW_HANDOFF,
                 **settings.LOCAL_REVIEW_HANDOFFS,
             }
             proofs = observations.get("native_handoffs")
@@ -535,6 +537,8 @@ def _hosted_local_review_proof(
     supported = settings.LOCAL_REVIEW_HANDOFFS.keys() & set(contracts["native_handoffs"])
     observations = contracts.get("observations", {})
     executable = observations.get("local_review_executable")
+    if "gitignore_preview_exclusions" in contracts["native_handoffs"] and executable is None:
+        core._fail("gitignore preview qualification requires the verified executable")
     if not supported and executable is None and "local_review_unsupported" not in observations:
         # Earlier frozen evidence did not exercise these optional consumers.
         return None, set(), set()
@@ -562,11 +566,25 @@ def effective_native_handoffs(
     hosted, local_qualified, unsupported = _hosted_local_review_proof(
         evidence["contracts"], entry["assets"]
     )
+    gitignore = "gitignore_preview_exclusions"
+    if gitignore in qualified:
+        local_qualified.add(gitignore)
     if hosted is not None and local_qualified:
         executable_proofs[hosted["name"]] = {**hosted, "capabilities": sorted(local_qualified)}
-    link = entry.get("local_review_evidence")
-    if link is not None:
-        for asset, observations in _local_review_supplement(entry, link, root):
+    supplements = (
+        ("local_review_evidence", "local-review", settings.LOCAL_REVIEW_HANDOFFS),
+        (
+            "gitignore_preview_evidence",
+            "gitignore-preview",
+            {gitignore: settings.GITIGNORE_PREVIEW_HANDOFF},
+        ),
+    )
+    for field, suffix, expected in supplements:
+        if field not in entry:
+            continue
+        for asset, observations in _native_handoff_supplement(
+            entry, entry[field], root, suffix=suffix, expected=expected
+        ):
             if asset == hosted and unsupported & observations.keys():
                 core._fail(
                     "fresh local-review outcomes contradict existing proof for the same asset"
@@ -585,14 +603,19 @@ def effective_native_handoffs(
     }
 
 
-def _local_review_supplement(
-    entry: dict[str, Any], link: object, root: Path
+def _native_handoff_supplement(
+    entry: dict[str, Any],
+    link: object,
+    root: Path,
+    *,
+    suffix: str,
+    expected: dict[str, Any],
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     version = entry["version"]
     if (
         not isinstance(link, dict)
         or set(link) != {"evidence", "evidence_sha256"}
-        or link["evidence"] != f"compatibility/evidence/ocr-{version}-local-review.json"
+        or link["evidence"] != f"compatibility/evidence/ocr-{version}-{suffix}.json"
     ):
         core._fail("invalid local-review evidence link")
     receipt = _read_manifest_evidence(link, root, version)
@@ -619,13 +642,13 @@ def _local_review_supplement(
         if (
             not isinstance(observations, dict)
             or not observations
-            or not observations.keys() <= settings.LOCAL_REVIEW_HANDOFFS.keys()
+            or not observations.keys() <= expected.keys()
             or any(
                 not isinstance(proof, dict)
-                or proof.keys() != settings.LOCAL_REVIEW_HANDOFFS[name].keys()
+                or proof.keys() != expected[name].keys()
                 or any(
                     type(proof[key]) is not type(value) or proof[key] != value
-                    for key, value in settings.LOCAL_REVIEW_HANDOFFS[name].items()
+                    for key, value in expected[name].items()
                 )
                 for name, proof in observations.items()
             )

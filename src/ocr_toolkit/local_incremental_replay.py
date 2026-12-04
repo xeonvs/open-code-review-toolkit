@@ -157,6 +157,22 @@ def _render_search(raw: bytes, revision: str) -> str:
     )
 
 
+def _replayed_result_digests(tool: str, args: dict[str, Any], result: str) -> tuple[str, ...]:
+    digest = _result_digest(tool, args, result)
+    body = result.split("\n", 2)[-1] if args.get("side") == "old" else result
+    if tool != "code_search" or body != "No matches found":
+        return (digest,)
+    # OCR can explain the search mode after an empty result. Reconstruct the
+    # exact mode-specific text from the verified arguments, including old-side
+    # framing, while retaining the legacy spelling.
+    mode = (
+        "regex (use_perl_regexp: true)."
+        if args.get("use_perl_regexp", False)
+        else "literal. If you intended a regex search, set use_perl_regexp: true."
+    )
+    return (digest, _result_digest(tool, args, f"{result}\nSearch mode: {mode}"))
+
+
 def _find_files(tree: tuple[RepositoryObject, ...], query: str, case_sensitive: bool) -> str:
     query = query.replace("\\", "/")
     if not all(literal_path(entry.path) for entry in tree):
@@ -208,7 +224,7 @@ class ReplayVerifier:
     store: EvidenceStore | None
     authorize_text: Callable[[str], bool]
     trees: dict[str, tuple[RepositoryObject, ...]] = field(default_factory=dict)
-    _observed: dict[tuple[str, str], str | None] = field(default_factory=dict)
+    _observed: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
     _failures: dict[tuple[str, str], str | None] = field(default_factory=dict)
     _diffs: dict[str, str] | None = None
 
@@ -217,25 +233,25 @@ class ReplayVerifier:
         if key not in self._observed:
             if len(self._observed) >= _MAX_REPLAY_CALLS:
                 return False
-            self._observed[key] = None
+            self._observed[key] = ()
             try:
                 args = validated_replay_arguments(replay.tool, replay.arguments.encode())
                 if all(self.authorize_text(value) for value in _arg_texts(args)):
                     self._failures[key] = None
-                    self._observed[key] = _result_digest(
+                    self._observed[key] = _replayed_result_digests(
                         replay.tool, args, self._execute(replay.tool, args)
                     )
             except IncrementalSearchError as exc:
                 self._failures[key] = exc.reason
             except (ValueError, OSError, TimeoutExpired, RecursionError):
                 pass
-        return self._observed[key] == replay.result
+        return replay.result in self._observed[key]
 
     def failure_reason(self, replay: ToolReplay) -> str | None:
         """Explain a failed search comparison without including its inputs or output."""
 
         key = (replay.tool, replay.arguments)
-        if self._observed.get(key) == replay.result:
+        if replay.result in self._observed.get(key, ()):
             return None
         reason = self._failures.get(key)
         if reason is None and replay.capped_search and key in self._failures:

@@ -39,6 +39,7 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
     observed_rules = False
     rule_marker = "#### Nullability and Reference Types"
     tool_script: Callable[[dict[str, Any]], tuple[dict[str, Any], str]] | None = None
+    analysis_script: Callable[[dict[str, Any]], tuple[dict[str, Any], str]] | None = None
 
     @staticmethod
     def _message_contents(messages: list[Any]) -> list[str]:
@@ -187,7 +188,10 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
             contents = type(self)._message_contents(messages)
             if any(settings.PRIOR_FINDING_RECHECK_MARKER in item for item in contents):
                 type(self).recheck_instruction_requests += 1
-            if "submit_analysis" in tool_names:
+            if "submit_analysis" in tool_names and type(self).analysis_script is not None:
+                function, call_id = type(self).analysis_script(request)
+                stage = "analysis"
+            elif "submit_analysis" in tool_names:
                 tool_results = " ".join(
                     message["content"]
                     for message in messages
@@ -359,6 +363,7 @@ def _stub_gateway(
     context_reads: dict[str, tuple[str, ...]] | None = None,
     rule_marker: str = "#### Nullability and Reference Types",
     tool_script: Callable[[dict[str, Any]], tuple[dict[str, Any], str]] | None = None,
+    analysis_script: Callable[[dict[str, Any]], tuple[dict[str, Any], str]] | None = None,
 ) -> Iterator[str]:
     """Serve deterministic responses with configurable real usage accounting."""
 
@@ -392,6 +397,7 @@ def _stub_gateway(
     _StubHandler.observed_rules = False
     _StubHandler.rule_marker = rule_marker
     _StubHandler.tool_script = tool_script
+    _StubHandler.analysis_script = analysis_script
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StubHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -402,6 +408,7 @@ def _stub_gateway(
         server.server_close()
         thread.join(timeout=5)
         _StubHandler.tool_script = None
+        _StubHandler.analysis_script = None
 
 
 def context_read_observations(

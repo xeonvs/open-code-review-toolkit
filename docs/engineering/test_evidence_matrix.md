@@ -2,6 +2,24 @@
 
 This matrix records what the repository test suite proves and, equally importantly, what it does not prove. The governing rule is [Test doubles and integration proof](project_principles.md#test-doubles-and-integration-proof): a double may replace a collaborator beyond the production owner under test, but it may not replace that owner and still be cited as integration evidence.
 
+## Incremental native trace observation
+
+The private JSONL fixtures in `test_review_trace.py` cross the same descriptor,
+session binding, streaming parser and group dependency assessment used by
+`ocr-ci review --local --incremental`. Sessions at 32,000,000 and 32,000,001 bytes
+produce the same expected group-reason counts while the diagnostic projection
+stays capped. Temporarily setting the observation limit to 32,000,000 bytes
+accepts the first session and rejects the second as truncated. Reduced-limit
+fixtures verify exact acceptance and overflow for source bytes, record bytes,
+record count and retained observer state. Other fixtures cover foreign records,
+interrupted writes, unavailable files and changing source metadata.
+The opt-in case in `test_local_incremental.py` uses `OCR_FEDERATION_QUALIFY_BINARY`
+to select a checksum-verified OCR executable. Normal runs use the retained
+per-executable incremental qualification. With `OCR_QUALIFY_CANDIDATE`, the
+fixture grants the handoff within the test after verifying the candidate's identity.
+With a synthetic model peer, it verifies aggregate group counts by reason in the
+delivered report and saved baseline.
+
 ## Immutable ordinary-review coverage
 
 | Boundary | Evidence | Limit |

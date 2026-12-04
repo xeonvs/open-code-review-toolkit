@@ -86,6 +86,10 @@ approval adapter. Each row describes a property to preserve across upgrades.
 | --- | --- |
 | Git tree and diff size | Bound bytes and records while consuming the stream. Stop and reap the child on overflow or timeout. |
 | Review selection and exclusions | Compare selected and excluded entries to the immutable diff. Excluded or unaccounted changes prevent automatic approval. Recheck the reviewed identity at posting. |
+| Interrupted local review | Authenticate the private checkpoint and bind it to its original baseline, range, review inputs and preview. Recheck each completed group's dependencies before excluding its files from another model request. Preserve the incomplete outcome of the interrupted run. |
+| Native session trace | Bound input, record size, record count and retained diagnostic output. Verify the source identity and terminal record before trusting group observations. An incomplete trace requires fresh review. |
+| Provider billing errors | Bind diagnostics to the failed request. Expose a recognized category, counters and a validated reset time. Keep raw provider messages and private native traces out of published diagnostics. |
+| Analysis in a partial Git clone | Disable lazy fetch and Git transports in the native Analysis process. A missing object can limit the investigation. It cannot authorize contact with the configured remote. |
 | MCP tool discovery | Bind the exposed description and argument contract to operator policy. Live server metadata cannot add a model-facing capability. |
 | Results from multiple MCP servers | Track the origin of delivered material, including cached replies. Check arguments before dispatch to a different destination. |
 | Structured results and tool metadata | Apply publication checks to external keys, values and exposed metadata, including material absent from the visible prose. |
@@ -236,7 +240,16 @@ a skipped gitlink or authorize a finding about its contents. A v14 receipt
 states path-free partial repository coverage and blocks automatic approval and
 old finding-thread cleanup; the native OCR manifest retains its own meaning.
 `post` independently rechecks the original Git trees and selected native work
-before a GitLab write. A v6 no-model status contains only closed counts or a
+before a GitLab write. An ordinary item omitted from the native manifest
+requires the private producer's witness that records its Git-ignore preview
+decision. The review step pins the qualified executable for both the confirmed
+preview and production run. Posting checks the full immutable partition and
+the recorded size and digest against packaged evidence. When publication
+filtering removes the manifest, the witness carries the omitted item digests
+and executable version so posting can verify the same exclusion evidence.
+The original coverage counts still attest to completed work. This witness has
+the same producer trust as the other private selection proofs below. A v6
+no-model status contains only closed counts or a
 closed unqualified reason, with the authenticated MR identity.
 With Behavior/Impact Analysis enabled, the private JSON can contain admitted
 report Markdown, status, declared completeness and bounded token counts. Treat
@@ -245,10 +258,12 @@ observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.
 
 If publication DLP removes a finding or warning, the filtered handoff omits
-the native manifest. Only after validating that manifest, the toolkit carries
-a path-free selection proof made of item digests and the source-artifact digest;
-`post` checks it against immutable Git changes and the original complete
-coverage before publishing any retained finding. A missing proof or a mismatch
+the native manifest. After validating that manifest, the toolkit carries a
+path-free proof of selected work or of the full partition. `post` checks the
+item identities and either the selected-source digest or the full-partition
+digest against immutable Git changes. The full-partition digest covers item
+identities, Git fingerprints and selection decisions. Posting also checks the
+original coverage before publishing retained findings. A missing proof or a mismatch
 with independently checked Git data stops publication. The producer owns the
 claim about what OCR observed. The selection digest provides consistency within
 the job’s private handoff; the digest cannot authenticate a replacement from a

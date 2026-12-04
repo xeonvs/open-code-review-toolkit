@@ -1,6 +1,7 @@
 """Qualification lookup enforces authorship before privileged issue reuse."""
 
 import json
+import subprocess
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -435,9 +436,11 @@ def test_public_qualification_logs_only_closed_contract_results(
             exc = module.core.QualificationContractMismatch(message, reason="invalid-result")
             exc.verified_executable = incompatible_receipt({})["executable"]
             raise exc
-        raise module.core.QualificationStageError(
-            message, phase="contracts", reason="unexpected-error"
-        )
+        with module.core.probe("native-handoffs", operation="native-core"):
+            try:
+                raise subprocess.CalledProcessError(1, ["synthetic"], output=message)
+            except subprocess.CalledProcessError as exc:
+                raise module.core.CompatibilityError(message) from exc
 
     monkeypatch.setattr(module.qualification, "qualify_release", fail)
     status = tmp_path / "status.json"
@@ -464,6 +467,8 @@ def test_public_qualification_logs_only_closed_contract_results(
         assert module.delivery.load_incompatible_receipt(status) == incompatible_receipt(
             module.core.load_json(status)
         )
+    else:
+        assert output.err.endswith("native-handoffs / native-core / process-exit\n")
 
 
 def test_candidate_rerun_preserves_previous_incompatible_bundle(tmp_path, monkeypatch, capsys):

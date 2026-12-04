@@ -151,8 +151,8 @@ flowchart TD
     continuation -- No --> federated_incremental{Opted-in local incremental review<br/>with a governed external MCP registry?}
     federated_incremental -- Yes --> incremental_federation_fallback[Use the full native review and real gateway;<br/>record why incremental reuse is unavailable]
     incremental_federation_fallback --> review
-    federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with independently reusable files<br/>and no full-range diagram or Analysis?}
-    incremental -- Yes --> incremental_preview[Verify unchanged group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
+    federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with a matching checkpoint or prior baseline<br/>and no full-range diagram or Analysis?}
+    incremental -- Yes --> incremental_preview[Verify completed group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
     incremental_preview -- Verified exclusions --> review
     incremental_preview -- No eligible groups or preview mismatch --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
@@ -164,8 +164,10 @@ flowchart TD
     review --> exit{Review exit code}
     exit -- No private handoff (75) --> no_handoff[Job-only failure;<br/>do not read another run's status or contact GitLab]
     exit -- Other nonzero --> execution_cleanup
-    exit -- Zero or admitted exit-one operational partial --> diagram_snapshot[Snapshot optional candidate before cleanup;<br/>failure becomes omission]
-    diagram_snapshot --> execution_cleanup[Capture bounded local debug inputs and trace;<br/>remove ephemeral inputs and native HOME]
+    exit -- Zero or admitted exit-one operational partial --> incremental_trace[Observe bounded dependencies for opted-in full-selection<br/>incremental reviews while the native HOME is available]
+    incremental_trace --> action_receipt[Read evidence action receipt]
+    action_receipt --> diagram_snapshot[Snapshot optional candidate before cleanup;<br/>failure becomes omission]
+    diagram_snapshot --> execution_cleanup[Capture optional local debug inputs and trace;<br/>remove ephemeral inputs and native HOME]
     execution_cleanup --> cleaned{Mandatory cleanup succeeded?}
     cleaned -- No --> integrity_error[Delete unsafe handoff;<br/>normal publication blocked]
     cleaned -- Yes --> successful_run{Exit zero or verified operational partial?}
@@ -189,18 +191,18 @@ flowchart TD
     dlp_state -- publication-filtered --> partial[Safe partial output; analysis stays complete<br/>only when native coverage proves it]
     publishable --> mode{Execution profile}
     partial --> mode
-    mode -- Local --> local_result[Validated receipt-less local result;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
+    mode -- Local --> local_result[Validate receipt-less local result;<br/>bind observed dependencies to native coverage for reuse;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
-    local_delivery -- Yes --> checkpoint[Update opted-in private review state from admitted coverage]
-    checkpoint --> local_done[Local delivery complete;<br/>no platform actions]
+    local_delivery -- Yes --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a full-selection provider partial can save a checkpoint<br/>for completed groups with verified dependencies;<br/>a narrowed partial leaves the existing checkpoint unchanged]
+    checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure
     local_output -- No --> local_handoff[Private JSON handoff only]
     mode -. Explicit post --include-analysis .-> analysis_summary[Receipt-bound Analysis in collapsed MR section]
-    mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job]
+    mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
     receipt --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
     post -- Yes --> diagram_post[Revalidate the same source bounds and DLP;<br/>render flowchart with deterministic LR/TB or sequence;<br/>fault omits diagram, findings continue]
@@ -225,7 +227,7 @@ flowchart TD
     class local auxiliary;
     class preflight_error,terminal_strict_error,preview_error,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
-    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,incremental_federation_fallback,review,diagram_snapshot,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
+    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
     class auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
@@ -369,9 +371,13 @@ flowchart TD
     receipt -- Yes --> exact{Valid current ordinary or partial receipt?}
     exact -- No --> schema_error[Job-local publication-policy error]
     exact -- Yes --> partial_check{v14 partial gitlink receipt?}
-    partial_check -- Yes --> source_proof{Original Git trees, counts and<br/>native selected work match?}
+    partial_check -- Yes --> filtered_gitlink{Publication-filtered gitlink receipt?}
+    filtered_gitlink -- No --> source_proof{Original Git trees match fresh native selected and completed work;<br/>require a preview witness for omitted Git ignores?}
+    filtered_gitlink -- Yes --> filtered_proof{Selected-item proof and original coverage match Git;<br/>validate the full preview witness for omitted Git ignores?}
     source_proof -- No --> schema_error
     source_proof -- Yes --> fresh{Current CI job, diff, target<br/>and policy authority valid?}
+    filtered_proof -- No --> schema_error
+    filtered_proof -- Yes --> fresh
     partial_check -- No --> ordinary_proof{Immutable Git diff matches native selection<br/>or the validated private selection proof?}
     ordinary_proof -- No --> schema_error
     ordinary_proof -- Yes --> fresh

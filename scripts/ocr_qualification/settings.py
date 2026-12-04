@@ -29,10 +29,18 @@ LOCAL_REVIEW_HANDOFFS = {
     },
 }
 UNSUPPORTED_LOCAL_HANDOFF = "unsupported toolkit native handoff: "
-NATIVE_HANDOFFS = frozenset(
-    {"analysis", "chatgpt_auth", "diagram_output", "gitlink_projection"}
-    | LOCAL_REVIEW_HANDOFFS.keys()
+ARCHIVED_NATIVE_HANDOFFS = frozenset(
+    {
+        "analysis",
+        "chatgpt_auth",
+        "diagram_output",
+        "gitlink_projection",
+        "local_review_continuation",
+        "local_review_incremental",
+    }
 )
+NATIVE_HANDOFFS = ARCHIVED_NATIVE_HANDOFFS | {"gitignore_preview_exclusions"}
+GITIGNORE_PREVIEW_HANDOFF = {"consumer": "toolkit-local", "manifest_omission_verified": True}
 BEHAVIORAL_CHECKS = frozenset(
     {
         "identity",

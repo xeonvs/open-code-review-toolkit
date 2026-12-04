@@ -363,11 +363,13 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"OCR {status['version']} is incompatible: {reason}")
                     return 0
                 if args.public_log:
-                    probe_detail = (
-                        f" / {exc.probe} / {exc.category}"
-                        if isinstance(exc, core.QualificationStageError) and exc.probe
-                        else ""
-                    )
+                    probe_detail = ""
+                    if isinstance(exc, core.QualificationStageError) and exc.probe:
+                        probe_detail = "".join(
+                            f" / {part}"
+                            for part in (exc.probe, exc.operation, exc.category)
+                            if part
+                        )
                     print(
                         f"OCR {status['version']} qualification incomplete: {phase} / {reason}{probe_detail}",
                         file=sys.stderr,
