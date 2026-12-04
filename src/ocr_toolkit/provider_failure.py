@@ -41,9 +41,7 @@ _SDK_429 = re.compile(
     r"(?: \(Request-ID: [^\r\n)]*\))?\s+(?=\{)"
 )
 _SPENDING_CODES = frozenset({"budget_exceeded", "insufficient_quota", "spending_limit_exceeded"})
-_THROTTLING_CODES = frozenset(
-    {"rate_limit_error", "rate_limit_exceeded", "rate_limited", "too_many_requests"}
-)
+_THROTTLING_CODES = frozenset({"rate_limit_exceeded", "rate_limited", "too_many_requests"})
 _EXHAUSTED_SPENDING_MESSAGE = re.compile(
     r"\A\s*(?:(?:the|your|account|api[ _-]key|daily|monthly|project|organization)[ _-]+){0,3}"
     r"spending[ _-]+limit(?: is| was| has been)? (?:exceeded|reached|exhausted)"
@@ -51,8 +49,8 @@ _EXHAUSTED_SPENDING_MESSAGE = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 _RESET_TIMESTAMP = re.compile(
-    r"(?P<second>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
-    r"(?:\.(?P<fraction>[0-9]+))?(?P<offset>Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+    r"(?P<second>[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2})"
+    r"(?:\.(?P<fraction>[0-9]+))?(?P<offset>[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
 )
 _RequestIdentity = tuple[str, str, int]
 
@@ -145,6 +143,10 @@ def _unique_error_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return fields
 
 
+def _reject_error_constant(_value: str) -> None:
+    raise ValueError("non-JSON constant in provider error")
+
+
 def _reset_at(value: object) -> datetime | None:
     """Project a valid RFC 3339 timestamp to UTC, rounding up to microseconds."""
 
@@ -153,7 +155,7 @@ def _reset_at(value: object) -> datetime | None:
     fraction = stamp["fraction"] or ""
     microseconds = int(fraction[:6].ljust(6, "0")) + bool(fraction[6:].strip("0"))
     try:
-        second = datetime.fromisoformat(stamp["second"] + stamp["offset"]).astimezone(UTC)
+        second = datetime.fromisoformat((stamp["second"] + stamp["offset"]).upper()).astimezone(UTC)
         return second + timedelta(microseconds=microseconds)
     except (ValueError, OverflowError):
         return None
@@ -168,7 +170,11 @@ def _spending_error(value: object) -> _SpendingExhaustion | None:
     if observed is None:
         return None
     try:
-        envelope = json.loads(value[observed.end() :], object_pairs_hook=_unique_error_fields)
+        envelope = json.loads(
+            value[observed.end() :],
+            object_pairs_hook=_unique_error_fields,
+            parse_constant=_reject_error_constant,
+        )
     except (ValueError, RecursionError):
         return None
     if not isinstance(envelope, dict):
@@ -181,7 +187,7 @@ def _spending_error(value: object) -> _SpendingExhaustion | None:
         for field in ("code", "type")
         if isinstance(code := error.get(field), str) and len(code) <= 72 and code.isascii()
     }
-    if codes.get("code") in _THROTTLING_CODES:
+    if codes.get("code") == "rate_limit_error" or not _THROTTLING_CODES.isdisjoint(codes.values()):
         return None
     if _SPENDING_CODES.isdisjoint(codes.values()) and not (
         isinstance(message := error.get("message"), str)

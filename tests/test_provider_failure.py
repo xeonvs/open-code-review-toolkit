@@ -163,6 +163,8 @@ def _terminal_trace(result, body, *, later_errors=(), status="passed", **overrid
             None,
         ),
         ({"code": "rate_limit_exceeded", "type": "insufficient_quota"}, False, None),
+        ({"code": "insufficient_quota", "type": "rate_limit_exceeded"}, False, None),
+        ({"code": "insufficient_quota", "type": "rate_limit_error"}, True, None),
         (
             {
                 "type": "rate_limit_error",
@@ -176,6 +178,11 @@ def _terminal_trace(result, body, *, later_errors=(), status="passed", **overrid
         ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00"}, True, None),
         ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00Z\nprivate"}, True, None),
         ({"code": "insufficient_quota", "reset_at": "0001-01-01T00:00:00+12:00"}, True, None),
+        (
+            {"type": "insufficient_quota", "reset_at": "2026-12-05t00:00:00z"},
+            True,
+            "2026-12-05T00:00:00Z",
+        ),
         (
             {"type": "insufficient_quota", "reset_at": "2026-12-05T00:00:00.123456789Z"},
             True,
@@ -211,6 +218,9 @@ def test_terminal_spending_classification_projects_only_closed_values(body, spen
         ('{"code":"insufficient_quota"}', "passed", {"sessionId": "different"}),
         ('{"code":"insufficient_quota","code":"rate_limit_exceeded"}', "passed", {}),
         ('{"error":{"code":"insufficient_quota"}', "passed", {}),
+        ('{"code":"insufficient_quota","extra":{"reset_at":NaN}}', "passed", {}),
+        ('{"error":{"code":"insufficient_quota"},"other":Infinity}', "passed", {}),
+        ('{"code":"insufficient_quota","other":-Infinity}', "passed", {}),
     ],
 )
 def test_unbound_or_invalid_spending_metadata_preserves_the_protocol_fallback(

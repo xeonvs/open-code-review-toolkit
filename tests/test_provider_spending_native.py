@@ -18,13 +18,15 @@ from tests.test_ocr_compat import load_script
 
 
 @pytest.mark.parametrize(
-    ("case", "protocol", "requests", "exit_code", "spending"),
+    ("case", "protocol", "requests", "exit_code", "spending", "has_reset"),
     [
-        ("nested", "openai", 6, 1, True),
-        ("directed", "openai", 1, 1, True),
-        ("transient", "openai", 2, 0, False),
-        ("flat", "openai", 1, 1, False),
-        ("flat", "anthropic", 1, 1, True),
+        ("nested", "openai", 6, 1, True, True),
+        ("directed", "openai", 1, 1, True, True),
+        ("transient", "openai", 2, 0, False, False),
+        ("flat", "openai", 1, 1, False, False),
+        ("flat", "anthropic", 1, 1, True, True),
+        ("malformed-reset", "openai", 6, 1, True, False),
+        ("ambiguous", "openai", 6, 1, False, False),
     ],
 )
 def test_native_http_429_retry_ownership(
@@ -37,6 +39,7 @@ def test_native_http_429_retry_ownership(
     requests,
     exit_code,
     spending,
+    has_reset,
 ):
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
     if version not in {"1.14.6", "1.14.9"}:
@@ -71,17 +74,26 @@ def test_native_http_429_retry_ownership(
                         "code": "api_key_limit_exceeded",
                         "message": "api_key spending limit exceeded",
                         "extra": {
-                            "reset_at": "2026-12-05T01:00:00+01:00",
+                            "reset_at": (
+                                "invalid-reset-value"
+                                if case == "malformed-reset"
+                                else "2026-12-05T01:00:00+01:00"
+                            ),
                             "private": "synthetic-private-marker",
                         },
                     }
                     if case == "transient":
                         error = {"code": "rate_limit_exceeded", "message": "Synthetic throttle"}
+                    elif case == "ambiguous":
+                        error["message"] = "api_key limit exceeded"
                     body = json.dumps(error if case == "flat" else {"error": error}).encode()
                     self.send_response(429)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(body)))
-                    self.send_header("Retry-After-Ms", "1")
+                    if case in {"transient", "ambiguous"}:
+                        self.send_header("Retry-After", "1")
+                    else:
+                        self.send_header("Retry-After-Ms", "1")
                     if case in {"directed", "flat"}:
                         self.send_header("x-should-retry", "false")
                     self.end_headers()
@@ -170,13 +182,19 @@ def test_native_http_429_retry_ownership(
     assert len(logical_request["attempts"]) == requests
     if case in {"directed", "flat"}:
         assert logical_request["attempts"][0]["sdk_retry_directive"] is False
+    if case in {"transient", "ambiguous"}:
+        assert logical_request["attempts"][0]["retry_after_ms"] == 1000
     diagnostic = capsys.readouterr().err
     assert ("detail=spending-exhausted" in diagnostic) is spending
-    assert ("reset_at=2026-12-05T00:00:00Z" in diagnostic) is spending
-    assert "synthetic-private-marker" not in diagnostic
-    if spending:
+    assert ("reset_at=" in diagnostic) is has_reset
+    assert "synthetic-private-marker" not in diagnostic and "invalid-reset-value" not in diagnostic
+    if has_reset:
+        assert "reset_at=2026-12-05T00:00:00Z" in diagnostic
         assert "Wait for the reported spending-limit reset" in diagnostic
+    if spending:
         assert "retry_after_seconds" not in diagnostic
+        if not has_reset:
+            assert "Check the provider balance or raise the spending limit" in diagnostic
     if not spending and exit_code:
         assert "detail=http-rate-limited" in diagnostic
         assert "retry_after_seconds=1" in diagnostic
