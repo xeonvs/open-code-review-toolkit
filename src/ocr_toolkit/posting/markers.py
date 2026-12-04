@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
@@ -225,6 +226,22 @@ def annotate_comment_fingerprints(
         )
         for occurrence, (_index, comment) in enumerate(ordered_comments):
             comment[existing_key] = occurrence_comment_fingerprint(comment, occurrence)
+
+
+def unique_publication_comments(
+    original: list[dict[str, Any]], unsuppressed: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Publish one copy unless a reviewer suppressed any occurrence of that exact finding."""
+    eligible_ids = {id(comment) for comment in unsuppressed}
+    by_finding: dict[str, dict[str, Any] | None] = {}
+    for comment in original:
+        fields = {k: v for k, v in comment.items() if k != "_ocr_fingerprint"}
+        key = json.dumps(fields, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        if id(comment) in eligible_ids:
+            by_finding.setdefault(key, comment)
+        else:
+            by_finding[key] = None
+    return [comment for comment in by_finding.values() if comment is not None]
 
 
 def legacy_comment_fingerprint(comment: dict[str, Any]) -> str | None:
