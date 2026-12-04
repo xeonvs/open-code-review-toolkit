@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -85,6 +88,107 @@ def _result(requests: list[dict[str, Any]], *, total_requests: int | None = None
             "provider_private_extension": "private-response-body",
         },
     }
+
+
+def _terminal_429():
+    attempt = _error_attempt(status=429, error_class="rate_limited", phase="http")
+    attempt["retry_after_ms"] = 120000
+    result = _result([_request("failed", [attempt])])
+    result["session_id"] = "10000000-0000-4000-8000-000000000000"
+    return result
+
+
+def _terminal_trace(result, body, *, status="passed", **overrides):
+    row = {
+        "type": "llm_error",
+        "sessionId": result["session_id"],
+        "filePath": "/private/repository/file.py",
+        "taskType": "main_task",
+        "request_no": 1,
+        "error": f'POST "https://synthetic.invalid/v1/messages?private=query": '
+        f"429 Too Many Requests (Request-ID: private-id) {body}",
+        **overrides,
+    }
+    trace = Mock()
+
+    def inspect(observe):
+        observe(row)
+        return SimpleNamespace(status=status)
+
+    trace.inspect.side_effect = inspect
+    return trace
+
+
+@pytest.mark.parametrize(
+    ("body", "spending", "reset"),
+    [
+        (
+            {
+                "error": {"type": "insufficient_quota"},
+                "extra": {"reset_at": "2026-12-05T05:30:01.25+05:30"},
+            },
+            True,
+            "2026-12-05T00:00:01.250000Z",
+        ),
+        (
+            {"code": "monthly_limit_exceeded", "message": "Your spending-limit was reached"},
+            True,
+            None,
+        ),
+        ({"message": "api_key spending limit exceeded"}, True, None),
+        ({"code": "rate_limit_exceeded", "reset_at": "2026-12-05T00:00:00Z"}, False, None),
+        (
+            {"code": "rate_limit_exceeded", "message": "Check requests and spending limit"},
+            False,
+            None,
+        ),
+        (
+            {
+                "type": "rate_limit_error",
+                "code": "api_key_limit_exceeded",
+                "message": "spending limit exceeded",
+            },
+            True,
+            None,
+        ),
+        ({"code": "account_limit_exceeded", "message": "request limit exceeded"}, False, None),
+        ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00"}, True, None),
+        ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00Z\nprivate"}, True, None),
+        ({"code": "insufficient_quota", "reset_at": "0001-01-01T00:00:00+12:00"}, True, None),
+        ({"code": "insufficient_quota", "message": "x" * 16_384}, False, None),
+    ],
+)
+def test_terminal_spending_classification_projects_only_closed_values(body, spending, reset):
+    result = _terminal_429()
+    trace = _terminal_trace(result, json.dumps(body))
+    projection = provider_failure_projection(result, trace=trace)
+    assert projection is not None
+    diagnostic = render_provider_diagnostics(projection)
+    assert ("detail=spending-exhausted" in diagnostic) is spending
+    assert ("retry_after_seconds=120" in diagnostic) is not spending
+    assert projection.spending_reset_at == reset
+    assert ("reset_at=" in diagnostic) is (reset is not None)
+    assert "private" not in diagnostic and "synthetic.invalid" not in diagnostic
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "overrides"),
+    [
+        ('{"code":"insufficient_quota"}', "truncated", {}),
+        ('{"code":"insufficient_quota"}', "passed", {"request_no": 2}),
+        ('{"code":"insufficient_quota"}', "passed", {"filePath": "unrelated.py"}),
+        ('{"code":"insufficient_quota"}', "passed", {"sessionId": "different"}),
+        ('{"code":"insufficient_quota","code":"rate_limit_exceeded"}', "passed", {}),
+        ('{"error":{"code":"insufficient_quota"}', "passed", {}),
+    ],
+)
+def test_unbound_or_invalid_spending_metadata_preserves_the_protocol_fallback(
+    body, status, overrides
+):
+    result = _terminal_429()
+    assert provider_failure_projection(
+        result, trace=_terminal_trace(result, body, status=status, **overrides)
+    ) == provider_failure_projection(result)
 
 
 @pytest.mark.parametrize(

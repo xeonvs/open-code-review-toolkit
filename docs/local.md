@@ -356,6 +356,19 @@ flowchart LR
 | A newly installed OCR binary times out at `/v1/models` | Check the local firewall rule for that exact executable and run `ocr llm models` before a long review. A successful toolkit preflight checks store metadata but does not test network access. |
 | Preflight passes but review fails | Preflight proves structural readiness only. Inspect the normal private stderr or an authorized debug bundle; a failed or rejected review is not a successful report. |
 
+### Provider spending limits and throttling
+
+For a failed local review, `detail=spending-exhausted` means the private OCR
+session recorded a spending or quota error for a request whose final HTTP
+status was `429`. If the provider supplied a valid reset time, the diagnostic
+includes `reset_at` in UTC. Wait for that reset or restore the account balance
+or limit before retrying. An unclassified `429` keeps `detail=http-rate-limited`
+and includes a bounded `retry_after_seconds` when the response supplied one.
+The provider SDK owns retries during execution. Some SDKs omit details from
+flat error bodies, which leaves only the HTTP status available for diagnosis.
+A gateway that confirms an exhausted spending limit can send the response
+header `x-should-retry: false` to suppress SDK retries for that request.
+
 ### Evidence and external tools
 
 Set `OCR_REVIEW_DIAGRAM_MODE=local` to request one optional flowchart or sequence

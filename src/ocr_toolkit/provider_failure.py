@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import re
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ocr_toolkit.review_trace import NativeTraceSource
 
 CLOSED_PROVIDER_FAILURE_SCHEMA = "ocr.toolkit-provider-failure/v1"
 RETRY_REPORT_SCHEMA = "ocr.llm-retry-report/v1"
@@ -29,6 +35,26 @@ FAILURE_PHASES = frozenset(
 )
 REQUEST_OUTCOMES = frozenset({"cancelled", "failed", "recovered", "succeeded"})
 ATTEMPT_OUTCOMES = frozenset({"error", "success"})
+MAX_PROVIDER_ERROR_CHARS = 16_384
+_SDK_429 = re.compile(
+    r'POST "(?:[^"\\\r\n]|\\[^\r\n])*": 429 Too Many Requests'
+    r"(?: \(Request-ID: [^\r\n)]*\))?\s+(?=\{)"
+)
+_SPENDING_CODES = frozenset({"budget_exceeded", "insufficient_quota", "spending_limit_exceeded"})
+_THROTTLING_CODES = frozenset(
+    {"rate_limit_error", "rate_limit_exceeded", "rate_limited", "too_many_requests"}
+)
+_LIMIT_CODE = re.compile(r"[a-z0-9_]{1,56}_limit_exceeded", re.ASCII)
+_SPENDING_MESSAGE = re.compile(r"\bspending[ _-]+limit\b", re.IGNORECASE | re.ASCII)
+_EXHAUSTED_SPENDING_MESSAGE = re.compile(
+    r"\bspending[ _-]+limit(?: is| was| has been)? (?:exceeded|reached|exhausted)\b",
+    re.IGNORECASE | re.ASCII,
+)
+_RESET_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+_RequestIdentity = tuple[str, str, int]
 
 
 class ProviderFailureReason(StrEnum):
@@ -62,6 +88,7 @@ class ProviderFailureDetail(StrEnum):
     HTTP_CONTENT_TOO_LARGE = "http-content-too-large"
     HTTP_UNPROCESSABLE_CONTENT = "http-unprocessable-content"
     HTTP_RATE_LIMITED = "http-rate-limited"
+    SPENDING_EXHAUSTED = "spending-exhausted"
     HTTP_GATEWAY_TIMEOUT = "http-gateway-timeout"
     HTTP_OVERLOADED = "http-overloaded"
     HTTP_SERVER_ERROR = "http-server-error"
@@ -88,6 +115,7 @@ class ProviderFailureProjection:
     total_retries: int
     recovered_requests: int
     retry_after_seconds: int | None = None
+    spending_reset_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -98,10 +126,127 @@ class _AttemptFailure:
     detail: ProviderFailureDetail
     status_code: int | None
     retry_after_seconds: int | None = None
+    spending_reset_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class _SpendingExhaustion:
+    reset_at: datetime | None
 
 
 class RetryReportError(Exception):
     """The private retry report is malformed or internally inconsistent."""
+
+
+def _unique_error_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate provider error field")
+    return fields
+
+
+def _reset_at(value: object) -> datetime | None:
+    """Project a valid offset-qualified RFC 3339 timestamp to UTC."""
+
+    if not isinstance(value, str) or _RESET_TIMESTAMP.fullmatch(value) is None:
+        return None
+    try:
+        return datetime.fromisoformat(value).astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _spending_error(value: object) -> _SpendingExhaustion | None:
+    """Select only spending evidence and a reset from a private SDK 429 error."""
+
+    if not isinstance(value, str) or len(value) > MAX_PROVIDER_ERROR_CHARS:
+        return None
+    observed = _SDK_429.match(value)
+    if observed is None:
+        return None
+    try:
+        envelope = json.loads(value[observed.end() :], object_pairs_hook=_unique_error_fields)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(envelope, dict):
+        return None
+    error = envelope.get("error", envelope)
+    if not isinstance(error, dict):
+        return None
+    codes = {
+        field: code.lower()
+        for field in ("code", "type")
+        if isinstance(code := error.get(field), str) and len(code) <= 72 and code.isascii()
+    }
+    if (codes.get("code") or codes.get("type")) in _THROTTLING_CODES:
+        return None
+    message = error.get("message")
+    if not isinstance(message, str):
+        message = ""
+    if not (
+        _SPENDING_CODES.intersection(codes.values())
+        or _EXHAUSTED_SPENDING_MESSAGE.search(message)
+        or (
+            _SPENDING_MESSAGE.search(message)
+            and any(_LIMIT_CODE.fullmatch(code) for code in codes.values())
+        )
+    ):
+        return None
+    for fields in (error, envelope) if error is not envelope else (error,):
+        extra = fields.get("extra")
+        if reset := _reset_at(fields.get("reset_at")):
+            return _SpendingExhaustion(reset)
+        if isinstance(extra, dict) and (reset := _reset_at(extra.get("reset_at"))):
+            return _SpendingExhaustion(reset)
+    return _SpendingExhaustion(None)
+
+
+def _request_identity(path: object, task: object, number: object) -> _RequestIdentity | None:
+    if (
+        isinstance(path, str)
+        and 0 < len(path) <= 4096
+        and isinstance(task, str)
+        and 0 < len(task) <= 64
+        and type(number) is int
+        and 0 < number <= MAX_RETRY_REQUESTS
+    ):
+        return path, task, number
+    return None
+
+
+def _spending_by_request(
+    trace: NativeTraceSource,
+    session_id: object,
+    identities: set[_RequestIdentity],
+) -> dict[_RequestIdentity, _SpendingExhaustion]:
+    """Join terminal SDK errors to observed requests in one bounded private session."""
+
+    if not identities or not isinstance(session_id, str) or len(session_id) != 36:
+        return {}
+    seen: set[_RequestIdentity] = set()
+    spending: dict[_RequestIdentity, _SpendingExhaustion] = {}
+
+    def observe(record: dict[str, Any]) -> None:
+        if record.get("sessionId") != session_id:
+            raise ValueError("provider trace belongs to another review")
+        if record.get("type") != "llm_error":
+            return
+        key = _request_identity(
+            record.get("filePath"), record.get("taskType"), record.get("request_no")
+        )
+        if key is None or key not in identities:
+            return
+        if key in seen:
+            spending.pop(key, None)
+            return
+        seen.add(key)
+        if detail := _spending_error(record.get("error")):
+            spending[key] = detail
+
+    try:
+        return spending if trace.inspect(observe).status == "passed" else {}
+    except (OSError, ValueError, RuntimeError):
+        return {}
 
 
 def _bounded_count(value: object, field: str, *, maximum: int = MAX_RETRY_REQUESTS) -> int:
@@ -276,7 +421,9 @@ def _request_failure(request: Mapping[str, Any]) -> _AttemptFailure | None:
     return failures[-1]
 
 
-def parse_retry_report_projection(result: object) -> ProviderFailureProjection | None:
+def parse_retry_report_projection(
+    result: object, *, trace: NativeTraceSource | None = None
+) -> ProviderFailureProjection | None:
     """Validate retry-report v1 and return one closed numeric failure projection."""
 
     if not isinstance(result, dict):
@@ -332,19 +479,55 @@ def parse_retry_report_projection(result: object) -> ProviderFailureProjection |
             raise RetryReportError(f"OCR retry report {field} is inconsistent")
 
     failures: list[_AttemptFailure] = []
+    request_keys: Counter[_RequestIdentity] = Counter()
+    terminal_limits: dict[_RequestIdentity, int] = {}
     for request in requests:
         if not isinstance(request, dict):
             raise RetryReportError("OCR retry report request is invalid")
         failure = _request_failure(request)
+        if (
+            trace is not None
+            and (
+                key := _request_identity(
+                    request.get("file_path"), request.get("task_type"), request.get("request_no")
+                )
+            )
+            is not None
+        ):
+            request_keys[key] += 1
+            if failure is not None and failure.status_code == 429:
+                terminal_limits[key] = len(failures)
         if failure is not None:
             failures.append(failure)
     if not failures:
         return None
+    if trace is not None:
+        spending = _spending_by_request(
+            trace,
+            result.get("session_id"),
+            {key for key in terminal_limits if request_keys[key] == 1},
+        )
+        for key, detail in spending.items():
+            index = terminal_limits[key]
+            failures[index] = replace(
+                failures[index],
+                detail=ProviderFailureDetail.SPENDING_EXHAUSTED,
+                retry_after_seconds=None,
+                spending_reset_at=detail.reset_at,
+            )
     reason_counts = Counter(failure.reason for failure in failures)
     reason = next(iter(reason_counts)) if len(reason_counts) == 1 else ProviderFailureReason.MIXED
     detail_counts = Counter(failure.detail for failure in failures)
     statuses = {failure.status_code for failure in failures}
     shared_status = next(iter(statuses)) if len(statuses) == 1 else None
+    reset_at = max(
+        (
+            failure.spending_reset_at
+            for failure in failures
+            if failure.spending_reset_at is not None
+        ),
+        default=None,
+    )
     return ProviderFailureProjection(
         reason=reason,
         details=tuple(sorted(detail_counts.items(), key=lambda item: item[0].value)),
@@ -358,6 +541,7 @@ def parse_retry_report_projection(result: object) -> ProviderFailureProjection |
             (f.retry_after_seconds for f in failures if f.retry_after_seconds is not None),
             default=None,
         ),
+        spending_reset_at=reset_at.isoformat().replace("+00:00", "Z") if reset_at else None,
     )
 
 
@@ -369,7 +553,7 @@ def parse_retry_report_failure(result: object) -> ProviderFailureReason | None:
 
 
 def render_provider_diagnostics(projection: ProviderFailureProjection) -> str:
-    """Render one bounded deterministic CI line from a validated projection."""
+    """Render one bounded deterministic line from a validated projection."""
 
     fields = [f"summary={projection.reason.value}"]
     if len(projection.details) == 1:
@@ -381,6 +565,8 @@ def render_provider_diagnostics(projection: ProviderFailureProjection) -> str:
         fields.append(f"status={projection.status_code}")
     if projection.retry_after_seconds is not None:
         fields.append(f"retry_after_seconds={projection.retry_after_seconds}")
+    if projection.spending_reset_at is not None:
+        fields.append(f"reset_at={projection.spending_reset_at}")
     for name in (
         "failed_requests",
         "cancelled_requests",
@@ -394,11 +580,13 @@ def render_provider_diagnostics(projection: ProviderFailureProjection) -> str:
     return "OCR provider diagnostics: " + " ".join(fields)
 
 
-def provider_failure_projection(result: object) -> ProviderFailureProjection | None:
+def provider_failure_projection(
+    result: object, *, trace: NativeTraceSource | None = None
+) -> ProviderFailureProjection | None:
     """Return closed diagnostics, degrading malformed private data to unavailable."""
 
     try:
-        return parse_retry_report_projection(result)
+        return parse_retry_report_projection(result, trace=trace)
     except RetryReportError:
         return None
 

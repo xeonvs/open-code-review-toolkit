@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from io import BufferedWriter
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from ocr_toolkit import (
@@ -193,6 +194,7 @@ from ocr_toolkit.pre_execution import (
 from ocr_toolkit.provider_config import REASONING_EFFORTS
 from ocr_toolkit.provider_failure import (
     CLOSED_PROVIDER_FAILURE_SCHEMA,
+    ProviderFailureDetail,
     ProviderFailureProjection,
     ProviderFailureReason,
     provider_failure_projection,
@@ -237,6 +239,7 @@ from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_progress import ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid, verified_evidence_actions
+from ocr_toolkit.review_trace import NativeTraceSource
 
 STDERR_PROBE_BYTES = 64 * 1024
 BACKGROUND_PREVIEW_STDERR_BYTES = 64 * 1024
@@ -2809,7 +2812,9 @@ def _run_background_qualified_review(
             *production_args,
             *(state.analysis.native_args() if state is not None else ()),
         ]
-        child_options = {}
+        child_options: dict[str, Any] = {}
+        if state is not None and state.local:
+            child_options["provider_trace"] = (session_home, ReviewRange(refs.base, refs.head))
         if projection is not None:
             child_options["child_environment"] = projection.child_environment()
         elif incremental is not None:
@@ -4575,7 +4580,7 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
 
 
 def _closed_provider_failure_projection(
-    result_path: Path,
+    result_path: Path, provider_trace: tuple[Path, ReviewRange] | None = None
 ) -> ProviderFailureProjection | None:
     """Return only validated retry-report diagnostics from one private result."""
 
@@ -4583,7 +4588,18 @@ def _closed_provider_failure_projection(
         result = load_ocr_result(result_path)
     except (OcrResultMalformed, OcrResultMissing, OcrResultTooLarge):
         return None
-    return provider_failure_projection(result)
+    trace = None
+    if provider_trace is not None:
+        home, review_range = provider_trace
+        try:
+            trace = NativeTraceSource(home, Path.cwd(), review_range)
+        except (OSError, ValueError, RuntimeError):
+            pass
+    try:
+        return provider_failure_projection(result, trace=trace)
+    finally:
+        if trace is not None:
+            trace.close()
 
 
 def _failed_review_result_is_partial(
@@ -4666,6 +4682,7 @@ def run_review(
     *,
     ocr_binary: str = "ocr",
     child_environment: dict[str, str] | None = None,
+    provider_trace: tuple[Path, ReviewRange] | None = None,
 ) -> int:
     """Execute `ocr review`, retain private artifacts, and report safe failures."""
 
@@ -4702,9 +4719,19 @@ def run_review(
 
     if completed.returncode != 0:
         print(f"Open Code Review exited with code {completed.returncode}.", file=sys.stderr)
-        provider_projection = _closed_provider_failure_projection(result_path)
+        provider_projection = _closed_provider_failure_projection(result_path, provider_trace)
         if provider_projection is not None:
             print(render_provider_diagnostics(provider_projection), file=sys.stderr)
+            if any(
+                detail == ProviderFailureDetail.SPENDING_EXHAUSTED
+                for detail, _count in provider_projection.details
+            ):
+                guidance = (
+                    "Wait for the reported spending-limit reset or raise the limit before rerunning."
+                    if provider_projection.spending_reset_at is not None
+                    else "Check the provider balance or raise the spending limit before rerunning."
+                )
+                print(guidance, file=sys.stderr)
         elif "--analysis" not in ocr_args:
             excerpt = read_stderr_excerpt(stderr_path)
             if excerpt:
