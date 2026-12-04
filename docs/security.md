@@ -259,9 +259,11 @@ findings, approval and coverage derive from the main review.
 
 If publication DLP removes a finding or warning, the filtered handoff omits
 the native manifest. After validating that manifest, the toolkit carries a
-path-free proof of selected work or of the full partition. `post` checks its
-item and source digests against immutable Git changes and the original coverage
-before publishing any retained finding. A missing proof or a mismatch
+path-free proof of selected work or of the full partition. `post` checks the
+item identities and either the selected-source digest or the full-partition
+digest against immutable Git changes. The full-partition digest covers item
+identities, Git fingerprints and selection decisions. Posting also checks the
+original coverage before publishing retained findings. A missing proof or a mismatch
 with independently checked Git data stops publication. The producer owns the
 claim about what OCR observed. The selection digest provides consistency within
 the job’s private handoff; the digest cannot authenticate a replacement from a

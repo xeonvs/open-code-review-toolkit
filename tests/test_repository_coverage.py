@@ -472,6 +472,20 @@ def test_partial_gitlink_post_requires_preview_and_qualified_omission_executable
         result[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(projection, selected)
         with pytest.raises(RepositoryEvidenceError, match="omissions lack a preview proof"):
             workflow.verified_partial_repository_coverage(result, receipt_identity)
+        missing_count = deepcopy(result)
+        metadata = missing_count[TOOLKIT_RESULT_KEY]
+        assert metadata["schema_version"] == 14
+        del metadata["publication"]["original"]["excluded"]
+        assert not toolkit_receipt_is_valid(metadata)
+        with pytest.raises(RepositoryEvidenceError, match="original exclusion count is invalid"):
+            workflow.verified_partial_repository_coverage(missing_count, receipt_identity)
+
+        def unexpected_gitlab_read(*_args):
+            pytest.fail("A current filtered Gitlink receipt without exclusions reached GitLab")
+
+        monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", unexpected_gitlab_read)
+        assert workflow.post_results(gitlab_config(), missing_count) == 1
+
         del result[TOOLKIT_GITLINK_SELECTION_KEY]
         assert proof["omissions"]["version"] == version
         assert len(proof["omissions"]["item_ids"]) == 2

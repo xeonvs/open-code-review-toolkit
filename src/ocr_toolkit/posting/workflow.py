@@ -979,7 +979,11 @@ def verified_partial_repository_coverage(
     metadata = result.get(TOOLKIT_RESULT_KEY)
     publication = metadata.get("publication") if isinstance(metadata, dict) else None
     if isinstance(publication, dict) and publication.get("state") == "publication-filtered":
-        selected = selected_gitlink_proof_entries(projection, result)
+        selected = selected_gitlink_proof_entries(
+            projection,
+            result,
+            require_excluded_count=identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+        )
     else:
         if TOOLKIT_GITLINK_SELECTION_KEY in result:
             raise RepositoryEvidenceError("OCR gitlink selection proof is unexpected")
@@ -1284,6 +1288,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         summary_outcome = publication_outcome_for_summary(outcome, publication)
     except OcrResultContractError as exc:
         return invalid_ocr_schema_exit(config, str(exc))
+    if ordinary_coverage is not None:
+        summary_outcome = replace(summary_outcome, excluded_count=ordinary_coverage.excluded)
     coverage_diagnostics = normalize_coverage_diagnostics(
         summary_outcome,
         warnings,

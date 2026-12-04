@@ -790,7 +790,10 @@ def selection_from_review_proof(
 
 
 def selected_gitlink_proof_entries(
-    projection: GitlinkProjection, result: dict[str, object]
+    projection: GitlinkProjection,
+    result: dict[str, object],
+    *,
+    require_excluded_count: bool,
 ) -> tuple[RawDiffEntry, ...]:
     """Rebuild DLP-filtered selection from the producer's path-free witness."""
 
@@ -806,6 +809,8 @@ def selected_gitlink_proof_entries(
         or not isinstance(original, dict)
     ):
         raise RepositoryEvidenceError("OCR gitlink filtered selection proof is invalid")
+    if require_excluded_count and type(original.get("excluded")) is not int:
+        raise RepositoryEvidenceError("OCR gitlink filtered original exclusion count is invalid")
     if TOOLKIT_REVIEW_SELECTION_KEY in result:
         witness = result[TOOLKIT_REVIEW_SELECTION_KEY]
         if (

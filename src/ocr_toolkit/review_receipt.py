@@ -654,6 +654,7 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
             receipt_version in HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS
             and not any(publication["reason_counts"].values())
         )
+        or (receipt_version == RECEIPT_V14 and type(original.get("excluded")) is not int)
         or (
             review_coverage is not None
             and (

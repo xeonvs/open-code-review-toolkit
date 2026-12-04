@@ -275,7 +275,8 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
     selected_id, fingerprint = projection.fingerprints[1]
     record = {"item_id": selected_id, "path": reviewed.path, "fingerprint": fingerprint}
     payload = _native_result(base, head)
-    payload["comments"] = [dict(_PRIVATE, path=reviewed.path)] if filter_publication else []
+    safe = dict(_SAFE, path=reviewed.path, line=1)
+    payload["comments"] = [safe, dict(_PRIVATE, path=reviewed.path)] if filter_publication else []
     manifest = payload["manifest"]
     manifest["execution"] = {"ocr_version": "v1.14.6"}
     manifest["coverage"].update(selected=[record], completed=[record])
@@ -314,6 +315,34 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
         BooleanSetting(True), parse_result_outcome(saved), [], [], 0, receipt
     ).eligible
     if filtered:
+        assert saved["comments"] == [safe]
+        notes: list[str] = []
+        monkeypatch.setenv("OCR_POST_MODE", "direct")
+        monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
+        monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+        monkeypatch.setattr(
+            workflow, "collect_previous_bot_comment_refs", lambda _: snapshot.BotCommentRefs()
+        )
+        monkeypatch.setattr(workflow, "finalize_posting", lambda *_args: True)
+        monkeypatch.setattr(
+            workflow, "post_review_discussion", lambda **_: gitlab.GitLabWriteResult("posted")
+        )
+        monkeypatch.setattr(
+            workflow,
+            "post_review_note_bounded",
+            lambda _config, _title, body, _transaction: notes.append(body) or {"id": 30},
+        )
+        assert workflow.post_results(gitlab_config(), saved) == 0
+        summary = notes[-1]
+        assert "Review incomplete" in summary
+        assert "OCR reported partial coverage" in summary
+        assert (
+            "Coverage: selected 1; completed 1; reused 0; failed 0; waived 0; excluded 1."
+            in summary
+        )
+        assert "hidden.py" not in summary and "555 0114" not in summary
+        assert saved[ocr_result.TOOLKIT_RESULT_KEY]["publication"]["original"]["excluded"] == 0
+
         proof = saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
         proof["schema_version"] = "ocr.review-selection/v1"
         del proof["omission_executable"], proof["omissions"]
