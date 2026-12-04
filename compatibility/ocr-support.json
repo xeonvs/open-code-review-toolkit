@@ -3570,7 +3570,7 @@
       ],
       "evidence": "compatibility/evidence/ocr-1.14.4.json",
       "evidence_sha256": "6229c0f55ef28cc99a21e4dff404e1734f3b84ebd997a9ad1e5dc43883877031",
-      "human_conclusion": "Compatible with the toolkit handoffs. The default native allowlist excludes C and C++ test and benchmark paths, code_search retains binary matches, and native configuration validates the LLM URL. Retry reports are persisted in the isolated native session. The upstream GitHub skill and Vietnamese translation require no toolkit integration.",
+      "human_conclusion": "Compatible with the toolkit handoffs. The default native allowlist excludes C and C++ test and benchmark paths. Native repository code search excludes binary files with git grep -I. Native configuration validates the LLM URL. Retry reports are persisted in the isolated native session. The upstream GitHub skill and Vietnamese translation require no toolkit integration.",
       "published_at": "2026-11-26T02:35:15Z",
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.4",
       "status": "tested",

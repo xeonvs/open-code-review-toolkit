@@ -268,7 +268,8 @@ def test_search_pcre_match_limit_fails_closed(tmp_path):
 def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_ocr):
     binary, version = qualified_native_ocr("OCR_FEDERATION_QUALIFY_BINARY")
     compat = load_script()
-    if compat.core._version(version) < (1, 14, 6):
+    native_version = compat.core._version(version)
+    if native_version < (1, 14, 6):
         pytest.skip("search replay uses the OCR 1.14.6 boundary")
     from ocr_qualification.comparison import ComparisonConversation, ToolCase
 
@@ -281,15 +282,35 @@ def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_
         "docs/c.md": "release-note9\n",
         "docs/excluded/manual.md": "release-note10\n",
     }
-    root, base, head = compat.execution._synthetic_repo(tmp_path, git_env, context_files=contents)
+    root, base, before_binary = compat.execution._synthetic_repo(
+        tmp_path, git_env, context_files=contents
+    )
+    (root / "docs/opaque.bin").write_bytes(b"\0binary-only release-note13\n")
+    compat.execution._run(["git", "add", "docs/opaque.bin"], cwd=root, env=git_env)
+    compat.execution._run(["git", "commit", "-qm", "add binary search hit"], cwd=root, env=git_env)
+    head = compat.execution._run(["git", "rev-parse", "HEAD"], cwd=root, env=git_env).strip()
+    reader = GitRepositoryReader(root)
+    binary_hit = reader._run(["grep", "-F", "-e", "binary-only", head, "--", "docs/opaque.bin"])
+    assert binary_hit.returncode == 0
+    assert binary_hit.stdout == f"Binary file {head}:docs/opaque.bin matches\n"
     (root / "docs/a.md").write_text("worktree only release-note11\n", encoding="utf-8")
     (root / "docs/untracked.md").write_text("untracked release-note12\n", encoding="utf-8")
     a_block = _search_block("docs/a.md", lines)
     b_block = _search_block("docs/b.md", ["release-note8"])
     literal = {"search_text": "release-note"}
+    literal_miss = regex_miss = "No matches found"
+    if native_version >= (1, 14, 8):
+        literal_miss += (
+            "\nSearch mode: literal. If you intended a regex search, set use_perl_regexp: true."
+        )
+        regex_miss += "\nSearch mode: regex (use_perl_regexp: true)."
     cases = (
         ({**literal, "file_patterns": ["docs/a.md"]}, a_block),
         ({**literal, "file_patterns": ["docs/a.md", "docs/b.md"]}, a_block + b_block),
+        ({**literal, "file_patterns": ["docs/b.md", "docs/opaque.bin"]}, b_block),
+        ({"search_text": "binary-only"}, literal_miss),
+        ({"search_text": "binary-only", "file_patterns": ["docs/b.md"]}, literal_miss),
+        ({"search_text": "binary-o[n]ly", "use_perl_regexp": True}, regex_miss),
         (
             {
                 "search_text": r"(?<=release-)note[0-9]+",
@@ -355,13 +376,14 @@ def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_
     assert result.kind == "clean" and result.completed_count == 1
     assert (root / "docs/a.md").read_text(encoding="utf-8") == "worktree only release-note11\n"
     assert (root / "docs/untracked.md").read_text(encoding="utf-8") == "untracked release-note12\n"
-    verifier = ReplayVerifier(
-        GitRepositoryReader(root), ReviewRange(base, head), None, lambda _: True
-    )
+    prior = ReplayVerifier(reader, ReviewRange(base, before_binary), None, lambda _: True)
+    verifier = ReplayVerifier(reader, ReviewRange(base, head), None, lambda _: True)
     for index, (arguments, expected) in enumerate(cases):
         actual = witnessed[f"comparison-{index}"]
         assert actual == expected
-        assert verifier.verifies(observed_replay("code_search", arguments, actual))
+        observed = observed_replay("code_search", arguments, actual)
+        assert prior.verifies(observed)
+        assert verifier.verifies(observed)
 
 
 def test_duplicate_diff_paths_are_counted_against_the_aggregate_budget(
