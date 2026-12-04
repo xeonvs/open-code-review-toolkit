@@ -1,5 +1,123 @@
 # Execution Plans
 
+## Active Plan: Toolkit 0.16.3 — resilient incremental reviews and OCR qualification
+
+plan_schema_version: 2
+Status: active
+Release classification: release-required
+Target release: 0.16.3
+Next development marker: 0.17.0
+Last Updated: 2026-12-04
+
+### Goal
+
+Reduce repeated model work on large or interrupted local reviews. Show which groups were saved, why other groups need a fresh review and the measured model requests avoided. Qualify upstream OCR releases through 1.14.9. The current recommendation is 1.14.6.
+
+### Plan Origin
+
+plan_mode_approved
+
+### Requested Scope
+
+Open one draft implementation PR to dev. Include the released main history in its branch, starting from the current protected dev. Before adding this plan, compare the synchronized tree with the 0.16.2 tag. Preserve ancestry when merging the draft into dev and verify the released main is an ancestor afterward. Include ordinary links to #373–378 and the ongoing #364 in the initial body. Assign the implementation PR and #373–378 to v0.16.3. Keep #364 on its existing milestone unless its remaining acceptance criteria are taken into this release. Use comments for status until ready.
+
+### Requirement Traceability
+
+| Requirement | Outcome | Queue | Status |
+| --- | --- | --- | --- |
+| REQ-001 | Signed synchronized plan, ancestry-preserving implementation PR and milestone | WQ-01 | in_progress |
+| REQ-002 | Diagram bootstrap preserves independently provable file inputs | WQ-02 | pending |
+| REQ-003 | Bound large trace observation and report specific proof failures | WQ-03 | pending |
+| REQ-004 | Safely retain completed groups after provider failure | WQ-04 | pending |
+| REQ-005 | Distinguish spending-limit 429 from temporary rate limiting and verify actual retries | WQ-04 | pending |
+| REQ-006 | Diagnose the shared candidate failure and evaluate three adjacent releases | WQ-05 | pending |
+| REQ-007 | Reconcile CI resource usage and clean up obsolete repository resources | WQ-06 | pending |
+| REQ-008 | Self-review each change, verify the integrated series and protected release | WQ-07 | pending |
+
+### Explicit Non-Goals
+
+Stable publication has a separate authorization boundary. Private material stays out of issues, commits, fixtures and diagnostic output. The site repository has a separate owner and lifecycle. No disposable hosted test repository is required for CI experimentation.
+
+### Constraints
+
+Use the installed primary OCR executable for local Mac review, with version and integrity verification. Candidate Linux executables run in isolation. Keep existing private-state, resource, source-identity, DLP, evidence and publication protections. Reuse earlier checks only for matching tree, policy and environment. Preserve a usable previous complete baseline across interruption or a failed write.
+
+### Inputs And Sources
+
+- Incremental review reports: [diagram #373](https://github.com/xeonvs/open-code-review-toolkit/issues/373), [trace #374](https://github.com/xeonvs/open-code-review-toolkit/issues/374), [interruption and limits #375](https://github.com/xeonvs/open-code-review-toolkit/issues/375).
+- Qualification issues [#376](https://github.com/xeonvs/open-code-review-toolkit/issues/376), [#377](https://github.com/xeonvs/open-code-review-toolkit/issues/377), [#378](https://github.com/xeonvs/open-code-review-toolkit/issues/378) and the [failed chain](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/47307927513).
+- [Upstream 1.14.7](https://github.com/alibaba/open-code-review/releases/tag/v1.14.7), [1.14.8](https://github.com/alibaba/open-code-review/releases/tag/v1.14.8), [1.14.9](https://github.com/alibaba/open-code-review/releases/tag/v1.14.9), the support manifest, compatibility, development, local review and release guides.
+- [CI workload and acceptance #364](https://github.com/xeonvs/open-code-review-toolkit/issues/364), previous release measurements and [Actions storage accounting](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+
+### User Decisions And Answers
+
+Deliver as a compatible patch release. Use one working PR, separate protected promotion and a signed release PR. Parallelize independent implementation. Keep the existing primary binary path on developer Macs. Operational cleanup covers obsolete artifacts, logs, caches and a redundant private workspace while preserving its parent draft record. Private identifiers and contents stay out of public release material.
+
+### Completed Baseline State
+
+Main points at released 0.16.2. The common ancestor of main and dev precedes the last promotion. The published release tree differs from dev in 13 release files. The last qualification run reached native-handoffs and reported process-exit for all three candidates after discovery. Four qualification artifacts were uploaded. This identifies the failed phase only. Before cleanup the main repository reported six artifacts (2.47 MiB) and seven caches (282 MiB). Account-wide billing was unavailable to the current credential.
+
+### Current Work Queue
+
+| Item | Work and exit evidence | Requirements | Status |
+| --- | --- | --- | --- |
+| WQ-01 | Compare synchronized tree to tag, review plan against approval before first commit and before push, open linked draft and apply milestone. | REQ-001 | in_progress |
+| WQ-02 | Reserve diagram-specific guidance space and render a shared byte-identical file navigation portion. Decide equivalence from bytes OCR actually saw. | REQ-002 | pending |
+| WQ-03 | Reproduce the 32,000,000-byte source cap. Separate diagnostic copy and dependency observation bounds, stream records and check identity, ordering, completion and stable source. | REQ-003 | pending |
+| WQ-04 | Persist fully proven complete groups to a separate private, atomic checkpoint after a confirmed provider failure. Preserve incomplete report, prior complete baseline, dependencies and findings. Classify spending vs rate limiting at the owner of the actual retries. | REQ-004, REQ-005 | pending |
+| WQ-05 | Compare control 1.14.6 and first failing candidate in the same environment, identify the exact handoff and safe failure class. Classify each upstream change against real toolkit consumers; requalify the bounded chain. | REQ-006 | pending |
+| WQ-06 | Use observed draft, ready, promotion and release events to compare CI with 0.16.2. Dry-run cleanup, preserve evidence and report actual storage changes. | REQ-007 | pending |
+| WQ-07 | Check each logical change and the final range, run the common synthetic series, promote through dev/main, verify TestPyPI and prepare signed stable PR. | REQ-008 | pending |
+
+### Locked Decisions
+
+- A clipped overview cannot establish reuse unless the file-review input is equivalent. Incomplete, unavailable, malformed and resource-limited trace sources cannot confer unproven reuse. Record the original large-run truncation as probable until comparable evidence confirms it.
+- A partial checkpoint never changes report completeness. An uncertain provider body or a reset timestamp alone cannot establish a spending limit. Show only a validated reset time. If native retries cannot be controlled, leave that criterion open and identify its upstream owner.
+- Promote a candidate only after all applicable native and consumer contracts are qualified. Keep the last proven recommendation and unresolved candidate issues if required. New upstream interfaces alone do not add product scope.
+- For #364 keep required triggers unless actual evidence covers metadata edits on failed/pending checks, base changes and forks. Keep the issue open where proof is unavailable.
+
+### Verification
+
+1. For #373 compare short, just-below/above clipping, multibyte and large inputs. On repeat, reuse independent groups, refresh diagram-dependent work and invalidate a changed visible dependency.
+2. For #374 exercise the exact source boundary and just above, oversized record, interrupted stream, foreign session and file replacement during observation. A valid large source yields group-specific decisions. Capture elapsed time, peak memory and retained diagnostic size; distinguish limit, unavailable and corrupt outcomes.
+3. For #375 interrupt a synthetic provider after several groups. Inspect the work actually submitted on restart, verify a known finding survives, and refresh unfinished groups and any changed dependency. Cover legacy state, corrupt state, interrupted writes and a result proving zero complete groups. Count real HTTP requests for spending-limit, temporary 429 with Retry-After, ambiguous response and malformed reset time, through process exit.
+4. Use one comparable corpus and settings for baseline, unchanged repeat, controlled failure, recovery and dependency mutation. Record group counts, actual model requests and available token counters. Mark unavailable counters explicitly. The issue's production token observations are motivation rather than acceptance targets.
+5. For 1.14.7 evaluate Analysis in partial clones under local-read policy, signature output in commit context, and expanded raw capture. Classify Antigravity separately. For 1.14.8 compare native zero-match search mode, directory versus missing-file reads and Analysis headings. Verify replay or safe fresh review for unfamiliar output. For 1.14.9 inspect context budgeting on tool-less retries, narrower Analysis reads, provider catalog/model refresh and binary detection against actual consumers.
+6. Rerun through v1.14.9, update existing per-tag issues and compare individual artifacts with aggregate assessment. Coordinate manifest, preflight, recommendation and installer pins for proven versions. Report only closed diagnostic identifiers externally.
+7. For #364 compare full matrices on the same tested tree, allocated runner time, time to last required status and advisory macOS queue separately. Avoid duplicate full validation for equivalent verified inputs. Reconcile plan, final diff, issue evidence and remaining open criteria before promotion.
+
+### Latest Validation Results
+
+The synchronized index and working tree matched the tagged main tree before adding this plan. No candidate promotion has been established by the failed qualification run.
+
+### Risks And Recovery
+
+Take storage inventory before executing cleanup. Use the existing cleaner in dry-run mode; reserve current qualification and release recovery evidence, immutable Releases, and run metadata referenced by issues or receipts. Remove only obsolete duplicate artifacts, unused caches and old completed-run logs. Reread counts and bytes afterward; GitHub accounts for cache storage separately and excludes build logs from artifact storage quota. For private workspace cleanup check every branch for unique work, verify the shipped fix, then close the duplicate private PR. Remove only the redundant workspace if the draft record can be preserved; stop that operation if permissions or provider coupling prevent this. Maintain sensitive identities solely outside the public tree.
+
+### Resume Point
+
+WQ-01: commit the verified synchronized base and reviewed plan, then push once, open the linked draft and assign the milestone.
+
+### Plan Fidelity Check
+
+Compared the five approved sections with REQ-001 through REQ-008, work queue, test matrix, resource cleanup and publication boundary. Recheck the staged plan and first-push range before publishing it. Preserve all agreed acceptance tests and upstream fallback decisions when recording outcomes.
+
+### Reconciliation Check
+
+Use current branch identities, issue and milestone state, qualified manifests and test evidence. Before ready compare the full approved scope with the implemented diff. Review each logical commit incrementally and once across the final range. Assess any changed trust boundary (partial checkpoint admission, partial-clone network access, raw capture) with focused defensive review and a security scan where necessary.
+
+### Closure Gate
+
+Verify protected dev merge ancestry, main promotion and installed development distributions on TestPyPI; prepare signed Release v0.16.3 from protected main. Archive the reconciled plan in that PR. Request fresh authorization before stable merge and publication.
+
+### Post-Close Delivery
+
+Upon authorization verify the annotated tag, wheel and sdist on both registries, provenance, immutable GitHub Release and receipt. Close only issues whose acceptance criteria passed, remove merged temporary branches/worktrees and verify main and dev remain as the two permanent branches.
+
+### Handoff Notes
+
+Keep public evidence synthetic or aggregated. Use comments for intermediate PR status. Preserve current qualification artifacts until diagnostic and replacement evidence is available.
+
 ## Recently Completed
 
 - [x] 2026-12-02: Completed Toolkit 0.16.2 — incremental review efficiency, Runner compatibility and CI deduplication; [full archived plan](docs/engineering/execution_history/plans/2026-12-02-toolkit-0-16-2-incremental-review-efficiency-runner-compatibility-and-ci-dedupli.md).
