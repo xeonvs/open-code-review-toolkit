@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.6",
-  "recommended_version": "1.14.6",
+  "monitoring_floor": "1.14.9",
+  "recommended_version": "1.14.9",
   "releases": [
     {
       "assets": [
@@ -3689,6 +3689,165 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.6",
       "status": "tested",
       "version": "1.14.6"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "ea2e6b4e344fe4774518b92eea54ed271699c26d8f182e1a1d8b4a9a83ace269",
+          "size": 64312960
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "54b9d52471179e51732fd93d1bf08e24bd2eabbc5102c3abead1b451977fd2ce",
+          "size": 61046050
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "fbf27b38d4f1afa68fa9a30d001dfa18131edcd315b64d08ef332c6ae8732c99",
+          "size": 62460066
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "21e93ecf62633b13826ed52854b0531c1273cf9b18d8cda75a09840221717fdd",
+          "size": 58785954
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "81d3eac78bfc92b73d744fc842ca81bcea846f8047851bed8ce92d933ba28f28",
+          "size": 64020480
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "24f58a757ddddec0af02a036c7cf01d9bcb3087a5c6cb0cdc0c89cc2ef8869f7",
+          "size": 59592704
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "00f4991af39e4693c614450d915d10d395ed20ef5f996db57a96c94564e1f2b3",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.7.json",
+      "evidence_sha256": "b3e506117cf1797f18b2a0c124c1b1911236507dbe4203b8987996c9d3c3c956",
+      "human_conclusion": "Reviewed the exact Git ignore preview and manifest handoff. The local-only Analysis probe preserved the primary review and admitted an incomplete Analysis without contacting the partial-clone promisor or recording a raw capture. Native commit-background and Antigravity changes require no toolkit interface changes.",
+      "published_at": "2026-12-02T09:50:52Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.7",
+      "status": "tested",
+      "version": "1.14.7"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "0f9354d1d16b1d0bcd035a29c36227b6f29cfa347860f3dff64fd59953f2bdc5",
+          "size": 64321312
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "efde9b9a0555b9ac3ede6a2ec478d5581cb9a0338769339275e604a097ec3ac4",
+          "size": 61046194
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "fd82b5ddc1599fbad0680231a74e5292d4d7158522642e06c9229ed6ef32365f",
+          "size": 62464162
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "09b9eef03fc433742ba224dfdc9036603ca4d4e5c9b58cb8716009332bded040",
+          "size": 58785954
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "5c5c6475c4c3131620c2f2dd33cba92fbe5e554430454cb0ba01e01c3fccd1a3",
+          "size": 64024576
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "b37bf33b8ab822670813b68e30a190045b6d951888d32edc4fe6db928c205d2f",
+          "size": 59596800
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "ee2b881b933ba25ad09f80cc5c70a6a712e8c85b354e107f07d9f585ebe30c2b",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.8.json",
+      "evidence_sha256": "2238d3db90f75f4ccdeaddad0f3676db95e078662ee0234b721041a1f2e0a145",
+      "human_conclusion": "Verified the literal and regex empty-search modes, directory and absent-file diagnostics, and unchanged immutable comparison boundaries. Incremental replay binds each admitted response format to the queried mode. Directory and absent-file observations require fresh review. Analysis heading and OpenCode dependency changes need no toolkit configuration.",
+      "published_at": "2026-12-03T03:54:48Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.8",
+      "status": "tested",
+      "version": "1.14.8"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "d2cff79fd460972c94ddf94be250f349c35d0da5d7d7383637ae8b0e37b6ac81",
+          "size": 64321280
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "53222825fdb51e722040e6146b86b889539341623c707a3976070f6e433f074f",
+          "size": 61046162
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "0aa015188399050504beb5dff362f4ca1932e1a5fc3a035a98c8076a55130617",
+          "size": 62464162
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "6b70a2514a4a5e33c0c2181e41560556b089ea722194c4f80cc75cf391cfa0cf",
+          "size": 58785954
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "15b07d33fd036ddeca50a35b11c3d1ce8f6a8f5c11fd3c3b1b838841236b5727",
+          "size": 64024576
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "90f10f6738fbf804094b3d49a485d19fb1b7d5882c73a3e440d682d8fbb23498",
+          "size": 59596288
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "05cef430fda96c8455b7a745496393e4b6cf88e5a4df6844bb3f55721f5d9492",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.9.json",
+      "evidence_sha256": "2003fa2ed048e71f52818e8a89065f886407eb74fbce425ac039f70d471398c8",
+      "human_conclusion": "Reviewed tool-less retry context limits, narrower Analysis context reads and build identity. The locked Linux suite confirmed the toolkit result, coverage, provider controls, Analysis and MCP contracts. The standalone catalog, built-in model data, native scan buffer and upstream Actions dependencies require no toolkit adaptation.",
+      "published_at": "2026-12-04T05:10:36Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.9",
+      "status": "tested",
+      "version": "1.14.9"
     }
   ],
   "runtime_support": {

@@ -17,8 +17,8 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-On Linux amd64, verify the download in a private directory before installing
-the executable.
+When the installed toolkit release recommends OCR 1.14.9, verify the Linux
+amd64 download in a private directory before installing the executable.
 
 ```sh
 (
@@ -26,8 +26,8 @@ the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.6/opencodereview-linux-amd64
-  echo 'a91fea039d7070f8155e8bdaac3b8324e97104fb510ac0fa97de40e622ee3fff  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.9/opencodereview-linux-amd64
+  echo '0aa015188399050504beb5dff362f4ca1932e1a5fc3a035a98c8076a55130617  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -36,7 +36,7 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.14.6 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.6)
+release tag to verify the downloads in CI. [OCR 1.14.9 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.9)
 
 ## Changes in OCR 1.13.11 through 1.14.9
 
@@ -57,6 +57,12 @@ release tag to verify the downloads in CI. [OCR 1.14.6 release assets](https://g
 | [1.14.9](https://github.com/alibaba/open-code-review/releases/tag/v1.14.9) | Native applies context limits when retrying without tools. Analysis identifies its OCR build and narrows captured context reads. The toolkit supplies background, consumes the existing Analysis outcome and usage, and verifies that the immutable primary review still completes. | The standalone provider catalog, built-in model refresh, binary sniff optimization in `scan`, and upstream Node 24 Actions changes require no toolkit configuration. |
 
 ## Qualification lanes
+
+The adjacent OCR 1.14.7–1.14.9 releases passed the production qualification
+suite in Linux amd64 Docker using verified release assets and the locked
+toolkit dependencies. OCR 1.14.6 was the tested baseline for all three.
+The [support manifest](../compatibility/ocr-support.json) records the adjacent
+comparison for each candidate and its reviewed consumer impact.
 
 The live suite exercises the interfaces used by the toolkit on a verified
 candidate binary. The evidence records which sampled fixture paths were

@@ -88,5 +88,71 @@
         "size": 62451874
       }
     ]
+  },
+  "1.14.7": {
+    "capabilities": [
+      "analysis",
+      "chatgpt_auth",
+      "diagram_output",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "fbf27b38d4f1afa68fa9a30d001dfa18131edcd315b64d08ef332c6ae8732c99",
+        "size": 62460066
+      }
+    ]
+  },
+  "1.14.8": {
+    "capabilities": [
+      "analysis",
+      "chatgpt_auth",
+      "diagram_output",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "fd82b5ddc1599fbad0680231a74e5292d4d7158522642e06c9229ed6ef32365f",
+        "size": 62464162
+      }
+    ]
+  },
+  "1.14.9": {
+    "capabilities": [
+      "analysis",
+      "chatgpt_auth",
+      "diagram_output",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "0aa015188399050504beb5dff362f4ca1932e1a5fc3a035a98c8076a55130617",
+        "size": 62464162
+      }
+    ]
   }
 }
