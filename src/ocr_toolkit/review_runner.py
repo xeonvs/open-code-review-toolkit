@@ -1215,7 +1215,6 @@ def _sanitize_nonpublication_fields(
                 if key in PROVIDER_PRIVATE_RESULT_KEYS and not _is_publication_sink_path(
                     child_path
                 ):
-                    redacted_fields += 1
                     if debug is not None:
                         debug.decision(
                             path=child_path,
@@ -1818,7 +1817,7 @@ def _publication_projection(
         )
     if not sink_reasons and not private_reasons and redacted_fields == 0:
         return (
-            sanitized if failures.present or prepared else payload,
+            sanitized if failures.present or prepared or sanitized != payload else payload,
             {"schema": "ocr.publication/v2", "state": "passed"},
             False,
         )
