@@ -1,3 +1,22 @@
+## 0.16.3 - 2026-12-04
+
+### 🚀 Features
+
+- After a provider failure during a full-selection local incremental review, keep independently verified groups in a private checkpoint for a matching retry. If a narrowed retry fails again, it keeps the original checkpoint. ([#375](https://github.com/xeonvs/open-code-review-toolkit/issues/375))
+
+### 🐛 Bug Fixes
+
+- Local incremental reviews can reuse groups independent of the diagram on a file-only follow-up, including on the same commit and when the background is clipped. ([#373](https://github.com/xeonvs/open-code-review-toolkit/issues/373))
+- Inspect larger native traces when qualifying incremental review groups. Report trace limits, unavailable traces and invalid sessions separately with value-free trace counters. ([#374](https://github.com/xeonvs/open-code-review-toolkit/issues/374))
+- Identify spending-limit HTTP 429s in private local review diagnostics when OCR retains the provider error, and show a verified reset timestamp in UTC when available. The native provider SDK continues to own in-run retries. ([#375](https://github.com/xeonvs/open-code-review-toolkit/issues/375))
+- Preserve GitLab review coverage checks when a checksum-qualified OCR executable omits tracked Git-ignored paths from its result manifest. Keep Behavior/Impact Analysis Git reads local in partial clones. ([#376](https://github.com/xeonvs/open-code-review-toolkit/issues/376))
+- Reuse eligible incremental review groups after OCR reports the search mode for a verified zero-match result. ([#377](https://github.com/xeonvs/open-code-review-toolkit/issues/377))
+
+### 🛠 Maintenance
+
+- Recommend checksum-verified Open Code Review 1.14.9 after Linux amd64 qualification of 1.14.7 through 1.14.9. On Apple Silicon, use the qualified 1.14.6 executable for local incremental review and continuation. ([#378](https://github.com/xeonvs/open-code-review-toolkit/issues/378))
+
+
 ## 0.16.2 - 2026-12-02
 
 ### 🐛 Bug Fixes
