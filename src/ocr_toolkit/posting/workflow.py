@@ -1324,12 +1324,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         print_posting_failure_banner()
         return 1 if strict_posting() else 0
 
-    unique_comments = unique_publication_comments(comments)
-    annotate_comment_fingerprints(unique_comments)
+    annotate_comment_fingerprints(comments)
 
-    comments, suppressed_count = filter_suppressed_comments(
-        unique_comments, previous_bot_comment_refs
-    )
+    comments, suppressed_count = filter_suppressed_comments(comments, previous_bot_comment_refs)
     if suppressed_count:
         print(
             f"Suppressed {suppressed_count} OCR comment(s) at locations resolved or "
@@ -1338,7 +1335,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     carried_forward_count = 0
     if preserves_previous_findings(outcome, receipt_identity):
         comments, carried_forward_count = filter_previously_published_comments(
-            comments, previous_bot_comment_refs, review_comments=unique_comments
+            comments, previous_bot_comment_refs, review_comments=approval_comments
         )
         if carried_forward_count:
             print(
@@ -1358,6 +1355,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             + json.dumps(dlp_signal, sort_keys=True, separators=(",", ":"))
         )
 
+    # Historical markers and partial-review ambiguity checks use the original occurrences.
+    comments = unique_publication_comments(comments)
     publishable_comment_count = len(comments)
     publish_limit = max_post_comments()
     omitted_count = max(0, publishable_comment_count - publish_limit)

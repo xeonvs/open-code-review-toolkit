@@ -510,7 +510,6 @@ def test_unfiltered_partial_coverage_carries_forward_matching_findings(
 ) -> None:
     result = _result("clean", comments=True)
     result["comments"][0]["severity"] = "low"
-    result["comments"].append(dict(result["comments"][0]))
     coverage = result["manifest"]["coverage"]
     if reason == "excluded":
         coverage["excluded"] = [
@@ -1987,8 +1986,10 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     assert publication_event["outcome"] == ("budget_exceeded" if budget else "incomplete")
 
 
+@pytest.mark.parametrize("suppress_high", [False, True])
 def test_exact_duplicates_use_one_inline_slot_before_posting_limit(
     monkeypatch: pytest.MonkeyPatch,
+    suppress_high: bool,
 ) -> None:
     result = _result("clean")
     first = {"path": "module.py", "line": 8, "content": "Check the index.", "severity": "medium"}
@@ -2003,7 +2004,11 @@ def test_exact_duplicates_use_one_inline_slot_before_posting_limit(
     result["comments"] = findings
     monkeypatch.setattr(workflow, "max_post_comments", lambda: 5)
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
-    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+    # Previous releases assigned the high-severity occurrence ordinal 2.
+    high_marker = markers.occurrence_comment_fingerprint(first, 2)
+    assert high_marker is not None
+    previous = BotCommentRefs(suppressed_fingerprints={high_marker} if suppress_high else set())
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: previous)
     posted = []
 
     def discussion(**kwargs: Any) -> gitlab.GitLabWriteResult:
@@ -2015,8 +2020,10 @@ def test_exact_duplicates_use_one_inline_slot_before_posting_limit(
     monkeypatch.setattr(workflow, "finalize_review_approval", lambda *args, **kwargs: 0)
 
     assert workflow.post_results(gitlab_config(), result) == 0
-    assert [line for line, _, _ in posted] == [8, 8, 8, 8, 9]
+    expected_lines = [8, 8, 8, 9] if suppress_high else [8, 8, 8, 8, 9]
+    assert [line for line, _, _ in posted] == expected_lines
     assert "Close the file." in posted[1][1]
-    assert "high" in posted[2][1]
-    assert posted[2][2] == markers.occurrence_comment_fingerprint(first, 1)
-    assert len({fingerprint for _, _, fingerprint in posted}) == 5
+    assert [fp for _, body, fp in posted if "high" in body] == (
+        [] if suppress_high else [high_marker]
+    )
+    assert len({fingerprint for _, _, fingerprint in posted}) == len(expected_lines)
