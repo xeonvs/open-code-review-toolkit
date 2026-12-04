@@ -1136,6 +1136,12 @@ class IncrementalSession:
         partial: bool = False,
     ) -> None:
         assert self.full is not None and self.current is not None
+        if partial:
+            comments = tuple(
+                comment
+                for comment in comments
+                if isinstance(path := comment.get("path"), str) and path in self.fresh_scopes
+            )
         if len(comments) > MAX_FINDINGS:
             return
         by_path: dict[str, list[dict[str, Any]]] = {}
@@ -1458,14 +1464,16 @@ def prepare(
             ),
             "sha256",
         ).hex()
+        checkpoint = None
         try:
             prior = read_cache(cache_path)
         except (ValueError, OSError, RecursionError):
             prior = None
-        try:
-            checkpoint = read_checkpoint(checkpoint_path_for(cache_path), signing_key, prior)
-        except (ValueError, OSError, RecursionError):
-            checkpoint = None
+        else:
+            try:
+                checkpoint = read_checkpoint(checkpoint_path_for(cache_path), signing_key, prior)
+            except (ValueError, OSError, RecursionError):
+                pass
         session = IncrementalSession(
             root,
             cache_path,

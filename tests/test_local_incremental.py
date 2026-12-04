@@ -25,6 +25,7 @@ from ocr_toolkit.local_incremental_dependencies import dependency_path
 from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
 from ocr_toolkit.local_incremental_replay import observed_replay
 from ocr_toolkit.local_incremental_state import (
+    MAX_FINDINGS,
     CachedFile,
     DependencyScope,
     IncrementalError,
@@ -43,7 +44,7 @@ from ocr_toolkit.ocr_result import encode_ocr_result, transform_ocr_result
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.reporting.incremental import RESULT_KEY, IncrementalReport, ReusedFile
 from ocr_toolkit.reporting.model import failed_report
-from ocr_toolkit.result_contract import ReviewOutcome
+from ocr_toolkit.result_contract import CoverageFailure, ReviewOutcome
 from ocr_toolkit.review_range import ReviewRange
 from tests.diagrams.support import references
 from tests.test_ocr_compat import load_script
@@ -399,6 +400,107 @@ def _incremental_fixture(tmp_path, monkeypatch):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
     return root, base, head, operator_home
+
+
+@pytest.mark.parametrize("damage", ["malformed", "wide_mode"])
+def test_incremental_checkpoint_requires_a_readable_or_absent_baseline(
+    tmp_path, monkeypatch, damage
+):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    session = _prepare_session(root, base, head, operator_home)
+    assert session is not None
+    kept, fresh = "module_00.py", "module_01.py"
+    preview = _review_preview({kept: True, fresh: True})
+    assert session.select(preview) is None
+    assert session.current is not None and session.full is not None
+    entry = session.current[kept]
+    checkpoint = ReviewCache(
+        session.review_range,
+        session.digest,
+        "d" * 64,
+        {
+            kept: CachedFile(
+                entry.mode, entry.object_sha, head, _RUN, (), DependencyScope((kept,), ())
+            )
+        },
+        local_incremental._preview_digest(session.full),
+    )
+    key = identity_key(session.cache_path)
+    checkpoint_path = checkpoint_path_for(session.cache_path)
+    write_checkpoint(checkpoint_path, checkpoint, key, None)
+
+    absent = _prepare_session(root, base, head, operator_home)
+    assert absent is not None and absent.prior is None and absent.checkpoint == checkpoint
+    assert absent.select(preview) == ["--from", base, "--to", head, "--exclude", kept]
+
+    if damage == "malformed":
+        session.cache_path.write_text("{}")
+        session.cache_path.chmod(0o600)
+    else:
+        write_cache(session.cache_path, checkpoint)
+        session.cache_path.chmod(0o644)
+    unreadable = _prepare_session(root, base, head, operator_home)
+    assert unreadable is not None and unreadable.prior is None and unreadable.checkpoint is None
+    assert unreadable.select(preview) is None
+
+
+@pytest.mark.parametrize("extra_path_retained", [False, True])
+@pytest.mark.parametrize("extra_kind", ["count", "shape"])
+def test_partial_checkpoint_applies_finding_contract_to_retained_groups(
+    tmp_path, monkeypatch, extra_path_retained, extra_kind
+):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    session = _prepare_session(root, base, head, operator_home)
+    assert session is not None
+    kept, unverified, interrupted = "module_00.py", "module_01.py", "module_02.py"
+    assert (
+        session.select(_review_preview(dict.fromkeys((kept, unverified, interrupted), True)))
+        is None
+    )
+    session.native_run, session.native_rules = _RUN, "d" * 64
+    session.fresh_scopes = {kept: DependencyScope((kept,), ())}
+    finding = {"path": kept, "content": "Retain the verified example finding.", "line": 2}
+    extra = {
+        "path": kept if extra_path_retained else unverified,
+        "content": "Extra example finding.",
+        "line": 2,
+    }
+    if extra_kind == "count":
+        comments = (finding, *(extra for _ in range(MAX_FINDINGS)))
+    else:
+        comments = (finding, {**extra, "line": 1_000_000_001})
+    raw = {"status": "partial", "comments": list(comments)}
+    outcome = ReviewOutcome(
+        "partial",
+        "partial",
+        False,
+        manifest_present=True,
+        selected_count=3,
+        completed_count=2,
+        failed_count=1,
+        failed_items=(
+            CoverageFailure("example", interrupted, "provider", "Example provider error"),
+        ),
+    )
+    report = replace(
+        failed_report("result-validation"),
+        outcome=outcome,
+        failure_stage=None,
+        publication={"state": "passed"},
+        comments=comments,
+    )
+    result, delivered = session.admit(raw, report, forbidden=())
+    assert delivered.outcome == outcome and delivered.comments == comments
+    assert result["comments"] == list(comments)
+    session.save()
+
+    checkpoint = read_checkpoint(checkpoint_path_for(session.cache_path), session.signing_key, None)
+    assert not session.cache_path.exists()
+    if extra_path_retained:
+        assert checkpoint is None
+    else:
+        assert checkpoint is not None and set(checkpoint.files) == {kept}
+        assert checkpoint.files[kept].findings == (finding,)
 
 
 def test_editor_selection_variables_do_not_disqualify_incremental_review(tmp_path, monkeypatch):

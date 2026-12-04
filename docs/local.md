@@ -244,7 +244,13 @@ unverified dependencies need fresh review. A change to the admitted baseline or
 the review inputs makes the checkpoint ineligible, including when a successful
 review saved a new baseline and exited before removing the old checkpoint.
 
-A successful retry saves the normal baseline and removes the checkpoint.
+If a narrowed retry fails again, the toolkit keeps the original checkpoint.
+Groups first completed during that retry still need fresh review.
+
+After a successful retry, saving the normal baseline retires the checkpoint.
+State persistence or cleanup errors appear in the terminal. The review report
+and exit status still reflect the delivered review.
+
 Groups first reviewed in the narrower retry need the full comparison
 inventory to qualify for reuse on a later commit. Run the file-only review
 again at the same head after a successful retry to give all groups that
