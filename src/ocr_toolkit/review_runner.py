@@ -17,12 +17,13 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from io import BufferedWriter
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from ocr_toolkit import (
@@ -98,6 +99,7 @@ from ocr_toolkit.evidence.artifacts import (
 from ocr_toolkit.evidence.budgets import EvidenceBudgetExceeded
 from ocr_toolkit.evidence.collect import collect_repository_evidence
 from ocr_toolkit.evidence.gitlink_projection import (
+    GitignoreOmissions,
     GitlinkProjection,
     GitProjectionConfigError,
     PreviewExclusion,
@@ -105,8 +107,8 @@ from ocr_toolkit.evidence.gitlink_projection import (
     ReviewSelection,
     gitlink_selection_proof,
     make_gitlink_projection,
-    qualify_review_manifest,
     qualify_review_preview,
+    review_manifest_omissions,
     review_selection_proof,
     verify_gitlink_projection,
 )
@@ -193,6 +195,7 @@ from ocr_toolkit.pre_execution import (
 from ocr_toolkit.provider_config import REASONING_EFFORTS
 from ocr_toolkit.provider_failure import (
     CLOSED_PROVIDER_FAILURE_SCHEMA,
+    ProviderFailureDetail,
     ProviderFailureProjection,
     ProviderFailureReason,
     provider_failure_projection,
@@ -237,6 +240,7 @@ from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_progress import ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid, verified_evidence_actions
+from ocr_toolkit.review_trace import NativeTraceSource
 
 STDERR_PROBE_BYTES = 64 * 1024
 BACKGROUND_PREVIEW_STDERR_BYTES = 64 * 1024
@@ -391,6 +395,7 @@ class BackgroundQualification:
     selected_diff: tuple[RawDiffEntry, ...] = ()
     excluded_diff: tuple[PreviewExclusion, ...] = ()
     preview_stdout: bytes = b""
+    omission_asset: tuple[int, str] | None = None
 
 
 class BackgroundQualificationRejected(ReviewRunnerError):
@@ -1639,7 +1644,7 @@ def _publication_projection(
     allowed_tools: frozenset[str],
     dlp_enabled: bool = True,
     code_proof: Callable[[dict[str, object]], OpaqueCodeProof] | None = None,
-    review_manifest_check: Callable[[dict[str, object]], bool] | None = None,
+    review_manifest_check: Callable[[dict[str, object]], object] | None = None,
     debug: DebugBundle | None = None,
 ) -> tuple[dict[str, object], dict[str, object], bool]:
     """Return a DLP-safe result plus one disjoint v2 publication state."""
@@ -1967,6 +1972,7 @@ def _finalize_ocr_result(
     projection: GitlinkProjection | None = None,
     selected_diff: tuple[RawDiffEntry, ...] = (),
     excluded_diff: tuple[PreviewExclusion, ...] = (),
+    omission_asset: tuple[int, str] | None = None,
     expected_range: ReviewRange | None = None,
     diagram_execution: DiagramExecution | None = None,
     ocr_exit_code: int | None = None,
@@ -1983,6 +1989,7 @@ def _finalize_ocr_result(
     report: ReviewReport | None = None
     syntax_cache: SyntaxCache = {}
     diagnostic: ResultDiagnostic | None = None
+    selection = ReviewSelection(selected_diff, excluded_diff, omission_asset)
     if expected_range is None and projection is not None:
         expected_range = ReviewRange(projection.plan.base_sha, projection.plan.head_sha)
     if expected_range is not None and (
@@ -2049,19 +2056,19 @@ def _finalize_ocr_result(
             except IncrementalError as exc:
                 raise ReviewRunnerError(str(exc)) from exc
 
-        def check_review_manifest(candidate: dict[str, object]) -> bool:
+        def check_review_manifest(candidate: dict[str, object]) -> GitignoreOmissions | None:
             assert projection is not None
-            return qualify_review_manifest(
+            return review_manifest_omissions(
                 projection,
-                ReviewSelection(selected_diff, excluded_diff),
+                selection,
                 candidate,
                 require_fresh_complete=bool(projection.gitlink_diff),
             )
 
-        missing_gitignore_exclusions = False
+        gitignore_omissions = None
         if projection is not None:
             try:
-                missing_gitignore_exclusions = check_review_manifest(payload)
+                gitignore_omissions = check_review_manifest(payload)
             except RepositoryEvidenceError as exc:
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
@@ -2165,18 +2172,11 @@ def _finalize_ocr_result(
                 facts={"dlp_state": publication["state"]},
             )
             state.enter("result-validation")
-        if filtered and (ocr_exit_code == 1 or missing_gitignore_exclusions):
+        if filtered and ocr_exit_code == 1:
             original = publication["original"]
             assert isinstance(original, dict)
-            if ocr_exit_code == 1:
-                # The native operational partial was validated before its manifest was filtered.
-                original["operational_partial"] = True
-            if (
-                missing_gitignore_exclusions
-                and projection is not None
-                and not projection.gitlink_diff
-            ):
-                original["excluded"] = len(excluded_diff)
+            # The native operational partial was validated before its manifest was filtered.
+            original["operational_partial"] = True
         provider_receipt = identity.target_protection in {"protected", "unprotected"}
         if provider_receipt and projection is None and filtered:
             original = publication["original"]
@@ -2229,13 +2229,18 @@ def _finalize_ocr_result(
         if analysis_result is not None:
             finalized[review_analysis.PRIVATE_RESULT_KEY] = analysis_result
         if projection is not None and provider_receipt:
-            if filtered and projection.gitlink_diff:
+            if filtered and gitignore_omissions is not None:
+                finalized[TOOLKIT_REVIEW_SELECTION_KEY] = review_selection_proof(
+                    projection, selection, filtered_omissions=gitignore_omissions
+                )
+            elif filtered and projection.gitlink_diff:
                 finalized[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(
                     projection, selected_diff
                 )
-            elif not projection.gitlink_diff and (filtered or missing_gitignore_exclusions):
+            elif filtered or gitignore_omissions is not None:
                 finalized[TOOLKIT_REVIEW_SELECTION_KEY] = review_selection_proof(
-                    projection, ReviewSelection(selected_diff, excluded_diff)
+                    projection,
+                    ReviewSelection(selected_diff, excluded_diff) if filtered else selection,
                 )
         if toolkit_advisory is not None and provider_receipt:
             finalized[TOOLKIT_ADVISORY_KEY] = toolkit_advisory_payload(toolkit_advisory)
@@ -2622,6 +2627,39 @@ def _qualify_review_background(
             raise cleanup_error from exc
 
 
+def _bind_gitignore_preview_executable(
+    qualification: BackgroundQualification,
+    ocr_args: list[str],
+    ocr_binary: str,
+    session_home: Path,
+    projection: GitlinkProjection,
+) -> tuple[BackgroundQualification, str]:
+    if not any(exclusion.reason == "gitignore" for exclusion in qualification.excluded_diff):
+        return qualification, ocr_binary
+    try:
+        version = preflight.validate_ocr_binary(executable=ocr_binary, announce=False)
+    except preflight.PreflightError:
+        return qualification, ocr_binary
+    capability = "gitignore_preview_exclusions"
+    pinned = preflight.stage_local_review_executable(ocr_binary, version, capability, session_home)
+    if pinned is None:
+        return qualification, ocr_binary
+    asset = preflight.qualified_local_executable_identity(pinned, version, capability)
+    if asset is None:
+        return qualification, ocr_binary
+    checked = _qualify_review_background(
+        ocr_args, ocr_binary=pinned, session_home=session_home, projection=projection
+    )
+    if (
+        checked.selected_diff != qualification.selected_diff
+        or checked.excluded_diff != qualification.excluded_diff
+    ):
+        raise ReviewRunnerError("OCR preview selection changed after executable qualification")
+    return replace(
+        checked, omission_asset=asset, preview_stdout=qualification.preview_stdout
+    ), pinned
+
+
 def _run_background_qualified_review(
     result_path: Path,
     stderr_path: Path,
@@ -2675,6 +2713,28 @@ def _run_background_qualified_review(
                 else {}
             ),
         )
+        if incremental is not None:
+            narrowed_args = incremental.select(qualification.preview_stdout)
+            if narrowed_args is not None:
+                try:
+                    narrowed = _qualify_review_background(
+                        narrowed_args,
+                        ocr_binary=ocr_binary,
+                        session_home=session_home,
+                        projection=projection,
+                        retain_preview=True,
+                        child_environment=incremental.child_environment,
+                    )
+                except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
+                    incremental.reason = "The narrowed native preview did not accept the inputs."
+                else:
+                    if incremental.confirm(narrowed.preview_stdout):
+                        production_args = narrowed_args
+                        qualification = narrowed
+        if projection is not None and (not projection.gitlink_diff or qualification.selected_diff):
+            qualification, ocr_binary = _bind_gitignore_preview_executable(
+                qualification, production_args, ocr_binary, session_home, projection
+            )
     except BackgroundQualificationRejected as exc:
         if state is not None:
             state.observe("preview", "failed")
@@ -2728,24 +2788,6 @@ def _run_background_qualified_review(
             file=sys.stderr,
         )
         return 2, BackgroundQualification()
-    if incremental is not None:
-        narrowed_args = incremental.select(qualification.preview_stdout)
-        if narrowed_args is not None:
-            try:
-                narrowed = _qualify_review_background(
-                    narrowed_args,
-                    ocr_binary=ocr_binary,
-                    session_home=session_home,
-                    projection=projection,
-                    retain_preview=True,
-                    child_environment=incremental.child_environment,
-                )
-            except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
-                incremental.reason = "The narrowed native preview did not accept the inputs."
-            else:
-                if incremental.confirm(narrowed.preview_stdout):
-                    production_args = narrowed_args
-                    qualification = narrowed
     if qualification.advisory is not None:
         print(
             "OCR core advisory: "
@@ -2809,7 +2851,9 @@ def _run_background_qualified_review(
             *production_args,
             *(state.analysis.native_args() if state is not None else ()),
         ]
-        child_options = {}
+        child_options: dict[str, Any] = {}
+        if state is not None and state.local:
+            child_options["provider_trace"] = (session_home, ReviewRange(refs.base, refs.head))
         if projection is not None:
             child_options["child_environment"] = projection.child_environment()
         elif incremental is not None:
@@ -4156,6 +4200,7 @@ def _run_evidence_review(
                 protected_policy_fallback=(
                     identity.target_protection == "unprotected" and identity.has_protected_policy
                 ),
+                reserve_diagram_space=state.incremental and not servers and dlp_enabled,
             )
             write_private_text(artifacts.bootstrap, bootstrap)
             if state.debug is not None:
@@ -4340,6 +4385,7 @@ def _run_evidence_review(
                         context_hints=enrichment.bootstrap_hints
                         if enrichment is not None
                         else None,
+                        reserve_diagram_space=True,
                     )
                 state.incremental_session = local_incremental.prepare(
                     artifacts,
@@ -4387,8 +4433,6 @@ def _run_evidence_review(
             try:
                 if state.incremental_session is not None:
                     state.incremental_session.observe_rule_inputs()
-                    if exit_code == 0:
-                        state.incremental_session.observe_native_dependencies(session_home)
                 if gateway is not None:
                     try:
                         federation_forbidden = gateway.forbidden_publication
@@ -4405,6 +4449,8 @@ def _run_evidence_review(
                     state=state,
                 )
                 if exit_code == 0 or partial:
+                    if state.incremental_session is not None:
+                        state.incremental_session.observe_native_dependencies(session_home)
                     evidence_action_counts = read_action_receipt(artifacts.action_receipt)
                     if diagram_execution is not None:
                         diagram_execution.capture()
@@ -4473,6 +4519,7 @@ def _run_evidence_review(
                             "projection": projection,
                             "selected_diff": background_qualification.selected_diff,
                             "excluded_diff": background_qualification.excluded_diff,
+                            "omission_asset": background_qualification.omission_asset,
                         }
                         if projection is not None
                         else {}
@@ -4573,7 +4620,7 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
 
 
 def _closed_provider_failure_projection(
-    result_path: Path,
+    result_path: Path, provider_trace: tuple[Path, ReviewRange] | None = None
 ) -> ProviderFailureProjection | None:
     """Return only validated retry-report diagnostics from one private result."""
 
@@ -4581,7 +4628,19 @@ def _closed_provider_failure_projection(
         result = load_ocr_result(result_path)
     except (OcrResultMalformed, OcrResultMissing, OcrResultTooLarge):
         return None
-    return provider_failure_projection(result)
+    trace = None
+    if provider_trace is not None:
+        home, review_range = provider_trace
+        try:
+            trace = NativeTraceSource(home, Path.cwd(), review_range)
+        except (OSError, ValueError, RuntimeError):
+            pass
+    try:
+        return provider_failure_projection(result, trace=trace)
+    finally:
+        if trace is not None:
+            with suppress(OSError):
+                trace.close()
 
 
 def _failed_review_result_is_partial(
@@ -4664,6 +4723,7 @@ def run_review(
     *,
     ocr_binary: str = "ocr",
     child_environment: dict[str, str] | None = None,
+    provider_trace: tuple[Path, ReviewRange] | None = None,
 ) -> int:
     """Execute `ocr review`, retain private artifacts, and report safe failures."""
 
@@ -4685,13 +4745,18 @@ def run_review(
             stderr_file = stack.enter_context(_open_private_artifact(stderr_path, "stderr"))
             if os.path.samestat(os.fstat(result_file.fileno()), os.fstat(stderr_file.fileno())):
                 raise ReviewRunnerError("result and stderr paths must be different")
+            environment = _ocr_child_environment(child_environment)
+            if "--analysis" in ocr_args:
+                # Native Analysis can ask Git to fill missing objects in a partial clone.
+                # Keep its source reads local even if repository or caller settings allow fetching.
+                environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
             completed = subprocess.run(
                 [ocr_binary, "review", *ocr_args],
                 check=False,
                 stdin=subprocess.DEVNULL,
                 stdout=result_file,
                 stderr=stderr_file,
-                env=_ocr_child_environment(child_environment),
+                env=environment,
             )
     except OSError as exc:
         raise ReviewRunnerError(f"could not execute OCR: {exc}") from exc
@@ -4700,9 +4765,20 @@ def run_review(
 
     if completed.returncode != 0:
         print(f"Open Code Review exited with code {completed.returncode}.", file=sys.stderr)
-        provider_projection = _closed_provider_failure_projection(result_path)
+        provider_projection = _closed_provider_failure_projection(result_path, provider_trace)
         if provider_projection is not None:
             print(render_provider_diagnostics(provider_projection), file=sys.stderr)
+            if any(
+                detail == ProviderFailureDetail.SPENDING_EXHAUSTED
+                for detail, _count in provider_projection.details
+            ):
+                guidance = (
+                    "Wait for the reported spending-limit reset for requests with a known reset. "
+                    "For spending failures without a reset, check the provider balance or raise the limit."
+                    if provider_projection.spending_reset_at is not None
+                    else "Check the provider balance or raise the spending limit before rerunning."
+                )
+                print(guidance, file=sys.stderr)
         elif "--analysis" not in ocr_args:
             excerpt = read_stderr_excerpt(stderr_path)
             if excerpt:

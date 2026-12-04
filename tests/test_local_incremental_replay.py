@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ocr_toolkit import local_incremental_replay
+from ocr_toolkit import local_incremental_dependencies, local_incremental_replay
 from ocr_toolkit.evidence import CoverageRecord, CoverageState, EvidenceStore, RefRole, repository
 from ocr_toolkit.evidence.actions import ACTION_RECEIPT_BUCKETS, EVIDENCE_ACTIONS
 from ocr_toolkit.evidence.mcp import (
@@ -105,6 +105,26 @@ def test_replay_reproduces_immutable_native_output_and_detects_changes(
     current = ReplayVerifier(reader, ReviewRange(base, head), None, lambda _: True)
     assert prior.verifies(observed)
     assert current.verifies(observed) is remains_valid
+
+
+@pytest.mark.parametrize("old", [False, True])
+@pytest.mark.parametrize("regex", [False, True])
+def test_search_miss_replay_requires_the_observed_mode(review_revisions, old, regex):
+    root, base, _reviewed, head = review_revisions
+    arguments = {"search_text": "ABSENT", "use_perl_regexp": regex, "side": "old" if old else "new"}
+    prefix = f"SIDE: old\nREVISION: {base}\n" if old else ""
+    modes = [
+        "literal. If you intended a regex search, set use_perl_regexp: true.",
+        "regex (use_perl_regexp: true).",
+    ]
+    verifier = ReplayVerifier(
+        GitRepositoryReader(root), ReviewRange(base, head), None, lambda _: True
+    )
+    for mode in modes:
+        result = f"{prefix}No matches found\nSearch mode: {mode}"
+        assert verifier.verifies(observed_replay("code_search", arguments, result)) is (
+            mode == modes[regex]
+        )
 
 
 def _search_block(path, lines):
@@ -248,7 +268,8 @@ def test_search_pcre_match_limit_fails_closed(tmp_path):
 def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_ocr):
     binary, version = qualified_native_ocr("OCR_FEDERATION_QUALIFY_BINARY")
     compat = load_script()
-    if compat.core._version(version) < (1, 14, 6):
+    native_version = compat.core._version(version)
+    if native_version < (1, 14, 6):
         pytest.skip("search replay uses the OCR 1.14.6 boundary")
     from ocr_qualification.comparison import ComparisonConversation, ToolCase
 
@@ -261,15 +282,35 @@ def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_
         "docs/c.md": "release-note9\n",
         "docs/excluded/manual.md": "release-note10\n",
     }
-    root, base, head = compat.execution._synthetic_repo(tmp_path, git_env, context_files=contents)
+    root, base, before_binary = compat.execution._synthetic_repo(
+        tmp_path, git_env, context_files=contents
+    )
+    (root / "docs/opaque.bin").write_bytes(b"\0binary-only release-note13\n")
+    compat.execution._run(["git", "add", "docs/opaque.bin"], cwd=root, env=git_env)
+    compat.execution._run(["git", "commit", "-qm", "add binary search hit"], cwd=root, env=git_env)
+    head = compat.execution._run(["git", "rev-parse", "HEAD"], cwd=root, env=git_env).strip()
+    reader = GitRepositoryReader(root)
+    binary_hit = reader._run(["grep", "-F", "-e", "binary-only", head, "--", "docs/opaque.bin"])
+    assert binary_hit.returncode == 0
+    assert binary_hit.stdout == f"Binary file {head}:docs/opaque.bin matches\n"
     (root / "docs/a.md").write_text("worktree only release-note11\n", encoding="utf-8")
     (root / "docs/untracked.md").write_text("untracked release-note12\n", encoding="utf-8")
     a_block = _search_block("docs/a.md", lines)
     b_block = _search_block("docs/b.md", ["release-note8"])
     literal = {"search_text": "release-note"}
+    literal_miss = regex_miss = "No matches found"
+    if native_version >= (1, 14, 8):
+        literal_miss += (
+            "\nSearch mode: literal. If you intended a regex search, set use_perl_regexp: true."
+        )
+        regex_miss += "\nSearch mode: regex (use_perl_regexp: true)."
     cases = (
         ({**literal, "file_patterns": ["docs/a.md"]}, a_block),
         ({**literal, "file_patterns": ["docs/a.md", "docs/b.md"]}, a_block + b_block),
+        ({**literal, "file_patterns": ["docs/b.md", "docs/opaque.bin"]}, b_block),
+        ({"search_text": "binary-only"}, literal_miss),
+        ({"search_text": "binary-only", "file_patterns": ["docs/b.md"]}, literal_miss),
+        ({"search_text": "binary-o[n]ly", "use_perl_regexp": True}, regex_miss),
         (
             {
                 "search_text": r"(?<=release-)note[0-9]+",
@@ -335,13 +376,14 @@ def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_
     assert result.kind == "clean" and result.completed_count == 1
     assert (root / "docs/a.md").read_text(encoding="utf-8") == "worktree only release-note11\n"
     assert (root / "docs/untracked.md").read_text(encoding="utf-8") == "untracked release-note12\n"
-    verifier = ReplayVerifier(
-        GitRepositoryReader(root), ReviewRange(base, head), None, lambda _: True
-    )
+    prior = ReplayVerifier(reader, ReviewRange(base, before_binary), None, lambda _: True)
+    verifier = ReplayVerifier(reader, ReviewRange(base, head), None, lambda _: True)
     for index, (arguments, expected) in enumerate(cases):
         actual = witnessed[f"comparison-{index}"]
         assert actual == expected
-        assert verifier.verifies(observed_replay("code_search", arguments, actual))
+        observed = observed_replay("code_search", arguments, actual)
+        assert prior.verifies(observed)
+        assert verifier.verifies(observed)
 
 
 def test_duplicate_diff_paths_are_counted_against_the_aggregate_budget(
@@ -526,7 +568,7 @@ def test_incomplete_or_unbound_observation_cannot_create_replay(tool, arguments,
         ("model_failure", "llm_error"),
         ("invalid_args", "invalid_arguments"),
         ("foreign_comment", "comment_attribution"),
-        ("manifest_drift", "native_trace"),
+        ("manifest_drift", "native_trace_corrupt"),
         ("missing_counter", "native_counters"),
         ("counter_conflict", "evidence_counters"),
         ("partition_conflict", "group_partition"),
@@ -670,11 +712,13 @@ def test_group_scope_uses_only_bound_and_reproducible_observations(
         )
 
 
-def _assess_observed_groups(root, review_range, groups, warnings=()):
+def _assess_observed_groups(
+    root, review_range, groups, warnings=(), *, completed=None, summary_count=None
+):
     store = EvidenceStore()
     summary = evidence_summary(store)
     run = "00000000-0000-4000-8000-000000000001"
-    manifest = {"run_id": run, "terminal_state": "complete"}
+    manifest = {"run_id": run, "terminal_state": "complete" if completed is None else "partial"}
     deps = NativeDependencies(review_range)
     deps.observe({"type": "session_start", "sessionId": run})
     for path, records in groups.items():
@@ -692,25 +736,87 @@ def _assess_observed_groups(root, review_range, groups, warnings=()):
         )
         for record in records:
             deps.observe({**common, **record})
+    members = [key.split(",") for key in groups]
+    selected = {path for group in members for path in group}
+    for path in selected - (selected if completed is None else completed):
+        deps.observe({"type": "review_item_failed", "filePath": path, "fingerprint": "a" * 64})
     deps.observe({"type": "session_end", "run_manifest": manifest})
+    if summary_count is None:
+        summary_count = len(groups)
     return deps.scopes(
         root,
         {
             "manifest": manifest,
-            "groups": [{"files": [path]} for path in groups],
+            "groups": [{"files": group} for group in members],
             "tool_calls": {"by_tool": dict(deps.tools), "total": deps.tools.total()},
             "warnings": list(warnings),
         },
-        set(groups),
+        selected,
         {
-            "attempted": dict.fromkeys(ACTION_RECEIPT_BUCKETS, 0) | {"summary": len(groups)},
-            "completed": dict.fromkeys(EVIDENCE_ACTIONS, 0) | {"summary": len(groups)},
+            "attempted": dict.fromkeys(ACTION_RECEIPT_BUCKETS, 0) | {"summary": summary_count},
+            "completed": dict.fromkeys(EVIDENCE_ACTIONS, 0) | {"summary": summary_count},
         },
         path_admitted=lambda _: True,
         argument_admitted=lambda _: True,
         store=store,
         file_summary=summary,
+        completed=completed,
     )
+
+
+@pytest.mark.parametrize("kind", ["replay", "summary"])
+def test_saturated_group_leaves_proof_capacity_for_independent_group(
+    review_revisions, monkeypatch, kind
+):
+    """Continue reconciling rejected groups' calls without retaining unused proof."""
+
+    root, base, _, head = review_revisions
+    monkeypatch.setattr(local_incremental_dependencies, "_MAX_RETAINED_OBSERVATIONS", 2)
+    if kind == "replay":
+        monkeypatch.setattr(local_incremental_dependencies, "MAX_GROUP_REPLAYS", 1)
+        tool, reason, summary_count = "file_find", "search_tool", 2
+        arguments = ({"query_name": f"missing{index}"} for index in range(3))
+        outputs = ["// The file was not found"] * 3
+    else:
+        tool, reason, summary_count = TOOL_NAME, "evidence_action", 5
+        arguments = [{"action": "summary"}] * 3
+        outputs = [json.dumps({"state": index}) for index in range(3)]
+    calls = [
+        {
+            "type": "tool_call",
+            "tool_name": tool,
+            "arguments": json.dumps(args, separators=(",", ":")),
+            "result": output,
+            "ok": True,
+        }
+        for args, output in zip(arguments, outputs, strict=True)
+    ]
+    result = _assess_observed_groups(
+        root,
+        ReviewRange(base, head),
+        {"status.md": calls, "notes/release.md": []},
+        summary_count=summary_count,
+    )
+    assert set(result.scopes) == {"notes/release.md"}
+    assert result.groups is not None
+    assert result.groups.qualified == 1
+    assert result.groups.reasons == ((reason, 1),)
+
+
+@pytest.mark.parametrize("with_completed_group", (False, True))
+def test_partial_dependencies_require_every_group_member_completed(
+    review_revisions, with_completed_group
+):
+    root, base, _, head = review_revisions
+    result = _assess_observed_groups(
+        root,
+        ReviewRange(base, head),
+        {"notes/release.md,status.md": [], "sample.py": []},
+        completed={"notes/release.md", "sample.py"}
+        if with_completed_group
+        else {"notes/release.md"},
+    )
+    assert set(result.scopes) == ({"sample.py"} if with_completed_group else set())
 
 
 @pytest.mark.parametrize("outcome", ("confirmed", "failed", "interrupted", "repaired"))

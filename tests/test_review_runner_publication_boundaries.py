@@ -19,6 +19,7 @@ from ocr_toolkit.evidence.gitlink_projection import (
 from ocr_toolkit.evidence.gitlinks import plan_gitlink_input, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
+from ocr_toolkit.native_capabilities import qualified_local_review_assets
 from ocr_toolkit.posting import gitlab, snapshot, workflow
 from ocr_toolkit.posting.approval import evaluate_approval_policy, toolkit_receipt_is_valid
 from ocr_toolkit.posting.settings import BooleanSetting
@@ -274,7 +275,8 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
     selected_id, fingerprint = projection.fingerprints[1]
     record = {"item_id": selected_id, "path": reviewed.path, "fingerprint": fingerprint}
     payload = _native_result(base, head)
-    payload["comments"] = [dict(_PRIVATE, path=reviewed.path)] if filter_publication else []
+    safe = dict(_SAFE, path=reviewed.path, line=1)
+    payload["comments"] = [safe, dict(_PRIVATE, path=reviewed.path)] if filter_publication else []
     manifest = payload["manifest"]
     manifest["execution"] = {"ocr_version": "v1.14.6"}
     manifest["coverage"].update(selected=[record], completed=[record])
@@ -295,12 +297,15 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
         projection=projection,
         selected_diff=selected,
         excluded_diff=(PreviewExclusion(ignored, "gitignore"),),
+        omission_asset=next(
+            iter(qualified_local_review_assets("1.14.6", "gitignore_preview_exclusions"))
+        ),
         ocr_exit_code=0,
     )
 
     assert filtered is filter_publication
     if filtered:
-        assert publication["original"]["excluded"] == 1
+        assert publication["original"]["excluded"] == 0
     saved = json.loads(result.read_text(encoding="utf-8"))
     receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
     review_identity = validated_review_identity(receipt)
@@ -309,6 +314,40 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
     assert not evaluate_approval_policy(
         BooleanSetting(True), parse_result_outcome(saved), [], [], 0, receipt
     ).eligible
+    if filtered:
+        assert saved["comments"] == [safe]
+        notes: list[str] = []
+        monkeypatch.setenv("OCR_POST_MODE", "direct")
+        monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
+        monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+        monkeypatch.setattr(
+            workflow, "collect_previous_bot_comment_refs", lambda _: snapshot.BotCommentRefs()
+        )
+        monkeypatch.setattr(workflow, "finalize_posting", lambda *_args: True)
+        monkeypatch.setattr(
+            workflow, "post_review_discussion", lambda **_: gitlab.GitLabWriteResult("posted")
+        )
+        monkeypatch.setattr(
+            workflow,
+            "post_review_note_bounded",
+            lambda _config, _title, body, _transaction: notes.append(body) or {"id": 30},
+        )
+        assert workflow.post_results(gitlab_config(), saved) == 0
+        summary = notes[-1]
+        assert "Review incomplete" in summary
+        assert "OCR reported partial coverage" in summary
+        assert (
+            "Coverage: selected 1; completed 1; reused 0; failed 0; waived 0; excluded 1."
+            in summary
+        )
+        assert "hidden.py" not in summary and "555 0114" not in summary
+        assert saved[ocr_result.TOOLKIT_RESULT_KEY]["publication"]["original"]["excluded"] == 0
+
+        proof = saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
+        proof["schema_version"] = "ocr.review-selection/v1"
+        del proof["omission_executable"], proof["omissions"]
+        with pytest.raises(RepositoryEvidenceError, match="filtered original coverage is invalid"):
+            verified_review_coverage(saved, review_identity)
     del saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
     with pytest.raises(RepositoryEvidenceError, match=r"omitted an immutable|proof is invalid"):
         verified_review_coverage(saved, review_identity)

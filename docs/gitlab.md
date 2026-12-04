@@ -69,11 +69,20 @@ changes a qualified Git submodule pointer. The qualified OCR binary reviews
 selected ordinary files against the original MR `B..H` range; the changed
 pointer and submodule contents remain unreviewed. Receipt v14 records only
 closed counts and the partial reason. The GitLab adapter checks those counts
-against Git and OCR's native selected/completed manifest before posting, keeps
-prior finding discussions, and never automatically approves this run. A
+against Git and the validated coverage before posting. When a qualified
+executable omits Git-ignored rows from the manifest, the review step retains
+the preview's full ordinary-file partition and exact executable identity.
+If publication DLP removes the manifest, the handoff also retains the omitted
+item digests and executable version. The post step checks the witness against
+Git and the packaged qualification data without launching OCR. A filtered
+gitlink result without such omissions retains its selected-item proof and
+coverage counts. Posting keeps prior finding discussions and blocks automatic
+approval for partial gitlink coverage. A
 gitlink-only or fully excluded ordinary diff produces a v6 no-model advisory
-note; default posting exits 0 and strict posting exits 1. Older or unqualified
-OCR/gitlink shapes stop before the model and cannot claim a partial review.
+note; default posting exits 0 and strict posting exits 1. Unsupported gitlink
+shapes stop before the model. A supported OCR version without a verified
+executable identity may still run the model. Finalization rejects any omitted
+manifest row that requires the qualified preview witness.
 
 The collapsed technical details keep aggregate input/output/cache token usage separate from OCR tool activity. The existing `all OCR tool calls` line lists every non-zero count for the closed review set (`file_read`, `file_read_diff`, `file_find`, `code_search`, `code_comment`, `task_done`, `ocr_toolkit_evidence`, `ocr_toolkit_evidence_search`, `ocr_toolkit_evidence_coverage`, `context_list`, and `context_get`) and is omitted when that admitted list is empty. These counts help explain whether OCR read context, searched the repository, checked cross-file diffs, consulted toolkit evidence, searched unknown evidence identities, checked absence coverage, or emitted review output; they are not per-tool token attribution. Dynamic external MCP tool names remain private and appear only through the existing verified per-server aggregate. A separate action line contains only reconciled non-zero `summary/list/get/search/coverage` counts; arguments, queries, scopes, IDs, and results stay private. Tool and token lines remain independent of `passed`, `private-sanitized`, or `publication-filtered` receipt state. If OCR accepts a background above its recommended character count, a separate `OCR core advisory` line contains only the actual and recommended counts. It does not become a warning or change review completeness or approval eligibility.
 

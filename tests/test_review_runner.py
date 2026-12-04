@@ -5124,6 +5124,7 @@ def test_evidence_review_prepares_internal_context_before_ocr(
             "context_hints": None,
             "unprotected_target": target_protection == "unprotected",
             "protected_policy_fallback": False,
+            "reserve_diagram_space": False,
         }
     ]
     assert events[1] == ("enrich", f"invocation:{head}")

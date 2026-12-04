@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,30 @@ class ToolCase:
     contains: tuple[str, ...]
     excludes: tuple[str, ...] = ()
     error: bool = False
+    missing_at: str | None = None
+
+
+def _missing_file_at_expected_revision(content: str, case: ToolCase) -> bool:
+    """Recognize only the native path diagnostic and compare every named revision."""
+    path = re.escape(case.arguments["file_path"])
+    sha = r"[0-9a-f]{40}"
+    diagnostic = re.fullmatch(
+        rf"(?:Error executing tool file_read: )?(?:SIDE: old\nREVISION: (?P<header>{sha})\n)?"
+        rf'file "{path}" (?:does not exist in revision (?P<modern>{sha})\.'
+        rf"|not found: git show (?P<legacy>{sha}):{path}: exit status 128"
+        rf"(?:: fatal: path '{path}' (?:does not exist in|exists on disk, but not in)"
+        rf" '(?P<detail>{sha})')?)",
+        content.rstrip("\r\n"),
+    )
+    if diagnostic is None:
+        return False
+    header = diagnostic["header"]
+    if any(revision != case.missing_at for revision in diagnostic.groups() if revision is not None):
+        raise core.QualificationContractMismatch(
+            "comparison tool reported the missing file at the wrong revision",
+            reason="range-contract",
+        )
+    return (header is not None) == (case.arguments.get("side") == "old")
 
 
 def validate_side_schema(tools: object) -> None:
@@ -99,6 +124,7 @@ def validate_tool_result(messages: object, case: ToolCase, identity: str) -> Non
         not isinstance(content, str)
         or any(value not in content for value in case.contains)
         or any(value in content for value in case.excludes)
+        or (case.missing_at is not None and not _missing_file_at_expected_revision(content, case))
     ):
         core._fail(f"comparison probe returned the wrong immutable side or rejection: {identity}")
 
@@ -138,7 +164,20 @@ class ComparisonConversation:
         return {"name": case.name, "arguments": json.dumps(case.arguments)}, identity
 
 
-def comparison_cases(base: str) -> list[ToolCase]:
+def _missing_file_case(
+    path: str, selector: dict[str, str], revision: str, *, forbidden: tuple[str, ...]
+) -> ToolCase:
+    return ToolCase(
+        "file_read",
+        {"file_path": path, **selector},
+        (),
+        forbidden,
+        error=True,
+        missing_at=revision,
+    )
+
+
+def comparison_cases(base: str, head: str) -> list[ToolCase]:
     """Exercise default/new/old, side-relative paths and malformed selectors."""
     cases: list[ToolCase] = []
     for side in (None, "new", "old"):
@@ -196,9 +235,15 @@ def comparison_cases(base: str) -> list[ToolCase]:
                 ToolCase(
                     "file_read",
                     {"file_path": "deleted-only.txt", **selector},
-                    (*prefix, "DELETED_PAYLOAD") if old else ("Error", "deleted-only.txt"),
-                    excluded_prefix if old else (*excluded_prefix, "DELETED_PAYLOAD"),
-                    error=not old,
+                    (*prefix, "DELETED_PAYLOAD"),
+                    excluded_prefix,
+                )
+                if old
+                else _missing_file_case(
+                    "checkout-only.txt",
+                    selector,
+                    head,
+                    forbidden=MARKERS[2:],
                 ),
                 ToolCase(
                     "file_find",
@@ -216,19 +261,14 @@ def comparison_cases(base: str) -> list[ToolCase]:
         )
     cases.extend(
         [
-            ToolCase(
-                "file_read",
-                {"file_path": "renamed-new.txt", "side": "old"},
-                ("SIDE: old", f"REVISION: {base}", "Error"),
-                ("RENAMED_PAYLOAD",),
-                error=True,
+            _missing_file_case(
+                "renamed-new.txt", {"side": "old"}, base, forbidden=("RENAMED_PAYLOAD",)
             ),
-            ToolCase(
-                "file_read",
-                {"file_path": "renamed-old.txt", "side": "new"},
-                ("Error",),
-                ("SIDE: old", "RENAMED_PAYLOAD"),
-                error=True,
+            _missing_file_case(
+                "renamed-old.txt",
+                {"side": "new"},
+                head,
+                forbidden=("RENAMED_PAYLOAD",),
             ),
         ]
     )
@@ -304,13 +344,15 @@ def _comparison_repository(root: Path) -> tuple[Path, str, str, dict[str, str]]:
     execution._run(["git", "checkout", "-b", "target", base], cwd=repo, env=git_env)
     execution._run(["git", "mv", "renamed-old.txt", "renamed-target.txt"], cwd=repo, env=git_env)
     execution._run(["git", "rm", "deleted-only.txt"], cwd=repo, env=git_env)
+    (repo / "checkout-only.txt").write_text(MARKERS[2] + "\n", encoding="utf-8")
     (repo / "shared.txt").write_text(MARKERS[2] + "\n", encoding="utf-8")
-    execution._run(["git", "add", "shared.txt"], cwd=repo, env=git_env)
+    execution._run(["git", "add", "shared.txt", "checkout-only.txt"], cwd=repo, env=git_env)
     execution._run(["git", "commit", "-m", "unreviewed target"], cwd=repo, env=git_env)
     execution._run(
         ["git", "mv", "renamed-target.txt", "renamed-worktree.txt"], cwd=repo, env=git_env
     )
     (repo / "shared.txt").write_text(MARKERS[3] + "\n", encoding="utf-8")
+    (repo / "checkout-only.txt").write_text(MARKERS[3] + "\n", encoding="utf-8")
     (repo / "staged.txt").write_text("STAGED_PAYLOAD\n", encoding="utf-8")
     execution._run(["git", "add", "staged.txt"], cwd=repo, env=git_env)
     (repo / "untracked.txt").write_text("UNTRACKED_PAYLOAD\n", encoding="utf-8")
@@ -330,6 +372,7 @@ def comparison_sides_probe(binary: Path, directory: Path) -> dict[str, object]:
             ".git/index",
             "example.py",
             "shared.txt",
+            "checkout-only.txt",
             "renamed-worktree.txt",
             "renamed-untracked.txt",
             "staged.txt",
@@ -346,7 +389,7 @@ def comparison_sides_probe(binary: Path, directory: Path) -> dict[str, object]:
         "--untracked-files=all",
     ]
     before_status = execution._run(status_args, cwd=repo, env=git_env)
-    script = ComparisonConversation(comparison_cases(base))
+    script = ComparisonConversation(comparison_cases(base, head))
     env = execution._isolated_probe_environment(root / "review-home")
     with peer._stub_gateway(tool_script=script) as url:
         env.update(

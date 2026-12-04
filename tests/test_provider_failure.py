@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from ocr_toolkit import review_runner
 from ocr_toolkit.provider_failure import (
     MAX_ATTEMPTS_PER_REQUEST,
     ProviderFailureDetail,
@@ -17,6 +22,7 @@ from ocr_toolkit.provider_failure import (
     provider_failure_reason,
     render_provider_diagnostics,
 )
+from ocr_toolkit.review_range import ReviewRange
 
 
 def _error_attempt(*, status: int, error_class: str, phase: str, number: int = 1) -> dict[str, Any]:
@@ -85,6 +91,189 @@ def _result(requests: list[dict[str, Any]], *, total_requests: int | None = None
             "provider_private_extension": "private-response-body",
         },
     }
+
+
+def _terminal_429():
+    attempt = _error_attempt(status=429, error_class="rate_limited", phase="http")
+    attempt["retry_after_ms"] = 120000
+    result = _result([_request("failed", [attempt])])
+    result["session_id"] = "10000000-0000-4000-8000-000000000000"
+    return result
+
+
+def _terminal_trace(result, body, *, later_errors=(), status="passed", **overrides):
+    error_prefix = (
+        'POST "https://synthetic.invalid/v1/messages?private=query": '
+        "429 Too Many Requests (Request-ID: private-id) "
+    )
+    row = {
+        "type": "llm_error",
+        "sessionId": result["session_id"],
+        "filePath": "/private/repository/file.py",
+        "taskType": "main_task",
+        "request_no": 1,
+        "error": error_prefix + body,
+        **overrides,
+    }
+    trace = Mock()
+
+    def inspect(observe):
+        observe(row)
+        for request_no, error in later_errors:
+            observe({**row, "request_no": request_no, "error": error_prefix + error})
+        return SimpleNamespace(status=status)
+
+    trace.inspect.side_effect = inspect
+    return trace
+
+
+@pytest.mark.parametrize(
+    ("body", "spending", "reset"),
+    [
+        (
+            {
+                "error": {"type": "insufficient_quota"},
+                "extra": {"reset_at": "2026-12-05T05:30:01.25+05:30"},
+            },
+            True,
+            "2026-12-05T00:00:01.250000Z",
+        ),
+        (
+            {"code": "monthly_limit_exceeded", "message": "Your spending-limit was reached"},
+            True,
+            None,
+        ),
+        ({"message": "api_key spending limit exceeded"}, True, None),
+        ({"message": "No spending limit was exceeded; too many concurrent requests"}, False, None),
+        ({"message": "Spending limit exceeded messages are disabled"}, False, None),
+        ({"message": "Spending limit exceeded: false"}, False, None),
+        ({"code": "rate_limit_exceeded", "reset_at": "2026-12-05T00:00:00Z"}, False, None),
+        (
+            {"code": "rate_limit_exceeded", "message": "Check requests and spending limit"},
+            False,
+            None,
+        ),
+        (
+            {
+                "code": "requests_per_minute_limit_exceeded",
+                "type": "rate_limit_error",
+                "message": "Request limit exceeded; check your spending limit in the dashboard",
+            },
+            False,
+            None,
+        ),
+        ({"code": "rate_limit_exceeded", "type": "insufficient_quota"}, False, None),
+        ({"code": "insufficient_quota", "type": "rate_limit_exceeded"}, False, None),
+        ({"code": "insufficient_quota", "type": "rate_limit_error"}, True, None),
+        (
+            {
+                "type": "rate_limit_error",
+                "code": "api_key_limit_exceeded",
+                "message": "spending limit exceeded",
+            },
+            True,
+            None,
+        ),
+        ({"code": "account_limit_exceeded", "message": "request limit exceeded"}, False, None),
+        ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00"}, True, None),
+        ({"code": "insufficient_quota", "reset_at": "2026-12-05T00:00:00Z\nprivate"}, True, None),
+        ({"code": "insufficient_quota", "reset_at": "0001-01-01T00:00:00+12:00"}, True, None),
+        (
+            {"type": "insufficient_quota", "reset_at": "2026-12-05t00:00:00z"},
+            True,
+            "2026-12-05T00:00:00Z",
+        ),
+        (
+            {"type": "insufficient_quota", "reset_at": "2026-12-05T00:00:00.123456789Z"},
+            True,
+            "2026-12-05T00:00:00.123457Z",
+        ),
+        (
+            {"type": "insufficient_quota", "reset_at": "2026-12-04T23:59:59.999999001Z"},
+            True,
+            "2026-12-05T00:00:00Z",
+        ),
+        ({"code": "insufficient_quota", "message": "x" * 16_384}, False, None),
+    ],
+)
+def test_terminal_spending_classification_projects_only_closed_values(body, spending, reset):
+    result = _terminal_429()
+    trace = _terminal_trace(result, json.dumps(body))
+    projection = provider_failure_projection(result, trace=trace)
+    assert projection is not None
+    diagnostic = render_provider_diagnostics(projection)
+    assert ("detail=spending-exhausted" in diagnostic) is spending
+    assert ("retry_after_seconds=120" in diagnostic) is not spending
+    assert projection.spending_reset_at == reset
+    assert ("reset_at=" in diagnostic) is (reset is not None)
+    assert "private" not in diagnostic and "synthetic.invalid" not in diagnostic
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "overrides"),
+    [
+        ('{"code":"insufficient_quota"}', "truncated", {}),
+        ('{"code":"insufficient_quota"}', "passed", {"request_no": 2}),
+        ('{"code":"insufficient_quota"}', "passed", {"filePath": "unrelated.py"}),
+        ('{"code":"insufficient_quota"}', "passed", {"sessionId": "different"}),
+        ('{"code":"insufficient_quota","code":"rate_limit_exceeded"}', "passed", {}),
+        ('{"error":{"code":"insufficient_quota"}', "passed", {}),
+        ('{"code":"insufficient_quota","extra":{"reset_at":NaN}}', "passed", {}),
+        ('{"error":{"code":"insufficient_quota"},"other":Infinity}', "passed", {}),
+        ('{"code":"insufficient_quota","other":-Infinity}', "passed", {}),
+    ],
+)
+def test_unbound_or_invalid_spending_metadata_preserves_the_protocol_fallback(
+    body, status, overrides
+):
+    result = _terminal_429()
+    assert provider_failure_projection(
+        result, trace=_terminal_trace(result, body, status=status, **overrides)
+    ) == provider_failure_projection(result)
+
+
+def test_mixed_spending_and_throttle_guidance_survives_optional_trace_close_failure(
+    tmp_path, monkeypatch, capsys
+):
+    requests = []
+    for request_no, delay in enumerate((120000, 90000, 30000), 1):
+        attempt = _error_attempt(status=429, error_class="rate_limited", phase="http")
+        attempt["retry_after_ms"] = delay
+        requests.append({**_request("failed", [attempt]), "request_no": request_no})
+    result = _result(requests)
+    result["session_id"] = _terminal_429()["session_id"]
+    trace = _terminal_trace(
+        result,
+        '{"code":"insufficient_quota","reset_at":"2026-12-05T00:00:00Z"}',
+        later_errors=(
+            (2, '{"code":"budget_exceeded"}'),
+            (3, '{"code":"rate_limit_exceeded"}'),
+        ),
+    )
+    trace.close.side_effect = OSError("private close failure")
+
+    def run(argv, *, stdout, **_kwargs):
+        stdout.write(json.dumps(result).encode())
+        return subprocess.CompletedProcess(argv, 1)
+
+    monkeypatch.setattr(review_runner, "NativeTraceSource", lambda *_args: trace)
+    monkeypatch.setattr(review_runner.subprocess, "run", run)
+    assert (
+        review_runner.run_review(
+            tmp_path / "result.json",
+            tmp_path / "stderr.txt",
+            ["--format", "json"],
+            provider_trace=(tmp_path, ReviewRange("a" * 40, "b" * 40)),
+        )
+        == 1
+    )
+    trace.close.assert_called_once_with()
+    diagnostic = capsys.readouterr().err
+    assert "details=http-rate-limited:1,spending-exhausted:2" in diagnostic
+    assert "retry_after_seconds=30 reset_at=2026-12-05T00:00:00Z" in diagnostic
+    assert "spending-limit reset for requests with a known reset" in diagnostic
+    assert "For spending failures without a reset, check the provider balance" in diagnostic
+    assert "private" not in diagnostic
 
 
 @pytest.mark.parametrize(

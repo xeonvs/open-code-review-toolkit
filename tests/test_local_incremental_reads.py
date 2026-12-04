@@ -145,7 +145,8 @@ def test_qualified_native_read_limits_match_immutable_git(tmp_path, qualified_na
     assert results[2].startswith(f"SIDE: old\nREVISION: {base}\n")
     assert len(results[4].split("\n", 3)[-1].encode()) == 262_144
     assert results[6].index(_UTF8_NOTICE) < results[6].index("Output truncated at 262144 bytes.")
-    dependencies = NativeDependencies.inspect(home, root, review_range)
+    dependencies, observation = NativeDependencies.inspect(home, root, review_range)
+    assert observation.status == "passed"
     assert dependencies is not None
     assert dependencies.groups["example.py"].reads == observations
     reader = GitRepositoryReader(

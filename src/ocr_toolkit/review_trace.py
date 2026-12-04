@@ -9,9 +9,9 @@ import re
 import stat
 from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Literal
 
 from ocr_toolkit.common.filesystem import same_file_identity
 from ocr_toolkit.review_range import ReviewRange
@@ -21,6 +21,8 @@ MAX_REPORTED_METRIC = (1 << 63) - 1
 _USAGE_FIELDS = ("prompt_tokens", "completion_tokens", "cache_read_tokens", "cache_write_tokens")
 MAX_TRACE_BYTES = 20_000_000
 MAX_SOURCE_BYTES = 32_000_000
+# Dependency observation discards each full request history after inspecting its record.
+MAX_OBSERVED_SOURCE_BYTES = 128_000_000
 MAX_RECORD_BYTES = 4_000_000
 MAX_RECORDS = 10_000
 MAX_DIRECTORY_ENTRIES = 8
@@ -42,12 +44,44 @@ class NativeTraceError(ValueError):
     """The native trace cannot be bound or safely projected."""
 
 
+class _NativeTraceUnavailable(NativeTraceError):
+    """A private, unambiguous trace source could not be opened."""
+
+
+class NativeTraceObservationLimit(NativeTraceError):
+    """The visitor reached its independent retained-state limit."""
+
+
+@dataclass(frozen=True, slots=True)
+class TraceObservation:
+    """Carry only the outcome and value-free counters of dependency observation."""
+
+    status: Literal["passed", "truncated", "unavailable", "corrupt"]
+    source_bytes_read: int | None = None
+    records_observed: int | None = None
+    limit: (
+        Literal["source bytes", "record bytes", "record count", "output bytes", "observer state"]
+        | None
+    ) = None
+
+    def summary(self) -> str:
+        """Render only fixed labels and observed sizes."""
+
+        if self.records_observed is None or self.source_bytes_read is None:
+            return "observation counts unavailable"
+        counts = (
+            f"{self.records_observed} records observed, {self.source_bytes_read} source bytes read"
+        )
+        return f"{counts}, {self.limit} limit reached" if self.limit else counts
+
+
 @dataclass(frozen=True, slots=True)
 class TraceCapture:
     """Keep projected bytes and value-free capture completeness separate."""
 
     content: bytes
     facts: dict[str, object]
+    observation: TraceObservation
 
 
 def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -71,7 +105,17 @@ def _private(metadata: os.stat_result, *, directory: bool) -> None:
         or stat.S_IMODE(metadata.st_mode) & 0o077
         or (not directory and metadata.st_nlink != 1)
     ):
-        raise NativeTraceError("unsafe native trace source")
+        raise _NativeTraceUnavailable("unsafe native trace source")
+
+
+def _same_snapshot(before: os.stat_result, current: os.stat_result) -> bool:
+    """Compare file identity and mutation metadata from two snapshots."""
+
+    return same_file_identity(before, current) and (
+        before.st_size,
+        before.st_mtime_ns,
+        before.st_ctime_ns,
+    ) == (current.st_size, current.st_mtime_ns, current.st_ctime_ns)
 
 
 def _calls(value: object, *, response: bool = False) -> list[dict[str, object]]:
@@ -263,21 +307,25 @@ class NativeTraceSource:
 
         return self._capture(max_output_bytes=max_output_bytes)
 
-    def inspect(self, observe: Callable[[dict[str, Any]], None]) -> bool:
+    def inspect(self, observe: Callable[[dict[str, Any]], None]) -> TraceObservation:
         """Visit bound native records without retaining their serialized content."""
 
-        return (
-            self._capture(max_output_bytes=MAX_TRACE_BYTES, observe=observe).facts["status"]
-            == "passed"
-        )
+        try:
+            return self._capture(max_output_bytes=None, observe=observe).observation
+        except (OSError, _NativeTraceUnavailable):
+            return TraceObservation("unavailable")
 
     def _capture(
-        self, *, max_output_bytes: int, observe: Callable[[dict[str, Any]], None] | None = None
+        self,
+        *,
+        max_output_bytes: int | None,
+        observe: Callable[[dict[str, Any]], None] | None = None,
     ) -> TraceCapture:
+        """Open this run's private session and revalidate the file after reading."""
 
         if self._descriptor < 0:
-            raise NativeTraceError("native trace source is closed")
-        if not 1 <= max_output_bytes <= MAX_TRACE_BYTES:
+            raise _NativeTraceUnavailable("native trace source is closed")
+        if max_output_bytes is not None and not 1 <= max_output_bytes <= MAX_TRACE_BYTES:
             raise NativeTraceError("invalid native trace output bound")
         with ExitStack() as stack:
             parent = self._descriptor
@@ -293,11 +341,11 @@ class NativeTraceSource:
             with os.scandir(parent) as entries:
                 for index, entry in enumerate(entries):
                     if index >= MAX_DIRECTORY_ENTRIES:
-                        raise NativeTraceError("native session inventory exceeds its bound")
+                        raise _NativeTraceUnavailable("native session inventory exceeds its bound")
                     if entry.name.endswith(".jsonl") and _UUID.fullmatch(entry.name[:-6]):
                         names.append(entry.name)
                         if len(names) > 1:
-                            raise NativeTraceError("native session identity is ambiguous")
+                            raise _NativeTraceUnavailable("native session identity is ambiguous")
             if not names:
                 raise FileNotFoundError("native session is unavailable")
             descriptor = os.open(
@@ -307,49 +355,59 @@ class NativeTraceSource:
                 before = os.fstat(stream.fileno())
                 _private(before, directory=False)
                 capture = self._project(stream, names[0][:-6], max_output_bytes, observe)
-                after = os.fstat(stream.fileno())
-                _private(after, directory=False)
-                named = os.stat(names[0], dir_fd=parent, follow_symlinks=False)
-                changed = not same_file_identity(before, named) or (
-                    before.st_size,
-                    before.st_mtime_ns,
-                ) != (after.st_size, after.st_mtime_ns)
+                try:
+                    after = os.fstat(stream.fileno())
+                    _private(after, directory=False)
+                    named = os.stat(names[0], dir_fd=parent, follow_symlinks=False)
+                    changed = not (_same_snapshot(before, after) and _same_snapshot(before, named))
+                except (OSError, _NativeTraceUnavailable):
+                    if observe is None:
+                        raise
+                    changed = True
                 facts = {
                     **capture.facts,
                     "source_bytes_observed": before.st_size,
                     "source_changed": changed,
                 }
+                observation = capture.observation
                 if changed:
                     facts["status"] = "degraded"
-                return TraceCapture(capture.content, facts)
+                    observation = replace(observation, status="unavailable", limit=None)
+                return TraceCapture(capture.content, facts, observation)
 
     def _project(
         self,
         stream: BinaryIO,
         session_id: str,
-        max_output_bytes: int,
+        max_output_bytes: int | None,
         observe: Callable[[dict[str, Any]], None] | None = None,
     ) -> TraceCapture:
+        """Inspect one bounded record at a time and optionally retain diagnostic JSONL."""
+
         output = bytearray()
         read_bytes = records = retained = 0
         ended = complete = truncated = False
+        limit = None
+        max_source_bytes = MAX_OBSERVED_SOURCE_BYTES if observe is not None else MAX_SOURCE_BYTES
         previous: str | None = None
         identifiers: set[str] = set()
         while records < MAX_RECORDS:
-            remaining = MAX_SOURCE_BYTES - read_bytes
-            if remaining <= 0:
-                truncated = True
-                break
-            line = stream.readline(min(MAX_RECORD_BYTES, remaining) + 1)
+            remaining = max_source_bytes - read_bytes
+            line_limit = min(MAX_RECORD_BYTES, remaining)
+            # One trailing byte distinguishes exact EOF from a larger source or record.
+            line = stream.readline(line_limit + 1)
             if not line:
                 break
             read_bytes += len(line)
-            if len(line) > MAX_RECORD_BYTES or read_bytes > MAX_SOURCE_BYTES:
+            if len(line) > line_limit:
+                limit = "source bytes" if remaining <= MAX_RECORD_BYTES else "record bytes"
                 truncated = True
                 break
+            records += 1
             if not line.endswith(b"\n"):
                 truncated = True
-            records += 1
+                if observe is not None:
+                    break
             try:
                 value = json.loads(
                     line.decode("utf-8"),
@@ -357,41 +415,27 @@ class NativeTraceSource:
                     parse_constant=_invalid_constant,
                 )
             except (ValueError, UnicodeError, RecursionError) as exc:
-                if records == 1:
+                if records == 1 and observe is None:
                     raise NativeTraceError("native trace header is unavailable") from exc
                 break
-            if not isinstance(value, dict) or value.get("sessionId") != session_id:
-                raise NativeTraceError("native record belongs to another run")
-            if records == 1:
-                if (
-                    value.get("type"),
-                    value.get("reviewMode"),
-                    value.get("diffFrom"),
-                    value.get("diffTo"),
-                    value.get("cwd"),
-                ) != (
-                    "session_start",
-                    "range",
-                    self.review_range.base,
-                    self.review_range.head,
-                    self.repository,
-                ):
-                    raise NativeTraceError("native session is not bound to the requested range")
-            elif value.get("type") == "session_start" or ended:
-                raise NativeTraceError("native session ordering is invalid")
-            identifier = value.get("uuid")
-            if (
-                not isinstance(identifier, str)
-                or _UUID.fullmatch(identifier) is None
-                or identifier in identifiers
-                or value.get("parentUuid") != previous
-            ):
-                raise NativeTraceError("native session record chain is invalid")
+            try:
+                identifier = self._record_identity(
+                    value, session_id, previous, identifiers, ended=ended
+                )
+                if observe is not None:
+                    observe(value)
+            except NativeTraceObservationLimit:
+                limit = "observer state"
+                truncated = True
+                break
+            except (ValueError, RecursionError):
+                if observe is None:
+                    raise
+                break
             previous = identifier
             identifiers.add(identifier)
             ended = value.get("type") == "session_end"
             if observe is not None:
-                observe(value)
                 retained += 1
                 complete = ended
                 continue
@@ -409,24 +453,71 @@ class NativeTraceSource:
                 if records == 1:
                     raise NativeTraceError("native trace header cannot be projected") from None
                 continue
+            assert max_output_bytes is not None
             if len(output) + len(encoded) > max_output_bytes:
+                limit = "output bytes"
                 truncated = True
                 break
             output.extend(encoded)
             retained += 1
             complete = ended
-        if records == MAX_RECORDS and stream.read(1):
-            truncated = True
+        else:
+            if stream.read(1):
+                read_bytes += 1
+                limit = "record count"
+                truncated = True
+        passed = complete and not truncated and records == retained
+        status = "passed" if passed else "truncated" if limit else "corrupt"
         return TraceCapture(
             bytes(output),
             {
-                "status": "passed"
-                if complete and not truncated and records == retained
-                else "degraded",
+                "status": "passed" if passed else "degraded",
                 "records_observed": records,
                 "records_retained": retained,
                 "records_omitted": records - retained,
                 "session_complete": complete,
+                "source_bytes_read": read_bytes,
                 "truncated": truncated,
             },
+            TraceObservation(status, read_bytes, records, limit),
         )
+
+    def _record_identity(
+        self,
+        value: Any,
+        session_id: str,
+        previous: str | None,
+        identifiers: set[str],
+        *,
+        ended: bool,
+    ) -> str:
+        """Bind the first record to this run and require each unique successor."""
+
+        if not isinstance(value, dict) or value.get("sessionId") != session_id:
+            raise NativeTraceError("native record belongs to another run")
+        if previous is None:
+            if (
+                value.get("type"),
+                value.get("reviewMode"),
+                value.get("diffFrom"),
+                value.get("diffTo"),
+                value.get("cwd"),
+            ) != (
+                "session_start",
+                "range",
+                self.review_range.base,
+                self.review_range.head,
+                self.repository,
+            ):
+                raise NativeTraceError("native session is not bound to the requested range")
+        elif value.get("type") == "session_start" or ended:
+            raise NativeTraceError("native session ordering is invalid")
+        identifier = value.get("uuid")
+        if (
+            not isinstance(identifier, str)
+            or _UUID.fullmatch(identifier) is None
+            or identifier in identifiers
+            or value.get("parentUuid") != previous
+        ):
+            raise NativeTraceError("native session record chain is invalid")
+        return identifier

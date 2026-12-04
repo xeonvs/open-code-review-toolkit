@@ -1,5 +1,7 @@
 """Changed-head local review selection, bounded state and real OCR provenance."""
 
+import http.server
+import io
 import json
 import os
 import re
@@ -17,11 +19,15 @@ from ocr_toolkit.config_writer import write_ocr_config
 from ocr_toolkit.context.dlp import ForbiddenMatcher
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import repository_artifacts
+from ocr_toolkit.evidence.project import _DIAGRAM_GUIDANCE
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_dependencies import dependency_path
 from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
 from ocr_toolkit.local_incremental_replay import observed_replay
 from ocr_toolkit.local_incremental_state import (
+    MAX_FINDING_TEXT,
+    MAX_FINDINGS,
+    MAX_STATE_BYTES,
     CachedFile,
     DependencyScope,
     IncrementalError,
@@ -29,14 +35,24 @@ from ocr_toolkit.local_incremental_state import (
     ToolReplay,
     cache_path_for,
     canonical_json,
+    checkpoint_path_for,
+    identity_key,
     read_cache,
+    read_checkpoint,
     write_cache,
+    write_checkpoint,
 )
 from ocr_toolkit.ocr_result import encode_ocr_result, transform_ocr_result
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
-from ocr_toolkit.reporting.incremental import RESULT_KEY, IncrementalReport, ReusedFile
+from ocr_toolkit.providers.local import local_summary
+from ocr_toolkit.reporting.incremental import (
+    RESULT_KEY,
+    BaselineGroups,
+    IncrementalReport,
+    ReusedFile,
+)
 from ocr_toolkit.reporting.model import failed_report
-from ocr_toolkit.result_contract import ReviewOutcome
+from ocr_toolkit.result_contract import CoverageFailure, ReviewOutcome
 from ocr_toolkit.review_range import ReviewRange
 from tests.diagrams.support import references
 from tests.test_ocr_compat import load_script
@@ -44,9 +60,18 @@ from tests.test_ocr_compat import load_script
 _RUN = "11111111-1111-1111-1111-111111111111"
 
 
-def _fixture(tmp_path, environment):
+def _fixture(tmp_path, environment, *, guidance_overview=False):
     compat = load_script()
     paths = sorted(f"module_{index:02}.py" for index in range(17))
+    guidance = {}
+    if guidance_overview:
+        paths = [
+            f"example_package_{index:02}_with_policy_guidance/{path}"
+            for index, path in enumerate(paths)
+        ]
+        guidance = {
+            str(Path(path).with_name("AGENTS.md")): "Check example values.\n" for path in paths
+        }
     baseline = "".join(f"def value_{index}():\n    return 1 + {index}\n" for index in range(20))
     changed = baseline.replace("return 1 +", "return 2 +")
     first, *others = paths
@@ -56,7 +81,7 @@ def _fixture(tmp_path, environment):
         source_path=first,
         baseline=baseline,
         changed=changed,
-        context_files=dict.fromkeys(others, baseline),
+        context_files={**dict.fromkeys(others, baseline), **guidance},
     )
     head = _edit(root, environment, dict.fromkeys(others, changed))
     return root, base, head, paths, changed
@@ -192,6 +217,175 @@ def test_private_cache_keeps_one_bounded_scope_and_rejects_invalid_replay_contro
         read_cache(path)
 
 
+def test_private_checkpoint_authenticates_worktree_and_prior_baseline(tmp_path, monkeypatch):
+    baseline_path = tmp_path / "baseline.json"
+    checkpoint_path = checkpoint_path_for(baseline_path)
+    key = identity_key(baseline_path)
+    scope = DependencyScope(("sample.py",), ())
+    file = CachedFile("100644", "e" * 40, "b" * 40, _RUN, (), scope)
+    checkpoint = ReviewCache(
+        ReviewRange("a" * 40, "b" * 40),
+        "c" * 64,
+        "d" * 64,
+        {"sample.py": file},
+        "f" * 64,
+    )
+    baseline = replace(checkpoint, files={"sample.py": replace(file, scope=None)})
+    write_cache(baseline_path, baseline)
+    write_checkpoint(checkpoint_path, checkpoint, key, baseline)
+    assert read_checkpoint(checkpoint_path, key, baseline) == checkpoint
+    assert read_checkpoint(checkpoint_path, key, None) is None
+    assert read_checkpoint(checkpoint_path, key, checkpoint) is None
+
+    original = checkpoint_path.read_bytes()
+    copied = checkpoint_path_for(tmp_path / "other.json")
+    copied.write_bytes(original)
+    copied.chmod(0o600)
+    with pytest.raises(IncrementalError, match="authenticated"):
+        read_checkpoint(copied, key, baseline)
+
+    def interrupt(*args, **kwargs):
+        raise OSError("replacement interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            write_checkpoint(
+                checkpoint_path, replace(checkpoint, inputs_digest="0" * 64), key, baseline
+            )
+    assert checkpoint_path.read_bytes() == original
+    assert read_cache(baseline_path) == baseline
+    assert not list(tmp_path.glob(".*.tmp"))
+
+    damaged = json.loads(original)
+    damaged["record"]["snapshot"]["files"]["sample.py"]["source_run"] = (
+        "22222222-2222-2222-2222-222222222222"
+    )
+    checkpoint_path.write_text(json.dumps(damaged))
+    with pytest.raises(IncrementalError, match="authenticated"):
+        read_checkpoint(checkpoint_path, key, baseline)
+    with pytest.raises(IncrementalError, match="independently qualified"):
+        write_checkpoint(checkpoint_path, baseline, key, baseline)
+    assert read_cache(baseline_path) == baseline
+
+
+@pytest.mark.parametrize("failure", [None, "invalid", "oversize", "fsync", "replace"])
+@pytest.mark.parametrize("prior_present", [False, True])
+def test_complete_baseline_preparation_precedes_checkpoint_retirement(
+    tmp_path, monkeypatch, capsys, failure, prior_present
+):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    session = _prepare_session(root, base, head, operator_home)
+    assert session is not None
+    kept = "module_00.py"
+    entry = GitRepositoryReader(root).object_at(head, kept)
+    assert entry is not None
+    checkpoint = ReviewCache(
+        session.review_range,
+        session.digest,
+        "d" * 64,
+        {
+            kept: CachedFile(
+                entry.mode, entry.object_sha, head, _RUN, (), DependencyScope((kept,), ())
+            )
+        },
+        "f" * 64,
+    )
+    checkpoint_path = checkpoint_path_for(session.cache_path)
+    prior = replace(checkpoint, inputs_digest="a" * 64) if prior_present else None
+    if prior is not None:
+        write_cache(session.cache_path, prior)
+    write_checkpoint(checkpoint_path, checkpoint, session.signing_key, prior)
+    assert read_checkpoint(checkpoint_path, session.signing_key, prior) == checkpoint
+    checkpoint_bytes = checkpoint_path.read_bytes()
+    session.pending = checkpoint
+    if failure == "invalid":
+        session.pending = replace(checkpoint, native_rules_digest="invalid")
+    elif failure == "oversize":
+        finding = {"path": kept, "content": "x" * MAX_FINDING_TEXT}
+        findings = (finding,) * (MAX_STATE_BYTES // MAX_FINDING_TEXT + 1)
+        session.pending = replace(
+            checkpoint, files={kept: replace(checkpoint.files[kept], findings=findings)}
+        )
+
+    original_replace = os.replace
+    original_fsync = os.fsync
+    observed = []
+
+    def observe_sync(descriptor):
+        if stat.S_ISREG(os.fstat(descriptor).st_mode):
+            assert checkpoint_path.read_bytes() == checkpoint_bytes
+            observed.append("prepared")
+            if failure == "fsync":
+                raise OSError("replacement staging interrupted")
+        elif observed == ["prepared"]:
+            assert not checkpoint_path.exists()
+            observed.append("retired")
+        original_fsync(descriptor)
+
+    def replace_after_retirement(source, destination, **kwargs):
+        assert destination == session.cache_path.name
+        assert observed == ["prepared", "retired"]
+        assert not checkpoint_path.exists()
+        observed.append("replace")
+        if failure == "replace":
+            raise OSError("replacement interrupted")
+        original_replace(source, destination, **kwargs)
+
+    with monkeypatch.context() as write:
+        write.setattr(os, "fsync", observe_sync)
+        write.setattr(os, "replace", replace_after_retirement)
+        session.save()
+    assert read_cache(session.cache_path) == (prior if failure else checkpoint)
+    assert not list(checkpoint_path.parent.glob(".*.tmp"))
+    assert ("could not retain private review state" in capsys.readouterr().err) == bool(failure)
+    if failure in {"invalid", "oversize", "fsync"}:
+        assert observed == (["prepared"] if failure == "fsync" else [])
+        assert checkpoint_path.read_bytes() == checkpoint_bytes
+        assert read_checkpoint(checkpoint_path, session.signing_key, prior) == checkpoint
+        return
+    assert observed == ["prepared", "retired", "replace"]
+    session.cache_path.unlink(missing_ok=bool(failure) and not prior_present)
+    next_session = _prepare_session(root, base, head, operator_home)
+    assert (
+        next_session is not None and next_session.prior is None and next_session.checkpoint is None
+    )
+
+
+@pytest.mark.parametrize("version", (1, 2))
+def test_private_checkpoint_preserves_legacy_baseline_format(tmp_path, version):
+    baseline_path = tmp_path / "baseline.json"
+    checkpoint_path = checkpoint_path_for(baseline_path)
+    key = identity_key(baseline_path)
+    file = CachedFile("100644", "e" * 40, "b" * 40, _RUN, ())
+    baseline = ReviewCache(
+        ReviewRange("a" * 40, "b" * 40),
+        "c" * 64,
+        "d" * 64,
+        {"sample.py": file},
+        "f" * 64,
+    )
+    write_cache(baseline_path, baseline)
+    legacy = json.loads(baseline_path.read_text())
+    legacy["schema"] = f"ocr.local-incremental-state/v{version}"
+    legacy.pop("baseline_groups")
+    legacy.pop("scopes")
+    if version == 1:
+        legacy.pop("preview")
+        legacy["files"]["sample.py"].pop("scope")
+    baseline_path.write_text(json.dumps(legacy))
+    legacy_bytes = baseline_path.read_bytes()
+    prior = read_cache(baseline_path)
+    assert prior is not None
+    checkpoint = replace(
+        baseline,
+        files={"sample.py": replace(file, scope=DependencyScope(("sample.py",), ()))},
+    )
+    write_checkpoint(checkpoint_path, checkpoint, key, prior)
+    assert baseline_path.read_bytes() == legacy_bytes
+    assert read_checkpoint(checkpoint_path, key, read_cache(baseline_path)) == checkpoint
+
+
 def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, monkeypatch):
     compat = load_script()
     operator_home = tmp_path / "home"
@@ -297,6 +491,119 @@ def _incremental_fixture(tmp_path, monkeypatch):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
     return root, base, head, operator_home
+
+
+@pytest.mark.parametrize("damage", ["malformed", "wide_mode"])
+def test_incremental_checkpoint_requires_a_readable_or_absent_baseline(
+    tmp_path, monkeypatch, damage
+):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    session = _prepare_session(root, base, head, operator_home)
+    assert session is not None
+    kept, fresh = "module_00.py", "module_01.py"
+    preview = _review_preview({kept: True, fresh: True})
+    assert session.select(preview) is None
+    assert session.current is not None and session.full is not None
+    entry = session.current[kept]
+    checkpoint = ReviewCache(
+        session.review_range,
+        session.digest,
+        "d" * 64,
+        {
+            kept: CachedFile(
+                entry.mode, entry.object_sha, head, _RUN, (), DependencyScope((kept,), ())
+            )
+        },
+        local_incremental._preview_digest(session.full),
+    )
+    key = identity_key(session.cache_path)
+    checkpoint_path = checkpoint_path_for(session.cache_path)
+    write_checkpoint(checkpoint_path, checkpoint, key, None)
+
+    absent = _prepare_session(root, base, head, operator_home)
+    assert absent is not None and absent.prior is None and absent.checkpoint == checkpoint
+    assert absent.select(preview) == ["--from", base, "--to", head, "--exclude", kept]
+
+    if damage == "malformed":
+        session.cache_path.write_text("{}")
+        session.cache_path.chmod(0o600)
+    else:
+        write_cache(session.cache_path, checkpoint)
+        session.cache_path.chmod(0o644)
+    unreadable = _prepare_session(root, base, head, operator_home)
+    assert unreadable is not None and unreadable.prior is None and unreadable.checkpoint is None
+    assert unreadable.select(preview) is None
+
+
+@pytest.mark.parametrize("extra_path_retained", [False, True])
+@pytest.mark.parametrize("extra_kind", ["count", "shape"])
+def test_partial_checkpoint_applies_finding_contract_to_retained_groups(
+    tmp_path, monkeypatch, extra_path_retained, extra_kind
+):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    session = _prepare_session(root, base, head, operator_home)
+    assert session is not None
+    kept, unverified, interrupted = "module_00.py", "module_01.py", "module_02.py"
+    assert (
+        session.select(_review_preview(dict.fromkeys((kept, unverified, interrupted), True)))
+        is None
+    )
+    session.native_run, session.native_rules = _RUN, "d" * 64
+    session.fresh_scopes = {kept: DependencyScope((kept,), ())}
+    session.fresh_groups = BaselineGroups(2, 1, (("search_tool", 1),))
+    finding = {"path": kept, "content": "Retain the verified example finding.", "line": 2}
+    extra = {
+        "path": kept if extra_path_retained else unverified,
+        "content": "Extra example finding.",
+        "line": 2,
+    }
+    if extra_kind == "count":
+        comments = (finding, *(extra for _ in range(MAX_FINDINGS)))
+    else:
+        comments = (finding, {**extra, "line": 1_000_000_001})
+    raw = {"status": "partial", "comments": list(comments)}
+    outcome = ReviewOutcome(
+        "partial",
+        "partial",
+        False,
+        manifest_present=True,
+        selected_count=3,
+        completed_count=2,
+        failed_count=1,
+        failed_items=(
+            CoverageFailure("example", interrupted, "provider", "Example provider error"),
+        ),
+    )
+    report = replace(
+        failed_report("result-validation"),
+        outcome=outcome,
+        failure_stage=None,
+        publication={"state": "passed"},
+        comments=comments,
+    )
+    result, delivered = session.admit(raw, report, forbidden=())
+    assert delivered.outcome == outcome and delivered.comments == comments
+    assert result["comments"] == list(comments)
+    summary = local_summary(delivered)
+    groups = 0 if extra_path_retained else 1
+    assert f"Checkpoint eligibility from this run: groups {groups}, files {groups}." in summary
+    assert f"Completed files outside eligible groups: {2 - groups}. Unfinished files: 1." in summary
+    expected_reasons = (
+        "finding_admission 1, search_tool 1" if extra_path_retained else "search_tool 1"
+    )
+    assert f"Unqualified groups by reason: {expected_reasons}." in summary
+    assert "Model requests avoided: unknown without a matching cold review." in summary
+    assert (f"- `{kept}`" in summary) is (not extra_path_retained)
+    assert "checkpoint saved" not in summary
+    session.save()
+
+    checkpoint = read_checkpoint(checkpoint_path_for(session.cache_path), session.signing_key, None)
+    assert not session.cache_path.exists()
+    if extra_path_retained:
+        assert checkpoint is None
+    else:
+        assert checkpoint is not None and set(checkpoint.files) == {kept}
+        assert checkpoint.files[kept].findings == (finding,)
 
 
 def test_editor_selection_variables_do_not_disqualify_incremental_review(tmp_path, monkeypatch):
@@ -701,7 +1008,8 @@ def test_import_resolution_charges_qualified_keys_and_package_prefixes(
     assert visited == []
 
 
-def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
+@pytest.mark.parametrize("valid_finding", [False, True])
+def test_carried_group_admission_and_reporting_are_atomic(tmp_path, valid_finding):
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
     root, base, head, paths, _ = _fixture(tmp_path, environment)
@@ -709,7 +1017,8 @@ def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
     scope = DependencyScope(group, ())
     reader = GitRepositoryReader(root)
     current = {path: reader.object_at(head, path) for path in group}
-    record = {"path": group[0], "start_line": 9999, "end_line": 9999, "content": "Old finding."}
+    line = 2 if valid_finding else 9999
+    record = {"path": group[0], "start_line": line, "end_line": line, "content": "Old finding."}
     assert all(entry is not None for entry in current.values())
     carried = {
         path: CachedFile(
@@ -738,13 +1047,24 @@ def test_dropped_finding_requires_fresh_review_for_its_entire_group(tmp_path):
         outcome=ReviewOutcome("complete", "clean", False),
         publication={"state": "passed"},
     )
-    result, _ = session.admit({"status": "complete", "comments": []}, report, forbidden=())
-    assert result[RESULT_KEY]["dropped_findings"] == 1
+    result, admitted = session.admit({"status": "complete", "comments": []}, report, forbidden=())
+    assert result[RESULT_KEY]["dropped_findings"] == (0 if valid_finding else 1)
+    summary = local_summary(admitted)
+    assert (
+        "Toolkit coverage: groups reused 1, files reused 2."
+        if valid_finding
+        else "Toolkit coverage: groups reused 0, files reused 0."
+    ) in summary
+    grouped = f"- `{group[0]}`, `{group[1]}` from commit `{head}` and OCR run `{_RUN}`."
+    assert (grouped in summary) is valid_finding
+    assert all(f"`{path}` requires fresh review." in summary for path in group) is (
+        not valid_finding
+    )
     session.save()
     cache = read_cache(session.cache_path)
     assert cache is not None and {
         path for path, item in cache.files.items() if item.scope is None
-    } == set(group)
+    } == (set() if valid_finding else set(group))
 
 
 def test_static_dependency_qualification_follows_content_under_arbitrary_names(tmp_path):
@@ -959,6 +1279,21 @@ def test_native_diagram_and_analysis_seed_independent_file_groups(
     )
 
 
+def test_native_diagram_baseline_reuses_other_groups_on_the_same_head(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _native_incremental_case(
+        tmp_path,
+        monkeypatch,
+        qualified_native_ocr,
+        capsys,
+        "flag",
+        True,
+        diagram=True,
+        same_head=True,
+    )
+
+
 def test_native_incomplete_carried_finding_returns_partial_after_delivery(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
@@ -1050,12 +1385,338 @@ def test_incomplete_evidence_results_cannot_qualify_for_replay(tool, arguments, 
         observed_replay(tool, arguments, json.dumps(result))
 
 
+@pytest.mark.parametrize("trace_limited", [False, True])
 def test_native_incremental_names_why_every_group_is_unqualified(
-    tmp_path, monkeypatch, qualified_native_ocr, capsys
+    tmp_path, monkeypatch, qualified_native_ocr, capsys, trace_limited
 ):
+    """Deliver per-group or bounded-trace reasons without changing native coverage."""
+
+    if trace_limited:
+        monkeypatch.setattr("ocr_toolkit.review_trace.MAX_OBSERVED_SOURCE_BYTES", 1_000)
     _native_incremental_case(
-        tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, diagnostics_only=True
+        tmp_path,
+        monkeypatch,
+        qualified_native_ocr,
+        capsys,
+        "flag",
+        False,
+        diagnostics_only=True,
+        trace_limited=trace_limited,
     )
+
+
+@pytest.mark.parametrize(
+    "retry_change",
+    ["none", "rules", "changed-head", "replay", "partial-trace", "complete-trace", "filtered"],
+)
+def test_native_incremental_checkpoint_after_provider_failure(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys, retry_change
+):
+    binary, _ = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    executable = str(Path(binary).resolve(strict=True))
+    compat = load_script()
+    home = tmp_path / "home"
+    environment = compat.execution._isolated_probe_environment(home)
+    bin_dir = Path(executable).parent
+    if Path(executable).name != "ocr":
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ocr").symlink_to(executable)
+    environment["PATH"] = f"{bin_dir}{os.pathsep}{environment['PATH']}"
+    for name in tuple(os.environ):
+        if name.startswith(("OCR_", "GIT_", "CI_")):
+            monkeypatch.delenv(name)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    root, base, head, paths, content = _fixture(tmp_path, environment)
+    monkeypatch.chdir(root)
+    completed = set(paths[:7])
+    unverified = paths[3]
+    qualified = completed - {unverified}
+    reader, dependency = paths[0], paths[1]
+    search_owner = paths[2]
+
+    observe = local_incremental.IncrementalSession.observe_native_dependencies
+
+    def observe_mismatched_fingerprint(session, session_home):
+        observe(session, session_home)
+        assert session.observed_dependencies is not None
+        assert reader in session.observed_dependencies.done_items
+        session.observed_dependencies.done_items[reader] = "f" * 64
+
+    class Peer(compat.peer._StubHandler):
+        limited = False
+        finding_text = "Review the return value."
+        seen: set[str] = set()
+        request_lock = threading.Lock()
+
+        def do_POST(self):
+            size = int(self.headers["Content-Length"])
+            assert 0 < size <= 2_000_000
+            body = self.rfile.read(size)
+            request = json.loads(body)
+            tools = {tool["function"]["name"] for tool in request.get("tools") or ()}
+            if "task_done" in tools:
+                path = self._review_path(request["messages"])
+                assert path in paths
+                with self.request_lock:
+                    self.seen.add(path)
+                if self.limited and path not in completed:
+                    self.send_response(429)
+                    self.send_header("Content-Length", "0")
+                    self.send_header("x-should-retry", "false")
+                    self.end_headers()
+                    return
+            self.rfile = io.BytesIO(body)
+            super().do_POST()
+
+        @staticmethod
+        def tool_script(request):
+            messages = request["messages"]
+            path = Peer._review_path(messages)
+            calls = [
+                call["function"]["name"]
+                for message in messages
+                for call in message.get("tool_calls") or []
+            ]
+            if not calls:
+                name, arguments = "ocr_toolkit_evidence", {"action": "summary"}
+            elif path == reader and len(calls) == 1:
+                name, arguments = (
+                    "file_read",
+                    {"file_path": dependency, "start_line": 2, "end_line": 2},
+                )
+            elif path == search_owner and len(calls) == 1:
+                name, arguments = "file_find", {"query_name": dependency}
+            elif Peer.limited and path == unverified and len(calls) == 1:
+                name, arguments = (
+                    "code_search",
+                    {"search_text": "example", "file_patterns": [":(glob)**/*.py"]},
+                )
+            elif "code_comment" not in calls:
+                name, arguments = (
+                    "code_comment",
+                    {
+                        "comments": [
+                            {
+                                "path": path,
+                                "existing_code": "    return 2 + 0",
+                                "content": (
+                                    "Contact synthetic@example.invalid."
+                                    if retry_change == "filtered"
+                                    and Peer.limited
+                                    and path == reader
+                                    else Peer.finding_text
+                                ),
+                                "category": "maintainability",
+                                "severity": "low",
+                            }
+                        ]
+                    },
+                )
+            else:
+                name, arguments = "task_done", {}
+            return {"name": name, "arguments": json.dumps(arguments)}, f"local-{len(calls)}"
+
+    def run(label, expected_exit):
+        result, diagnostic, report = (
+            tmp_path / f"{label}.{ext}" for ext in ("json", "stderr", "md")
+        )
+        Peer.seen.clear()
+        code = cli.main(
+            [
+                "review",
+                "--local",
+                "--incremental",
+                "--result",
+                str(result),
+                "--stderr",
+                str(diagnostic),
+                "--report",
+                str(report),
+                "--",
+                "--from",
+                base,
+                "--to",
+                head,
+                "--concurrency",
+                "2",
+                "--no-filter",
+            ]
+        )
+        output = capsys.readouterr()
+        assert code == expected_exit, (
+            output.err,
+            diagnostic.read_text() if diagnostic.exists() else "",
+        )
+        if expected_exit == os.EX_TEMPFAIL:
+            assert not result.exists() and not report.exists()
+            return None, "", output.err
+        return json.loads(result.read_text()), report.read_text(), output.err
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}/v1"
+    original_url_parser = provider_config._parse_https_url
+    monkeypatch.setattr(
+        provider_config,
+        "_parse_https_url",
+        lambda value, option: (
+            urlsplit(value) if value == url else original_url_parser(value, option)
+        ),
+    )
+    for name, value in {
+        "OCR_LLM_URL": url,
+        "OCR_LLM_MODEL": "synthetic-model",
+        "OCR_LLM_TOKEN": "synthetic-token",
+        "OCR_LLM_PROTOCOL": "openai",
+        "OCR_REVIEW_EFFORT": "low",
+        "OCR_TELEMETRY_ENABLED": "false",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    try:
+        with monkeypatch.context() as invocation:
+            if retry_change == "complete-trace":
+                invocation.setattr(
+                    local_incremental.IncrementalSession,
+                    "observe_native_dependencies",
+                    observe_mismatched_fingerprint,
+                )
+            _, baseline_report, _ = run("baseline", 0)
+        baseline_path = cache_path_for(home, root)
+        checkpoint_path = checkpoint_path_for(baseline_path)
+        baseline_bytes = baseline_path.read_bytes()
+        assert not checkpoint_path.exists()
+        if retry_change == "complete-trace":
+            baseline = read_cache(baseline_path)
+            assert baseline is not None and not any(file.scope for file in baseline.files.values())
+            assert "Unqualified groups by reason: native_trace_corrupt 17." in baseline_report
+            return
+        rules = root / ".opencodereview" / "rule.json"
+        rules.parent.mkdir(exist_ok=True)
+        rules.write_text('{"exclude":["unused-example.py"]}')
+
+        Peer.limited = True
+        with monkeypatch.context() as invocation:
+            if retry_change == "partial-trace":
+                invocation.setattr(
+                    local_incremental.IncrementalSession,
+                    "observe_native_dependencies",
+                    observe_mismatched_fingerprint,
+                )
+            partial, markdown, diagnostics = run("interrupted", 1)
+        assert Peer.seen == set(paths)
+        if retry_change == "filtered":
+            assert "synthetic@example.invalid" not in markdown
+            assert "The filtered publication result could not seed a checkpoint." in markdown
+            assert "Checkpoint eligibility from this run: groups 0, files 0." in markdown
+            assert "Completed files outside eligible groups: 7. Unfinished files: 10." in markdown
+            assert not checkpoint_path.exists()
+            return
+        assert partial["status"] == "partial"
+        assert "selected 17; completed 7; reused 0; failed 10" in markdown
+        assert baseline_path.read_bytes() == baseline_bytes
+        if retry_change == "partial-trace":
+            assert "Checkpoint eligibility from this run: groups 0, files 0." in markdown
+            assert "Unqualified groups by reason: native_trace_corrupt 7." in markdown
+            assert not checkpoint_path.exists()
+            return
+        assert "OCR incremental checkpoint saved" in diagnostics
+        assert "Groups saved: 6. Files saved: 6." in diagnostics
+        assert "Checkpoint eligibility from this run: groups 6, files 6." in markdown
+        assert "Completed files outside eligible groups: 1. Unfinished files: 10." in markdown
+        assert "Unqualified groups by reason: search_pathspec 1." in markdown
+        assert stat.S_IMODE(checkpoint_path.stat().st_mode) == 0o600
+        checkpoint = read_checkpoint(
+            checkpoint_path, identity_key(baseline_path), read_cache(baseline_path)
+        )
+        assert checkpoint is not None and set(checkpoint.files) == qualified
+        assert {file.source_run for file in checkpoint.files.values()} == {
+            partial["manifest"]["run_id"]
+        }
+        assert all(file.findings for file in checkpoint.files.values())
+        assert checkpoint.files[reader].scope.head_paths == (dependency_path(dependency),)
+        assert "retry_report" not in checkpoint_path.read_text()
+
+        if retry_change == "none":
+            saved_checkpoint = checkpoint_path.read_bytes()
+            with cli.review_runner.locked_review_run(repository_artifacts(root)):
+                _, _, busy = run("concurrent-review", os.EX_TEMPFAIL)
+            assert "another review is already running" in busy
+            assert checkpoint_path.read_bytes() == saved_checkpoint
+            assert baseline_path.read_bytes() == baseline_bytes
+
+            again, again_report, _ = run("interrupted-again", 1)
+            assert Peer.seen == set(paths) - qualified
+            assert again["status"] == "partial"
+            assert "Native Coverage: selected 11; completed 1; reused 0; failed 10" in again_report
+            assert "Checkpoint eligibility from this run: groups 0, files 0." in again_report
+            assert "Narrowed review inputs require fresh review" in again_report
+            assert checkpoint_path.read_bytes() == saved_checkpoint
+            assert baseline_path.read_bytes() == baseline_bytes
+
+        Peer.limited = False
+        Peer.finding_text = "Check the updated return value."
+        if retry_change == "rules":
+            rules.write_text('{"exclude":["another-unused-example.py"]}')
+        elif retry_change == "changed-head":
+            head = _edit(root, environment, {dependency: f"{content}\n# changed dependency\n"})
+        elif retry_change == "replay":
+            scoped_file = checkpoint.files[search_owner]
+            assert scoped_file.scope is not None
+            (search,) = scoped_file.scope.replays
+            changed_scope = replace(scoped_file.scope, replays=(replace(search, result="f" * 64),))
+            checkpoint.files[search_owner] = replace(scoped_file, scope=changed_scope)
+            write_checkpoint(
+                checkpoint_path, checkpoint, identity_key(baseline_path), read_cache(baseline_path)
+            )
+        result, markdown, diagnostics = run("retry", 0)
+        excluded = {"none": qualified, "replay": qualified - {search_owner}}.get(
+            retry_change, set()
+        )
+        assert Peer.seen == set(paths) - excluded
+        assert result["status"] == "complete"
+        assert result["manifest"]["coverage"]["reused"] == []
+        reused = result["toolkit_incremental"]["reused"]
+        assert {file["path"] for file in reused} == excluded
+        assert all(
+            file["source_run"] == partial["manifest"]["run_id"]
+            and file["findings"][0]["content"] == "Review the return value."
+            for file in reused
+        )
+        assert any(finding["content"] == Peer.finding_text for finding in result["comments"])
+        assert (
+            f"Toolkit coverage: groups reused {len(excluded)}, files reused {len(excluded)}."
+            in markdown
+        )
+        assert "OCR incremental baseline saved" in diagnostics
+        assert not checkpoint_path.exists()
+        baseline = read_cache(baseline_path)
+        assert baseline is not None and set(baseline.files) == set(paths)
+        assert {path for path, file in baseline.files.items() if file.scope} == (
+            excluded if retry_change in {"none", "replay"} else set(paths)
+        )
+        if retry_change == "none":
+            # Interruption after atomic baseline replacement can leave its old checkpoint behind.
+            checkpoint_path.write_bytes(saved_checkpoint)
+            checkpoint_path.chmod(0o600)
+            refresh, refresh_report, _ = run("full-refresh", 0)
+            assert Peer.seen == set(paths)
+            assert refresh["toolkit_incremental"]["reused_count"] == 0
+            assert "Review the return value." not in refresh_report
+            assert Peer.finding_text in refresh_report
+            refreshed = read_cache(baseline_path)
+            assert refreshed is not None
+            assert all(file.scope for file in refreshed.files.values())
+            assert not checkpoint_path.exists()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def test_native_incremental_replays_diff_search_evidence_and_deterministic_read_failure(
@@ -1075,9 +1736,11 @@ def _native_incremental_case(
     source_reads,
     *,
     diagram=False,
+    same_head=False,
     drop=False,
     mixed=False,
     diagnostics_only=False,
+    trace_limited=False,
     advanced=False,
     bounded_tools=False,
 ):
@@ -1107,7 +1770,9 @@ def _native_incremental_case(
         rule.parent.mkdir(exist_ok=True)
         rule.write_text('{"include":["*.md"]}')
     else:
-        root, base, first, paths, previous_text = _fixture(tmp_path, environment)
+        root, base, first, paths, previous_text = _fixture(
+            tmp_path, environment, guidance_overview=diagram
+        )
         texts = dict.fromkeys(paths, previous_text)
     monkeypatch.chdir(root)
     seen: Counter[str] = Counter()
@@ -1121,7 +1786,9 @@ def _native_incremental_case(
     search_text = "Release notes" if mixed else "missing_synthetic_symbol"
     operator_token = "roverJune"
     unqualified_reasons = (
-        "Unqualified groups by reason: search_pathspec 15, search_tool 1, unsupported_tool 1."
+        "Unqualified groups by reason: native_trace_truncated 17 ("
+        if trace_limited
+        else "Unqualified groups by reason: search_pathspec 15, search_tool 1, unsupported_tool 1."
     )
     evidence_path = paths[10]
     advanced_calls = {
@@ -1171,6 +1838,7 @@ def _native_incremental_case(
     diagram_on = False
     diagram_owner = paths[0]
     confirmed_diagram: set[str] = set()
+    observed_backgrounds: dict[bool, set[bytes]] = {True: set(), False: set()}
     changed_now = set()
     if mixed:
         edited_texts = {path: text.replace("ready", "active") for path, text in texts.items()}
@@ -1201,6 +1869,20 @@ def _native_incremental_case(
         path = compat.peer._StubHandler._review_path(messages)
         assert path in paths
         if not names:
+            if diagram:
+                # The exact private background has to reach the native model prompt.
+                bootstrap = repository_artifacts(root).bootstrap.read_bytes().decode("utf-8")
+                assert "Optional overview truncated" in bootstrap
+                assert any(
+                    bootstrap.rstrip("\n") in (message.get("content") or "") for message in messages
+                )
+                assert bootstrap.endswith(_DIAGRAM_GUIDANCE) == diagram_on
+                file_review = bootstrap.removesuffix(_DIAGRAM_GUIDANCE)
+                normalized = re.sub(
+                    r"- head: `[0-9a-f]{40}`\n", "- head: <review head>\n", file_review, count=1
+                )
+                with lock:
+                    observed_backgrounds[diagram_on].add(normalized.encode("utf-8"))
             reviewed = set()
             for message in messages:
                 content = message.get("content")
@@ -1407,6 +2089,8 @@ def _native_incremental_case(
             if diagnostics_only:
                 assert "Incremental baseline: 17 groups, 0 qualified." in captured.err
                 assert unqualified_reasons in captured.err
+                if trace_limited:
+                    assert "1001 source bytes read, source bytes limit reached)." in captured.err
                 assert all(
                     value not in captured.err
                     for value in (
@@ -1436,12 +2120,15 @@ def _native_incremental_case(
         assert not (root / ".review-context" / "incremental.json").exists()
         if diagnostics_only:
             assert cache.baseline_groups is not None
+            assert baseline["manifest"]["terminal_state"] == "complete"
             assert (
                 cache.baseline_groups.payload()
                 == baseline["toolkit_incremental"]["baseline_groups"]
             )
             assert not any(file.scope for file in cache.files.values())
             assert unqualified_reasons in baseline_report
+            if trace_limited:
+                assert "1001 source bytes read, source bytes limit reached)." in baseline_report
             private_state = baseline_path.read_text()
             assert all(
                 value not in private_state + baseline_report
@@ -1454,6 +2141,46 @@ def _native_incremental_case(
             assert "```mermaid" in baseline_report
             assert cache.files[diagram_owner].scope is None
             assert all(cache.files[path].scope is not None for path in paths[1:])
+            assert cache.baseline_groups is not None
+            assert cache.baseline_groups.payload() == {
+                "total": len(baseline["groups"]),
+                "qualified": len(baseline["groups"]) - 1,
+                "reasons": {"diagram": 1},
+            }
+        if same_head:
+            assert confirmed_reads == set(direct_targets)
+            assert confirmed_search == {broad}
+            broad_scope = cache.files[broad].scope
+            assert broad_scope and {item.tool for item in broad_scope.replays} == {"code_search"}
+            narrowed, markdown = run("same-head", first)
+            assert seen == Counter({diagram_owner: 1})
+            assert narrowed["manifest"]["input"]["resolved_head"] == first
+            assert {item["path"] for item in narrowed["manifest"]["coverage"]["completed"]} == {
+                diagram_owner
+            }
+            carry = narrowed["toolkit_incremental"]
+            assert carry["reused_count"] == len(paths) - 1 and carry["dropped_findings"] == 0
+            assert {item["path"] for item in carry["reused"]} == set(paths) - {diagram_owner}
+            assert all(
+                item["source_head"] == first
+                and item["source_run"] == baseline["manifest"]["run_id"]
+                and len(item["findings"]) == 1
+                for item in carry["reused"]
+            )
+            assert "Native Coverage: selected 1; completed 1; reused 0" in markdown
+            assert "toolkit_analysis" not in narrowed and "```mermaid" not in markdown
+            assert len(observed_backgrounds[True]) == 1
+            assert observed_backgrounds[True] == observed_backgrounds[False]
+
+            refreshed, _ = run("refreshed", first)
+            assert seen == Counter(dict.fromkeys(paths, 1))
+            assert refreshed["toolkit_incremental"]["reused_count"] == 0
+            assert refreshed["toolkit_incremental"]["baseline_groups"] == {
+                "total": len(paths),
+                "qualified": len(paths),
+                "reasons": {},
+            }
+            return
         if source_reads:
             assert confirmed_reads == set(direct_targets)
             assert confirmed_search == {broad}
@@ -1568,7 +2295,7 @@ def _native_incremental_case(
             and len(item["findings"]) == 1
             for item in carry["reused"]
         )
-        assert f"Toolkit coverage: reused {len(paths) - len(expected_fresh)}." in markdown
+        assert f"files reused {len(paths) - len(expected_fresh)}." in markdown
         assert f"Reused from `{first}`" in markdown
         assert (
             f"Native Coverage: selected {len(expected_fresh)}; completed {len(expected_fresh)}; reused 0"
@@ -1576,6 +2303,8 @@ def _native_incremental_case(
         )
         if diagram:
             assert "```mermaid" not in markdown
+            assert len(observed_backgrounds[True]) == 1
+            assert observed_backgrounds[True] == observed_backgrounds[False]
             return
         if bounded_tools:
             assert {bounded_read, bounded_search} <= {item["path"] for item in carry["reused"]}

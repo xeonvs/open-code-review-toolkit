@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ocr_toolkit.review_trace import TraceObservation
 
 RESULT_KEY = "toolkit_incremental"
 BASELINE_REASONS = frozenset(
@@ -22,6 +25,9 @@ BASELINE_REASONS = frozenset(
         "narrowed_context",
         "native_counters",
         "native_trace",
+        "native_trace_corrupt",
+        "native_trace_truncated",
+        "native_trace_unavailable",
         "no_evidence_summary",
         "read_truncated",
         "read_verification",
@@ -41,6 +47,7 @@ class BaselineGroups:
     total: int
     qualified: int
     reasons: tuple[tuple[str, int], ...]
+    trace_observation: TraceObservation | None = None
 
     def payload(self) -> dict[str, object]:
         return {
@@ -51,10 +58,16 @@ class BaselineGroups:
 
     def lines(self) -> tuple[str, ...]:
         summary = f"Incremental baseline: {self.total} groups, {self.qualified} qualified."
+        reason = self.reason_line()
+        return (summary, reason) if reason else (summary,)
+
+    def reason_line(self) -> str:
         if not self.reasons:
-            return (summary,)
+            return ""
         reasons = ", ".join(f"{reason} {count}" for reason, count in self.reasons)
-        return summary, f"Unqualified groups by reason: {reasons}."
+        if self.trace_observation is not None:
+            reasons += f" ({self.trace_observation.summary()})"
+        return f"Unqualified groups by reason: {reasons}."
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +87,22 @@ class ReusedFile:
 
 
 @dataclass(frozen=True, slots=True)
+class CheckpointReport:
+    """Keep local checkpoint eligibility apart from durable state or review coverage."""
+
+    groups: tuple[tuple[str, ...], ...]
+    completed_files: int
+    unfinished_files: int
+    assessment: BaselineGroups | None
+    narrowed: bool = False
+    filtered: bool = False
+
+    @property
+    def eligible_files(self) -> int:
+        return sum(map(len, self.groups))
+
+
+@dataclass(frozen=True, slots=True)
 class IncrementalReport:
     files: tuple[ReusedFile, ...]
     dropped_findings: int
@@ -81,6 +110,9 @@ class IncrementalReport:
     baseline_qualified_files: int | None = None
     unconfirmed_files: tuple[ReusedFile, ...] = ()
     baseline_groups: BaselineGroups | None = None
+    reused_groups: tuple[tuple[str, ...], ...] | None = None
+    baseline_members: tuple[tuple[str, ...], ...] = ()
+    checkpoint: CheckpointReport | None = None
 
     @property
     def incomplete(self) -> bool:
