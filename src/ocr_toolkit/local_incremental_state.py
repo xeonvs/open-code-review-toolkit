@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -27,6 +28,7 @@ MAX_STATE_BYTES = 2_000_000
 MAX_FINDINGS = 512
 MAX_FINDING_TEXT = 24_000
 STATE_SCHEMA = "ocr.local-incremental-state/v3"
+_CHECKPOINT_SCHEMA = "ocr.local-incremental-checkpoint/v1"
 PREVIOUS_STATE_SCHEMA = "ocr.local-incremental-state/v2"
 _ORIGINAL_STATE_SCHEMA = "ocr.local-incremental-state/v1"
 MAX_GROUP_REPLAYS = 32
@@ -562,7 +564,90 @@ def read_cache(path: Path) -> ReviewCache | None:
         os.close(directory)
 
 
-def write_cache(path: Path, cache: ReviewCache) -> None:
+def checkpoint_path_for(cache_path: Path) -> Path:
+    return cache_path.with_suffix(".checkpoint.json")
+
+
+def _checkpoint_mac(path: Path, key: bytes, payload: object) -> str:
+    if len(key) != _KEY_BYTES:
+        raise IncrementalError("incremental checkpoint identity key is unavailable")
+    return hmac.digest(
+        key, canonical_json([_CHECKPOINT_SCHEMA, path.name, payload]), "sha256"
+    ).hex()
+
+
+def _baseline_digest(baseline: ReviewCache | None) -> str | None:
+    if baseline is None:
+        return None
+    return hashlib.sha256(canonical_json(_cache_payload(baseline))).hexdigest()
+
+
+def _checked_checkpoint(payload: object) -> ReviewCache:
+    if not isinstance(payload, dict) or payload.get("schema") != STATE_SCHEMA:
+        raise IncrementalError("incremental checkpoint has an unsupported cache schema")
+    cache = _cache_from_payload(payload)
+    if (
+        cache.baseline_groups is not None
+        or len({item.source_run for item in cache.files.values()}) != 1
+        or any(
+            item.scope is None or item.source_head != cache.review_range.head
+            for item in cache.files.values()
+        )
+    ):
+        raise IncrementalError("incremental checkpoint lacks independently qualified groups")
+    return cache
+
+
+def read_checkpoint(path: Path, key: bytes, baseline: ReviewCache | None) -> ReviewCache | None:
+    directory, name = _private_cache_parent(path)
+    try:
+        raw = _read_regular(directory, name, private=True)
+    finally:
+        os.close(directory)
+    if raw is None:
+        return None
+    envelope = unique_json(raw)
+    if (
+        not isinstance(envelope, dict)
+        or envelope.keys() != {"schema", "record", "mac"}
+        or envelope["schema"] != _CHECKPOINT_SCHEMA
+        or not _sha256(envelope["mac"])
+        or not isinstance(record := envelope["record"], dict)
+        or record.keys() != {"baseline", "snapshot"}
+        or (record["baseline"] is not None and not _sha256(record["baseline"]))
+        or not hmac.compare_digest(envelope["mac"], _checkpoint_mac(path, key, record))
+    ):
+        raise IncrementalError("incremental checkpoint could not be authenticated")
+    if record["baseline"] != _baseline_digest(baseline):
+        return None
+    return _checked_checkpoint(record["snapshot"])
+
+
+def write_checkpoint(
+    path: Path, cache: ReviewCache, key: bytes, baseline: ReviewCache | None
+) -> None:
+    snapshot = _cache_payload(cache)
+    _checked_checkpoint(snapshot)
+    record = {"baseline": _baseline_digest(baseline), "snapshot": snapshot}
+    _write_state(
+        path,
+        {"schema": _CHECKPOINT_SCHEMA, "record": record, "mac": _checkpoint_mac(path, key, record)},
+    )
+
+
+def clear_checkpoint(path: Path) -> None:
+    directory, name = _private_cache_parent(path)
+    try:
+        try:
+            os.unlink(name, dir_fd=directory)
+        except FileNotFoundError:
+            return
+        fsync_directory(directory)
+    finally:
+        os.close(directory)
+
+
+def _cache_payload(cache: ReviewCache) -> dict[str, object]:
     files = {}
     scopes: dict[str, DependencyScope] = {}
     for member, item in cache.files.items():
@@ -581,7 +666,7 @@ def write_cache(path: Path, cache: ReviewCache) -> None:
             "findings": list(item.findings),
             "scope": scope_ref,
         }
-    payload = {
+    return {
         "schema": STATE_SCHEMA,
         "base_sha": cache.review_range.base,
         "head_sha": cache.review_range.head,
@@ -592,7 +677,15 @@ def write_cache(path: Path, cache: ReviewCache) -> None:
         "preview": cache.preview_digest,
         "baseline_groups": cache.baseline_groups.payload() if cache.baseline_groups else None,
     }
+
+
+def write_cache(path: Path, cache: ReviewCache) -> None:
+    payload = _cache_payload(cache)
     _cache_from_payload(payload)
+    _write_state(path, payload)
+
+
+def _write_state(path: Path, payload: dict[str, object]) -> None:
     raw = canonical_json(payload)
     if len(raw) > MAX_STATE_BYTES:
         raise IncrementalError("incremental state exceeds its byte limit")

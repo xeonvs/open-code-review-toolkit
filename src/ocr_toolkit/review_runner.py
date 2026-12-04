@@ -4394,8 +4394,6 @@ def _run_evidence_review(
             try:
                 if state.incremental_session is not None:
                     state.incremental_session.observe_rule_inputs()
-                    if exit_code == 0:
-                        state.incremental_session.observe_native_dependencies(session_home)
                 if gateway is not None:
                     try:
                         federation_forbidden = gateway.forbidden_publication
@@ -4412,6 +4410,8 @@ def _run_evidence_review(
                     state=state,
                 )
                 if exit_code == 0 or partial:
+                    if state.incremental_session is not None:
+                        state.incremental_session.observe_native_dependencies(session_home)
                     evidence_action_counts = read_action_receipt(artifacts.action_receipt)
                     if diagram_execution is not None:
                         diagram_execution.capture()

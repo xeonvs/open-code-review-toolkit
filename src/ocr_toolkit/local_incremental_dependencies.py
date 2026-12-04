@@ -29,6 +29,7 @@ from ocr_toolkit.local_incremental_state import (
     MAX_GROUP_REPLAYS,
     REPLAY_TOOLS,
     RUN_ID,
+    SHA_256,
     DependencyScope,
     IncrementalError,
     IncrementalSearchError,
@@ -75,6 +76,7 @@ _EVENTS = {
     "llm_error",
     "tool_call",
     "review_item_done",
+    "review_item_failed",
 }
 
 
@@ -325,6 +327,8 @@ class NativeDependencies:
     evidence_completed: Counter[str] = field(default_factory=Counter)
     groups: dict[str, _GroupObservation] = field(default_factory=dict)
     trace_observation: TraceObservation | None = None
+    done_items: dict[str, str] = field(default_factory=dict)
+    failed_items: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def inspect(
@@ -358,6 +362,27 @@ class NativeDependencies:
             self.manifest_digest = _digest(manifest)
         elif kind in {"llm_request", "llm_response", "tool_call", "llm_error"}:
             self._group_record(record, kind)
+        else:
+            path, fingerprint = record.get("filePath"), record.get("fingerprint")
+            if (
+                not isinstance(path, str)
+                or not literal_path(path)
+                or not isinstance(fingerprint, str)
+                or not SHA_256.fullmatch(fingerprint)
+                or path in self.done_items
+                or path in self.failed_items
+                or len(self.done_items) + len(self.failed_items) >= MAX_FILES
+            ):
+                raise IncrementalError("native terminal item is ambiguous")
+            items = self.done_items if kind == "review_item_done" else self.failed_items
+            items[path] = fingerprint
+
+    def verifies_partial_items(
+        self, completed: dict[str, tuple[str, str]], failed: dict[str, tuple[str, str]]
+    ) -> bool:
+        return self.done_items == {
+            path: fingerprint for path, (_, fingerprint) in completed.items()
+        } and self.failed_items == {path: fingerprint for path, (_, fingerprint) in failed.items()}
 
     def _group_record(self, record: dict[str, Any], kind: str) -> None:
         task, key = record.get("taskType"), record.get("filePath")
@@ -515,6 +540,7 @@ class NativeDependencies:
         store: EvidenceStore | None,
         diagram_owner: str | None = None,
         file_summary: dict[str, object] | None = None,
+        completed: set[str] | None = None,
     ) -> DependencyAssessment:
         """Join exact native groups to validated reads, leaving uncertain groups unknown."""
 
@@ -534,6 +560,7 @@ class NativeDependencies:
             not isinstance(manifest, dict)
             or self.session_id != manifest.get("run_id")
             or self.manifest_digest != _digest(manifest)
+            or (completed is None and self.failed_items)
         ):
             return unqualified_groups(
                 payload, selected, "native_trace_corrupt", trace_observation=self.trace_observation
@@ -547,7 +574,10 @@ class NativeDependencies:
             or tool_calls.get("total") != self.tools.total()
         ):
             return all_unqualified("native_counters")
-        if groups.keys() != self.groups.keys():
+        if completed is None:
+            completed = selected
+        complete_groups = {key for key, members in groups.items() if completed.issuperset(members)}
+        if not complete_groups <= self.groups.keys() <= groups.keys():
             return all_unqualified("group_partition")
         if self.diagram and (
             diagram_owner not in selected
@@ -592,6 +622,8 @@ class NativeDependencies:
         reasons = Counter[str]()
         candidates = {}
         for key, group in self.groups.items():
+            if key not in complete_groups:
+                continue
             rejected = set(group.reasons)
             if not group.main_request:
                 rejected.add("missing_main_request")
@@ -609,7 +641,7 @@ class NativeDependencies:
                 candidates[key] = group
         if not candidates:
             return DependencyAssessment(
-                {}, BaselineGroups(len(groups), 0, tuple(sorted(reasons.items())))
+                {}, BaselineGroups(len(complete_groups), 0, tuple(sorted(reasons.items())))
             )
         try:
             reader = GitRepositoryReader(
@@ -656,7 +688,7 @@ class NativeDependencies:
             scopes.update(dict.fromkeys(groups[key], scope))
             qualified += 1
         return DependencyAssessment(
-            scopes, BaselineGroups(len(groups), qualified, tuple(sorted(reasons.items())))
+            scopes, BaselineGroups(len(complete_groups), qualified, tuple(sorted(reasons.items())))
         )
 
     def _verify_reads(

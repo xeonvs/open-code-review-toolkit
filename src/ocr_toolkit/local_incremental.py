@@ -58,18 +58,23 @@ from ocr_toolkit.local_incremental_state import (
     ReviewCache,
     cache_path_for,
     canonical_json,
+    checkpoint_path_for,
+    clear_checkpoint,
     closed_finding,
     identity_key,
     literal_path,
     read_cache,
+    read_checkpoint,
     read_input,
     unique_json,
     write_cache,
+    write_checkpoint,
 )
 from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
 from ocr_toolkit.native_capabilities import supports_incremental_selection
 from ocr_toolkit.ocr_result import encode_ocr_result, max_result_bytes
 from ocr_toolkit.posting.suggestions import bounded_source_range
+from ocr_toolkit.provider_failure import provider_failure_projection
 from ocr_toolkit.reporting.incremental import (
     RESULT_KEY,
     BaselineGroups,
@@ -753,6 +758,8 @@ class IncrementalSession:
     native_version: str = ""
     checkout_scope: str | None = None
     child_environment: dict[str, str] = field(default_factory=dict, repr=False)
+    checkpoint: ReviewCache | None = None
+    signing_key: bytes = field(default=b"", repr=False)
     allow_reuse: bool = True
     reason: str = "No compatible prior review is available."
     full: dict[str, PreviewFile] | None = None
@@ -772,6 +779,7 @@ class IncrementalSession:
     fresh_scopes: dict[str, DependencyScope] = field(default_factory=dict)
     fresh_groups: BaselineGroups | None = None
     pending: ReviewCache | None = None
+    pending_checkpoint: ReviewCache | None = None
     store: EvidenceStore | None = field(default=None, repr=False)
 
     def select(self, preview_stdout: bytes) -> list[str] | None:
@@ -798,7 +806,23 @@ class IncrementalSession:
                 self.full = None
                 self.reason = "The selected paths could not be qualified for incremental reuse."
                 return None
-            if not self.allow_reuse or self.prior is None:
+            if not self.allow_reuse:
+                return None
+            checkpoint = self.checkpoint
+            if (
+                checkpoint is not None
+                and checkpoint.review_range == self.review_range
+                and checkpoint.inputs_digest == self.digest
+                and checkpoint.preview_digest == _preview_digest(self.full)
+                and checkpoint.files.keys() < selected
+                and _verify_origins(reader, checkpoint, self.current)
+            ):
+                candidates = self._replay_candidates(
+                    reader, checkpoint, set(checkpoint.files), set()
+                )
+                if candidates:
+                    return self._exclude(checkpoint, candidates)
+            if self.prior is None:
                 return None
             prior_range = self.prior.review_range
             if (
@@ -851,27 +875,40 @@ class IncrementalSession:
             if not candidates:
                 self.reason = "No previously reviewed files are independent of the edits."
                 return None
-            verifier = ReplayVerifier(
-                reader,
-                self.review_range,
-                self.store,
-                lambda value: _replay_text_admitted(value, self.matcher),
-                trees={self.review_range.head: tuple(self.current.values())},
-            )
-            candidates = _scoped_candidates(self.prior, candidates, changes, verifier)
+            candidates = self._replay_candidates(reader, self.prior, candidates, changes)
             if not candidates:
                 self.reason = "No prior group has verified dependencies unaffected by the edits."
                 return None
-            args, excluded = _option(self.args, "--exclude")
-            patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
-            if len(patterns) > _MAX_ARGUMENT_BYTES:
-                self.reason = "The native exclusion argument exceeded its limit."
-                return None
-            self.proposed = {path: self.prior.files[path] for path in sorted(candidates)}
-            return [*args, "--exclude", patterns]
+            return self._exclude(self.prior, candidates)
         except (ValueError, OSError, SyntaxError, TimeoutExpired, RecursionError):
             self.reason = "The current selection or dependency inputs could not be qualified."
             return None
+
+    def _replay_candidates(
+        self,
+        reader: GitRepositoryReader,
+        prior: ReviewCache,
+        candidates: set[str],
+        changes: set[str],
+    ) -> set[str]:
+        assert self.current is not None
+        verifier = ReplayVerifier(
+            reader,
+            self.review_range,
+            self.store,
+            lambda value: _replay_text_admitted(value, self.matcher),
+            trees={self.review_range.head: tuple(self.current.values())},
+        )
+        return _scoped_candidates(prior, candidates, changes, verifier)
+
+    def _exclude(self, prior: ReviewCache, candidates: set[str]) -> list[str] | None:
+        args, excluded = _option(self.args, "--exclude")
+        patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
+        if len(patterns) > _MAX_ARGUMENT_BYTES:
+            self.reason = "The native exclusion argument exceeded its limit."
+            return None
+        self.proposed = {path: prior.files[path] for path in sorted(candidates)}
+        return [*args, "--exclude", patterns]
 
     def confirm(self, preview_stdout: bytes) -> bool:
         """Require identical preview rows except the intended user exclusions."""
@@ -967,7 +1004,24 @@ class IncrementalSession:
                 )
             self.native_run, self.native_rules = run, rules
             self.complete = outcome.status == "complete" and completed == selected
-            if self.complete:
+            interrupted = (
+                self.carried is None
+                and self.observed_dependencies is not None
+                and outcome.operational_partial
+                and not outcome.budget_exceeded
+                and not outcome.waived_count
+                and any(item.classification == "provider" for item in outcome.failed_items)
+                and (provider := provider_failure_projection(payload)) is not None
+                and provider.failed_requests > 0
+            )
+            if interrupted:
+                assert self.observed_dependencies is not None
+                failed = _manifest_paths(coverage, "failed")
+                if any(
+                    selected.get(path) != item for path, item in failed.items()
+                ) or not self.observed_dependencies.verifies_partial_items(completed, failed):
+                    raise IncrementalError("incremental partial coverage has unbound identities")
+            if self.complete or interrupted:
                 diagram_owner = (
                     min(
                         (
@@ -1007,6 +1061,7 @@ class IncrementalSession:
                         diagram_owner=diagram_owner,
                         file_summary=self.file_summary,
                         store=self.store,
+                        completed=None if self.complete else set(completed),
                     )
                 self.fresh_scopes, self.fresh_groups = assessment.scopes, assessment.groups
             return self.complete
@@ -1040,14 +1095,15 @@ class IncrementalSession:
         )
         combined = (*report.comments, *(comment for item in files for comment in item.findings))
         if (
-            self.complete
-            and self.current is not None
+            self.current is not None
             and self.full is not None
-            and report.outcome.status == "complete"
             and report.publication is not None
             and report.publication.get("state") in {"passed", "private-sanitized"}
         ):
-            self._stage(report.comments, files, unconfirmed=unconfirmed)
+            if self.complete and report.outcome.status == "complete":
+                self._stage(report.comments, files, unconfirmed=unconfirmed)
+            elif report.outcome.operational_partial and self.fresh_scopes:
+                self._stage(report.comments, (), partial=True)
             if self.pending is not None:
                 qualified = sum(item.scope is not None for item in self.pending.files.values())
                 incremental = replace(
@@ -1064,6 +1120,7 @@ class IncrementalSession:
         files: tuple[ReusedFile, ...],
         *,
         unconfirmed: frozenset[str] | set[str] = frozenset(),
+        partial: bool = False,
     ) -> None:
         assert self.full is not None and self.current is not None
         if len(comments) > MAX_FINDINGS:
@@ -1078,7 +1135,7 @@ class IncrementalSession:
         previous = self.carried or {}
         snapshot = {}
         for path, item in self.full.items():
-            if not item.selected:
+            if not item.selected or (partial and path not in self.fresh_scopes):
                 continue
             entry = self.current[path]
             from_prior = reuse.get(path)
@@ -1093,7 +1150,7 @@ class IncrementalSession:
                 else self.fresh_scopes.get(path),
             )
         diagnostics = None
-        if self.fresh_groups is not None:
+        if not partial and self.fresh_groups is not None:
             carried_groups = {item.scope.members for item in previous.values() if item.scope}
             dropped = sum(not unconfirmed.isdisjoint(group) for group in carried_groups)
             reasons = Counter(dict(self.fresh_groups.reasons))
@@ -1105,7 +1162,7 @@ class IncrementalSession:
                 tuple(sorted(reasons.items())),
                 self.fresh_groups.trace_observation,
             )
-        self.pending = ReviewCache(
+        pending = ReviewCache(
             self.review_range,
             self.digest,
             self.native_rules,
@@ -1113,12 +1170,17 @@ class IncrementalSession:
             _preview_digest(self.full),
             diagnostics,
         )
+        if partial:
+            self.pending_checkpoint = pending
+        else:
+            self.pending = pending
 
     def save(self) -> None:
-        """Persist only a successfully delivered, completely covered local report."""
+        """Persist coverage only after successful delivery of the local report."""
 
-        if self.pending is None:
+        if self.pending is None and self.pending_checkpoint is None:
             return
+        checkpoint_path = checkpoint_path_for(self.cache_path)
         try:
             if (
                 self.checkout_scope is not None
@@ -1128,10 +1190,33 @@ class IncrementalSession:
                 != self.checkout_scope
             ):
                 raise IncrementalError("incremental checkout moved before state capture")
-            write_cache(self.cache_path, self.pending)
+            if self.pending is None:
+                assert self.pending_checkpoint is not None
+                if read_cache(self.cache_path) != self.prior:
+                    raise IncrementalError("incremental baseline changed before checkpoint capture")
+                write_checkpoint(
+                    checkpoint_path, self.pending_checkpoint, self.signing_key, self.prior
+                )
+            else:
+                write_cache(self.cache_path, self.pending)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
             print("OCR incremental review: could not retain private review state", file=sys.stderr)
         else:
+            if self.pending is None:
+                assert self.pending_checkpoint is not None
+                print(
+                    "OCR incremental checkpoint saved. Verified group dependencies for "
+                    f"{len(self.pending_checkpoint.files)} completed files.",
+                    file=sys.stderr,
+                )
+                print(
+                    f"Private incremental checkpoint path {str(checkpoint_path)!a}", file=sys.stderr
+                )
+                return
+            try:
+                clear_checkpoint(checkpoint_path)
+            except OSError:
+                print("OCR incremental checkpoint could not be removed.", file=sys.stderr)
             qualified = sum(item.scope is not None for item in self.pending.files.values())
             print(
                 f"OCR incremental baseline saved. Verified group dependencies for {qualified} of "
@@ -1364,6 +1449,10 @@ def prepare(
             prior = read_cache(cache_path)
         except (ValueError, OSError, RecursionError):
             prior = None
+        try:
+            checkpoint = read_checkpoint(checkpoint_path_for(cache_path), signing_key, prior)
+        except (ValueError, OSError, RecursionError):
+            checkpoint = None
         session = IncrementalSession(
             root,
             cache_path,
@@ -1377,6 +1466,8 @@ def prepare(
             native_version=native_version or "",
             checkout_scope=checkout_scope,
             child_environment=child_environment,
+            checkpoint=checkpoint,
+            signing_key=signing_key,
             allow_reuse=allow_reuse and not diagram,
             diagram_observed=diagram_run_id is not None,
             file_summary=file_summary,

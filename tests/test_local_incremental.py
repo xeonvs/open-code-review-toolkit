@@ -1,5 +1,7 @@
 """Changed-head local review selection, bounded state and real OCR provenance."""
 
+import http.server
+import io
 import json
 import os
 import re
@@ -30,8 +32,12 @@ from ocr_toolkit.local_incremental_state import (
     ToolReplay,
     cache_path_for,
     canonical_json,
+    checkpoint_path_for,
+    identity_key,
     read_cache,
+    read_checkpoint,
     write_cache,
+    write_checkpoint,
 )
 from ocr_toolkit.ocr_result import encode_ocr_result, transform_ocr_result
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
@@ -200,6 +206,92 @@ def test_private_cache_keeps_one_bounded_scope_and_rejects_invalid_replay_contro
     path.write_text(json.dumps(raw))
     with pytest.raises(IncrementalError, match="unsupported"):
         read_cache(path)
+
+
+def test_private_checkpoint_authenticates_worktree_and_prior_baseline(tmp_path, monkeypatch):
+    baseline_path = tmp_path / "baseline.json"
+    checkpoint_path = checkpoint_path_for(baseline_path)
+    key = identity_key(baseline_path)
+    scope = DependencyScope(("sample.py",), ())
+    file = CachedFile("100644", "e" * 40, "b" * 40, _RUN, (), scope)
+    checkpoint = ReviewCache(
+        ReviewRange("a" * 40, "b" * 40),
+        "c" * 64,
+        "d" * 64,
+        {"sample.py": file},
+        "f" * 64,
+    )
+    baseline = replace(checkpoint, files={"sample.py": replace(file, scope=None)})
+    write_cache(baseline_path, baseline)
+    write_checkpoint(checkpoint_path, checkpoint, key, baseline)
+    assert read_checkpoint(checkpoint_path, key, baseline) == checkpoint
+    assert read_checkpoint(checkpoint_path, key, None) is None
+    assert read_checkpoint(checkpoint_path, key, checkpoint) is None
+
+    original = checkpoint_path.read_bytes()
+    copied = checkpoint_path_for(tmp_path / "other.json")
+    copied.write_bytes(original)
+    copied.chmod(0o600)
+    with pytest.raises(IncrementalError, match="authenticated"):
+        read_checkpoint(copied, key, baseline)
+
+    def interrupt(*args, **kwargs):
+        raise OSError("replacement interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            write_checkpoint(
+                checkpoint_path, replace(checkpoint, inputs_digest="0" * 64), key, baseline
+            )
+    assert checkpoint_path.read_bytes() == original
+    assert read_cache(baseline_path) == baseline
+    assert not list(tmp_path.glob(".*.tmp"))
+
+    damaged = json.loads(original)
+    damaged["record"]["snapshot"]["files"]["sample.py"]["source_run"] = (
+        "22222222-2222-2222-2222-222222222222"
+    )
+    checkpoint_path.write_text(json.dumps(damaged))
+    with pytest.raises(IncrementalError, match="authenticated"):
+        read_checkpoint(checkpoint_path, key, baseline)
+    with pytest.raises(IncrementalError, match="independently qualified"):
+        write_checkpoint(checkpoint_path, baseline, key, baseline)
+    assert read_cache(baseline_path) == baseline
+
+
+@pytest.mark.parametrize("version", (1, 2))
+def test_private_checkpoint_preserves_legacy_baseline_format(tmp_path, version):
+    baseline_path = tmp_path / "baseline.json"
+    checkpoint_path = checkpoint_path_for(baseline_path)
+    key = identity_key(baseline_path)
+    file = CachedFile("100644", "e" * 40, "b" * 40, _RUN, ())
+    baseline = ReviewCache(
+        ReviewRange("a" * 40, "b" * 40),
+        "c" * 64,
+        "d" * 64,
+        {"sample.py": file},
+        "f" * 64,
+    )
+    write_cache(baseline_path, baseline)
+    legacy = json.loads(baseline_path.read_text())
+    legacy["schema"] = f"ocr.local-incremental-state/v{version}"
+    legacy.pop("baseline_groups")
+    legacy.pop("scopes")
+    if version == 1:
+        legacy.pop("preview")
+        legacy["files"]["sample.py"].pop("scope")
+    baseline_path.write_text(json.dumps(legacy))
+    legacy_bytes = baseline_path.read_bytes()
+    prior = read_cache(baseline_path)
+    assert prior is not None
+    checkpoint = replace(
+        baseline,
+        files={"sample.py": replace(file, scope=DependencyScope(("sample.py",), ()))},
+    )
+    write_checkpoint(checkpoint_path, checkpoint, key, prior)
+    assert baseline_path.read_bytes() == legacy_bytes
+    assert read_checkpoint(checkpoint_path, key, read_cache(baseline_path)) == checkpoint
 
 
 def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, monkeypatch):
@@ -1078,6 +1170,249 @@ def test_native_incremental_names_why_every_group_is_unqualified(
         diagnostics_only=True,
         trace_limited=trace_limited,
     )
+
+
+@pytest.mark.parametrize("retry_change", ["none", "rules", "dependency"])
+def test_native_incremental_checkpoint_after_provider_failure(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys, retry_change
+):
+    binary, _ = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    executable = str(Path(binary).resolve(strict=True))
+    compat = load_script()
+    home = tmp_path / "home"
+    environment = compat.execution._isolated_probe_environment(home)
+    bin_dir = Path(executable).parent
+    if Path(executable).name != "ocr":
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ocr").symlink_to(executable)
+    environment["PATH"] = f"{bin_dir}{os.pathsep}{environment['PATH']}"
+    for name in tuple(os.environ):
+        if name.startswith(("OCR_", "GIT_", "CI_")):
+            monkeypatch.delenv(name)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    root, base, head, paths, content = _fixture(tmp_path, environment)
+    monkeypatch.chdir(root)
+    completed = set(paths[:7])
+    unverified = paths[3]
+    qualified = completed - {unverified}
+    reader, dependency = paths[0], paths[1]
+
+    class Peer(compat.peer._StubHandler):
+        limited = False
+        finding_text = "Review the return value."
+        seen: set[str] = set()
+        request_lock = threading.Lock()
+
+        def do_POST(self):
+            size = int(self.headers["Content-Length"])
+            assert 0 < size <= 2_000_000
+            body = self.rfile.read(size)
+            request = json.loads(body)
+            tools = {tool["function"]["name"] for tool in request.get("tools") or ()}
+            if "task_done" in tools:
+                path = self._review_path(request["messages"])
+                assert path in paths
+                with self.request_lock:
+                    self.seen.add(path)
+                if self.limited and path not in completed:
+                    self.send_response(429)
+                    self.send_header("Content-Length", "0")
+                    self.send_header("x-should-retry", "false")
+                    self.end_headers()
+                    return
+            self.rfile = io.BytesIO(body)
+            super().do_POST()
+
+        @staticmethod
+        def tool_script(request):
+            messages = request["messages"]
+            path = Peer._review_path(messages)
+            calls = [
+                call["function"]["name"]
+                for message in messages
+                for call in message.get("tool_calls") or []
+            ]
+            if not calls:
+                name, arguments = "ocr_toolkit_evidence", {"action": "summary"}
+            elif path == reader and len(calls) == 1:
+                name, arguments = (
+                    "file_read",
+                    {"file_path": dependency, "start_line": 2, "end_line": 2},
+                )
+            elif Peer.limited and path == unverified and len(calls) == 1:
+                name, arguments = (
+                    "code_search",
+                    {"search_text": "example", "file_patterns": [":(glob)**/*.py"]},
+                )
+            elif "code_comment" not in calls:
+                name, arguments = (
+                    "code_comment",
+                    {
+                        "comments": [
+                            {
+                                "path": path,
+                                "existing_code": "    return 2 + 0",
+                                "content": Peer.finding_text,
+                                "category": "maintainability",
+                                "severity": "low",
+                            }
+                        ]
+                    },
+                )
+            else:
+                name, arguments = "task_done", {}
+            return {"name": name, "arguments": json.dumps(arguments)}, f"local-{len(calls)}"
+
+    def run(label, expected_exit):
+        result, diagnostic, report = (
+            tmp_path / f"{label}.{ext}" for ext in ("json", "stderr", "md")
+        )
+        Peer.seen.clear()
+        code = cli.main(
+            [
+                "review",
+                "--local",
+                "--incremental",
+                "--result",
+                str(result),
+                "--stderr",
+                str(diagnostic),
+                "--report",
+                str(report),
+                "--",
+                "--from",
+                base,
+                "--to",
+                head,
+                "--concurrency",
+                "2",
+                "--no-filter",
+            ]
+        )
+        output = capsys.readouterr()
+        assert code == expected_exit, (
+            output.err,
+            diagnostic.read_text() if diagnostic.exists() else "",
+        )
+        if expected_exit == os.EX_TEMPFAIL:
+            assert not result.exists() and not report.exists()
+            return None, "", output.err
+        return json.loads(result.read_text()), report.read_text(), output.err
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}/v1"
+    original_url_parser = provider_config._parse_https_url
+    monkeypatch.setattr(
+        provider_config,
+        "_parse_https_url",
+        lambda value, option: (
+            urlsplit(value) if value == url else original_url_parser(value, option)
+        ),
+    )
+    for name, value in {
+        "OCR_LLM_URL": url,
+        "OCR_LLM_MODEL": "synthetic-model",
+        "OCR_LLM_TOKEN": "synthetic-token",
+        "OCR_LLM_PROTOCOL": "openai",
+        "OCR_REVIEW_EFFORT": "low",
+        "OCR_TELEMETRY_ENABLED": "false",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    try:
+        run("baseline", 0)
+        baseline_path = cache_path_for(home, root)
+        checkpoint_path = checkpoint_path_for(baseline_path)
+        baseline_bytes = baseline_path.read_bytes()
+        assert not checkpoint_path.exists()
+        rules = root / ".opencodereview" / "rule.json"
+        rules.parent.mkdir(exist_ok=True)
+        rules.write_text('{"exclude":["unused-example.py"]}')
+
+        Peer.limited = True
+        partial, markdown, diagnostics = run("interrupted", 1)
+        assert Peer.seen == set(paths)
+        assert partial["status"] == "partial"
+        assert "selected 17; completed 7; reused 0; failed 10" in markdown
+        assert baseline_path.read_bytes() == baseline_bytes
+        assert "OCR incremental checkpoint saved" in diagnostics
+        assert stat.S_IMODE(checkpoint_path.stat().st_mode) == 0o600
+        checkpoint = read_checkpoint(
+            checkpoint_path, identity_key(baseline_path), read_cache(baseline_path)
+        )
+        assert checkpoint is not None and set(checkpoint.files) == qualified
+        assert {file.source_run for file in checkpoint.files.values()} == {
+            partial["manifest"]["run_id"]
+        }
+        assert all(file.findings for file in checkpoint.files.values())
+        assert checkpoint.files[reader].scope.head_paths == (dependency_path(dependency),)
+        assert "retry_report" not in checkpoint_path.read_text()
+
+        if retry_change == "none":
+            saved_checkpoint = checkpoint_path.read_bytes()
+            with cli.review_runner.locked_review_run(repository_artifacts(root)):
+                _, _, busy = run("concurrent-review", os.EX_TEMPFAIL)
+            assert "another review is already running" in busy
+            assert checkpoint_path.read_bytes() == saved_checkpoint
+            assert baseline_path.read_bytes() == baseline_bytes
+
+            again, again_report, _ = run("interrupted-again", 1)
+            assert Peer.seen == set(paths) - qualified
+            assert again["status"] == "partial"
+            assert "Native Coverage: selected 11; completed 1; reused 0; failed 10" in again_report
+            assert checkpoint_path.read_bytes() == saved_checkpoint
+            assert baseline_path.read_bytes() == baseline_bytes
+
+        Peer.limited = False
+        Peer.finding_text = "Check the updated return value."
+        if retry_change == "rules":
+            rules.write_text('{"exclude":["another-unused-example.py"]}')
+        elif retry_change == "dependency":
+            head = _edit(root, environment, {dependency: f"{content}\n# changed dependency\n"})
+        result, markdown, diagnostics = run("retry", 0)
+        excluded = qualified if retry_change == "none" else set()
+        assert Peer.seen == set(paths) - excluded
+        assert result["status"] == "complete"
+        assert result["manifest"]["coverage"]["reused"] == []
+        reused = result["toolkit_incremental"]["reused"]
+        assert {file["path"] for file in reused} == excluded
+        assert all(
+            file["source_run"] == partial["manifest"]["run_id"]
+            and file["findings"][0]["content"] == "Review the return value."
+            for file in reused
+        )
+        assert any(finding["content"] == Peer.finding_text for finding in result["comments"])
+        assert f"Toolkit coverage: reused {len(excluded)}." in markdown
+        assert "OCR incremental baseline saved" in diagnostics
+        assert not checkpoint_path.exists()
+        baseline = read_cache(baseline_path)
+        assert baseline is not None and set(baseline.files) == set(paths)
+        assert {path for path, file in baseline.files.items() if file.scope} == (
+            qualified if retry_change == "none" else set(paths)
+        )
+        if retry_change == "none":
+            # Interruption after atomic baseline replacement can leave its old checkpoint behind.
+            checkpoint_path.write_bytes(saved_checkpoint)
+            checkpoint_path.chmod(0o600)
+            refresh, refresh_report, _ = run("full-refresh", 0)
+            assert Peer.seen == set(paths)
+            assert refresh["toolkit_incremental"]["reused_count"] == 0
+            assert "Review the return value." not in refresh_report
+            assert Peer.finding_text in refresh_report
+            refreshed = read_cache(baseline_path)
+            assert refreshed is not None
+            assert all(file.scope for file in refreshed.files.values())
+            assert not checkpoint_path.exists()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def test_native_incremental_replays_diff_search_evidence_and_deterministic_read_failure(

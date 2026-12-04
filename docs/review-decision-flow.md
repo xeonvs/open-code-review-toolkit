@@ -151,8 +151,8 @@ flowchart TD
     continuation -- No --> federated_incremental{Opted-in local incremental review<br/>with a governed external MCP registry?}
     federated_incremental -- Yes --> incremental_federation_fallback[Use the full native review and real gateway;<br/>record why incremental reuse is unavailable]
     incremental_federation_fallback --> review
-    federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with independently reusable files<br/>and no full-range diagram or Analysis?}
-    incremental -- Yes --> incremental_preview[Verify unchanged group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
+    federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with a matching checkpoint or prior baseline<br/>and no full-range diagram or Analysis?}
+    incremental -- Yes --> incremental_preview[Verify completed group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
     incremental_preview -- Verified exclusions --> review
     incremental_preview -- No eligible groups or preview mismatch --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
@@ -193,8 +193,8 @@ flowchart TD
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
-    local_delivery -- Yes --> checkpoint[Update opted-in private review state from admitted coverage]
-    checkpoint --> local_done[Local delivery complete;<br/>no platform actions]
+    local_delivery -- Yes --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a provider partial can save a separate incremental checkpoint<br/>for completed groups with verified dependencies]
+    checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure

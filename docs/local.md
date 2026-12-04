@@ -216,7 +216,7 @@ with `--analysis` to review the full range again. If you enabled Analysis via
 `OCR_ANALYSIS`, unset it for a file-only follow-up.
 
 The terminal prints the private baseline path after each successful save. Each
-physical worktree uses one owner-only slot under
+physical worktree uses one owner-only baseline slot under
 `~/.ocr-toolkit-state/incremental/` outside Git. The slot belongs to the active
 branch, or to the detached state when HEAD is detached. A full review on a
 different branch replaces the slot after successful delivery. Switching back
@@ -224,11 +224,33 @@ then starts with a full review. A separate linked worktree has its own slot.
 The slot retains the reason counts, the tool arguments that passed disclosure
 checks and digests of the verified responses. Diagnostic summaries contain
 reason names and counts.
+
+An admitted partial review after a provider failure can save a checkpoint
+alongside the baseline. The report keeps its partial status and the command
+exits with status 1. The toolkit keeps groups only when every file in the
+group completed, the full selection was available to OCR, and the trace
+proves the group's dependencies. The terminal prints the checkpoint path and
+the number of files it retained.
+
+When the provider is available again, rerun `--incremental` with the same
+checkout, base, head, rules, model and selection, and choose new output paths.
+A matching checkpoint takes priority over an earlier baseline. The toolkit
+replays the retained dependencies, verifies its exclusions with OCR and
+revalidates carried findings. Failed groups and completed groups with
+unverified dependencies need fresh review. A change to the admitted baseline or
+the review inputs makes the checkpoint ineligible, including when a successful
+review saved a new baseline and exited before removing the old checkpoint.
+
+A successful retry saves the normal baseline and removes the checkpoint.
+Groups first reviewed in the narrower retry need the full comparison
+inventory to qualify for reuse on a later commit. Run the file-only review
+again at the same head after a successful retry to give all groups that
+inventory.
+
 The reviewed revision must be the checkout's current HEAD. Copy the printed
-path if you want to delete that exact slot later, including after removing its
-worktree. Use `rm -i -- "$baseline_path"` with the exact path you copied and
-with no review running in that worktree. The next review starts a fresh
-baseline. An earlier development build put its cache at
+paths if you want to delete the baseline or checkpoint later, including after
+removing the worktree. With no review running there, use `rm -i -- "$state_path"`
+for each path you want to remove. An earlier development build put its cache at
 `.review-context/incremental.json`. Inspect and remove that older toolkit
 cache before staging changes if it is still present.
 
@@ -400,7 +422,7 @@ Choose result, stderr, report and debug paths outside `ocr-toolkit/`.
 For older checkouts, use `git ls-files -- .review-context/` to check whether
 any files from the older location are tracked.
 
-Before retiring a worktree, remove its saved incremental file or abandoned continuation directory if you no longer need it. Use the exact path printed when the toolkit saved it. These paths live outside the checkout, so `git worktree remove` leaves them in place. If you already removed the worktree, the same printed paths still identify its saved state.
+Before retiring a worktree, remove its saved incremental baseline, checkpoint or abandoned continuation directory if you no longer need them. Use the exact paths printed when the toolkit saved them. These paths live outside the checkout, so `git worktree remove` leaves them in place. If you already removed the worktree, the same printed paths still identify its saved state.
 
 ### Where do the results appear?
 

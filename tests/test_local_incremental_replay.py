@@ -670,11 +670,11 @@ def test_group_scope_uses_only_bound_and_reproducible_observations(
         )
 
 
-def _assess_observed_groups(root, review_range, groups, warnings=()):
+def _assess_observed_groups(root, review_range, groups, warnings=(), *, completed=None):
     store = EvidenceStore()
     summary = evidence_summary(store)
     run = "00000000-0000-4000-8000-000000000001"
-    manifest = {"run_id": run, "terminal_state": "complete"}
+    manifest = {"run_id": run, "terminal_state": "complete" if completed is None else "partial"}
     deps = NativeDependencies(review_range)
     deps.observe({"type": "session_start", "sessionId": run})
     for path, records in groups.items():
@@ -692,16 +692,20 @@ def _assess_observed_groups(root, review_range, groups, warnings=()):
         )
         for record in records:
             deps.observe({**common, **record})
+    members = [key.split(",") for key in groups]
+    selected = {path for group in members for path in group}
+    for path in selected - (selected if completed is None else completed):
+        deps.observe({"type": "review_item_failed", "filePath": path, "fingerprint": "a" * 64})
     deps.observe({"type": "session_end", "run_manifest": manifest})
     return deps.scopes(
         root,
         {
             "manifest": manifest,
-            "groups": [{"files": [path]} for path in groups],
+            "groups": [{"files": group} for group in members],
             "tool_calls": {"by_tool": dict(deps.tools), "total": deps.tools.total()},
             "warnings": list(warnings),
         },
-        set(groups),
+        selected,
         {
             "attempted": dict.fromkeys(ACTION_RECEIPT_BUCKETS, 0) | {"summary": len(groups)},
             "completed": dict.fromkeys(EVIDENCE_ACTIONS, 0) | {"summary": len(groups)},
@@ -710,7 +714,24 @@ def _assess_observed_groups(root, review_range, groups, warnings=()):
         argument_admitted=lambda _: True,
         store=store,
         file_summary=summary,
+        completed=completed,
     )
+
+
+@pytest.mark.parametrize("with_completed_group", (False, True))
+def test_partial_dependencies_require_every_group_member_completed(
+    review_revisions, with_completed_group
+):
+    root, base, _, head = review_revisions
+    result = _assess_observed_groups(
+        root,
+        ReviewRange(base, head),
+        {"notes/release.md,status.md": [], "sample.py": []},
+        completed={"notes/release.md", "sample.py"}
+        if with_completed_group
+        else {"notes/release.md"},
+    )
+    assert set(result.scopes) == ({"sample.py"} if with_completed_group else set())
 
 
 @pytest.mark.parametrize("outcome", ("confirmed", "failed", "interrupted", "repaired"))
