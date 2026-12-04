@@ -127,7 +127,9 @@ def local_summary(report: ReviewReport) -> str:
                 ]
             )
             reason = checkpoint.assessment.reason_line() if checkpoint.assessment else ""
-            if reason:
+            if checkpoint.filtered:
+                lines.append("The filtered publication result could not seed a checkpoint.")
+            elif reason:
                 lines.append(reason)
             elif completed_ineligible and checkpoint.narrowed:
                 lines.append(

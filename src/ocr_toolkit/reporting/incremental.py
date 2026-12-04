@@ -95,6 +95,7 @@ class CheckpointReport:
     unfinished_files: int
     assessment: BaselineGroups | None
     narrowed: bool = False
+    filtered: bool = False
 
     @property
     def eligible_files(self) -> int:

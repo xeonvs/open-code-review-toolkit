@@ -75,6 +75,7 @@ from ocr_toolkit.native_capabilities import supports_incremental_selection
 from ocr_toolkit.ocr_result import encode_ocr_result, max_result_bytes
 from ocr_toolkit.posting.suggestions import bounded_source_range
 from ocr_toolkit.provider_failure import provider_failure_projection
+from ocr_toolkit.reporting.dlp import admission_dlp_state
 from ocr_toolkit.reporting.incremental import (
     RESULT_KEY,
     BaselineGroups,
@@ -1043,18 +1044,19 @@ class IncrementalSession:
                 and (provider := provider_failure_projection(payload)) is not None
                 and provider.failed_requests > 0
             )
-            if interrupted and self.observed_dependencies is not None:
-                failed = _manifest_paths(coverage, "failed")
+            completed_paths = None if self.complete else set(completed)
+            if (self.complete or interrupted) and self.observed_dependencies is not None:
+                failed = _manifest_paths(coverage, "failed") if interrupted else {}
                 if any(
                     selected.get(path) != item for path, item in failed.items()
-                ) or not self.observed_dependencies.verifies_partial_items(completed, failed):
+                ) or not self.observed_dependencies.verifies_terminal_items(completed, failed):
                     self.fresh_groups = unqualified_groups(
                         payload,
                         expected,
                         "native_trace_corrupt",
-                        trace_observation=self.native_trace_observation,
+                        completed=completed_paths,
                     ).groups
-                    raise IncrementalError("incremental partial coverage has unbound identities")
+                    return self.complete
             if self.complete or interrupted:
                 diagram_owner = (
                     min(
@@ -1082,7 +1084,11 @@ class IncrementalSession:
                         reason = "diagram"
                         observation = None
                     assessment = unqualified_groups(
-                        payload, expected, reason, trace_observation=observation
+                        payload,
+                        expected,
+                        reason,
+                        trace_observation=observation,
+                        completed=completed_paths,
                     )
                 else:
                     assessment = self.observed_dependencies.scopes(
@@ -1095,7 +1101,7 @@ class IncrementalSession:
                         diagram_owner=diagram_owner,
                         file_summary=self.file_summary,
                         store=self.store,
-                        completed=None if self.complete else set(completed),
+                        completed=completed_paths,
                     )
                 self.fresh_scopes, self.fresh_groups = assessment.scopes, assessment.groups
             return self.complete
@@ -1132,16 +1138,34 @@ class IncrementalSession:
             ),
         )
         combined = (*report.comments, *(comment for item in files for comment in item.findings))
+        publication = report.publication
+        admitted = admission_dlp_state(publication)
+        original = publication.get("original") if publication is not None else None
+        filtered_partial = (
+            admitted == "publication-filtered"
+            and isinstance(original, dict)
+            and original.get("operational_partial") is True
+        )
+        assessment = self.fresh_groups if not filtered_partial else None
         if (
             self.current is not None
             and self.full is not None
-            and report.publication is not None
-            and report.publication.get("state") in {"passed", "private-sanitized"}
+            and admitted in {"passed", "private-sanitized"}
         ):
             if self.complete and report.outcome.status == "complete":
                 self._stage(report.comments, files, unconfirmed=unconfirmed)
             elif report.outcome.operational_partial and self.fresh_scopes:
                 self._stage(report.comments, (), partial=True)
+                if (
+                    self.pending_checkpoint is None
+                    and assessment is not None
+                    and assessment.qualified
+                ):
+                    reasons = Counter(dict(assessment.reasons))
+                    reasons["finding_admission"] += assessment.qualified
+                    assessment = replace(
+                        assessment, qualified=0, reasons=tuple(sorted(reasons.items()))
+                    )
             if self.pending is not None:
                 qualified = sum(item.scope is not None for item in self.pending.files.values())
                 incremental = replace(
@@ -1152,7 +1176,7 @@ class IncrementalSession:
                     if not confirmed
                     else (),
                 )
-        if report.outcome.operational_partial:
+        if report.outcome.operational_partial or filtered_partial:
             incremental = replace(
                 incremental,
                 checkpoint=CheckpointReport(
@@ -1161,8 +1185,9 @@ class IncrementalSession:
                     else (),
                     report.outcome.completed_count,
                     report.outcome.failed_count + report.outcome.waived_count,
-                    self.fresh_groups,
+                    assessment,
                     narrowed=self.carried is not None,
+                    filtered=filtered_partial,
                 ),
             )
         result = bounded_incremental_result(projected, incremental)
@@ -1258,6 +1283,8 @@ class IncrementalSession:
                     checkpoint_path, self.pending_checkpoint, self.signing_key, self.prior
                 )
             else:
+                # Retire first so deleting a later baseline cannot reactivate this checkpoint.
+                clear_checkpoint(checkpoint_path)
                 write_cache(self.cache_path, self.pending)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
             print("OCR incremental review: could not retain private review state", file=sys.stderr)
@@ -1274,10 +1301,6 @@ class IncrementalSession:
                     f"Private incremental checkpoint path {str(checkpoint_path)!a}", file=sys.stderr
                 )
                 return
-            try:
-                clear_checkpoint(checkpoint_path)
-            except OSError:
-                print("OCR incremental checkpoint could not be removed.", file=sys.stderr)
             qualified = sum(item.scope is not None for item in self.pending.files.values())
             print(
                 f"OCR incremental baseline saved. Verified group dependencies for {qualified} of "

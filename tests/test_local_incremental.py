@@ -267,6 +267,52 @@ def test_private_checkpoint_authenticates_worktree_and_prior_baseline(tmp_path, 
     assert read_cache(baseline_path) == baseline
 
 
+@pytest.mark.parametrize("fail_write", [False, True])
+@pytest.mark.parametrize("prior_present", [False, True])
+def test_complete_baseline_replacement_retires_checkpoint_first(
+    tmp_path, monkeypatch, fail_write, prior_present
+):
+    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    session = _prepare_session(root, base, head, operator_home)
+    assert session is not None
+    kept = "module_00.py"
+    entry = GitRepositoryReader(root).object_at(head, kept)
+    assert entry is not None
+    checkpoint = ReviewCache(
+        session.review_range,
+        session.digest,
+        "d" * 64,
+        {
+            kept: CachedFile(
+                entry.mode, entry.object_sha, head, _RUN, (), DependencyScope((kept,), ())
+            )
+        },
+        "f" * 64,
+    )
+    checkpoint_path = checkpoint_path_for(session.cache_path)
+    prior = replace(checkpoint, inputs_digest="a" * 64) if prior_present else None
+    if prior is not None:
+        write_cache(session.cache_path, prior)
+    write_checkpoint(checkpoint_path, checkpoint, session.signing_key, prior)
+    assert read_checkpoint(checkpoint_path, session.signing_key, prior) == checkpoint
+    session.pending = checkpoint
+
+    def replace_after_retirement(path, cache):
+        assert not checkpoint_path.exists()
+        if fail_write:
+            raise OSError("replacement interrupted")
+        write_cache(path, cache)
+
+    monkeypatch.setattr(local_incremental, "write_cache", replace_after_retirement)
+    session.save()
+    assert read_cache(session.cache_path) == (prior if fail_write else checkpoint)
+    session.cache_path.unlink(missing_ok=fail_write and not prior_present)
+    next_session = _prepare_session(root, base, head, operator_home)
+    assert (
+        next_session is not None and next_session.prior is None and next_session.checkpoint is None
+    )
+
+
 @pytest.mark.parametrize("version", (1, 2))
 def test_private_checkpoint_preserves_legacy_baseline_format(tmp_path, version):
     baseline_path = tmp_path / "baseline.json"
@@ -503,7 +549,10 @@ def test_partial_checkpoint_applies_finding_contract_to_retained_groups(
     groups = 0 if extra_path_retained else 1
     assert f"Checkpoint eligibility from this run: groups {groups}, files {groups}." in summary
     assert f"Completed files outside eligible groups: {2 - groups}. Unfinished files: 1." in summary
-    assert "Unqualified groups by reason: search_tool 1." in summary
+    expected_reasons = (
+        "finding_admission 1, search_tool 1" if extra_path_retained else "search_tool 1"
+    )
+    assert f"Unqualified groups by reason: {expected_reasons}." in summary
     assert "Model requests avoided: unknown without a matching cold review." in summary
     assert (f"- `{kept}`" in summary) is (not extra_path_retained)
     assert "checkpoint saved" not in summary
@@ -1317,7 +1366,10 @@ def test_native_incremental_names_why_every_group_is_unqualified(
     )
 
 
-@pytest.mark.parametrize("retry_change", ["none", "rules", "dependency"])
+@pytest.mark.parametrize(
+    "retry_change",
+    ["none", "rules", "changed-head", "replay", "partial-trace", "complete-trace", "filtered"],
+)
 def test_native_incremental_checkpoint_after_provider_failure(
     tmp_path, monkeypatch, qualified_native_ocr, capsys, retry_change
 ):
@@ -1345,6 +1397,15 @@ def test_native_incremental_checkpoint_after_provider_failure(
     unverified = paths[3]
     qualified = completed - {unverified}
     reader, dependency = paths[0], paths[1]
+    search_owner = paths[2]
+
+    observe = local_incremental.IncrementalSession.observe_native_dependencies
+
+    def observe_mismatched_fingerprint(session, session_home):
+        observe(session, session_home)
+        assert session.observed_dependencies is not None
+        assert reader in session.observed_dependencies.done_items
+        session.observed_dependencies.done_items[reader] = "f" * 64
 
     class Peer(compat.peer._StubHandler):
         limited = False
@@ -1388,6 +1449,8 @@ def test_native_incremental_checkpoint_after_provider_failure(
                     "file_read",
                     {"file_path": dependency, "start_line": 2, "end_line": 2},
                 )
+            elif path == search_owner and len(calls) == 1:
+                name, arguments = "file_find", {"query_name": dependency}
             elif Peer.limited and path == unverified and len(calls) == 1:
                 name, arguments = (
                     "code_search",
@@ -1401,7 +1464,13 @@ def test_native_incremental_checkpoint_after_provider_failure(
                             {
                                 "path": path,
                                 "existing_code": "    return 2 + 0",
-                                "content": Peer.finding_text,
+                                "content": (
+                                    "Contact synthetic@example.invalid."
+                                    if retry_change == "filtered"
+                                    and Peer.limited
+                                    and path == reader
+                                    else Peer.finding_text
+                                ),
                                 "category": "maintainability",
                                 "severity": "low",
                             }
@@ -1471,21 +1540,52 @@ def test_native_incremental_checkpoint_after_provider_failure(
         monkeypatch.setenv(name, value)
 
     try:
-        run("baseline", 0)
+        with monkeypatch.context() as invocation:
+            if retry_change == "complete-trace":
+                invocation.setattr(
+                    local_incremental.IncrementalSession,
+                    "observe_native_dependencies",
+                    observe_mismatched_fingerprint,
+                )
+            _, baseline_report, _ = run("baseline", 0)
         baseline_path = cache_path_for(home, root)
         checkpoint_path = checkpoint_path_for(baseline_path)
         baseline_bytes = baseline_path.read_bytes()
         assert not checkpoint_path.exists()
+        if retry_change == "complete-trace":
+            baseline = read_cache(baseline_path)
+            assert baseline is not None and not any(file.scope for file in baseline.files.values())
+            assert "Unqualified groups by reason: native_trace_corrupt 17." in baseline_report
+            return
         rules = root / ".opencodereview" / "rule.json"
         rules.parent.mkdir(exist_ok=True)
         rules.write_text('{"exclude":["unused-example.py"]}')
 
         Peer.limited = True
-        partial, markdown, diagnostics = run("interrupted", 1)
+        with monkeypatch.context() as invocation:
+            if retry_change == "partial-trace":
+                invocation.setattr(
+                    local_incremental.IncrementalSession,
+                    "observe_native_dependencies",
+                    observe_mismatched_fingerprint,
+                )
+            partial, markdown, diagnostics = run("interrupted", 1)
         assert Peer.seen == set(paths)
+        if retry_change == "filtered":
+            assert "synthetic@example.invalid" not in markdown
+            assert "The filtered publication result could not seed a checkpoint." in markdown
+            assert "Checkpoint eligibility from this run: groups 0, files 0." in markdown
+            assert "Completed files outside eligible groups: 7. Unfinished files: 10." in markdown
+            assert not checkpoint_path.exists()
+            return
         assert partial["status"] == "partial"
         assert "selected 17; completed 7; reused 0; failed 10" in markdown
         assert baseline_path.read_bytes() == baseline_bytes
+        if retry_change == "partial-trace":
+            assert "Checkpoint eligibility from this run: groups 0, files 0." in markdown
+            assert "Unqualified groups by reason: native_trace_corrupt 7." in markdown
+            assert not checkpoint_path.exists()
+            return
         assert "OCR incremental checkpoint saved" in diagnostics
         assert "Groups saved: 6. Files saved: 6." in diagnostics
         assert "Checkpoint eligibility from this run: groups 6, files 6." in markdown
@@ -1524,10 +1624,21 @@ def test_native_incremental_checkpoint_after_provider_failure(
         Peer.finding_text = "Check the updated return value."
         if retry_change == "rules":
             rules.write_text('{"exclude":["another-unused-example.py"]}')
-        elif retry_change == "dependency":
+        elif retry_change == "changed-head":
             head = _edit(root, environment, {dependency: f"{content}\n# changed dependency\n"})
+        elif retry_change == "replay":
+            scoped_file = checkpoint.files[search_owner]
+            assert scoped_file.scope is not None
+            (search,) = scoped_file.scope.replays
+            changed_scope = replace(scoped_file.scope, replays=(replace(search, result="f" * 64),))
+            checkpoint.files[search_owner] = replace(scoped_file, scope=changed_scope)
+            write_checkpoint(
+                checkpoint_path, checkpoint, identity_key(baseline_path), read_cache(baseline_path)
+            )
         result, markdown, diagnostics = run("retry", 0)
-        excluded = qualified if retry_change == "none" else set()
+        excluded = {"none": qualified, "replay": qualified - {search_owner}}.get(
+            retry_change, set()
+        )
         assert Peer.seen == set(paths) - excluded
         assert result["status"] == "complete"
         assert result["manifest"]["coverage"]["reused"] == []
@@ -1548,7 +1659,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
         baseline = read_cache(baseline_path)
         assert baseline is not None and set(baseline.files) == set(paths)
         assert {path for path, file in baseline.files.items() if file.scope} == (
-            qualified if retry_change == "none" else set(paths)
+            excluded if retry_change in {"none", "replay"} else set(paths)
         )
         if retry_change == "none":
             # Interruption after atomic baseline replacement can leave its old checkpoint behind.

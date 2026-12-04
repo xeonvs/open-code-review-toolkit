@@ -312,15 +312,23 @@ def unqualified_groups(
     reason: str,
     *,
     trace_observation: TraceObservation | None = None,
+    completed: set[str] | None = None,
 ) -> DependencyAssessment:
     try:
-        total = len(_groups(payload.get("groups"), selected))
+        groups = _groups(payload.get("groups"), selected)
     except ValueError:
         raw = payload.get("groups")
-        if not isinstance(raw, list) or not 1 <= len(raw) <= len(selected):
+        if completed is not None or not isinstance(raw, list) or not 1 <= len(raw) <= len(selected):
             return DependencyAssessment({}, None)
         total, reason = len(raw), "group_partition"
-    return DependencyAssessment({}, BaselineGroups(total, 0, ((reason, total),), trace_observation))
+    else:
+        total = (
+            len(groups)
+            if completed is None
+            else sum(completed.issuperset(members) for members in groups.values())
+        )
+    reasons = ((reason, total),) if total else ()
+    return DependencyAssessment({}, BaselineGroups(total, 0, reasons, trace_observation))
 
 
 @dataclass(slots=True)
@@ -389,7 +397,7 @@ class NativeDependencies:
             items = self.done_items if kind == "review_item_done" else self.failed_items
             items[path] = fingerprint
 
-    def verifies_partial_items(
+    def verifies_terminal_items(
         self, completed: dict[str, tuple[str, str]], failed: dict[str, tuple[str, str]]
     ) -> bool:
         return self.done_items == {
@@ -608,11 +616,18 @@ class NativeDependencies:
         try:
             groups = _groups(payload.get("groups"), selected)
         except ValueError:
-            return unqualified_groups(payload, selected, "group_partition")
+            return unqualified_groups(payload, selected, "group_partition", completed=completed)
+
+        complete_groups = (
+            set(groups)
+            if completed is None
+            else {key for key, members in groups.items() if completed.issuperset(members)}
+        )
 
         def all_unqualified(reason: str) -> DependencyAssessment:
+            total = len(complete_groups)
             return DependencyAssessment(
-                {}, BaselineGroups(len(groups), 0, ((reason, len(groups)),))
+                {}, BaselineGroups(total, 0, ((reason, total),) if total else ())
             )
 
         tool_calls = payload.get("tool_calls")
@@ -624,7 +639,11 @@ class NativeDependencies:
             or (completed is None and self.failed_items)
         ):
             return unqualified_groups(
-                payload, selected, "native_trace_corrupt", trace_observation=self.trace_observation
+                payload,
+                selected,
+                "native_trace_corrupt",
+                trace_observation=self.trace_observation,
+                completed=completed,
             )
         if (
             not isinstance(tool_calls, dict)
@@ -635,9 +654,6 @@ class NativeDependencies:
             or tool_calls.get("total") != self.tools.total()
         ):
             return all_unqualified("native_counters")
-        if completed is None:
-            completed = selected
-        complete_groups = {key for key, members in groups.items() if completed.issuperset(members)}
         if not complete_groups <= self.groups.keys() <= groups.keys():
             return all_unqualified("group_partition")
         if self.diagram and (

@@ -250,19 +250,21 @@ shows reasons when a dependency assessment is available. The terminal
 confirms the saved group and file counts and prints the checkpoint path after
 persistence succeeds.
 
-When the provider is available again, rerun `--incremental` with the same
-checkout, base, head, rules, model and selection, and choose new output paths.
+When the provider is available again, rerun `--incremental` as a file-only
+review. Omit `--analysis`, unset `OCR_ANALYSIS` if enabled, and turn off
+diagram mode. Keep the same checkout, base, head, rules, model and selection,
+and choose new output paths.
 A matching checkpoint takes priority over an earlier baseline. The toolkit
 replays the retained dependencies, verifies its exclusions with OCR and
 revalidates carried findings. Failed groups and completed groups with
 unverified dependencies need fresh review. A change to the admitted baseline or
-the review inputs makes the checkpoint ineligible, including when a successful
-review saved a new baseline and exited before removing the old checkpoint.
+the review inputs makes the checkpoint ineligible.
 
 If a narrowed retry fails again, the toolkit keeps the original checkpoint.
 Groups first completed during that retry still need fresh review.
 
-After a successful retry, saving the normal baseline retires the checkpoint.
+After a successful retry, the toolkit retires the checkpoint before replacing
+the normal baseline.
 State persistence or cleanup errors appear in the terminal. The review report
 and exit status still reflect the delivered review.
 
@@ -414,8 +416,9 @@ account balance or limit for spending failures without a reported reset. A
 and includes a bounded `retry_after_seconds` when the response supplied one.
 The provider SDK owns retries during execution. Some SDKs omit details from
 flat error bodies, which leaves only the HTTP status available for diagnosis.
-A gateway that confirms an exhausted spending limit can send the response
-header `x-should-retry: false` to suppress SDK retries for that request.
+A gateway that confirms an exhausted spending limit can send
+`x-should-retry: false`. SDKs that honor the directive suppress retries for
+that request.
 
 ### Evidence and external tools
 
