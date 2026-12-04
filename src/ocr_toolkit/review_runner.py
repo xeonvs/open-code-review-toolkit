@@ -99,6 +99,7 @@ from ocr_toolkit.evidence.artifacts import (
 from ocr_toolkit.evidence.budgets import EvidenceBudgetExceeded
 from ocr_toolkit.evidence.collect import collect_repository_evidence
 from ocr_toolkit.evidence.gitlink_projection import (
+    GitignoreOmissions,
     GitlinkProjection,
     GitProjectionConfigError,
     PreviewExclusion,
@@ -106,8 +107,8 @@ from ocr_toolkit.evidence.gitlink_projection import (
     ReviewSelection,
     gitlink_selection_proof,
     make_gitlink_projection,
-    qualify_review_manifest,
     qualify_review_preview,
+    review_manifest_omissions,
     review_selection_proof,
     verify_gitlink_projection,
 )
@@ -1643,7 +1644,7 @@ def _publication_projection(
     allowed_tools: frozenset[str],
     dlp_enabled: bool = True,
     code_proof: Callable[[dict[str, object]], OpaqueCodeProof] | None = None,
-    review_manifest_check: Callable[[dict[str, object]], bool] | None = None,
+    review_manifest_check: Callable[[dict[str, object]], object] | None = None,
     debug: DebugBundle | None = None,
 ) -> tuple[dict[str, object], dict[str, object], bool]:
     """Return a DLP-safe result plus one disjoint v2 publication state."""
@@ -2055,19 +2056,19 @@ def _finalize_ocr_result(
             except IncrementalError as exc:
                 raise ReviewRunnerError(str(exc)) from exc
 
-        def check_review_manifest(candidate: dict[str, object]) -> bool:
+        def check_review_manifest(candidate: dict[str, object]) -> GitignoreOmissions | None:
             assert projection is not None
-            return qualify_review_manifest(
+            return review_manifest_omissions(
                 projection,
                 selection,
                 candidate,
                 require_fresh_complete=bool(projection.gitlink_diff),
             )
 
-        missing_gitignore_exclusions = False
+        gitignore_omissions = None
         if projection is not None:
             try:
-                missing_gitignore_exclusions = check_review_manifest(payload)
+                gitignore_omissions = check_review_manifest(payload)
             except RepositoryEvidenceError as exc:
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
@@ -2171,18 +2172,11 @@ def _finalize_ocr_result(
                 facts={"dlp_state": publication["state"]},
             )
             state.enter("result-validation")
-        if filtered and (ocr_exit_code == 1 or missing_gitignore_exclusions):
+        if filtered and ocr_exit_code == 1:
             original = publication["original"]
             assert isinstance(original, dict)
-            if ocr_exit_code == 1:
-                # The native operational partial was validated before its manifest was filtered.
-                original["operational_partial"] = True
-            if (
-                missing_gitignore_exclusions
-                and projection is not None
-                and not projection.gitlink_diff
-            ):
-                original["excluded"] = len(excluded_diff)
+            # The native operational partial was validated before its manifest was filtered.
+            original["operational_partial"] = True
         provider_receipt = identity.target_protection in {"protected", "unprotected"}
         if provider_receipt and projection is None and filtered:
             original = publication["original"]
@@ -2235,11 +2229,15 @@ def _finalize_ocr_result(
         if analysis_result is not None:
             finalized[review_analysis.PRIVATE_RESULT_KEY] = analysis_result
         if projection is not None and provider_receipt:
-            if filtered and projection.gitlink_diff:
+            if filtered and gitignore_omissions is not None:
+                finalized[TOOLKIT_REVIEW_SELECTION_KEY] = review_selection_proof(
+                    projection, selection, filtered_omissions=gitignore_omissions
+                )
+            elif filtered and projection.gitlink_diff:
                 finalized[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(
                     projection, selected_diff
                 )
-            elif filtered or missing_gitignore_exclusions:
+            elif filtered or gitignore_omissions is not None:
                 finalized[TOOLKIT_REVIEW_SELECTION_KEY] = review_selection_proof(
                     projection,
                     ReviewSelection(selected_diff, excluded_diff) if filtered else selection,
@@ -2657,7 +2655,9 @@ def _bind_gitignore_preview_executable(
         or checked.excluded_diff != qualification.excluded_diff
     ):
         raise ReviewRunnerError("OCR preview selection changed after executable qualification")
-    return replace(qualification, omission_asset=asset), pinned
+    return replace(
+        checked, omission_asset=asset, preview_stdout=qualification.preview_stdout
+    ), pinned
 
 
 def _run_background_qualified_review(
@@ -2713,6 +2713,28 @@ def _run_background_qualified_review(
                 else {}
             ),
         )
+        if incremental is not None:
+            narrowed_args = incremental.select(qualification.preview_stdout)
+            if narrowed_args is not None:
+                try:
+                    narrowed = _qualify_review_background(
+                        narrowed_args,
+                        ocr_binary=ocr_binary,
+                        session_home=session_home,
+                        projection=projection,
+                        retain_preview=True,
+                        child_environment=incremental.child_environment,
+                    )
+                except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
+                    incremental.reason = "The narrowed native preview did not accept the inputs."
+                else:
+                    if incremental.confirm(narrowed.preview_stdout):
+                        production_args = narrowed_args
+                        qualification = narrowed
+        if projection is not None and (not projection.gitlink_diff or qualification.selected_diff):
+            qualification, ocr_binary = _bind_gitignore_preview_executable(
+                qualification, production_args, ocr_binary, session_home, projection
+            )
     except BackgroundQualificationRejected as exc:
         if state is not None:
             state.observe("preview", "failed")
@@ -2766,24 +2788,6 @@ def _run_background_qualified_review(
             file=sys.stderr,
         )
         return 2, BackgroundQualification()
-    if incremental is not None:
-        narrowed_args = incremental.select(qualification.preview_stdout)
-        if narrowed_args is not None:
-            try:
-                narrowed = _qualify_review_background(
-                    narrowed_args,
-                    ocr_binary=ocr_binary,
-                    session_home=session_home,
-                    projection=projection,
-                    retain_preview=True,
-                    child_environment=incremental.child_environment,
-                )
-            except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
-                incremental.reason = "The narrowed native preview did not accept the inputs."
-            else:
-                if incremental.confirm(narrowed.preview_stdout):
-                    production_args = narrowed_args
-                    qualification = narrowed
     if qualification.advisory is not None:
         print(
             "OCR core advisory: "
@@ -2824,9 +2828,6 @@ def _run_background_qualified_review(
                 file=sys.stderr,
             )
             return 2, qualification
-        qualification, ocr_binary = _bind_gitignore_preview_executable(
-            qualification, production_args, ocr_binary, session_home, projection
-        )
         try:
             verify_gitlink_projection(GitRepositoryReader(Path.cwd(), local_only=True), projection)
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:

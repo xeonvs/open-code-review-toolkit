@@ -350,8 +350,9 @@ def test_post_rebuilds_native_partial_coverage_and_rejects_tampering(
         workflow.verified_partial_repository_coverage(result, identity)
 
 
+@pytest.mark.parametrize("filter_publication", [False, True])
 def test_partial_gitlink_post_requires_preview_and_qualified_omission_executable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filter_publication: bool
 ) -> None:
     base, head = _gitignore_fixture(tmp_path)
     monkeypatch.chdir(tmp_path)
@@ -377,6 +378,10 @@ def test_partial_gitlink_post_requires_preview_and_qualified_omission_executable
         tool_calls={"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
     )
     findings["comments"] = [{"path": "main.php", "line": 2, "content": "Check the limit."}]
+    if filter_publication:
+        findings["comments"].append(
+            {"path": "main.php", "line": 2, "content": "synthetic-secret-token"}
+        )
     manifest = findings["manifest"]
     assert isinstance(manifest, dict)
     rows = [
@@ -442,7 +447,7 @@ def test_partial_gitlink_post_requires_preview_and_qualified_omission_executable
         identity,
         None,
         SUMMARY_ACTION_COUNTS,
-        forbidden=(),
+        forbidden=("synthetic-secret-token",),
         projection=projection,
         selected_diff=selected,
         excluded_diff=excluded,
@@ -453,12 +458,33 @@ def test_partial_gitlink_post_requires_preview_and_qualified_omission_executable
     assert receipt_identity is not None
     actual = workflow.verified_partial_repository_coverage(result, receipt_identity)
     assert actual.ordinary_completed == 3 and actual.ordinary_changed == 5
+    assert actual.ordinary_excluded == 2
+    assert ("manifest" not in result) is filter_publication
+    assert len(result["comments"]) == 1
+    assert "synthetic-secret-token" not in result_path.read_text()
     proof = result.pop(TOOLKIT_REVIEW_SELECTION_KEY)
-    with pytest.raises(RepositoryEvidenceError, match="omitted an immutable diff item"):
+    with pytest.raises(
+        RepositoryEvidenceError,
+        match=r"omitted an immutable diff item|filtered selection identities are invalid",
+    ):
         workflow.verified_partial_repository_coverage(result, receipt_identity)
+    if filter_publication:
+        result[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(projection, selected)
+        with pytest.raises(RepositoryEvidenceError, match="omissions lack a preview proof"):
+            workflow.verified_partial_repository_coverage(result, receipt_identity)
+        del result[TOOLKIT_GITLINK_SELECTION_KEY]
+        assert proof["omissions"]["version"] == version
+        assert len(proof["omissions"]["item_ids"]) == 2
+        wrong_item = deepcopy(proof)
+        wrong_item["omissions"]["item_ids"][0] = rows[0]["item_id"]
+        result[TOOLKIT_REVIEW_SELECTION_KEY] = wrong_item
+        with pytest.raises(RepositoryEvidenceError, match="filtered omission proof is invalid"):
+            workflow.verified_partial_repository_coverage(result, receipt_identity)
     result[TOOLKIT_REVIEW_SELECTION_KEY] = proof
     proof["omission_executable"]["sha256"] = "b" * 64
-    with pytest.raises(RepositoryEvidenceError, match="omitted excluded work"):
+    with pytest.raises(
+        RepositoryEvidenceError, match=r"omitted excluded work|filtered omission proof is invalid"
+    ):
         workflow.verified_partial_repository_coverage(result, receipt_identity)
 
     # The preview still requires nested/kept.php, even when OCR leaves it out.

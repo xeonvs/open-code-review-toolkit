@@ -241,11 +241,14 @@ states path-free partial repository coverage and blocks automatic approval and
 old finding-thread cleanup; the native OCR manifest retains its own meaning.
 `post` independently rechecks the original Git trees and selected native work
 before a GitLab write. An ordinary item omitted from the native manifest
-requires the private review-job witness that records its Git-ignore preview
-decision. The review job pins the qualified executable for both the confirmed
+requires the private producer's witness that records its Git-ignore preview
+decision. The review step pins the qualified executable for both the confirmed
 preview and production run. Posting checks the full immutable partition and
-the recorded size and digest against packaged evidence. This witness has the
-same producer trust as the other private selection proofs below. A v6
+the recorded size and digest against packaged evidence. When publication
+filtering removes the manifest, the witness carries the omitted item digests
+and executable version so posting can verify the same exclusion evidence.
+The original coverage counts still attest to completed work. This witness has
+the same producer trust as the other private selection proofs below. A v6
 no-model status contains only closed counts or a
 closed unqualified reason, with the authenticated MR identity.
 With Behavior/Impact Analysis enabled, the private JSON can contain admitted
@@ -255,10 +258,10 @@ observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.
 
 If publication DLP removes a finding or warning, the filtered handoff omits
-the native manifest. Only after validating that manifest, the toolkit carries
-a path-free selection proof made of item digests and the source-artifact digest;
-`post` checks it against immutable Git changes and the original complete
-coverage before publishing any retained finding. A missing proof or a mismatch
+the native manifest. After validating that manifest, the toolkit carries a
+path-free proof of selected work or of the full partition. `post` checks its
+item and source digests against immutable Git changes and the original coverage
+before publishing any retained finding. A missing proof or a mismatch
 with independently checked Git data stops publication. The producer owns the
 claim about what OCR observed. The selection digest provides consistency within
 the job’s private handoff; the digest cannot authenticate a replacement from a

@@ -678,7 +678,7 @@ def test_failed_or_absent_binding_keeps_its_diagnostic_state(native, tmp_path, b
         bundle.close()
 
 
-@pytest.mark.parametrize("change", ["append", "replace", "rewrite", "unlink"])
+@pytest.mark.parametrize("change", ["append", "replace", "unlink"])
 @pytest.mark.parametrize("inspect", [False, True])
 def test_source_changes_cannot_be_reported_as_complete_capture(
     native, monkeypatch, change, inspect
@@ -693,11 +693,6 @@ def test_source_changes_cannot_be_reported_as_complete_capture(
             path.rename(path.with_suffix(".original"))
             path.write_text(SENTINEL)
             path.chmod(0o600)
-        elif change == "rewrite":
-            before = path.stat()
-            with path.open("r+b") as output:
-                output.write(b" ")
-            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
         elif change == "unlink":
             path.unlink()
         else:
@@ -724,27 +719,53 @@ def test_source_changes_cannot_be_reported_as_complete_capture(
 
 
 @pytest.mark.parametrize("attribute", ["st_size", "st_mtime_ns", "st_ctime_ns"])
-def test_last_named_snapshot_must_match_opened_source(native, monkeypatch, attribute) -> None:
+@pytest.mark.parametrize("snapshot", ["descriptor", "name"])
+def test_last_snapshots_must_match_opened_source(native, monkeypatch, attribute, snapshot) -> None:
     """A later metadata observation can independently demonstrate source drift."""
 
     home, repository, path, rows = native
     metadata = path.stat()
-    named_snapshot = SimpleNamespace(
+    changed_snapshot = SimpleNamespace(
         **{
             name: getattr(metadata, name) + int(name == attribute)
-            for name in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+            for name in (
+                "st_dev",
+                "st_ino",
+                "st_size",
+                "st_mtime_ns",
+                "st_ctime_ns",
+                "st_mode",
+                "st_uid",
+                "st_nlink",
+            )
         }
     )
     stat_source = os.stat
+    fstat_source = os.fstat
+    descriptor_reads = 0
 
     def observe_last_metadata(candidate, *args, **kwargs):
         """Replace only the final directory-relative metadata observation."""
 
         if candidate == path.name and kwargs.get("dir_fd") is not None:
-            return named_snapshot
+            return changed_snapshot
         return stat_source(candidate, *args, **kwargs)
 
-    monkeypatch.setattr(os, "stat", observe_last_metadata)
+    def observe_last_descriptor(descriptor):
+        """Replace only the second snapshot of the opened source descriptor."""
+
+        nonlocal descriptor_reads
+        current = fstat_source(descriptor)
+        if os.path.samestat(current, metadata):
+            descriptor_reads += 1
+            if descriptor_reads == 2:
+                return changed_snapshot
+        return current
+
+    if snapshot == "name":
+        monkeypatch.setattr(os, "stat", observe_last_metadata)
+    else:
+        monkeypatch.setattr(os, "fstat", observe_last_descriptor)
     with closing(NativeTraceSource(home, repository, RANGE)) as source:
         observation = source.inspect(lambda _: None)
     assert observation == review_trace.TraceObservation("unavailable", metadata.st_size, len(rows))

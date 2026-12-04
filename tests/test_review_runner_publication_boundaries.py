@@ -304,7 +304,7 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
 
     assert filtered is filter_publication
     if filtered:
-        assert publication["original"]["excluded"] == 1
+        assert publication["original"]["excluded"] == 0
     saved = json.loads(result.read_text(encoding="utf-8"))
     receipt = saved[ocr_result.TOOLKIT_RESULT_KEY]
     review_identity = validated_review_identity(receipt)
@@ -313,6 +313,12 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
     assert not evaluate_approval_policy(
         BooleanSetting(True), parse_result_outcome(saved), [], [], 0, receipt
     ).eligible
+    if filtered:
+        proof = saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
+        proof["schema_version"] = "ocr.review-selection/v1"
+        del proof["omission_executable"], proof["omissions"]
+        with pytest.raises(RepositoryEvidenceError, match="filtered original coverage is invalid"):
+            verified_review_coverage(saved, review_identity)
     del saved[ocr_result.TOOLKIT_REVIEW_SELECTION_KEY]
     with pytest.raises(RepositoryEvidenceError, match=r"omitted an immutable|proof is invalid"):
         verified_review_coverage(saved, review_identity)

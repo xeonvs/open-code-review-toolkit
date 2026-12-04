@@ -46,7 +46,6 @@ from ocr_toolkit.ocr_result import (
     TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
     TOOLKIT_RESULT_KEY,
     TOOLKIT_RESULT_SCHEMA_VERSION,
-    TOOLKIT_REVIEW_SELECTION_KEY,
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
@@ -980,8 +979,6 @@ def verified_partial_repository_coverage(
     metadata = result.get(TOOLKIT_RESULT_KEY)
     publication = metadata.get("publication") if isinstance(metadata, dict) else None
     if isinstance(publication, dict) and publication.get("state") == "publication-filtered":
-        if TOOLKIT_REVIEW_SELECTION_KEY in result:
-            raise RepositoryEvidenceError("OCR gitlink selection proof is unexpected")
         selected = selected_gitlink_proof_entries(projection, result)
     else:
         if TOOLKIT_GITLINK_SELECTION_KEY in result:

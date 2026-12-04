@@ -164,9 +164,10 @@ flowchart TD
     review --> exit{Review exit code}
     exit -- No private handoff (75) --> no_handoff[Job-only failure;<br/>do not read another run's status or contact GitLab]
     exit -- Other nonzero --> execution_cleanup
-    exit -- Zero or admitted exit-one operational partial --> diagram_snapshot[Snapshot optional candidate before cleanup;<br/>failure becomes omission]
-    diagram_snapshot --> incremental_trace[Observe bounded dependencies for opted-in full-selection<br/>incremental reviews while the native HOME is available]
-    incremental_trace --> execution_cleanup[Capture optional local debug inputs and trace;<br/>remove ephemeral inputs and native HOME]
+    exit -- Zero or admitted exit-one operational partial --> incremental_trace[Observe bounded dependencies for opted-in full-selection<br/>incremental reviews while the native HOME is available]
+    incremental_trace --> action_receipt[Read evidence action receipt]
+    action_receipt --> diagram_snapshot[Snapshot optional candidate before cleanup;<br/>failure becomes omission]
+    diagram_snapshot --> execution_cleanup[Capture optional local debug inputs and trace;<br/>remove ephemeral inputs and native HOME]
     execution_cleanup --> cleaned{Mandatory cleanup succeeded?}
     cleaned -- No --> integrity_error[Delete unsafe handoff;<br/>normal publication blocked]
     cleaned -- Yes --> successful_run{Exit zero or verified operational partial?}
@@ -370,9 +371,13 @@ flowchart TD
     receipt -- Yes --> exact{Valid current ordinary or partial receipt?}
     exact -- No --> schema_error[Job-local publication-policy error]
     exact -- Yes --> partial_check{v14 partial gitlink receipt?}
-    partial_check -- Yes --> source_proof{Original Git trees and counts match<br/>native coverage or its validated preview witness?}
+    partial_check -- Yes --> filtered_gitlink{Publication-filtered gitlink receipt?}
+    filtered_gitlink -- No --> source_proof{Original Git trees match fresh native selected and completed work;<br/>require a preview witness for omitted Git ignores?}
+    filtered_gitlink -- Yes --> filtered_proof{Selected-item proof and original coverage match Git;<br/>validate the full preview witness for omitted Git ignores?}
     source_proof -- No --> schema_error
     source_proof -- Yes --> fresh{Current CI job, diff, target<br/>and policy authority valid?}
+    filtered_proof -- No --> schema_error
+    filtered_proof -- Yes --> fresh
     partial_check -- No --> ordinary_proof{Immutable Git diff matches native selection<br/>or the validated private selection proof?}
     ordinary_proof -- No --> schema_error
     ordinary_proof -- Yes --> fresh
