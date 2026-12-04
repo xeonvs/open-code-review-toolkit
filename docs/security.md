@@ -236,7 +236,13 @@ a skipped gitlink or authorize a finding about its contents. A v14 receipt
 states path-free partial repository coverage and blocks automatic approval and
 old finding-thread cleanup; the native OCR manifest retains its own meaning.
 `post` independently rechecks the original Git trees and selected native work
-before a GitLab write. A v6 no-model status contains only closed counts or a
+before a GitLab write. An ordinary item omitted from the native manifest
+requires the private review-job witness that records its Git-ignore preview
+decision. The review job pins the qualified executable for both the confirmed
+preview and production run. Posting checks the full immutable partition and
+the recorded size and digest against packaged evidence. This witness has the
+same producer trust as the other private selection proofs below. A v6
+no-model status contains only closed counts or a
 closed unqualified reason, with the authenticated MR identity.
 With Behavior/Impact Analysis enabled, the private JSON can contain admitted
 report Markdown, status, declared completeness and bounded token counts. Treat

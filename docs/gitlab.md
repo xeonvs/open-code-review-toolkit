@@ -69,8 +69,12 @@ changes a qualified Git submodule pointer. The qualified OCR binary reviews
 selected ordinary files against the original MR `B..H` range; the changed
 pointer and submodule contents remain unreviewed. Receipt v14 records only
 closed counts and the partial reason. The GitLab adapter checks those counts
-against Git and OCR's native selected/completed manifest before posting, keeps
-prior finding discussions, and never automatically approves this run. A
+against Git and OCR's native selected/completed manifest before posting. When
+a qualified executable omits Git-ignored rows from the manifest, the review
+job retains the preview's full partition of the ordinary diff and the exact
+executable identity. The posting job verifies this receipt against Git and
+the packaged qualification data without launching OCR. It keeps prior
+finding discussions and never automatically approves this run. A
 gitlink-only or fully excluded ordinary diff produces a v6 no-model advisory
 note; default posting exits 0 and strict posting exits 1. Older or unqualified
 OCR/gitlink shapes stop before the model and cannot claim a partial review.

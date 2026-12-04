@@ -394,6 +394,7 @@ class BackgroundQualification:
     selected_diff: tuple[RawDiffEntry, ...] = ()
     excluded_diff: tuple[PreviewExclusion, ...] = ()
     preview_stdout: bytes = b""
+    omission_asset: tuple[int, str] | None = None
 
 
 class BackgroundQualificationRejected(ReviewRunnerError):
@@ -1970,6 +1971,7 @@ def _finalize_ocr_result(
     projection: GitlinkProjection | None = None,
     selected_diff: tuple[RawDiffEntry, ...] = (),
     excluded_diff: tuple[PreviewExclusion, ...] = (),
+    omission_asset: tuple[int, str] | None = None,
     expected_range: ReviewRange | None = None,
     diagram_execution: DiagramExecution | None = None,
     ocr_exit_code: int | None = None,
@@ -1986,6 +1988,7 @@ def _finalize_ocr_result(
     report: ReviewReport | None = None
     syntax_cache: SyntaxCache = {}
     diagnostic: ResultDiagnostic | None = None
+    selection = ReviewSelection(selected_diff, excluded_diff, omission_asset)
     if expected_range is None and projection is not None:
         expected_range = ReviewRange(projection.plan.base_sha, projection.plan.head_sha)
     if expected_range is not None and (
@@ -2056,7 +2059,7 @@ def _finalize_ocr_result(
             assert projection is not None
             return qualify_review_manifest(
                 projection,
-                ReviewSelection(selected_diff, excluded_diff),
+                selection,
                 candidate,
                 require_fresh_complete=bool(projection.gitlink_diff),
             )
@@ -2236,9 +2239,10 @@ def _finalize_ocr_result(
                 finalized[TOOLKIT_GITLINK_SELECTION_KEY] = gitlink_selection_proof(
                     projection, selected_diff
                 )
-            elif not projection.gitlink_diff and (filtered or missing_gitignore_exclusions):
+            elif filtered or missing_gitignore_exclusions:
                 finalized[TOOLKIT_REVIEW_SELECTION_KEY] = review_selection_proof(
-                    projection, ReviewSelection(selected_diff, excluded_diff)
+                    projection,
+                    ReviewSelection(selected_diff, excluded_diff) if filtered else selection,
                 )
         if toolkit_advisory is not None and provider_receipt:
             finalized[TOOLKIT_ADVISORY_KEY] = toolkit_advisory_payload(toolkit_advisory)
@@ -2625,6 +2629,37 @@ def _qualify_review_background(
             raise cleanup_error from exc
 
 
+def _bind_gitignore_preview_executable(
+    qualification: BackgroundQualification,
+    ocr_args: list[str],
+    ocr_binary: str,
+    session_home: Path,
+    projection: GitlinkProjection,
+) -> tuple[BackgroundQualification, str]:
+    if not any(exclusion.reason == "gitignore" for exclusion in qualification.excluded_diff):
+        return qualification, ocr_binary
+    try:
+        version = preflight.validate_ocr_binary(executable=ocr_binary, announce=False)
+    except preflight.PreflightError:
+        return qualification, ocr_binary
+    capability = "gitignore_preview_exclusions"
+    pinned = preflight.stage_local_review_executable(ocr_binary, version, capability, session_home)
+    if pinned is None:
+        return qualification, ocr_binary
+    asset = preflight.qualified_local_executable_identity(pinned, version, capability)
+    if asset is None:
+        return qualification, ocr_binary
+    checked = _qualify_review_background(
+        ocr_args, ocr_binary=pinned, session_home=session_home, projection=projection
+    )
+    if (
+        checked.selected_diff != qualification.selected_diff
+        or checked.excluded_diff != qualification.excluded_diff
+    ):
+        raise ReviewRunnerError("OCR preview selection changed after executable qualification")
+    return replace(qualification, omission_asset=asset), pinned
+
+
 def _run_background_qualified_review(
     result_path: Path,
     stderr_path: Path,
@@ -2789,6 +2824,9 @@ def _run_background_qualified_review(
                 file=sys.stderr,
             )
             return 2, qualification
+        qualification, ocr_binary = _bind_gitignore_preview_executable(
+            qualification, production_args, ocr_binary, session_home, projection
+        )
         try:
             verify_gitlink_projection(GitRepositoryReader(Path.cwd(), local_only=True), projection)
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
@@ -4480,6 +4518,7 @@ def _run_evidence_review(
                             "projection": projection,
                             "selected_diff": background_qualification.selected_diff,
                             "excluded_diff": background_qualification.excluded_diff,
+                            "omission_asset": background_qualification.omission_asset,
                         }
                         if projection is not None
                         else {}

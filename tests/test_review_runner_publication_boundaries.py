@@ -19,6 +19,7 @@ from ocr_toolkit.evidence.gitlink_projection import (
 from ocr_toolkit.evidence.gitlinks import plan_gitlink_input, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
+from ocr_toolkit.native_capabilities import qualified_local_review_assets
 from ocr_toolkit.posting import gitlab, snapshot, workflow
 from ocr_toolkit.posting.approval import evaluate_approval_policy, toolkit_receipt_is_valid
 from ocr_toolkit.posting.settings import BooleanSetting
@@ -295,6 +296,9 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
         projection=projection,
         selected_diff=selected,
         excluded_diff=(PreviewExclusion(ignored, "gitignore"),),
+        omission_asset=next(
+            iter(qualified_local_review_assets("1.14.6", "gitignore_preview_exclusions"))
+        ),
         ocr_exit_code=0,
     )
 

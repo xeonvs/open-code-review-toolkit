@@ -47,7 +47,11 @@ _QUALIFIED_LOCAL_ASSETS: dict[str, dict[str, frozenset[tuple[int, str]]]] = {
             for asset in record["local_review_assets"]
             if name in asset["capabilities"]
         )
-        for name in ("local_review_continuation", "local_review_incremental")
+        for name in (
+            "gitignore_preview_exclusions",
+            "local_review_continuation",
+            "local_review_incremental",
+        )
     }
     for version, record in _INVENTORY.items()
     if isinstance(record, dict)
@@ -58,14 +62,6 @@ def supports_native_capability(version: str | None, capability: NativeCapability
     """Fail closed for absent, noncanonical or unqualified versions/capabilities."""
 
     return isinstance(version, str) and capability in _QUALIFIED_HANDOFFS.get(version, ())
-
-
-def native_omits_gitignore_exclusions(version: str | None) -> bool:
-    """Recognize releases proven to report Git-ignored paths only in preview."""
-
-    return supports_native_capability(version, "gitlink_projection") and (
-        version == "1.14.6" or supports_native_capability(version, "gitignore_preview_exclusions")
-    )
 
 
 def supports_incremental_selection(version: str | None) -> bool:

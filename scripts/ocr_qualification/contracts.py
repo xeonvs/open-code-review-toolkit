@@ -537,6 +537,8 @@ def _hosted_local_review_proof(
     supported = settings.LOCAL_REVIEW_HANDOFFS.keys() & set(contracts["native_handoffs"])
     observations = contracts.get("observations", {})
     executable = observations.get("local_review_executable")
+    if "gitignore_preview_exclusions" in contracts["native_handoffs"] and executable is None:
+        core._fail("gitignore preview qualification requires the verified executable")
     if not supported and executable is None and "local_review_unsupported" not in observations:
         # Earlier frozen evidence did not exercise these optional consumers.
         return None, set(), set()
@@ -564,6 +566,9 @@ def effective_native_handoffs(
     hosted, local_qualified, unsupported = _hosted_local_review_proof(
         evidence["contracts"], entry["assets"]
     )
+    gitignore = "gitignore_preview_exclusions"
+    if gitignore in qualified:
+        local_qualified.add(gitignore)
     if hosted is not None and local_qualified:
         executable_proofs[hosted["name"]] = {**hosted, "capabilities": sorted(local_qualified)}
     link = entry.get("local_review_evidence")
@@ -579,6 +584,11 @@ def effective_native_handoffs(
                 **asset,
                 "capabilities": sorted(set(kept) | observations.keys()),
             }
+    if entry["version"] == "1.14.6":
+        for asset in executable_proofs.values():
+            if (asset["name"], asset["sha256"]) in settings.LEGACY_GITIGNORE_PREVIEW_ASSETS:
+                qualified.add(gitignore)
+                asset["capabilities"] = sorted(set(asset["capabilities"]) | {gitignore})
     if not executable_proofs:
         return sorted(qualified)
     return {

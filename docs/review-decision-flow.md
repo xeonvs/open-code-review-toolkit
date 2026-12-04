@@ -201,7 +201,7 @@ flowchart TD
     integrity_error -- Explicit local --> local_failure
     local_output -- No --> local_handoff[Private JSON handoff only]
     mode -. Explicit post --include-analysis .-> analysis_summary[Receipt-bound Analysis in collapsed MR section]
-    mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job]
+    mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
     receipt --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
     post -- Yes --> diagram_post[Revalidate the same source bounds and DLP;<br/>render flowchart with deterministic LR/TB or sequence;<br/>fault omits diagram, findings continue]
@@ -370,7 +370,7 @@ flowchart TD
     receipt -- Yes --> exact{Valid current ordinary or partial receipt?}
     exact -- No --> schema_error[Job-local publication-policy error]
     exact -- Yes --> partial_check{v14 partial gitlink receipt?}
-    partial_check -- Yes --> source_proof{Original Git trees, counts and<br/>native selected work match?}
+    partial_check -- Yes --> source_proof{Original Git trees and counts match<br/>native coverage or its validated preview witness?}
     source_proof -- No --> schema_error
     source_proof -- Yes --> fresh{Current CI job, diff, target<br/>and policy authority valid?}
     partial_check -- No --> ordinary_proof{Immutable Git diff matches native selection<br/>or the validated private selection proof?}

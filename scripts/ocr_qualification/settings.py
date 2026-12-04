@@ -41,6 +41,18 @@ ARCHIVED_NATIVE_HANDOFFS = frozenset(
 )
 NATIVE_HANDOFFS = ARCHIVED_NATIVE_HANDOFFS | {"gitignore_preview_exclusions"}
 GITIGNORE_PREVIEW_HANDOFF = {"consumer": "toolkit-local", "manifest_omission_verified": True}
+# The 1.14.6 receipt predates the explicit handoff. Its Linux asset and the
+# installed Darwin asset in its local supplement both passed the gitlink fixture.
+LEGACY_GITIGNORE_PREVIEW_ASSETS = {
+    (
+        "opencodereview-linux-amd64",
+        "a91fea039d7070f8155e8bdaac3b8324e97104fb510ac0fa97de40e622ee3fff",
+    ),
+    (
+        "opencodereview-darwin-arm64",
+        "24d043eefd63dadfbf64b1dcc49eb3430bf63c518d6b4d7627985a4e5f0c87a8",
+    ),
+}
 BEHAVIORAL_CHECKS = frozenset(
     {
         "identity",

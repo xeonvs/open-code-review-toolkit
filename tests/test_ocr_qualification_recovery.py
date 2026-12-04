@@ -64,6 +64,24 @@ def test_private_probe_excerpt_retains_both_streams_with_independent_bounds(tmp_
     assert stdout == "stdout: " + ("o" * 990) + "-assertion"
 
 
+def test_gitignore_preview_qualification_binds_the_verified_hosted_executable():
+    module = load_script()
+    root = module.settings.ROOT
+    manifest = module.core.load_json(module.settings.DEFAULT_MANIFEST)
+    release = next(entry for entry in manifest["releases"] if entry["version"] == "1.14.9")
+    evidence = module.core.load_json(root / release["evidence"])
+    capability = "gitignore_preview_exclusions"
+    local = module.contracts.effective_native_handoffs(release, evidence, root)
+    assert [
+        asset["name"]
+        for asset in local["local_review_assets"]
+        if capability in asset["capabilities"]
+    ] == ["opencodereview-linux-amd64"]
+    del evidence["contracts"]["observations"]["local_review_executable"]
+    with pytest.raises(module.core.CompatibilityError, match="requires the verified executable"):
+        module.contracts._validate_evidence_contracts("1.14.9", evidence)
+
+
 def test_promotion_rolls_back_new_and_replaced_files_and_can_retry(tmp_path, monkeypatch):
     module = load_script()
     existing = tmp_path / "preflight.py"

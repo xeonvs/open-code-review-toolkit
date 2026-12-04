@@ -196,7 +196,9 @@ unsupported outcome that contradicts a retained proof for the same executable.
 
 The local gitlink consumer records whether the verified candidate omitted a
 tracked Git-ignored path from its production manifest. Only the successful
-immutable preview and result exchange can add the handoff for that release.
+immutable preview and result exchange can add the handoff for the exercised
+executable. The historical 1.14.6 control passed on the recorded Linux amd64
+and installed Darwin arm64 executables.
 The hosted `qualify --public-log --status-output` invocation emits the affected
 native suite and a closed failure category after writing a valid status. Local
 runs can show independent bounded excerpts of standard error and output.
