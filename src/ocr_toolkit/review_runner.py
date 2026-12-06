@@ -1193,13 +1193,14 @@ def _sanitize_nonpublication_fields(
     matcher: ForbiddenMatcher,
     debug: DebugBundle | None = None,
     source_counts: Counter[str] | None = None,
-) -> tuple[dict[str, object], Counter[str], int]:
+) -> tuple[dict[str, object], Counter[str], int, bool]:
     """Redact unsafe private result fields without changing publication sinks."""
 
     sanitized: dict[str, object] = {}
     reasons: Counter[str] = Counter()
     replacements: dict[str, str] = {}
     redacted_fields = 0
+    reserved_removed = False
     stack: list[
         tuple[
             dict[str, object] | list[object], dict[str, object] | list[object], tuple[object, ...]
@@ -1215,7 +1216,7 @@ def _sanitize_nonpublication_fields(
                 if key in PROVIDER_PRIVATE_RESULT_KEYS and not _is_publication_sink_path(
                     child_path
                 ):
-                    redacted_fields += 1
+                    reserved_removed = True
                     if debug is not None:
                         debug.decision(
                             path=child_path,
@@ -1294,7 +1295,7 @@ def _sanitize_nonpublication_fields(
                 target[key] = projected
             else:
                 target.append(projected)
-    return sanitized, reasons, redacted_fields
+    return sanitized, reasons, redacted_fields, reserved_removed
 
 
 def _safe_publication_comments(
@@ -1744,7 +1745,7 @@ def _publication_projection(
             for key, value in raw_tool_calls.items()
             if key not in {"failure", "failure_by_tool", "failure_details"}
         }
-    sanitized, private_reasons, redacted_fields = _sanitize_nonpublication_fields(
+    sanitized, private_reasons, redacted_fields, reserved_removed = _sanitize_nonpublication_fields(
         sanitization_payload,
         budgets=budgets,
         matcher=matcher,
@@ -1816,7 +1817,7 @@ def _publication_projection(
         sanitized["tool_calls"] = _closed_tool_calls(
             payload.get("tool_calls"), allowed_tools=allowed_tools, failures=failures
         )
-    if not sink_reasons and not private_reasons and redacted_fields == 0:
+    if not sink_reasons and not private_reasons and redacted_fields == 0 and not reserved_removed:
         return (
             sanitized if failures.present or prepared else payload,
             {"schema": "ocr.publication/v2", "state": "passed"},
@@ -1839,6 +1840,11 @@ def _publication_projection(
                 review_manifest_check(sanitized)
         except (OcrResultContractError, RepositoryEvidenceError):
             publication_changed = True
+    if publication_changed and reserved_removed and not sink_reasons and not private_reasons:
+        raise ReviewRunnerError(
+            "removing reserved provider-private fields invalidated the review proof; "
+            "refusing to publish an unverified review"
+        )
     if publication_changed:
         publication_prepared = prepared_copy(bounded_payload, prepared)
         comments, omitted_comments, omitted_fields = _safe_publication_comments(
