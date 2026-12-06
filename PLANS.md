@@ -5,7 +5,7 @@
 Release-required. Prepare one draft into `dev`.
 
 - [x] [#385](https://github.com/xeonvs/open-code-review-toolkit/issues/385): collapse exact duplicates within a single GitLab publication before the posting cap. Preserve distinct findings on one line and the original findings for approval. Verify inline writes and publication limits on synthetic results. Cross-push reconciliation remains open.
-- [ ] [#382](https://github.com/xeonvs/open-code-review-toolkit/issues/382): await contributor revisions to [#383](https://github.com/xeonvs/open-code-review-toolkit/pull/383) and review separately against `dev`.
+- [x] [#382](https://github.com/xeonvs/open-code-review-toolkit/issues/382): verified the receipt fix on a Git-backed review and merged [#383](https://github.com/xeonvs/open-code-review-toolkit/pull/383) into `dev`.
 - [ ] Reconcile the release scope before promotion. Stable publication requires separate authorization.
 
 ## Recently Completed
