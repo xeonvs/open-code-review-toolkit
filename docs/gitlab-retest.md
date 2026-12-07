@@ -1,6 +1,6 @@
 # Test a development wheel in GitLab
 
-For an optional retest of a merged fix, download the distributions artifact linked by the maintainer while signed in to GitHub. Extract it into an empty directory. In the workflow summary, check the protected dev commit and copy the SHA-256 digest of `SHA256SUMS`. Transfer the files to a temporary GitLab test job through your usual CI artifact or file-transfer mechanism. The runner needs access to PyPI for runtime dependencies.
+For an optional retest of a merged fix, download the `dev-retest-<commit>-<attempt>` artifact linked by the maintainer while signed in to GitHub. Extract it into an empty directory. In the summary for that same attempt, check the protected dev commit and copy the SHA-256 digest of `SHA256SUMS`. Transfer the files to a temporary GitLab test job through your usual CI artifact or file-transfer mechanism. The runner needs access to PyPI for runtime dependencies.
 
 In a fresh Python virtual environment, from the extracted directory, run the following with the expected digest supplied as `RETEST_SUMS_SHA256` from the workflow summary:
 

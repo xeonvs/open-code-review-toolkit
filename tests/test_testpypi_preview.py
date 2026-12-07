@@ -404,3 +404,6 @@ def test_dev_retest_uses_fixed_protected_source_and_read_only_build() -> None:
     assert 'test "$(git rev-parse HEAD)" = "$DEV_SHA"' in bind["run"]
     bundle = next(step for step in build["steps"] if "Package the GitLab" in step.get("name", ""))
     assert bundle["if"] == bind["if"] == "steps.preview.outputs.sha != ''"
+    upload_name = build["steps"][-1]["with"]["name"]
+    assert "steps.preview.outputs.sha, github.run_attempt" in upload_name
+    assert upload_name.endswith("|| 'distributions' }}")

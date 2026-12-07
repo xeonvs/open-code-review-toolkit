@@ -142,7 +142,7 @@ jobs:
           needs.classify.outputs.docs_only != 'true' &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
-          name: distributions
+          name: ${{ steps.preview.outputs.sha && format('dev-retest-{0}-{1}', steps.preview.outputs.sha, github.run_attempt) || 'distributions' }}
           path: dist/
           if-no-files-found: error
           retention-days: 2
