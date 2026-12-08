@@ -70,6 +70,10 @@ class RepositoryEvidenceError(ValueError):
     """Report an invalid ref, path, object type, or bounded Git read."""
 
 
+class CheckoutScopeError(RepositoryEvidenceError):
+    """Describe a checkout condition using only validated commit IDs and fixed text."""
+
+
 class RepositoryEvidenceBudgetError(RepositoryEvidenceError, EvidenceBudgetExceeded):
     """Keep a genuine immutable-tree budget failure distinct from corruption."""
 
@@ -535,11 +539,21 @@ class GitRepositoryReader:
             raise RepositoryEvidenceError(f"Git commit is unavailable locally: {ref}")
         return sha
 
-    def checkout_scope(self, head: str) -> str | None:
+    def checkout_scope(self, head: str) -> str:
         """Name the active branch or detached scope only for this checkout's HEAD."""
 
-        if self.resolve_commit("HEAD") != head:
-            return None
+        try:
+            current = self.resolve_commit("HEAD")
+        except RepositoryEvidenceError as exc:
+            raise CheckoutScopeError(
+                "Git could not resolve checkout HEAD to a commit. "
+                "Use a local branch or a detached worktree at --to."
+            ) from exc
+        if current != head:
+            raise CheckoutScopeError(
+                f"--to {head} does not match checkout HEAD {current}. "
+                "Run from a worktree checked out at --to (a detached HEAD is supported)."
+            )
         result = self._run(["symbolic-ref", "--quiet", "HEAD"])
         assert isinstance(result.stdout, str)
         if result.returncode == 1 and not result.stdout:
@@ -547,7 +561,12 @@ class GitRepositoryReader:
         ref = result.stdout.removesuffix("\n")
         if result.returncode == 0 and ref.startswith("refs/heads/") and "\n" not in ref:
             return ref
-        return None
+        if result.returncode == 0:
+            raise CheckoutScopeError(
+                "Checkout HEAD is a symbolic ref outside refs/heads/. "
+                "Use a local branch or a detached worktree at --to."
+            )
+        raise CheckoutScopeError("Git could not identify a local branch or detached HEAD.")
 
     def list_objects(
         self, ref: str, *, max_entries: int = MAX_TREE_ENTRIES, local_only: bool = False

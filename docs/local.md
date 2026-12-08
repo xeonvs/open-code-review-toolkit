@@ -276,7 +276,14 @@ inventory to qualify for reuse on a later commit. Run the file-only review
 again at the same head after a successful retry to give all groups that
 inventory.
 
-The reviewed revision must be the checkout's current HEAD. Copy the printed
+For incremental reuse, run from a local branch or detached worktree whose HEAD
+equals `--to`. To review a temporary commit, create a worktree with
+`git worktree add --detach <new-directory> <reviewed-commit>` and run the
+review there. Use that same worktree for subsequent reviews. A review from a
+different HEAD still produces findings, but cannot save a baseline. Repeating
+it from that checkout will run the full review again.
+
+Copy the printed
 paths if you want to delete the baseline or checkpoint later, including after
 removing the worktree. With no review running there, use `rm -i -- "$state_path"`
 for each path you want to remove. An earlier development build put its cache at

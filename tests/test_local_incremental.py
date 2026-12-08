@@ -493,6 +493,38 @@ def _incremental_fixture(tmp_path, monkeypatch):
     return root, base, head, operator_home
 
 
+@pytest.mark.parametrize("condition", ["different_commit", "unsupported_ref", "unborn"])
+def test_checkout_fallback_names_repair_and_preserves_baseline(
+    tmp_path, monkeypatch, capsys, condition
+):
+    root, base, head, home = _incremental_fixture(tmp_path, monkeypatch)
+    baseline = cache_path_for(home, root)
+    identity_key(baseline)
+    cached = CachedFile("100644", "e" * 40, head, _RUN, (), None)
+    previous = ReviewCache(ReviewRange(base, head), "a" * 64, "b" * 64, {"a.py": cached}, "c" * 64)
+    write_cache(baseline, previous)
+    git = load_script().execution._run
+    env = dict(os.environ)
+    if condition == "unborn":
+        git(["git", "symbolic-ref", "HEAD", "refs/heads/unborn"], cwd=root, env=env)
+        expected = "could not resolve checkout HEAD"
+    elif condition == "unsupported_ref":
+        git(["git", "update-ref", "refs/test/review", head], cwd=root, env=env)
+        git(["git", "symbolic-ref", "HEAD", "refs/test/review"], cwd=root, env=env)
+        expected = "outside refs/heads/"
+    else:
+        git(["git", "switch", "--detach", base], cwd=root, env=env)
+        expected = f"--to {head} does not match checkout HEAD {base}"
+    assert _prepare_session(root, base, head, home) is None
+    diagnostic = capsys.readouterr().err
+    assert expected in diagnostic
+    assert "without saving a baseline" in diagnostic
+    assert "refs/test/review" not in diagnostic
+    assert read_cache(baseline) == previous
+    git(["git", "switch", "--detach", head], cwd=root, env=env)
+    assert _prepare_session(root, base, head, home) is not None
+
+
 @pytest.mark.parametrize("damage", ["malformed", "wide_mode"])
 def test_incremental_checkpoint_requires_a_readable_or_absent_baseline(
     tmp_path, monkeypatch, damage

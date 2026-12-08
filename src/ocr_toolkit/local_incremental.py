@@ -29,7 +29,11 @@ from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceRecord
 from ocr_toolkit.evidence.opaque_code import code_source_request, prove_opaque_code
 from ocr_toolkit.evidence.project import equivalent_file_review_bootstrap
-from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryObject
+from ocr_toolkit.evidence.repository import (
+    CheckoutScopeError,
+    GitRepositoryReader,
+    RepositoryObject,
+)
 from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.store import EvidenceStore
 from ocr_toolkit.evidence.text_contracts import MAX_TOTAL_SOURCE_BYTES, SOURCE_SECONDS
@@ -1438,8 +1442,6 @@ def prepare(
         checkout_scope = GitRepositoryReader(root, local_only=True).checkout_scope(
             review_range.head
         )
-        if checkout_scope is None:
-            raise IncrementalError("incremental review requires the active checkout HEAD")
         child_environment = isolated_git_environment()
         reason = "inherited Git settings"
         for editor_setting in _EDITOR_SELECTION_SETTINGS:
@@ -1570,6 +1572,13 @@ def prepare(
         elif not allow_reuse:
             session.reason = "Behavior/Impact Analysis requires a full review."
         return session
+    except CheckoutScopeError as exc:
+        print(
+            f"OCR incremental review: {exc} Running a full review without saving a baseline. "
+            "Repeating this setup will run the full review again.",
+            file=sys.stderr,
+        )
+        return None
     except (ValueError, OSError, OCRConfigError, TimeoutExpired, RecursionError):
         print(
             f"OCR incremental review could not qualify {reason}. Running a full review.",
