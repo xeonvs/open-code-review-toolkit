@@ -44,7 +44,10 @@ executables. Other official binaries may pass version preflight. If their
 manifest omits a Git-ignored row when the toolkit verifies projected coverage,
 the handoff fails. On Apple Silicon, keep the qualified OCR 1.14.6 Darwin
 arm64 executable for `--continue-local` and `--incremental`. Newer Darwin
-executables start a full review for these options until qualified.
+Apple Silicon executables with a registered launch requirement start a full review
+for these options until recovery is qualified. Protected recovery requires macOS
+14.4 or newer. An unrecognized image cannot start a protected launch. Use an
+explicit full review to use the ordinary local execution policy.
 
 ## Changes in OCR 1.13.11 through 1.14.9
 

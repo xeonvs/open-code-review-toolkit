@@ -127,13 +127,31 @@ jobs:
           persist-credentials: false
       - name: Install qualified OCR for native coverage
         id: native-ocr
-        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.python == '3.14' }}
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
+          name=opencodereview-linux-amd64
+          if [[ "${RUNNER_OS}" == macOS ]]; then
+            name=opencodereview-darwin-arm64
+          fi
           read_native_pin() {
             [[ "$1" =~ ^[0-9a-f]{40}$ ]] || return 1
+            if [[ "${RUNNER_OS}" == macOS ]]; then
+              git --no-replace-objects show "$1:src/ocr_toolkit/_qualified_handoffs.json" |
+                jq -er --arg name "${name}" '
+                  [to_entries[] | .key as $version |
+                   select($version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) |
+                   .value | objects | .local_review_assets[] |
+                   select(.name == $name and (.capabilities | index("local_review_incremental"))) |
+                   [$version, .sha256, .size]]
+                  | sort_by(.[0] | split(".") | map(tonumber)) | last
+                  | select(.[1] | type == "string" and test("^[0-9a-f]{64}$"))
+                  | select(.[2] | type == "number" and . == floor and . > 0 and . <= 67108864)
+                  | @tsv'
+              return
+            fi
             git --no-replace-objects show "$1:compatibility/ocr-support.json" |
               jq -er '
                 .recommended_version as $version |
@@ -155,8 +173,7 @@ jobs:
           read -r version digest size <<< "${pin}"
           umask 077
           directory=$(mktemp -d "${RUNNER_TEMP}/ocr-coverage.XXXXXXXX")
-          name=opencodereview-linux-amd64
-          binary="${directory}/${name}"
+          binary="${directory}/ocr"
           url="https://github.com/alibaba/open-code-review/releases/download/v${version}/${name}"
           final_url=$(curl --fail --silent --show-error --location \
             --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 \
@@ -167,7 +184,7 @@ jobs:
             *) echo "Unexpected OCR release asset origin." >&2; exit 1 ;;
           esac
           test "$(wc -c < "${binary}")" -eq "${size}"
-          actual_digest=$(sha256sum < "${binary}")
+          actual_digest=$(shasum -a 256 < "${binary}")
           if [[ "${actual_digest%% *}" != "${digest}" ]]; then
             echo "OCR release asset digest does not match the reviewed pin." >&2
             exit 1
@@ -198,6 +215,11 @@ jobs:
       - name: Test
         if: ${{ needs.classify.outputs.docs_only != 'true' && (matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}
         run: uv run --no-sync pytest -q --ignore=tests/test_installed_policy_e2e.py
+      - name: Verify the installed macOS launch requirement
+        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
+        env:
+          OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
+        run: uv run --no-sync pytest -q tests/test_darwin_launch.py
       - name: Test with boundary coverage gates
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
         env:

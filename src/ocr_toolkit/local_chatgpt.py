@@ -105,9 +105,14 @@ def verify_storage_override(binary: str, *, guard: DarwinOCR | None = None) -> N
             args = ["config", "set", "provider", "chatgpt"]
             if guard is not None:
                 with open(os.devnull, "wb") as sink:
-                    code = guard.run(
-                        args, cwd=temporary, env=env, stdout=sink, stderr=sink, timeout=10
-                    )
+                    try:
+                        code = guard.run(
+                            args, cwd=temporary, env=env, stdout=sink, stderr=sink, timeout=10
+                        )
+                    except OSError as exc:
+                        raise LocalChatGPTError(
+                            "Protected OCR launch failed during the storage probe."
+                        ) from exc
             else:
                 code = subprocess.run(  # nosec B603 - operator-selected installed executable
                     [binary, *args],

@@ -1,22 +1,27 @@
 """Verify the installed-image launch contract without modifying the installation."""
 
+import json
 import os
 import sys
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
+from ocr_toolkit import darwin_launch, preflight
 from ocr_toolkit.darwin_launch import DarwinOCR
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires macOS launch constraints")
-def test_macos_rejects_replacement_before_it_can_write(tmp_path, qualified_native_ocr):
-    binary, version = qualified_native_ocr(
-        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
-    )
+def test_macos_rejects_replacement_before_it_can_write(tmp_path, native_candidate_inventory):
+    candidate = native_candidate_inventory("OCR_FEDERATION_QUALIFY_BINARY")
+    if candidate is None:
+        pytest.skip("set OCR_FEDERATION_QUALIFY_BINARY to the recovery-qualified installed OCR")
+    binary, version = candidate
+    assert preflight.local_review_executable_qualified(binary, version, "local_review_incremental")
     path = str(Path(binary).resolve(strict=True))
-    guard = DarwinOCR.qualify(path, "local_review_incremental")
+    guard = DarwinOCR.identify(path)
     assert guard is not None and guard.version == version
     with (tmp_path / "output").open("w+b") as output:
         assert guard.run(["--version"], stdout=output, stderr=output, env={}, timeout=10) == 0
@@ -37,4 +42,52 @@ def test_macos_rejects_replacement_before_it_can_write(tmp_path, qualified_nativ
 def test_unqualified_file_cannot_select_a_macos_launch_requirement(tmp_path):
     path = tmp_path / "unqualified"
     path.write_text("fixture")
-    assert DarwinOCR.qualify(os.fspath(path), "local_review_incremental") is None
+    assert DarwinOCR.identify(os.fspath(path)) is None
+
+
+def test_registered_darwin_launch_requirements_match_tested_assets():
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / "compatibility/ocr-support.json").read_bytes())
+    registered = json.loads(
+        (root / "src/ocr_toolkit/_darwin_launch_requirements.json").read_bytes()
+    )
+    assets = {
+        asset["sha256"]: (release["version"], asset["size"])
+        for release in manifest["releases"]
+        if release["status"] == "tested"
+        for asset in release["assets"]
+        if asset["name"] == "opencodereview-darwin-arm64"
+    }
+    for digest, record in registered.items():
+        assert (record["version"], record["size"]) == assets[digest]
+    for version in preflight.SUPPORTED_OCR_VERSIONS:
+        for capability in (
+            "local_review_continuation",
+            "local_review_incremental",
+            "gitignore_preview_exclusions",
+        ):
+            for _size, digest in preflight.qualified_local_review_assets(version, capability):
+                if digest in assets:
+                    assert digest in registered
+
+
+@pytest.mark.parametrize("owns_group", [True, False])
+def test_interrupted_launch_reaps_its_owned_child(tmp_path, monkeypatch, owns_group):
+    foundation = MagicMock()
+    task = foundation.NSTask.alloc.return_value.init.return_value
+    task.launchAndReturnError_.side_effect = KeyboardInterrupt
+    task.isRunning.return_value = True
+    task.processIdentifier.return_value = 1234
+    monkeypatch.setattr(darwin_launch, "import_module", lambda _: foundation)
+    monkeypatch.setattr(os, "getpgid", lambda _: 1234 if owns_group else 4321)
+    group_kill, child_kill = MagicMock(), MagicMock()
+    monkeypatch.setattr(os, "killpg", group_kill)
+    monkeypatch.setattr(os, "kill", child_kill)
+    guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
+    with (tmp_path / "output").open("wb") as stream, pytest.raises(KeyboardInterrupt):
+        guard.run([], stdout=stream, stderr=stream, env={})
+    (group_kill if owns_group else child_kill).assert_called_once_with(
+        1234, darwin_launch.signal.SIGKILL
+    )
+    (child_kill if owns_group else group_kill).assert_not_called()
+    task.waitUntilExit.assert_called_once()

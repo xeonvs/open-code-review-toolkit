@@ -63,8 +63,10 @@ SHA-256 recorded for the tested recommended version before making it available
 to the native integration tests. All PRs use the committed target-base pin,
 including repository-owned branches and Dependabot. Qualify new pins through
 the OCR qualification workflow. A manual CI dispatch tests the committed
-version of its selected revision. Native tests use isolated workspaces and
-synthetic peers. Keep the compatibility manifest and capability records
+version of its selected revision. The existing macOS/Python 3.14 job also selects the latest recovery-qualified
+Apple Silicon asset from the committed target-base inventory and exercises
+the OS launch constraint with a matching and substituted image. Native tests
+use isolated workspaces and synthetic peers. Keep the compatibility manifest and capability records
 synchronized when promoting OCR. The candidate must still recognize the exact
 base asset during PR validation. A change that removes or replaces its recorded
 digest requires a separate compatibility and recovery decision.
@@ -182,7 +184,10 @@ For a macOS recovery or Git-ignored preview handoff, generate the launch
 requirement on a trusted macOS host with
 `swift scripts/ocr_qualification/darwin_requirement.swift <official-asset>`.
 Verify the printed full-file SHA-256 against the independently qualified asset
-before adding its entry to `src/ocr_toolkit/_darwin_launch_requirements.json`.
+before recording the version, size and requirement under that digest in
+`src/ocr_toolkit/_darwin_launch_requirements.json`. Registering a signed image
+allows a protected full review. The handoff inventory separately determines
+whether continuation or incremental reuse is qualified.
 The tool reads the signed CodeDirectory and serializes Apple's launch
 requirement. Its Swift toolchain is only needed during maintenance. Exercise
 both the installed asset and a substituted image on macOS before promotion.

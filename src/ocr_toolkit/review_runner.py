@@ -8,17 +8,14 @@ import os
 import re
 import secrets
 import shutil
-import signal
 import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
-from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from io import BufferedWriter
@@ -150,6 +147,7 @@ from ocr_toolkit.federation.contracts import Registry
 from ocr_toolkit.local_incremental_state import CACHE_NAME as INCREMENTAL_CACHE_NAME
 from ocr_toolkit.local_incremental_state import IncrementalError
 from ocr_toolkit.native_capabilities import (
+    NativeCapability,
     qualified_local_review_assets,
     require_native_inference_url,
     supports_native_capability,
@@ -245,6 +243,15 @@ from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_progress import ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid, verified_evidence_actions
+from ocr_toolkit.review_signals import (
+    ReviewRunnerError as ReviewRunnerError,
+)
+from ocr_toolkit.review_signals import (
+    _block_termination_signals,
+    _install_termination_handlers,
+    _restore_signal_mask,
+    _restore_termination_handlers,
+)
 from ocr_toolkit.review_trace import NativeTraceSource
 
 STDERR_PROBE_BYTES = 64 * 1024
@@ -304,10 +311,6 @@ MAX_TOOL_FAILURE_LOG_FIELD_CHARS = 500
 FEDERATED_INCREMENTAL_REASON = (
     "Incremental reuse is unavailable while governed external MCP tools are configured."
 )
-
-
-class ReviewRunnerError(Exception):
-    """OCR execution or result admission failed safely."""
 
 
 class ReviewRunnerNoHandoff(ReviewRunnerError):
@@ -420,84 +423,6 @@ class BackgroundPreviewUnclassified(ReviewRunnerError):
     def __init__(self, diagnostic_count: int) -> None:
         super().__init__("OCR background preview diagnostics could not be qualified")
         self.diagnostic_count = max(1, min(diagnostic_count, 1024))
-
-
-_DEFERRED_TERMINATION: ContextVar[list[int] | None] = ContextVar(
-    "deferred_review_termination", default=None
-)
-
-
-def _interrupt_review(signum: int, _frame: object) -> None:
-    deferred = _DEFERRED_TERMINATION.get()
-    if deferred is None:
-        raise ReviewRunnerError(f"OCR review interrupted by signal {signum}")
-    if not deferred:
-        deferred.append(signum)
-
-
-def _install_termination_handlers() -> dict[int, object]:
-    """Translate default process termination into an unwind through private cleanup."""
-
-    if threading.current_thread() is not threading.main_thread():
-        return {}
-    previous_handlers: dict[int, object] = {}
-
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        previous = signal.getsignal(signum)
-        if previous not in {signal.SIG_DFL, signal.default_int_handler}:
-            continue
-        try:
-            signal.signal(signum, _interrupt_review)
-        except (OSError, ValueError):
-            continue
-        previous_handlers[int(signum)] = previous
-    return previous_handlers
-
-
-def _restore_termination_handlers(previous_handlers: dict[int, object]) -> None:
-    """Restore every process handler replaced for one review invocation."""
-
-    for signum, previous in previous_handlers.items():
-        try:
-            signal.signal(signum, previous)  # type: ignore[arg-type]
-        except (OSError, ValueError):
-            # Cleanup must still run if the host changes signal ownership mid-review.
-            continue
-
-
-@dataclass
-class _DeferredSignals:
-    token: Token[list[int] | None]
-    pending: list[int]
-    previous_mask: set[signal.Signals] | None = None
-
-
-def _block_termination_signals() -> _DeferredSignals | None:
-    """Defer both main-thread and worker-delivered process signals through cleanup."""
-    if threading.current_thread() is not threading.main_thread():
-        return None
-    pending: list[int] = []
-    guard = _DeferredSignals(_DEFERRED_TERMINATION.set(pending), pending)
-    if hasattr(signal, "pthread_sigmask"):
-        try:
-            guard.previous_mask = signal.pthread_sigmask(
-                signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM}
-            )
-        except (OSError, ValueError):
-            pass
-    return guard
-
-
-def _restore_signal_mask(guard: _DeferredSignals | None) -> None:
-    if guard is None:
-        return
-    try:
-        if guard.previous_mask is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, guard.previous_mask)
-    finally:
-        _DEFERRED_TERMINATION.reset(guard.token)
-        if guard.pending:
-            _interrupt_review(guard.pending[0], None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2652,9 +2577,14 @@ def _bind_gitignore_preview_executable(
         return qualification, ocr_binary
     capability = "gitignore_preview_exclusions"
     guard = state.darwin_ocr if state is not None else None
-    if state is not None and state.local and sys.platform == "darwin":
+    if (
+        state is not None
+        and state.local
+        and sys.platform == "darwin"
+        and (guard is not None or DarwinOCR.available())
+    ):
         if guard is None:
-            guard = DarwinOCR.qualify(ocr_binary, capability)
+            guard = DarwinOCR.identify(ocr_binary)
         if guard is None or guard.asset not in qualified_local_review_assets(
             guard.version, capability
         ):
@@ -4065,16 +3995,15 @@ def _run_evidence_review(
         if chatgpt or state.analysis.enabled or state.continue_local or state.incremental:
             native_binary = _resolve_ocr_binary()
             if sys.platform == "darwin" and (state.continue_local or state.incremental):
-                state.darwin_ocr = DarwinOCR.qualify(
-                    native_binary,
-                    "local_review_continuation"
-                    if state.continue_local
-                    else "local_review_incremental",
-                )
+                if not DarwinOCR.available():
+                    raise ReviewRunnerError(
+                        "Protected local OCR launch requires macOS 14.4 or newer and the toolkit macOS dependencies"
+                    )
+                state.darwin_ocr = DarwinOCR.identify(native_binary)
                 if state.darwin_ocr is None:
                     raise ReviewRunnerError(
-                        "Local recovery requires a qualified Darwin OCR asset with a launch requirement. "
-                        "Install the recovery-qualified OCR from the compatibility guide, or request a full review."
+                        "Local recovery requires an official Darwin OCR asset with a launch requirement. "
+                        "Install an asset from the compatibility guide, or request a full review."
                     )
                 native_version = state.darwin_ocr.version
             else:
@@ -4377,18 +4306,17 @@ def _run_evidence_review(
             and not gitlink_detected
             and (projection is None or not projection.gitlink_diff)
         ):
-            reuse_binary = (
-                state.darwin_ocr.path
-                if state.darwin_ocr is not None
-                else preflight.stage_local_review_executable(
-                    ocr_binary,
-                    native_version,
-                    "local_review_continuation"
-                    if state.continue_local
-                    else "local_review_incremental",
-                    session_home,
-                )
+            capability: NativeCapability = (
+                "local_review_continuation" if state.continue_local else "local_review_incremental"
             )
+            if state.darwin_ocr is None:
+                reuse_binary = preflight.stage_local_review_executable(
+                    ocr_binary, native_version, capability, session_home
+                )
+            elif state.darwin_ocr.asset in qualified_local_review_assets(
+                native_version, capability
+            ):
+                reuse_binary = state.darwin_ocr.path
         if state.continue_local:
             if reuse_binary is None or native_version is None:
                 print(

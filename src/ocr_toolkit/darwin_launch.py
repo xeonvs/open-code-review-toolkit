@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from ocr_toolkit import preflight
-from ocr_toolkit.native_capabilities import NativeCapability, qualified_local_review_assets
+from ocr_toolkit.review_signals import _block_termination_signals, _restore_signal_mask
 
 
 @dataclass(frozen=True)
@@ -25,22 +25,30 @@ class DarwinOCR:
     asset: tuple[int, str]
     requirement: bytes
 
+    @staticmethod
+    def available() -> bool:
+        try:
+            foundation = import_module("Foundation")
+        except ImportError:
+            return False
+        return bool(foundation.NSTask.instancesRespondToSelector_("setLaunchRequirementData:"))
+
     @classmethod
-    def qualify(cls, path: str, capability: NativeCapability) -> DarwinOCR | None:
-        requirements = json.loads(
+    def identify(cls, path: str) -> DarwinOCR | None:
+        inventory = json.loads(
             files("ocr_toolkit").joinpath("_darwin_launch_requirements.json").read_bytes()
         )
-        candidates = {
-            asset: version
-            for version in preflight.SUPPORTED_OCR_VERSIONS
-            for asset in qualified_local_review_assets(version, capability)
-            if asset[1] in requirements
-        }
-        asset = preflight._check_local_review_asset(path, frozenset(candidates))
+        candidates = frozenset(
+            (item["size"], digest)
+            for digest, item in inventory.items()
+            if item["version"] in preflight.SUPPORTED_OCR_VERSIONS
+        )
+        asset = preflight.match_local_review_asset(path, candidates)
         if asset is None:
             return None
+        record = inventory[asset[1]]
         return cls(
-            path, candidates[asset], asset, base64.b64decode(requirements[asset[1]], validate=True)
+            path, record["version"], asset, base64.b64decode(record["requirement"], validate=True)
         )
 
     def run(
@@ -71,23 +79,34 @@ class DarwinOCR:
         task.setStandardError_(
             handles.alloc().initWithFileDescriptor_closeOnDealloc_(stderr.fileno(), False)
         )
-        started, _error = task.launchAndReturnError_(None)
-        if not started:
-            raise OSError("macOS could not launch the qualified installed OCR executable")
-        deadline = time.monotonic() + timeout if timeout is not None else None
         try:
+            started, error = task.launchAndReturnError_(None)
+            if not started:
+                code = int(error.code()) if error is not None else 0
+                raise OSError(
+                    f"macOS could not launch the qualified installed OCR executable (error {code})"
+                )
+            deadline = time.monotonic() + timeout if timeout is not None else None
             while task.isRunning():
                 if deadline is not None and time.monotonic() >= deadline:
                     raise subprocess.TimeoutExpired(self.path, timeout)
                 time.sleep(0.1)
             task.waitUntilExit()
         finally:
-            if task.isRunning():
-                try:
-                    os.kill(task.processIdentifier(), signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                task.waitUntilExit()
+            mask = _block_termination_signals()
+            try:
+                if task.isRunning():
+                    pid = task.processIdentifier()
+                    try:
+                        if os.getpgid(pid) == pid:
+                            os.killpg(pid, signal.SIGKILL)
+                        else:
+                            os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    task.waitUntilExit()
+            finally:
+                _restore_signal_mask(mask)
         if task.terminationReason() == foundation.NSTaskTerminationReasonUncaughtSignal:
             raise OSError(
                 "macOS terminated the qualified OCR launch; verify the installed executable"

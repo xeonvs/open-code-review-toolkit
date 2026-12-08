@@ -312,7 +312,7 @@ def qualified_local_executable_identity(
 ) -> tuple[int, str] | None:
     """Return the size and digest of an admitted consumer executable."""
 
-    return _check_local_review_asset(executable, qualified_local_review_assets(version, capability))
+    return match_local_review_asset(executable, qualified_local_review_assets(version, capability))
 
 
 def stage_local_review_executable(
@@ -330,7 +330,7 @@ def stage_local_review_executable(
             mode="w+b", prefix="qualified-ocr-", dir=session_home, delete=False
         ) as output:
             staged = Path(output.name)
-            if not _check_local_review_asset(executable, assets, output):
+            if not match_local_review_asset(executable, assets, output):
                 return None
             output.flush()
             os.fchmod(output.fileno(), 0o500)
@@ -349,7 +349,7 @@ def stage_local_review_executable(
                 pass
 
 
-def _check_local_review_asset(
+def match_local_review_asset(
     executable: str, assets: frozenset[tuple[int, str]], copy_to: BinaryIO | None = None
 ) -> tuple[int, str] | None:
     if not assets:

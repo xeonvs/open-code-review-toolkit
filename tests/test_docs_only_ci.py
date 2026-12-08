@@ -294,8 +294,9 @@ def test_draft_check_contexts_cannot_supply_ready_check_results(
         ("workflow_dispatch", "version", False),
     ],
 )
+@pytest.mark.parametrize("runner_os", ["Linux", "macOS"])
 def test_native_coverage_install_checks_the_committed_pin_and_download(
-    tmp_path: Path, event: str, pin_change: str, valid_download: bool
+    tmp_path: Path, event: str, pin_change: str, valid_download: bool, runner_os: str
 ) -> None:
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "config", "user.email", "test@example.invalid")
@@ -317,16 +318,37 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         }
         for version, payload in versions.items()
     ]
+    handoffs = tmp_path / "src/ocr_toolkit/_qualified_handoffs.json"
+    handoffs.parent.mkdir(parents=True)
+    name = "opencodereview-linux-amd64" if runner_os == "Linux" else "opencodereview-darwin-arm64"
+
+    def record(version, digest):
+        return {
+            version: {
+                "local_review_assets": [
+                    {
+                        "name": "opencodereview-darwin-arm64",
+                        "size": len(versions[version]),
+                        "sha256": digest,
+                        "capabilities": ["local_review_incremental"],
+                    }
+                ]
+            }
+        }
+
+    handoffs.write_text(json.dumps(record("1.14.5", assets[0]["assets"][0]["sha256"])))
     manifest = {"recommended_version": "1.14.5", "releases": assets}
     manifest_path.write_text(json.dumps(manifest))
-    _git(tmp_path, "add", "compatibility")
+    _git(tmp_path, "add", "compatibility", "src")
     _git(tmp_path, "commit", "-qm", "base pin")
     base = _git(tmp_path, "rev-parse", "HEAD")
     version = "1.14.6" if pin_change == "version" else "1.14.5"
     if pin_change == "digest":
         assets[0]["assets"][0]["sha256"] = "0" * 64
+    digest = next(item for item in assets if item["version"] == version)["assets"][0]["sha256"]
+    handoffs.write_text(json.dumps(record(version, digest)))
     manifest_path.write_text(json.dumps({**manifest, "recommended_version": version}))
-    _git(tmp_path, "add", "compatibility")
+    _git(tmp_path, "add", "compatibility", "src")
     _git(tmp_path, "commit", "--allow-empty", "-qm", "candidate pin")
     head = _git(tmp_path, "rev-parse", "HEAD")
     manifest_path.write_text("{}")  # The mutable worktree does not select the binary.
@@ -350,12 +372,21 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
     steps = workflow["jobs"]["test-matrix"]["steps"]
     install = next(step for step in steps if step.get("id") == "native-ocr")
     test = next(step for step in steps if step.get("name") == "Test with boundary coverage gates")
-    assert install["if"] == test["if"]
+    assert "matrix.python == '3.14'" in install["if"]
+    assert "matrix.os == 'ubuntu-latest'" in test["if"]
     assert test["env"] == {
         "OCR_FEDERATION_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
         "OCR_GITLINK_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
     }
 
+    mac_test = next(
+        step
+        for step in steps
+        if step.get("name") == "Verify the installed macOS launch requirement"
+    )
+    assert (
+        mac_test["env"]["OCR_FEDERATION_QUALIFY_BINARY"] == "${{ steps.native-ocr.outputs.binary }}"
+    )
     output = runner_temp / "output"
     selected_version = "1.14.5" if event == "pull_request" else version
     payload = versions[selected_version].decode()
@@ -368,11 +399,12 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
             "GITHUB_EVENT_NAME": event,
             "PR_BASE": base,
             "GITHUB_SHA": head,
+            "RUNNER_OS": runner_os,
             "RUNNER_TEMP": str(runner_temp),
             "GITHUB_OUTPUT": str(output),
             "EXPECTED_URL": (
                 "https://github.com/alibaba/open-code-review/releases/download/"
-                f"v{selected_version}/opencodereview-linux-amd64"
+                f"v{selected_version}/{name}"
             ),
             "ASSET_BYTES": payload if valid_download else payload.replace("verified", "modified"),
         },
