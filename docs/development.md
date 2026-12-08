@@ -65,7 +65,9 @@ including repository-owned branches and Dependabot. Qualify new pins through
 the OCR qualification workflow. A manual CI dispatch tests the committed
 version of its selected revision. The existing macOS/Python 3.14 job also selects the latest recovery-qualified
 Apple Silicon asset from the committed target-base inventory and exercises
-the OS launch constraint with a matching and substituted image. Native tests
+the OS launch constraint with a matching and substituted image, same-commit
+continuation and changed-commit reuse. Manual CI also checks the recommended
+Darwin image in the existing macOS/Python 3.12 job. Native tests
 use isolated workspaces and synthetic peers. Keep the compatibility manifest and capability records
 synchronized when promoting OCR. The candidate must still recognize the exact
 base asset during PR validation. A change that removes or replaces its recorded

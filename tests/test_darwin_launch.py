@@ -15,11 +15,15 @@ from ocr_toolkit.darwin_launch import DarwinOCR
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires macOS launch constraints")
 def test_macos_rejects_replacement_before_it_can_write(tmp_path, native_candidate_inventory):
-    candidate = native_candidate_inventory("OCR_FEDERATION_QUALIFY_BINARY")
+    variable = (
+        "OCR_DARWIN_LAUNCH_BINARY"
+        if os.environ.get("OCR_DARWIN_LAUNCH_BINARY")
+        else "OCR_FEDERATION_QUALIFY_BINARY"
+    )
+    candidate = native_candidate_inventory(variable)
     if candidate is None:
         pytest.skip("set OCR_FEDERATION_QUALIFY_BINARY to the recovery-qualified installed OCR")
     binary, version = candidate
-    assert preflight.local_review_executable_qualified(binary, version, "local_review_incremental")
     path = str(Path(binary).resolve(strict=True))
     guard = DarwinOCR.identify(path)
     assert guard is not None and guard.version == version

@@ -127,8 +127,9 @@ jobs:
           persist-credentials: false
       - name: Install qualified OCR for native coverage
         id: native-ocr
-        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.python == '3.14' }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && (matrix.python == '3.14' || (github.event_name == 'workflow_dispatch' && matrix.os == 'macos-latest' && matrix.python == '3.12')) }}
         env:
+          TEST_PYTHON: ${{ matrix.python }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
@@ -138,7 +139,7 @@ jobs:
           fi
           read_native_pin() {
             [[ "$1" =~ ^[0-9a-f]{40}$ ]] || return 1
-            if [[ "${RUNNER_OS}" == macOS ]]; then
+            if [[ "${RUNNER_OS}" == macOS && "${TEST_PYTHON}" == 3.14 ]]; then
               git --no-replace-objects show "$1:src/ocr_toolkit/_qualified_handoffs.json" |
                 jq -er --arg name "${name}" '
                   [to_entries[] | .key as $version |
@@ -153,12 +154,12 @@ jobs:
               return
             fi
             git --no-replace-objects show "$1:compatibility/ocr-support.json" |
-              jq -er '
+              jq -er --arg name "${name}" '
                 .recommended_version as $version |
                 select($version | type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) |
                 [.releases[] | select(.version == $version)] |
                 select(length == 1) | .[0] | select(.status == "tested") |
-                [.assets[] | select(.name == "opencodereview-linux-amd64")] |
+                [.assets[] | select(.name == $name)] |
                 select(length == 1) | .[0] |
                 select(.sha256 | type == "string" and test("^[0-9a-f]{64}$")) |
                 select(.size | type == "number" and . == floor and . > 0 and . <= 67108864) |
@@ -219,6 +220,14 @@ jobs:
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
         env:
           OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
+        run: |
+          uv run --no-sync pytest -q tests/test_darwin_launch.py \
+            'tests/test_local_continuation.py::test_native_local_continuation_reuses_three_and_requests_fourteen[False]' \
+            'tests/test_local_incremental.py::test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rules[flag-False]'
+      - name: Verify the recommended macOS image on manual CI
+        if: ${{ github.event_name == 'workflow_dispatch' && matrix.os == 'macos-latest' && matrix.python == '3.12' }}
+        env:
+          OCR_DARWIN_LAUNCH_BINARY: ${{ steps.native-ocr.outputs.binary }}
         run: uv run --no-sync pytest -q tests/test_darwin_launch.py
       - name: Test with boundary coverage gates
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}

@@ -400,6 +400,7 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
             "PR_BASE": base,
             "GITHUB_SHA": head,
             "RUNNER_OS": runner_os,
+            "TEST_PYTHON": "3.14",
             "RUNNER_TEMP": str(runner_temp),
             "GITHUB_OUTPUT": str(output),
             "EXPECTED_URL": (
