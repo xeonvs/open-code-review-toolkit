@@ -2,10 +2,13 @@
 
 ## Active — Toolkit 0.16.4
 
-Release-required. Prepare one draft into `dev`.
+Release-required. [#386](https://github.com/xeonvs/open-code-review-toolkit/pull/386) merged into `dev`.
 
 - [x] [#385](https://github.com/xeonvs/open-code-review-toolkit/issues/385): collapse exact duplicates within a single GitLab publication before the posting cap. Preserve distinct findings on one line and the original findings for approval. Verify inline writes and publication limits on synthetic results. Cross-push reconciliation remains open.
 - [x] [#382](https://github.com/xeonvs/open-code-review-toolkit/issues/382): verified the receipt fix on a Git-backed review and merged [#383](https://github.com/xeonvs/open-code-review-toolkit/pull/383) into `dev`.
+- [x] The contributor [verified the development wheel in GitLab](https://github.com/xeonvs/open-code-review-toolkit/issues/382#issuecomment-7513601553) with the original OCR and DLP settings. Exit 0, receipt accepted and draft findings posted. The contributor fragment credits @zulufoxtrot for #383.
+- [ ] [#390](https://github.com/xeonvs/open-code-review-toolkit/issues/390): diagnose checkout mismatch before full review, preserve checkout-bound state, and verify recovery at the reviewed HEAD.
+- [ ] Run qualified local recovery through the installed OCR path. Verify executable identity across preview and model execution. Keep same-range native continuation separate from group reuse across commits.
 - [ ] Reconcile the release scope before promotion. Stable publication requires separate authorization.
 
 ## Recently Completed
