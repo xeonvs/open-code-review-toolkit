@@ -178,6 +178,15 @@ provider controls, and advertised MCP tools. Record optional handoffs per exact
 binary. Package the validated handoff decisions with the wheel so an installed
 consumer can operate outside the source checkout.
 
+For a macOS recovery or Git-ignored preview handoff, generate the launch
+requirement on a trusted macOS host with
+`swift scripts/ocr_qualification/darwin_requirement.swift <official-asset>`.
+Verify the printed full-file SHA-256 against the independently qualified asset
+before adding its entry to `src/ocr_toolkit/_darwin_launch_requirements.json`.
+The tool reads the signed CodeDirectory and serializes Apple's launch
+requirement. Its Swift toolchain is only needed during maintenance. Exercise
+both the installed asset and a substituted image on macOS before promotion.
+
 Local continuation and incremental review qualify independently. Candidate
 checks run the toolkit through the verified native executable and a loopback
 peer. Continuation proves that a 3-of-17 partial result needs only 14 fresh

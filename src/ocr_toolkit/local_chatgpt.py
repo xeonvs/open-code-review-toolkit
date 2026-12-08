@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ocr_toolkit.native_capabilities import supports_native_capability
 from ocr_toolkit.provider_config import ProviderConfigError, request_controls_from_environment
@@ -25,6 +25,10 @@ _CONFLICTING_SETTINGS = (
     "OCR_ANTHROPIC_DISABLE_THINKING",
 )
 _BODY_FIELDS = frozenset({"reasoning", "text", "prompt_cache_key"})
+
+
+if TYPE_CHECKING:
+    from ocr_toolkit.darwin_launch import DarwinOCR
 
 
 class LocalChatGPTError(ValueError):
@@ -87,27 +91,35 @@ def require_supported_version(version: str) -> None:
         )
 
 
-def verify_storage_override(binary: str) -> None:
+def verify_storage_override(binary: str, *, guard: DarwinOCR | None = None) -> None:
     """Prove that this binary honors OCR_HOME without touching operator files."""
     try:
         with tempfile.TemporaryDirectory(prefix="ocr-home-probe-") as temporary:
             destination = Path(temporary) / "storage"
             destination.mkdir(mode=0o700)
-            probe = subprocess.run(  # nosec B603 - same qualified executable as the review
-                [binary, "config", "set", "provider", "chatgpt"],
-                cwd=temporary,
-                env={
-                    "HOME": temporary,
-                    "OCR_HOME": str(destination),
-                    "OCR_TELEMETRY_ENABLED": "false",
-                },
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=10,
-            )
-            if probe.returncode or not (destination / "config.json").is_file():
+            env = {
+                "HOME": temporary,
+                "OCR_HOME": str(destination),
+                "OCR_TELEMETRY_ENABLED": "false",
+            }
+            args = ["config", "set", "provider", "chatgpt"]
+            if guard is not None:
+                with open(os.devnull, "wb") as sink:
+                    code = guard.run(
+                        args, cwd=temporary, env=env, stdout=sink, stderr=sink, timeout=10
+                    )
+            else:
+                code = subprocess.run(  # nosec B603 - operator-selected installed executable
+                    [binary, *args],
+                    cwd=temporary,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    timeout=10,
+                ).returncode
+            if code or not (destination / "config.json").is_file():
                 raise LocalChatGPTError(
                     "This OCR does not honor OCR_HOME. Upgrade OCR or unset OCR_HOME."
                 )

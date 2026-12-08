@@ -131,6 +131,14 @@ ocr-ci review --local --continue-local --report "$review_dir/first.md" \
 
 After the limit clears, repeat the command with `retry.md`, `retry.json` and `retry.stderr`. The coverage summary shows completed and reused files. Continuation requires DLP and a qualified OCR executable.
 
+On macOS 14.4 and later, both recovery modes use the installed OCR path for
+preview and model calls, so the host can apply its existing firewall rule.
+Install the toolkit with its macOS dependencies. The release's [compatibility
+guide](compatibility.md) identifies the recovery-qualified OCR asset. If the
+installed image is replaced during review, the OS enforces the original code
+identity. Retry after installing the qualified version. An explicit full
+review remains available when the installation cannot support recovery.
+
 Each worktree has its own owner-only checkpoint directory under
 `~/.ocr-toolkit-state/continuation/`. Switching branches in the same worktree
 can reuse the checkpoint only if the immutable base, head and other inputs

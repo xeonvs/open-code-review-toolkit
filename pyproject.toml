@@ -38,6 +38,7 @@ dependencies = [
   "mistune>=3.4.0,<3.5",
   "regex>=2026.9.29,<2027",
   "emoji>=2.16.0,<3",
+  "pyobjc-framework-cocoa>=13.1,<14 ; sys_platform == 'darwin'",
 ]
 
 [project.urls]

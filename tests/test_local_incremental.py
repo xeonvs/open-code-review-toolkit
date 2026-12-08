@@ -1782,9 +1782,11 @@ def _native_incremental_case(
     )
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "ocr").symlink_to(binary)
+    bin_dir = Path(binary).parent
+    if Path(binary).name != "ocr":
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ocr").symlink_to(binary)
     environment["PATH"] = f"{bin_dir}{os.pathsep}{environment['PATH']}"
     for name in tuple(os.environ):
         if name.startswith(("OCR_", "GIT_", "CI_")):
