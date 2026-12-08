@@ -91,3 +91,20 @@ def test_interrupted_launch_reaps_its_owned_child(tmp_path, monkeypatch, owns_gr
     )
     (child_kill if owns_group else group_kill).assert_not_called()
     task.waitUntilExit.assert_called_once()
+
+
+def test_abnormal_exit_retires_group_after_leader_exits(tmp_path, monkeypatch):
+    foundation = MagicMock()
+    task = foundation.NSTask.alloc.return_value.init.return_value
+    task.launchAndReturnError_.return_value = (True, None)
+    task.processIdentifier.return_value = 1234
+    task.isRunning.return_value = False
+    task.terminationReason.return_value = foundation.NSTaskTerminationReasonUncaughtSignal
+    monkeypatch.setattr(darwin_launch, "import_module", lambda _: foundation)
+    monkeypatch.setattr(os, "getpgid", lambda pid: pid)
+    kill_group = MagicMock()
+    monkeypatch.setattr(os, "killpg", kill_group)
+    guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
+    with (tmp_path / "output").open("wb") as stream, pytest.raises(OSError, match="terminated"):
+        guard.run([], stdout=stream, stderr=stream, env={})
+    kill_group.assert_called_once_with(1234, darwin_launch.signal.SIGKILL)
