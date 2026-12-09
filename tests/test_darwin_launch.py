@@ -2,10 +2,12 @@
 
 import json
 import os
+import signal
+import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -75,40 +77,65 @@ def test_registered_darwin_launch_requirements_match_tested_assets():
                     assert digest in registered
 
 
-@pytest.mark.parametrize("owns_group", [True, False])
-def test_interrupted_launch_reaps_its_owned_child(tmp_path, monkeypatch, owns_group):
-    foundation = MagicMock()
-    task = foundation.NSTask.alloc.return_value.init.return_value
-    task.launchAndReturnError_.side_effect = KeyboardInterrupt
-    task.isRunning.return_value = True
-    task.processIdentifier.return_value = 1234
-    monkeypatch.setattr(darwin_launch, "import_module", lambda _: foundation)
-    monkeypatch.setattr(os, "getpgid", lambda _: 1234 if owns_group else 4321)
-    group_kill, child_kill = MagicMock(), MagicMock()
-    monkeypatch.setattr(os, "killpg", group_kill)
-    monkeypatch.setattr(os, "kill", child_kill)
-    guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
-    with (tmp_path / "output").open("wb") as stream, pytest.raises(KeyboardInterrupt):
-        guard.run([], stdout=stream, stderr=stream, env={})
-    (group_kill if owns_group else child_kill).assert_called_once_with(
-        1234, darwin_launch.signal.SIGKILL
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX process groups")
+@pytest.mark.parametrize("outcome", ["native-exit", "timeout"])
+def test_supervisor_pins_and_cleans_group_after_native_leader_exit(tmp_path, monkeypatch, outcome):
+    original = subprocess.Popen
+    marker = tmp_path / "processes"
+    # The synthetic native leader forks a helper and exits before its supervisor reports.
+    native = (
+        "import os,time; child=os.fork(); (time.sleep(20) if child == 0 else open("
+        + repr(str(marker))
+        + ", 'w').write(str(child)))"
     )
-    (child_kill if owns_group else group_kill).assert_not_called()
-    task.waitUntilExit.assert_called_once()
+    helper = (
+        "import os,subprocess,sys,time; "
+        "subprocess.run([sys.executable,'-c',sys.argv[2]],check=True); "
+        "os.write(int(sys.argv[1]), b'failed') if sys.argv[3]=='native-exit' else None; "
+        "time.sleep(20)"
+    )
 
+    def launch(args, **kwargs):
+        return original([sys.executable, "-I", "-c", helper, args[-1], native, outcome], **kwargs)
 
-def test_abnormal_exit_retires_group_after_leader_exits(tmp_path, monkeypatch):
-    foundation = MagicMock()
-    task = foundation.NSTask.alloc.return_value.init.return_value
-    task.launchAndReturnError_.return_value = (True, None)
-    task.processIdentifier.return_value = 1234
-    task.isRunning.return_value = False
-    task.terminationReason.return_value = foundation.NSTaskTerminationReasonUncaughtSignal
-    monkeypatch.setattr(darwin_launch, "import_module", lambda _: foundation)
-    monkeypatch.setattr(os, "getpgid", lambda pid: pid)
-    kill_group = MagicMock()
-    monkeypatch.setattr(os, "killpg", kill_group)
+    monkeypatch.setattr(subprocess, "Popen", launch)
     guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
-    with (tmp_path / "output").open("wb") as stream, pytest.raises(OSError, match="terminated"):
-        guard.run([], stdout=stream, stderr=stream, env={})
-    kill_group.assert_called_once_with(1234, darwin_launch.signal.SIGKILL)
+    before = [signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)]
+    error = OSError if outcome == "native-exit" else subprocess.TimeoutExpired
+    with (tmp_path / "output").open("wb") as stream, pytest.raises(error):
+        guard.run([], stdout=stream, stderr=stream, env={}, timeout=1)
+    assert before == [signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)]
+    pid = int(marker.read_text())
+    # An orphan may remain as a zombie briefly until the host's init reaps it.
+    monkeypatch.setattr(subprocess, "Popen", original)
+    for _ in range(50):
+        state = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True
+        ).stdout.strip()
+        if not state or state.startswith(b"Z"):
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("native helper survived group cleanup")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX signals")
+def test_interrupted_handler_install_restores_original_handlers(tmp_path, monkeypatch):
+    original = darwin_launch._install_termination_handlers
+    before = [signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)]
+
+    def interrupted():
+        handlers = original()
+        os.kill(os.getpid(), signal.SIGTERM)
+        return handlers
+
+    monkeypatch.setattr(darwin_launch, "_install_termination_handlers", interrupted)
+    guard = DarwinOCR("/missing/ocr", "test", (0, ""), b"fixture")
+    from ocr_toolkit.review_signals import ReviewRunnerError
+
+    with (
+        (tmp_path / "out").open("wb") as stream,
+        pytest.raises(ReviewRunnerError, match="interrupted"),
+    ):
+        guard.run([], stdout=stream, stderr=stream, env={}, timeout=2)
+    assert before == [signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)]

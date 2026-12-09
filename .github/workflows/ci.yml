@@ -219,6 +219,7 @@ jobs:
       - name: Verify the installed macOS launch requirement
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
         env:
+          OCR_REQUIRE_NATIVE_RECOVERY: "1"
           OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
         run: |
           uv run --no-sync pytest -q tests/test_darwin_launch.py \

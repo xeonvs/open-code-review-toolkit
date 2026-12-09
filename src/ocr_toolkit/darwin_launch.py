@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import json
 import os
+import selectors
 import signal
 import subprocess
-import time
+import sys
+from contextlib import ExitStack
 from dataclasses import dataclass
 from importlib import import_module
 from importlib.resources import files
@@ -36,7 +38,11 @@ class DarwinOCR:
             foundation = import_module("Foundation")
         except ImportError:
             return False
-        return bool(foundation.NSTask.instancesRespondToSelector_("setLaunchRequirementData:"))
+        task = foundation.NSTask.alloc().init()
+        return all(
+            task.respondsToSelector_(selector)
+            for selector in ("setLaunchRequirementData:", "setStartsNewProcessGroup:")
+        )
 
     @classmethod
     def identify(cls, path: str) -> DarwinOCR | None:
@@ -66,69 +72,70 @@ class DarwinOCR:
         cwd: str | None = None,
         timeout: float | None = None,
     ) -> int:
-        # Import only on the macOS launch path. PyObjC exposes Apple's public NSTask API.
-        foundation = import_module("Foundation")
-        task = foundation.NSTask.alloc().init()
-        if not task.respondsToSelector_("setLaunchRequirementData:"):
-            raise OSError("Protected local OCR launch requires macOS 14.4 or newer")
-        task.setLaunchRequirementData_(self.requirement)
-        task.setExecutableURL_(foundation.NSURL.fileURLWithPath_(self.path))
-        task.setArguments_(arguments)
-        task.setCurrentDirectoryURL_(foundation.NSURL.fileURLWithPath_(cwd or str(Path.cwd())))
-        task.setEnvironment_(env)
-        handles = foundation.NSFileHandle
-        task.setStandardInput_(handles.fileHandleWithNullDevice())
-        task.setStandardOutput_(
-            handles.alloc().initWithFileDescriptor_closeOnDealloc_(stdout.fileno(), False)
-        )
-        task.setStandardError_(
-            handles.alloc().initWithFileDescriptor_closeOnDealloc_(stderr.fileno(), False)
-        )
-        owned_group = None
-        previous_handlers = _install_termination_handlers()
-        try:
-            started, error = task.launchAndReturnError_(None)
-            if not started:
-                code = int(error.code()) if error is not None else 0
-                raise OSError(
-                    f"macOS could not launch the qualified installed OCR executable (error {code})"
-                )
-            pid = task.processIdentifier()
+        # The supervisor is the session and group leader. Keep it waitable until
+        # group cleanup is complete, including when either executable exits early.
+        with ExitStack() as stack:
+            read_fd, write_fd = os.pipe()
+            receipt = stack.enter_context(os.fdopen(read_fd, "rb"))
+            sender = stack.enter_context(os.fdopen(write_fd, "wb"))
+            request = json.dumps(
+                {
+                    "path": self.path,
+                    "requirement": base64.b64encode(self.requirement).decode("ascii"),
+                    "args": arguments,
+                    "cwd": cwd or os.getcwd(),
+                    "env": env,
+                    "parent": os.getpid(),
+                }
+            ).encode()
+            child = None
+            previous_handlers: dict[int, object] = {}
+            guard = _block_termination_signals()
             try:
-                if os.getpgid(pid) == pid:
-                    owned_group = pid
-            except ProcessLookupError:
-                pass  # Short probes may already have exited.
-            deadline = time.monotonic() + timeout if timeout is not None else None
-            while task.isRunning():
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise subprocess.TimeoutExpired(self.path, timeout)
-                time.sleep(0.1)
-            task.waitUntilExit()
-            if task.terminationReason() == foundation.NSTaskTerminationReasonUncaughtSignal:
-                raise OSError(
-                    "macOS terminated the qualified OCR launch; verify the installed executable"
-                )
-            return int(task.terminationStatus())
-        except BaseException:
-            mask = _block_termination_signals()
-            try:
-                running = task.isRunning()
                 try:
-                    if owned_group is not None:
-                        os.killpg(owned_group, signal.SIGKILL)
-                    elif running:
-                        pid = task.processIdentifier()
-                        if os.getpgid(pid) == pid:
-                            os.killpg(pid, signal.SIGKILL)
-                        else:
-                            os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                if running:
-                    task.waitUntilExit()
+                    previous_handlers = _install_termination_handlers()
+                    child = subprocess.Popen(
+                        [
+                            sys.executable,
+                            "-I",
+                            str(Path(__file__).with_name("_darwin_task.py")),
+                            str(write_fd),
+                        ],
+                        stdin=subprocess.PIPE,
+                        stdout=stdout,
+                        stderr=stderr,
+                        pass_fds=(write_fd,),
+                        env={"PATH": os.defpath},
+                        start_new_session=True,
+                    )
+                finally:
+                    _restore_signal_mask(guard)
+                assert child.stdin is not None
+                with child.stdin:
+                    child.stdin.write(request)
+                sender.close()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(receipt, selectors.EVENT_READ)
+                    if not selector.select(timeout):
+                        raise subprocess.TimeoutExpired(self.path, timeout)
+                    status = os.read(read_fd, 8)
             finally:
-                _restore_signal_mask(mask)
-            raise
-        finally:
-            _restore_termination_handlers(previous_handlers)
+                cleanup = _block_termination_signals()
+                try:
+                    if child is not None:
+                        try:
+                            os.killpg(child.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        finally:
+                            child.wait()
+                            if child.stdin is not None:
+                                child.stdin.close()
+                finally:
+                    _restore_termination_handlers(previous_handlers)
+                    _restore_signal_mask(cleanup)
+            if not status.isdigit():
+                raise OSError(
+                    "macOS could not complete the qualified installed OCR launch; verify the installed executable"
+                )
+            return int(status)
