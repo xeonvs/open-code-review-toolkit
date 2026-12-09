@@ -522,7 +522,7 @@ def _raw_diff(
     index = 0
     while index < len(fields):
         if len(entries) >= _DIFF_ENTRY_LIMIT:
-            raise RepositoryEvidenceError("OCR Git raw diff exceeds its entry bound")
+            raise GitProjectionLimitError("OCR Git raw diff exceeds its entry bound")
         match = _RAW_HEADER.fullmatch(fields[index])
         if match is None:
             raise RepositoryEvidenceError("OCR Git raw diff contains an unsupported record")

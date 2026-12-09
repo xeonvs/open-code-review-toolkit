@@ -105,7 +105,10 @@ def check_darwin_recovery_launches(monkeypatch):
             if resume:
                 assert any("--resume" in args for _, args in calls)
             assert any("--preview" in args for _, args in calls)
-            assert any("--from" in args and "--preview" not in args for _, args in calls)
+            assert any(
+                "--from" in args and "--preview" not in args and ("--resume" in args) == resume
+                for _, args in calls
+            )
 
     return verify
 

@@ -145,7 +145,7 @@ jobs:
                   [to_entries[] | .key as $version |
                    select($version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) |
                    .value | objects | .local_review_assets[] |
-                   select(.name == $name and (.capabilities | index("local_review_incremental") != null and index("local_review_continuation") != null)) |
+                   select(.name == $name and (.capabilities | type == "array" and index("local_review_incremental") != null and index("local_review_continuation") != null)) |
                    [$version, .sha256, .size]]
                   | sort_by(.[0] | split(".") | map(tonumber)) | last
                   | select(.[1] | type == "string" and test("^[0-9a-f]{64}$"))
