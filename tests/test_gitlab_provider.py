@@ -1355,7 +1355,7 @@ def test_bounded_fetch_gets_exact_commit_without_moving_refs(tmp_path: Path) -> 
 
 
 @pytest.mark.skipif(os.name == "nt", reason="synthetic executable contract is POSIX-only")
-@pytest.mark.parametrize("range_case", ["ordinary", "large", "over-limit"])
+@pytest.mark.parametrize("range_case", ["ordinary", "large", "over-limit", "mixed-over-limit"])
 def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, range_case: str
 ) -> None:
@@ -1390,6 +1390,8 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         encoding="utf-8",
     )
     _git(source, "add", ".")
+    if range_case == "mixed-over-limit":
+        _git(source, "update-index", "--add", "--cacheinfo", f"160000,{base},submodule")
     _git(source, "commit", "-qm", "source change")
     head = _git(source, "rev-parse", "HEAD")
     _git(source, "push", "-q", "-u", "origin", "source")
@@ -1582,7 +1584,7 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         diff_start_sha=policy,
     ) as api_root:
         monkeypatch.setenv("CI_API_V4_URL", api_root)
-        if range_case == "over-limit":
+        if range_case in {"over-limit", "mixed-over-limit"}:
             from ocr_toolkit.evidence import gitlink_projection
 
             monkeypatch.setattr(gitlink_projection, "_PATCH_OUTPUT_LIMIT", 128)

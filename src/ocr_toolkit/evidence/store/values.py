@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import cache
 
 from ocr_toolkit.common.redaction import (
     SENSITIVE_NAMED_KEY_PATTERN,
@@ -16,7 +17,7 @@ from ocr_toolkit.common.redaction import (
 from ocr_toolkit.evidence.model import EvidenceDelta, EvidenceValue
 from ocr_toolkit.evidence.store.contracts import EvidenceStoreError
 
-_SECRET_VALUES: ContextVar[tuple[str, ...] | None] = ContextVar(
+_SECRET_VALUES: ContextVar[Callable[[], tuple[str, ...]] | None] = ContextVar(
     "evidence_secret_values", default=None
 )
 
@@ -27,11 +28,16 @@ def evidence_redaction_scope() -> Iterator[None]:
     if _SECRET_VALUES.get() is not None:
         yield
         return
-    token = _SECRET_VALUES.set(environment_secret_values())
+    token = _SECRET_VALUES.set(cache(environment_secret_values))
     try:
         yield
     finally:
         _SECRET_VALUES.reset(token)
+
+
+def _redact_text(text: str) -> str:
+    snapshot = _SECRET_VALUES.get()
+    return redact_sensitive(text, values=snapshot() if text and snapshot is not None else None)
 
 
 class EvidenceValueRedactionError(EvidenceStoreError):
@@ -42,13 +48,13 @@ def redact_value(value: EvidenceValue) -> EvidenceValue:
     """Recursively redact string leaves before evidence reaches persistent storage."""
 
     if isinstance(value, str):
-        return redact_sensitive(value, values=_SECRET_VALUES.get())
+        return _redact_text(value)
     if isinstance(value, (list, tuple)):
         return [redact_value(item) for item in value]
     if isinstance(value, Mapping):
         redacted_mapping: dict[str, EvidenceValue] = {}
         for key, item in value.items():
-            redacted_key = redact_sensitive(key, values=_SECRET_VALUES.get())
+            redacted_key = _redact_text(key)
             if not redacted_key:
                 raise EvidenceValueRedactionError("evidence object key is empty after redaction")
             if redacted_key in redacted_mapping:
@@ -80,13 +86,13 @@ def safe_diagnostic(message: object) -> str:
 
     if not isinstance(message, str) or not message or len(message) > 1024:
         raise EvidenceStoreError("evidence diagnostic must contain between 1 and 1024 characters")
-    return redact_sensitive(message, values=_SECRET_VALUES.get())
+    return _redact_text(message)
 
 
 def safe_delta_metadata(value: str, *, name: str, max_chars: int) -> str:
     """Redact and bound one repository-derived delta metadata field."""
 
-    redacted = redact_sensitive(value, values=_SECRET_VALUES.get())
+    redacted = _redact_text(value)
     if not redacted or len(redacted) > max_chars:
         raise EvidenceStoreError(f"evidence delta {name} exceeds its metadata budget")
     return redacted

@@ -4118,8 +4118,9 @@ def _run_evidence_review(
                 if review_plan is not None and review_plan.changes:
                     if native_version is None:
                         try:
+                            native_binary = native_binary or _resolve_ocr_binary()
                             native_version = preflight.validate_ocr_binary(
-                                executable=native_binary or _resolve_ocr_binary(), announce=False
+                                executable=native_binary, announce=False
                             )
                         except preflight.PreflightError as exc:
                             raise ReviewRunnerError(str(exc)) from exc
@@ -4134,7 +4135,9 @@ def _run_evidence_review(
                         ordinary_config_home=session_home if not state.local else None,
                     )
             except RepositoryEvidenceError as exc:
-                if review_plan is not None and review_plan.changes:
+                if isinstance(exc, GitProjectionLimitError):
+                    gitlink_detected = False
+                elif review_plan is not None and review_plan.changes:
                     gitlink_detected = True
                 else:
                     try:
