@@ -142,7 +142,7 @@ def test_supervisor_pins_and_cleans_group_after_native_leader_exit(tmp_path, mon
     helper = (
         "import os,socket,subprocess,sys,time; channel=socket.socket(fileno=0); sys.stdin.buffer.read(); "
         "subprocess.run([sys.executable,'-c',sys.argv[1]],check=True); "
-        "(channel.sendall(b'signal:9'),channel.shutdown(socket.SHUT_WR)) if sys.argv[2]=='native-exit' else None; "
+        "(channel.sendall(b'+signal:9'),channel.shutdown(socket.SHUT_WR)) if sys.argv[2]=='native-exit' else None; "
         "time.sleep(20)"
     )
 
@@ -238,7 +238,12 @@ def test_host_control_isolated_before_native_inputs(monkeypatch, positive, negat
         return b"exit:42"
 
     monkeypatch.setattr(_darwin_task, "_launch", launch)
-    assert _darwin_task._run(request) == expected
+    monkeypatch.setattr(_darwin_task, "_kernel_enforcement", lambda: b"ok")
+    import socket
+
+    with socket.socket() as channel, monkeypatch.context() as patch:
+        patch.setattr(socket.socket, "sendall", lambda self, data: None)
+        assert _darwin_task._run(request, channel) == expected
     assert native == ([request] if expected == b"exit:42" else [])
 
 
@@ -298,3 +303,31 @@ def test_cli_host_refusal_stops_before_review(
     )
     assert "macOS did not enforce the installed OCR identity" in capsys.readouterr().err
     assert not result.exists()
+
+
+@pytest.mark.parametrize(
+    ("code", "data", "expected"),
+    [
+        (0, b"1\n1\n", b"ok"),
+        (0, b"1\n0\n", b"unenforced"),
+        (0, b"0\n1\n", b"unenforced"),
+        (1, b"1\n1\n", b"unconfirmed"),
+        (0, b"1\n", b"unconfirmed"),
+        (0, b"yes\n1\n", b"unconfirmed"),
+    ],
+)
+def test_kernel_enforcement_requires_two_affirmative_flags(monkeypatch, code, data, expected):
+    from ocr_toolkit import _darwin_task
+
+    def query(command, **options):
+        assert command == [
+            "/usr/sbin/sysctl",
+            "-n",
+            "security.mac.amfi.launch_constraints_enforced",
+            "security.mac.amfi.launch_constraints_3rd_party_allowed",
+        ]
+        assert options["cwd"] == "/" and options["env"] == {} and options["timeout"] == 2
+        return subprocess.CompletedProcess(command, code, data)
+
+    monkeypatch.setattr(subprocess, "run", query)
+    assert _darwin_task._kernel_enforcement() == expected

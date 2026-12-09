@@ -137,7 +137,7 @@ Recovery requires a host that enforces launch constraints. The toolkit checks th
 guide](compatibility.md) identifies the recovery-qualified OCR asset. If the
 installed image is replaced during review, the OS enforces the original code
 identity. Retry after installing the qualified version. An explicit full
-review remains available when the installation cannot support recovery.
+review uses the ordinary local policy. Validating a Git-ignored omission against the installed image also requires host enforcement.
 
 Each worktree has its own owner-only checkpoint directory under
 `~/.ocr-toolkit-state/continuation/`. Switching branches in the same worktree

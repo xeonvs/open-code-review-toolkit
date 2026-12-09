@@ -123,7 +123,7 @@ def qualified_native_ocr(
     def select(variable: str, *, handoff: str | None = None) -> tuple[str, str]:
         candidate = native_candidate_inventory(variable)
         if candidate is None:
-            if handoff and os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") == "1":
+            if handoff and os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") in {"1", "host-policy"}:
                 pytest.fail(f"required native recovery missing {variable}")
             pytest.skip(f"set {variable} to an official checksum-verified OCR executable")
         binary, version = candidate
@@ -154,7 +154,7 @@ def qualified_native_ocr(
         elif handoff is not None and not preflight.local_review_executable_qualified(
             str(Path(binary).resolve(strict=True)), version, handoff
         ):
-            if os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") == "1":
+            if os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") in {"1", "host-policy"}:
                 pytest.fail(f"required native recovery is unqualified for {handoff}")
             pytest.skip(f"the selected OCR asset is unqualified for {handoff}")
         if handoff and platform.system() == "Darwin":
@@ -165,8 +165,11 @@ def qualified_native_ocr(
             try:
                 guard.verify_host()
             except DarwinEnforcementUnavailable:
-                if os.environ.get("OCR_QUALIFY_CANDIDATE"):
-                    pytest.fail("candidate recovery requires an enforcing Darwin host")
+                if (
+                    os.environ.get("OCR_QUALIFY_CANDIDATE")
+                    or os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") == "1"
+                ):
+                    pytest.fail("required native recovery needs an enforcing Darwin host")
                 pytest.skip(
                     "host cannot enforce installed-image recovery; refusal covered by the CLI contract"
                 )

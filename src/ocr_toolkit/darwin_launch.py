@@ -119,19 +119,32 @@ class DarwinOCR:
                     _restore_signal_mask(guard)
                 peer.close()
 
+                review_deadline = deadline
+                deadline = (
+                    min(deadline, time.monotonic() + 10)
+                    if deadline is not None
+                    else time.monotonic() + 10
+                )
+
                 def remaining() -> float | None:
                     if deadline is None:
                         return None
                     left = deadline - time.monotonic()
                     if left <= 0:
-                        raise subprocess.TimeoutExpired(self.path, timeout)
+                        raise subprocess.TimeoutExpired(
+                            self.path, timeout if timeout is not None else 10
+                        )
                     return left
 
                 try:
                     parent.settimeout(remaining())
                     parent.sendall(request)
                     parent.shutdown(socket.SHUT_WR)
-                    status = bytearray()
+                    parent.settimeout(remaining())
+                    first = parent.recv(1)
+                    if first == b"+":
+                        deadline = review_deadline
+                    status = bytearray() if first == b"+" else bytearray(first)
                     while len(status) < 64:
                         parent.settimeout(remaining())
                         part = parent.recv(64 - len(status))
@@ -139,7 +152,9 @@ class DarwinOCR:
                             break
                         status.extend(part)
                 except TimeoutError as exc:
-                    raise subprocess.TimeoutExpired(self.path, timeout) from exc
+                    raise subprocess.TimeoutExpired(
+                        self.path, timeout if timeout is not None else 10
+                    ) from exc
             finally:
                 cleanup = _block_termination_signals()
                 try:
@@ -163,6 +178,8 @@ class DarwinOCR:
                 raise OSError(
                     "macOS could not confirm launch constraint enforcement. Local recovery stopped before OCR launch."
                 )
+            if first != b"+":
+                raise OSError("macOS could not verify installed OCR launch protection")
             kind, _, code = bytes(status).partition(b":")
             if len(code) <= 10 and code.isdigit():
                 if kind == b"exit" and int(code) <= 255:

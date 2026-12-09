@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import socket
+import subprocess
 import sys
 import time
 from importlib import import_module
@@ -56,11 +57,37 @@ def _launch(request: dict[str, Any], *, probe: bool = False) -> bytes:
     return f"launch:{int(error.code()) if error else 0}".encode()
 
 
-def _run(request: dict[str, Any]) -> bytes:
+def _kernel_enforcement() -> bytes:
+    """Read AMFI's active policy from the sealed system, independent of child exit status."""
+    result = subprocess.run(
+        [
+            "/usr/sbin/sysctl",
+            "-n",
+            "security.mac.amfi.launch_constraints_enforced",
+            "security.mac.amfi.launch_constraints_3rd_party_allowed",
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={},
+        cwd="/",
+        timeout=2,
+        check=False,
+    )
+    flags = result.stdout.splitlines()
+    if result.returncode or len(flags) != 2 or any(flag not in (b"0", b"1") for flag in flags):
+        return b"unconfirmed"
+    return b"ok" if flags == [b"1", b"1"] else b"unenforced"
+
+
+def _run(request: dict[str, Any], channel: socket.socket) -> bytes:
     # Exercise the same Foundation launcher and requirement inside this supervisor.
     # Only the sealed system control receives these fixed, non-review inputs.
     if not request.get("requirement"):
         return b"setup"
+    policy = _kernel_enforcement()
+    if policy != b"ok":
+        return policy
     control = dict(
         path="/usr/bin/printf",
         args=["%s", "control"],
@@ -77,6 +104,7 @@ def _run(request: dict[str, Any]) -> bytes:
         return b"unenforced"
     if negative != b"signal:9":
         return b"unconfirmed"
+    channel.sendall(b"+")  # The parent can now apply the review deadline.
     if request.get("control_only"):
         return b"exit:0"
     return _launch(request)
@@ -91,7 +119,7 @@ def main() -> None:
             request = json.load(sys.stdin.buffer)
             parent = request["parent"]
             _require_parent(parent)
-            status = _run(request)
+            status = _run(request, channel)
         except Exception:
             status = b"setup"
         try:
