@@ -94,7 +94,7 @@ examples against the distributed CLI and the version-matched GitLab pipeline.
 
 ### Latest Validation Results
 
-All four two-push acceptance cases pass without an expected failure. Seventeen
+All four two-push acceptance cases pass without an expected failure. Eighteen
 additional cases cover line shifts, ambiguous anchors, version-only changes,
 legacy and malformed markers or note identities, reviewer decisions, edits, timestamps and re-anchored GitLab positions, previously omitted suggestions,
 multiple historical roots, the posting cap, remapped findings, current suggestion eligibility, missing timestamps and failed publication. In the exact case

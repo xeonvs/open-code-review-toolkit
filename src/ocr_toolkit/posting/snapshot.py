@@ -359,10 +359,8 @@ def process_discussion_for_refs(
                     and type(line) is int
                     and line > 0
                 ):
-                    if not isinstance(position.get("base_sha"), str):
-                        continue
                     refs.previous_inline_roots.setdefault(digest, set()).add(
-                        (revision[0], path, line, position.get("base_sha", ""))
+                        (revision[0], path, line)
                     )
                     break
 

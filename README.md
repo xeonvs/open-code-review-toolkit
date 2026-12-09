@@ -129,12 +129,12 @@ intentionally not used because it can block a review.
 Collect GitLab review delivery and process metrics on a workstation for a single project with `ocr-ci telemetry collect --project example/service --no-costs`. Replace `example/service` with the project path. This skips the provider pricing request. Generate a private HTML report and aggregate JSON offline with `ocr-ci telemetry report`. See [local GitLab reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md).
 
 On a complete rerun of the same GitLab diff version, the toolkit can replace
-untouched bot notes after publication succeeds. After a new push, an exact
-repeat stays in its original open discussion when the toolkit can verify the
+untouched bot notes after publication succeeds. After a new push, a review with a validated receipt can retain an exact
+repeat. It stays in its original open discussion when the toolkit can verify the
 finding and its source location. The summary counts the retained finding.
 A different finding, severity or suggestion remains eligible for posting under the
 normal reviewer rules and posting limit. Older notes
-without exact-match metadata and ambiguous locations can produce a new thread.
+without exact-match metadata, missing lines and ambiguous locations can produce a new thread.
 
 A human reply or resolution preserves the conversation. Reply with
 `/ocr suppress` to keep it open and suppress matching findings, or `/ocr resolve`

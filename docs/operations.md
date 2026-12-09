@@ -179,7 +179,8 @@ flowchart LR
     action -- Same revision and no action --> replace[Replace after successful complete rerun]
     action -- New revision and no action --> proof{Exact finding and location verified?}
     proof -- Yes --> retain[Keep prior thread and count repeat]
-    proof -- No --> position
+    proof -- No --> eligible[Keep prior thread and apply posting limit to current finding]
+    eligible -- Within limit --> position
     replace --> open
     action -- Human reply --> owned[Human-owned and suppressed]
     action -- Resolve in GitLab --> resolved[Resolved and suppressed]
@@ -222,7 +223,7 @@ and its position. The same head, path and line can qualify after a version-only
 change. Across distinct heads, both regular files must be available locally
 within the per-file 128 KiB and shared lookup budgets; missing objects are
 never fetched for this proof. An unchanged file at the same line qualifies. In a changed file the anchor must be unique in both
-blobs and its entire range must belong to a matching prefix or suffix. An inferred line requires the same diff base and identical file contents. A suggested edit must still be actionable at the current location. Old notes
+blobs and its entire range must belong to a matching prefix or suffix. If OCR omits the line, the toolkit uses normal location remapping and can post another note. A suggested edit must still be actionable at the current location. Old notes
 without an exact digest, ambiguous or unavailable source, and changed findings
 remain eligible for publication. The summary counts retained findings before the
 posting limit. Existing threads remain visible if the new run fails.

@@ -1381,7 +1381,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             comments,
             previous_bot_comment_refs.previous_inline_roots,
             receipt_identity.source_sha,
-            receipt_identity.diff_base_sha,
         )
         carried_forward_count += cross_revision_count
     dlp_signal = publication_dlp_signal(

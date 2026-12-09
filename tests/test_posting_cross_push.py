@@ -16,7 +16,7 @@ from tests.test_posting_v11_flow import _result
         pytest.param({}, None, "push", id="exact-repeat"),
         pytest.param({}, None, "version-only", id="new-version-same-head"),
         pytest.param({}, None, "shift", id="unique-shift"),
-        pytest.param({}, None, "remap", id="remapped-line"),
+        pytest.param({}, "Close the file.", "remap", id="revalidate-inferred-line"),
         pytest.param({}, "suggestion", "invalid-text", id="currently-omitted-suggestion"),
         pytest.param({}, "Close the file.", "missing-date", id="missing-edit-timestamps"),
         pytest.param({}, None, "reanchored", id="original-position-after-reanchor"),
@@ -223,5 +223,12 @@ def test_same_head_exact_root_survives_additional_historical_copies():
     comment = {"path": "module.py", "line": 7, "content": "Check the index."}
     digest = markers.repeat_digest(comment)
     assert digest
-    history = {digest: {("a" * 40, "module.py", 7, "c" * 40), ("b" * 40, "module.py", 9, "c" * 40)}}
+    history = {digest: {("a" * 40, "module.py", 7), ("b" * 40, "module.py", 9)}}
     assert filter_cross_revision_repeats([comment], history, "a" * 40) == ([], 1)
+
+
+def test_inferred_line_cannot_claim_an_explicit_marker():
+    finding = {"path": "module.py", "existing_code": "work()", "content": "Check the result."}
+    assert markers.repeat_digest({**finding, "line": 12})
+    assert markers.repeat_digest({**finding, "line": 0}) is None
+    assert markers.repeat_digest(finding) is None

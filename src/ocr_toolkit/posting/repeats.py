@@ -14,7 +14,7 @@ from ocr_toolkit.posting.suggestions import SuggestionState, evaluate_suggestion
 MAX_SOURCE_FILES = 32
 MAX_FILE_BYTES = 128 * 1024
 MAX_MATCHES = 256
-Anchor = tuple[str, str, int, str]
+Anchor = tuple[str, str, int]
 
 
 def _same_anchor(old: bytes, new: bytes, before: int, after: int, span: int) -> bool:
@@ -51,7 +51,6 @@ def filter_cross_revision_repeats(
     comments: list[dict[str, Any]],
     history: dict[str, set[Anchor]],
     head: str,
-    base: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     if not history:
         return comments, 0
@@ -79,43 +78,40 @@ def filter_cross_revision_repeats(
 
     kept = []
     attempts = 0
-    for comment in comments:
+    for index, comment in enumerate(comments):
+        if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
+            kept.extend(comments[index:])
+            break
         digest = repeat_digest(comment)
         anchors = history.get(digest) if digest else None
         matched = False
         path = comment.get("path")
         line = comment_line(comment)
-        if anchors and isinstance(path, str):
-            for revision, previous_path, old_line, previous_base in anchors:
+        if anchors and isinstance(path, str) and line > 0:
+            if (head, path, line) in anchors and not comment.get("suggestion_code"):
+                continue
+            for revision, previous_path, old_line in anchors:
                 if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
                     break
                 attempts += 1
                 if path != previous_path:
                     continue
-                candidate = comment
-                if not line:
-                    # An earlier successful publication proved the inferred line.
-                    # Identical base and file preserve the original path-local remap.
-                    if not base or base != previous_base:
-                        continue
-                    candidate = {**comment, "line": old_line}
-                current_line = line or old_line
-                if revision != head or current_line != old_line:
+                if revision != head or line != old_line:
                     old, new = source(revision, path), source(head, path)
-                    if old is None or new is None or (not line and old != new):
+                    if old is None or new is None:
                         continue
                     span = (
                         max(
-                            candidate.get("line", current_line),
-                            candidate.get("end_line", current_line),
-                            current_line,
+                            comment.get("line", line),
+                            comment.get("end_line", line),
+                            line,
                         )
-                        - current_line
+                        - line
                         + 1
                     )
-                    if not _same_anchor(old, new, old_line, current_line, span):
+                    if not _same_anchor(old, new, old_line, line, span):
                         continue
-                if candidate.get("suggestion_code"):
+                if comment.get("suggestion_code"):
                     blob = source(head, path)
                     if blob is None or b"\x00" in blob:
                         continue
@@ -124,7 +120,7 @@ def filter_cross_revision_repeats(
                     except UnicodeDecodeError:
                         continue
                     if (
-                        evaluate_suggestion(candidate, path, lambda _: text).state
+                        evaluate_suggestion(comment, path, lambda _: text).state
                         != SuggestionState.ACTIONABLE
                     ):
                         continue
