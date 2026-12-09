@@ -17,7 +17,9 @@ REVIEW_REVISION: ContextVar[tuple[str, int] | None] = ContextVar("review_revisio
 
 MARKER = "<!-- open-code-review-bot -->"
 WRITE_ID_RE = re.compile(r"[0-9a-f]{32}")
-WRITE_MARKER_RE = re.compile(r"<!-- open-code-review-write id=([0-9a-f]{32}) -->")
+WRITE_MARKER_RE = re.compile(
+    r"<!-- open-code-review-write id=([0-9a-f]{32})(?: repeat=([0-9a-f]{64}))? -->"
+)
 
 
 MARKER_WITH_FINGERPRINT_RE = re.compile(
@@ -54,12 +56,15 @@ def reviewer_command_from_body(body: object, *, bot_username: str | None) -> str
     return mention.group(1).lower() if mention is not None else None
 
 
-def build_write_marker(write_id: str) -> str:
+def build_write_marker(write_id: str, repeat: str | None = None) -> str:
     """Render one independent create-attempt correlation marker."""
 
     if WRITE_ID_RE.fullmatch(write_id) is None:
         raise ValueError("write id must be 32 lowercase hexadecimal characters")
-    return f"<!-- open-code-review-write id={write_id} -->"
+    if repeat is not None and not re.fullmatch(r"[a-f0-9]{64}", repeat):
+        raise ValueError("invalid repeat digest")
+    suffix = f" repeat={repeat}" if repeat is not None else ""
+    return f"<!-- open-code-review-write id={write_id}{suffix} -->"
 
 
 def write_id_from_body(body: str) -> str | None:
@@ -76,6 +81,30 @@ def write_id_from_body(body: str) -> str | None:
         return None
     match = WRITE_MARKER_RE.fullmatch(lines[1])
     return match.group(1) if match is not None else None
+
+
+def repeat_digest(comment: dict[str, Any]) -> str | None:
+    """Bind all finding fields exactly, expressing line coordinates relative to the anchor."""
+    anchor = comment_line(comment)
+    if anchor <= 0:
+        return None
+    fields = {k: v for k, v in comment.items() if k != "_ocr_fingerprint"}
+    for key in ("line", "start_line", "end_line"):
+        if key in fields:
+            if type(fields[key]) is not int or fields[key] < anchor:
+                return None
+            fields[key] -= anchor
+    payload = json.dumps(fields, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
+def published_repeat_digest(body: str) -> str | None:
+    """Accept the write preamble only, never marker-like text in a finding."""
+    lines = body.split("\n", 2)
+    if len(lines) < 3 or not fingerprint_from_marker(lines[0]):
+        return None
+    match = WRITE_MARKER_RE.fullmatch(lines[1].removesuffix("\r"))
+    return match.group(2) if match else None
 
 
 def build_summary_run_marker(run_id: str) -> str:

@@ -213,7 +213,17 @@ The command is applied when the next pipeline reads the discussion. `/ocr resolv
 
 Every OCR note contains an invisible toolkit marker and a stable finding fingerprint. The current fingerprint combines the repository path, normalized finding text, and the existing-code fragment when OCR supplies one. This lets suppression survive an ordinary line shift. Backward-compatible fingerprints keep review decisions made by earlier toolkit versions usable.
 
-Suppression checks both the recorded inline position and compatible fingerprints. A new finding anchored to the same recorded path and line is suppressed even if its text changes; elsewhere, the fingerprint prevents ordinary line movement from bypassing the decision. Suppression is intentionally not a permanent rule for an entire file: a materially different explanation, code fragment, path, or duplicate occurrence at another location can become a new finding and receive a new discussion. When identical findings occur more than once, occurrence-aware fingerprints prevent suppressing every occurrence after a reviewer acts on only one of them.
+For an untouched published inline root from an earlier diff version, the toolkit
+compares its exact finding digest (including severity, suggestion and code whitespace)
+and checks its position against locally available immutable Git sources. An unchanged
+file at the same line qualifies. In a changed file the anchor must be unique in both
+blobs and its entire range must belong to a matching prefix or suffix. Old notes
+without an exact digest, ambiguous or unavailable source, and changed findings
+remain eligible for publication. The summary counts retained findings before the
+posting limit. Existing threads remain visible if the new run fails.
+
+For reviewer-touched threads, suppression checks the inline position on the same
+diff version and compatible fingerprints across revisions. A new finding anchored to the same recorded path and line is suppressed even if its text changes; elsewhere, the fingerprint prevents ordinary line movement from bypassing the decision. Suppression is intentionally not a permanent rule for an entire file: a materially different explanation, code fragment, path, or duplicate occurrence at another location can become a new finding and receive a new discussion. When identical findings occur more than once, occurrence-aware fingerprints prevent suppressing every occurrence after a reviewer acts on only one of them.
 
 ## Posting modes and blocking behavior
 

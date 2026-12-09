@@ -35,9 +35,11 @@ from ocr_toolkit.posting.markers import (
     legacy_comment_fingerprint,
     line_based_comment_fingerprint,
     note_review_revision,
+    published_repeat_digest,
     reviewer_command_from_body,
     write_id_from_body,
 )
+from ocr_toolkit.posting.repeats import Anchor
 from ocr_toolkit.posting.settings import post_mode, strict_posting
 from ocr_toolkit.posting.transaction import PostingTransaction
 from ocr_toolkit.reporting.metadata import finding_metadata
@@ -64,6 +66,7 @@ class BotCommentRefs:
     suppressed_fingerprints: set[str] = field(default_factory=set)
     # Carry-forward requires the same rendered severity as well as the stable finding identity.
     published_finding_counts: dict[tuple[str, str], int] = field(default_factory=dict)
+    previous_inline_roots: dict[str, set[Anchor]] = field(default_factory=dict)
     summary_plain_note_ids: list[int] = field(default_factory=list)
     summary_draft_note_ids: list[int] = field(default_factory=list)
     setup_plain_note_ids: list[int] = field(default_factory=list)
@@ -319,6 +322,28 @@ def process_discussion_for_refs(
         if reviewer_command == "resolve" and not is_resolved:
             refs.discussions_to_resolve.append(discussion_id)
         return
+
+    if (
+        scope_review
+        and len(notes) == 1
+        and inline_key
+        and REVIEW_REVISION.get()
+        and not first_note.get("last_edited_at")
+        and not first_note.get("last_edited_by")
+    ):
+        body = first_note["body"]
+        revision = note_review_revision(body)
+        digest = published_repeat_digest(body)
+        position = first_note["position"]
+        if (
+            digest
+            and revision
+            and revision != REVIEW_REVISION.get()
+            and position.get("head_sha") == revision[0]
+            and position.get("new_path") == inline_key[0]
+            and position.get("position_type") == "text"
+        ):
+            refs.previous_inline_roots.setdefault(digest, set()).add((revision[0], *inline_key))
 
     for note in bot_notes:
         note_id = note.get("id")

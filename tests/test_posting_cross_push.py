@@ -10,37 +10,38 @@ from tests.test_posting_freshness import _commit, _git
 from tests.test_posting_v11_flow import _result
 
 
-class OriginalThreadDuplicated(AssertionError):
-    """The first thread survived but an exact second copy was also published."""
-
-
 @pytest.mark.parametrize(
-    ("change", "visible"),
+    ("change", "visible", "scenario"),
     [
-        pytest.param(
-            {},
-            None,
-            id="exact-repeat",
-            marks=pytest.mark.xfail(
-                strict=True, raises=OriginalThreadDuplicated, reason="#385 cross-push carry-forward"
-            ),
-        ),
+        pytest.param({}, None, "push", id="exact-repeat"),
+        pytest.param({}, None, "version-only", id="new-version-same-head"),
+        pytest.param({}, None, "shift", id="unique-shift"),
+        pytest.param({}, None, "reply", id="human-reply-retained"),
+        pytest.param({}, None, "resolved", id="resolution-retained"),
+        pytest.param({}, "Close the file.", "ambiguous", id="ambiguous-shift"),
+        pytest.param({}, "Close the file.", "legacy", id="legacy-marker"),
+        pytest.param({"content": "New finding."}, None, "failure", id="failed-second-publish"),
         pytest.param(
             {"content": "Check the return value."},
             "Check the return value.",
+            "push",
             id="different-finding",
         ),
-        pytest.param({"severity": "high"}, "high", id="changed-severity"),
+        pytest.param({"severity": "high"}, "high", "push", id="changed-severity"),
         pytest.param(
-            {"suggestion_code": "return write(data)"}, "return write(data)", id="changed-suggestion"
+            {"suggestion_code": "return write(data)"},
+            "return write(data)",
+            "push",
+            id="changed-suggestion",
         ),
     ],
 )
-def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible):
+def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, scenario):
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q")
     base = _commit(tmp_path, "base")
-    (tmp_path / "module.py").write_text("write(data)\n", encoding="utf-8")
+    source = "write(data)\n" * (2 if scenario == "ambiguous" else 1)
+    (tmp_path / "module.py").write_text(source, encoding="utf-8")
     _git(tmp_path, "add", "module.py")
     first_head = _commit(tmp_path, "add reviewed line")
 
@@ -48,7 +49,13 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible):
     monkeypatch.setenv("OCR_AUTO_APPROVE", "false")
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
     monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
-    monkeypatch.setattr(workflow, "post_review_note_bounded", lambda *_: {"id": 777})
+    summaries = []
+
+    def summary(_config, _title, body, _transaction):
+        summaries.append(body)
+        return {"id": 777}
+
+    monkeypatch.setattr(workflow, "post_review_note_bounded", summary)
     drafts = {}
     discussions = []
 
@@ -68,6 +75,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible):
 
     def publish(_config, draft_id):
         draft = drafts.pop(draft_id)
+        if scenario == "failure" and discussions:
+            return False
         note = {
             "id": draft_id,
             "body": draft["note"],
@@ -96,7 +105,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible):
         "suggestion_code": "with_file(data)",
     }
 
-    def review(head, version, comment):
+    def review(head, version, comment, *, expected_exit=0):
         result = _result("clean")
         result["manifest"]["input"] = native_range_input(base, head)
         result["_ocr_toolkit"]["review"].update(
@@ -110,20 +119,42 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible):
             base_sha=base, head_sha=head, exact_range=f"{base}..{head}"
         )
         result["comments"] = [comment.copy()]
-        assert workflow.post_results(gitlab_config(), result) == 0
+        assert workflow.post_results(gitlab_config(), result) == expected_exit
         assert not drafts
 
     review(first_head, 7, finding)
     assert len(discussions) == 1
+    note = discussions[0]["notes"][0]
+    if scenario == "reply":
+        discussions[0]["notes"].append({"id": 512, "body": "Investigating.", "author": {"id": 41}})
+    if scenario == "resolved":
+        note["resolved"] = True
+    if scenario == "legacy":
+        lines = note["body"].split("\n", 2)
+        lines[1] = markers.build_write_marker(markers.write_id_from_body(note["body"]))
+        note["body"] = "\n".join(lines)
     original = deepcopy(discussions[0])
     first = original["notes"][0]
     assert first["id"] == 101 and markers.note_review_revision(first["body"]) == (first_head, 7)
     assert "with_file(data)" in first["body"]
 
-    second_head = _commit(tmp_path, "unrelated change")
-    review(second_head, 8, {**finding, **change})
+    line = 1
+    if scenario in {"shift", "ambiguous"}:
+        (tmp_path / "module.py").write_text("# new line\n" + source, encoding="utf-8")
+        _git(tmp_path, "add", "module.py")
+        line = 2
+    second_head = first_head if scenario == "version-only" else _commit(tmp_path, "second push")
+    review(
+        second_head,
+        8,
+        {**finding, **change, "line": line, "start_line": line, "end_line": line},
+        expected_exit=int(scenario == "failure"),
+    )
     assert discussions[0] == original
-    if visible is None and len(discussions) == 1:
+    if visible is None:
+        assert len(discussions) == 1
+        if scenario in {"push", "version-only", "shift"}:
+            assert "1 matching previous finding retained" in summaries[-1]
         return
 
     assert len(discussions) == 2
@@ -131,9 +162,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible):
     assert discussions[1]["id"] != original["id"] and second["id"] != first["id"]
     assert markers.note_review_revision(second["body"]) == (second_head, 8)
     assert second["position"]["new_path"] == first["position"]["new_path"] == "module.py"
-    assert second["position"]["new_line"] == first["position"]["new_line"] == 1
-    if visible is None:
-        # The ownership and write markers identify separate publications.
-        assert second["body"].split("\n", 2)[2] == first["body"].split("\n", 2)[2]
-        raise OriginalThreadDuplicated("two published discussions for the same finding")
-    assert visible in second["body"] and visible not in first["body"]
+    assert second["position"]["new_line"] == line and first["position"]["new_line"] == 1
+    assert visible in second["body"]
+    if change:
+        assert visible not in first["body"]

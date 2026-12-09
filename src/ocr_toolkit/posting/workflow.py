@@ -106,9 +106,11 @@ from ocr_toolkit.posting.markers import (
     annotate_comment_fingerprints,
     build_summary_run_marker,
     is_own_bot_note,
+    repeat_digest,
     unique_publication_comments,
 )
 from ocr_toolkit.posting.payloads import build_marked_note_body
+from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
 from ocr_toolkit.posting.result import (
     llm_billing_failure_reason,
     normalize_coverage_diagnostics,
@@ -1343,6 +1345,11 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 f"Preserved {carried_forward_count} matching finding(s) from the previous "
                 "OCR review instead of publishing duplicates."
             )
+    if receipt_identity is not None:
+        comments, cross_revision_count = filter_cross_revision_repeats(
+            comments, previous_bot_comment_refs.previous_inline_roots, receipt_identity.source_sha
+        )
+        carried_forward_count += cross_revision_count
     dlp_signal = publication_dlp_signal(
         publication,
         carried_forward_comments=(
@@ -1584,6 +1591,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             ),
             refs=refs,
             transaction=transaction,
+            repeat=repeat_digest(raw_comment) if receipt_identity else None,
             fingerprint=clean_text(raw_comment.get("_ocr_fingerprint")) or None,
             old_path=old_path,
         )

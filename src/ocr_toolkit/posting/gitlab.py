@@ -790,6 +790,7 @@ def post_inline_note_detailed(
     fingerprint: str | None = None,
     old_path: str | None = None,
     write_id: str | None = None,
+    repeat: str | None = None,
 ) -> GitLabWriteResult:
     """Post one direct inline note with an independent write identity."""
 
@@ -805,6 +806,7 @@ def post_inline_note_detailed(
                 write_id=write_id,
                 max_chars=MAX_INLINE_NOTE_CHARS,
                 inline=True,
+                repeat=repeat,
             ),
             "position": build_text_position(path, line, refs, old_path=old_path),
         },
@@ -823,6 +825,7 @@ def post_inline_draft_note_detailed(
     fingerprint: str | None = None,
     old_path: str | None = None,
     write_id: str | None = None,
+    repeat: str | None = None,
 ) -> GitLabWriteResult:
     """Create one inline draft note with an independent write identity."""
 
@@ -833,6 +836,7 @@ def post_inline_draft_note_detailed(
         write_id=write_id,
         max_chars=MAX_INLINE_NOTE_CHARS,
         inline=True,
+        repeat=repeat,
     )
     return api_write_url_detailed(
         url=f"{config.api_base}/draft_notes",
@@ -1057,6 +1061,7 @@ def post_review_discussion(
     transaction: PostingTransaction,
     fingerprint: str | None = None,
     old_path: str | None = None,
+    repeat: str | None = None,
 ) -> GitLabWriteResult:
     """Post an inline discussion using the configured posting mode."""
 
@@ -1071,6 +1076,7 @@ def post_review_discussion(
             fingerprint=fingerprint,
             old_path=old_path,
             write_id=write_id,
+            repeat=repeat,
         )
         if result.ambiguous_create:
             from ocr_toolkit.posting.reconciliation import reconcile_ambiguous_inline_create
@@ -1091,6 +1097,7 @@ def post_review_discussion(
         fingerprint=fingerprint,
         old_path=old_path,
         write_id=write_id,
+        repeat=repeat,
     )
     if result.ambiguous_create:
         from ocr_toolkit.posting.reconciliation import reconcile_ambiguous_inline_create

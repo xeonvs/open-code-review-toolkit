@@ -28,9 +28,9 @@ tests and review the root README as part of this release.
 
 | Requirement | Outcome | Work | Status |
 | --- | --- | --- | --- |
-| REQ-001 | One original discussion for an exact repeat across heads | WQ-01, WQ-02 | in_progress |
-| REQ-002 | Different finding, severity or suggestion remains visible | WQ-01, WQ-03 | in_progress |
-| REQ-003 | README guides a new operator through local and GitLab setup and accurately describes shipped behavior | WQ-04 | in_progress |
+| REQ-001 | One original discussion for an exact repeat across heads | WQ-01, WQ-02 | done |
+| REQ-002 | Different finding, severity or suggestion remains visible | WQ-01, WQ-03 | done |
+| REQ-003 | README guides a new operator through local and GitLab setup and accurately describes shipped behavior | WQ-04 | done |
 
 ### Explicit Non-Goals
 
@@ -61,17 +61,17 @@ open discussion survives a new push and an exact repeat creates a second one.
 - [x] WQ-01 (REQ-001, REQ-002) Reproduce through draft creation, publication, snapshot collection and the
    second publication. Track both the discussion ID and the root note ID.
    Check the visible body and position when text, severity or suggestion changes.
-- [ ] WQ-02 (REQ-001) Implement conservative matching of published bot-owned inline discussions
+- [x] WQ-02 (REQ-001) Implement conservative matching of published bot-owned inline discussions
    within this MR. Require exact finding fields and unambiguous source position
    across revisions. Preserve the original thread. A normalized fingerprint alone
    cannot prove equality of severity, whitespace-sensitive code or location.
    Missing history, ambiguous anchors or unavailable identity must allow publication.
-- [ ] WQ-03 (REQ-002) Exercise a line shift, repeated code, same head with a new diff version,
+- [x] WQ-03 (REQ-002) Exercise a line shift, repeated code, same head with a new diff version,
    human replies, resolved threads and a failed second publication.
    Check posting limits, summary counts and approval against the full findings.
    Exclude semantic paraphrase matching, historical thread deletion and automatic
    resolution when a later review omits the finding.
-- [ ] WQ-04 (REQ-003) Revise the README from the perspective of a new operator. Put the
+- [x] WQ-04 (REQ-003) Revise the README from the perspective of a new operator. Put the
    local and GitLab quick starts next to each other, link credential setup before
    the first local review, and replace the literal ellipsis in the GitLab command
    with the example pipeline's range and Rules arguments. Distinguish same-revision
@@ -94,9 +94,11 @@ examples against the distributed CLI and the version-matched GitLab pipeline.
 
 ### Latest Validation Results
 
-The scope tests show three visible changes and one exact duplicate on the
-0.16.4 code. The strict expected failure covers only that duplicate; it must
-be removed when WQ-02 succeeds.
+All four two-push acceptance cases pass without an expected failure. Seven
+additional cases cover line shifts, ambiguous anchors, version-only changes,
+legacy markers, reviewer decisions and failed publication. In the exact case
+the second summary counts one retained finding. The two quick starts and the
+publication lifecycle now precede the architecture details in README.md.
 
 ### Risks And Recovery
 
@@ -105,8 +107,7 @@ is unavailable, publish. Keep the original discussion when publication fails.
 
 ### Resume Point
 
-Implement WQ-02 in this draft; update the README lifecycle wording for the
-actual accepted behavior and validate WQ-03 and WQ-04 before ready.
+Finish WQ-05 on the candidate commit and hand off the ready PR for review.
 
 ### Plan Fidelity Check
 
@@ -114,8 +115,8 @@ REQ-001 through REQ-003 have scoped work and observable acceptance criteria.
 
 ### Reconciliation Check
 
-The draft tests and README findings are preparation. Cross-push reuse still
-requires implementation on this branch.
+The production matcher handles exact identity and bounded location proof.
+Notes from older versions lack the new digest and can be published again.
 
 ### Closure Gate
 
