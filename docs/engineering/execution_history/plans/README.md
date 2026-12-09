@@ -23,4 +23,5 @@ Each new repository plan archived through the engineering-workflow lifecycle is 
 - [2026-12-01-toolkit-0-16-1-contributor-intake-and-incremental-review.md](2026-12-01-toolkit-0-16-1-contributor-intake-and-incremental-review.md)
 - [2026-12-02-toolkit-0-16-2-incremental-review-efficiency-runner-compatibility-and-ci-dedupli.md](2026-12-02-toolkit-0-16-2-incremental-review-efficiency-runner-compatibility-and-ci-dedupli.md)
 - [2026-12-04-toolkit-0-16-3-resilient-incremental-reviews-and-ocr-qualification.md](2026-12-04-toolkit-0-16-3-resilient-incremental-reviews-and-ocr-qualification.md)
+- [2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md](2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md)
 <!-- engineering-workflow:index:end -->

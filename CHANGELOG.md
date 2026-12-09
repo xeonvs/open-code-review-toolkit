@@ -1,3 +1,22 @@
+## 0.16.4 - 2026-12-09
+
+### 🐛 Bug Fixes
+
+- Keep review receipts valid when reserved provider-private fields are removed without a DLP redaction, and fail closed when that cleanup invalidates the review proof. ([#382](https://github.com/xeonvs/open-code-review-toolkit/issues/382))
+- GitLab posts an exact duplicate finding only once per review, leaving room under `OCR_MAX_POST_COMMENTS` for other findings, including distinct findings on the same line. ([#385](https://github.com/xeonvs/open-code-review-toolkit/issues/385))
+- Local incremental review explains why an unbound checkout runs a full review without saving a baseline, and how to enable reuse from a branch or detached worktree. On macOS, recovery uses the installed OCR path with an OS-enforced launch requirement, preserving the host firewall rule across reviews. Hosts that cannot confirm enforcement stop before launching OCR for recovery. ([#390](https://github.com/xeonvs/open-code-review-toolkit/issues/390))
+- Stream large immutable range patches before evidence collection and reuse redaction snapshots within each evidence operation. ([#392](https://github.com/xeonvs/open-code-review-toolkit/issues/392))
+
+### 🛠 Maintenance
+
+- Maintainers can request a short-lived GitLab retest bundle for protected `dev` with the `dev_retest` option in Build artifacts. The bundle includes hash-locked installation inputs and the source commit. ([#388](https://github.com/xeonvs/open-code-review-toolkit/issues/388))
+- Target checksum-verified Open Code Review 1.14.10 after qualifying 1.14.10. ([#393](https://github.com/xeonvs/open-code-review-toolkit/issues/393))
+
+### Contributors
+
+- Thanks to @zulufoxtrot for reproducing the GitLab review receipt failure and fixing the handling of reserved provider-private fields in [PR #383](https://github.com/xeonvs/open-code-review-toolkit/pull/383). ([#383](https://github.com/xeonvs/open-code-review-toolkit/issues/383))
+
+
 ## 0.16.3 - 2026-12-04
 
 ### 🚀 Features
