@@ -5,11 +5,11 @@ from __future__ import annotations
 import base64
 import json
 import os
-import selectors
 import signal
+import socket
 import subprocess
 import sys
-from contextlib import ExitStack
+import time
 from dataclasses import dataclass
 from importlib import import_module
 from importlib.resources import files
@@ -74,10 +74,9 @@ class DarwinOCR:
     ) -> int:
         # The supervisor is the session and group leader. Keep it waitable until
         # group cleanup is complete, including when either executable exits early.
-        with ExitStack() as stack:
-            read_fd, write_fd = os.pipe()
-            receipt = stack.enter_context(os.fdopen(read_fd, "rb"))
-            sender = stack.enter_context(os.fdopen(write_fd, "wb"))
+        parent, peer = socket.socketpair()
+        deadline = time.monotonic() + timeout if timeout is not None else None
+        with parent, peer:
             request = json.dumps(
                 {
                     "path": self.path,
@@ -99,26 +98,38 @@ class DarwinOCR:
                             sys.executable,
                             "-I",
                             str(Path(__file__).with_name("_darwin_task.py")),
-                            str(write_fd),
                         ],
-                        stdin=subprocess.PIPE,
+                        stdin=peer.fileno(),
                         stdout=stdout,
                         stderr=stderr,
-                        pass_fds=(write_fd,),
                         env={"PATH": os.defpath},
                         start_new_session=True,
                     )
                 finally:
                     _restore_signal_mask(guard)
-                assert child.stdin is not None
-                with child.stdin:
-                    child.stdin.write(request)
-                sender.close()
-                with selectors.DefaultSelector() as selector:
-                    selector.register(receipt, selectors.EVENT_READ)
-                    if not selector.select(timeout):
+                peer.close()
+
+                def remaining() -> float | None:
+                    if deadline is None:
+                        return None
+                    left = deadline - time.monotonic()
+                    if left <= 0:
                         raise subprocess.TimeoutExpired(self.path, timeout)
-                    status = os.read(read_fd, 8)
+                    return left
+
+                try:
+                    parent.settimeout(remaining())
+                    parent.sendall(request)
+                    parent.shutdown(socket.SHUT_WR)
+                    status = bytearray()
+                    while len(status) < 64:
+                        parent.settimeout(remaining())
+                        part = parent.recv(64 - len(status))
+                        if not part:
+                            break
+                        status.extend(part)
+                except TimeoutError as exc:
+                    raise subprocess.TimeoutExpired(self.path, timeout) from exc
             finally:
                 cleanup = _block_termination_signals()
                 try:
@@ -129,13 +140,17 @@ class DarwinOCR:
                             pass
                         finally:
                             child.wait()
-                            if child.stdin is not None:
-                                child.stdin.close()
                 finally:
-                    _restore_termination_handlers(previous_handlers)
-                    _restore_signal_mask(cleanup)
-            if not status.isdigit():
-                raise OSError(
-                    "macOS could not complete the qualified installed OCR launch; verify the installed executable"
-                )
-            return int(status)
+                    try:
+                        _restore_signal_mask(cleanup)
+                    finally:
+                        _restore_termination_handlers(previous_handlers)
+            kind, _, code = bytes(status).partition(b":")
+            if len(code) <= 10 and code.isdigit():
+                if kind == b"exit" and int(code) <= 255:
+                    return int(code)
+                if kind in (b"launch", b"signal"):
+                    raise OSError(
+                        f"macOS qualified installed OCR {kind.decode()} error {int(code)}"
+                    )
+            raise OSError("macOS could not complete the qualified installed OCR launch")

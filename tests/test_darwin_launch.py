@@ -89,14 +89,14 @@ def test_supervisor_pins_and_cleans_group_after_native_leader_exit(tmp_path, mon
         + ", 'w').write(str(child)))"
     )
     helper = (
-        "import os,subprocess,sys,time; "
-        "subprocess.run([sys.executable,'-c',sys.argv[2]],check=True); "
-        "os.write(int(sys.argv[1]), b'failed') if sys.argv[3]=='native-exit' else None; "
+        "import os,socket,subprocess,sys,time; channel=socket.socket(fileno=0); sys.stdin.buffer.read(); "
+        "subprocess.run([sys.executable,'-c',sys.argv[1]],check=True); "
+        "(channel.sendall(b'signal:9'),channel.shutdown(socket.SHUT_WR)) if sys.argv[2]=='native-exit' else None; "
         "time.sleep(20)"
     )
 
     def launch(args, **kwargs):
-        return original([sys.executable, "-I", "-c", helper, args[-1], native, outcome], **kwargs)
+        return original([sys.executable, "-I", "-c", helper, native, outcome], **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", launch)
     guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
@@ -139,3 +139,16 @@ def test_interrupted_handler_install_restores_original_handlers(tmp_path, monkey
     ):
         guard.run([], stdout=stream, stderr=stream, env={}, timeout=2)
     assert before == [signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX sockets")
+def test_stalled_supervisor_request_respects_launch_timeout(tmp_path, monkeypatch):
+    original = subprocess.Popen
+
+    def stalled(_args, **kwargs):
+        return original([sys.executable, "-I", "-c", "import time; time.sleep(20)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", stalled)
+    guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
+    with (tmp_path / "out").open("wb") as stream, pytest.raises(subprocess.TimeoutExpired):
+        guard.run([], stdout=stream, stderr=stream, env={"FIXTURE": "x" * 2_000_000}, timeout=0.1)
