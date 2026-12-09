@@ -11,6 +11,7 @@ This page routes readers to the canonical document for each topic. It does not r
 - [diagrams.md](diagrams.md)
 - [dlp-audit.md](dlp-audit.md)
 - [engineering/README.md](engineering/README.md)
+- [gitlab-retest.md](gitlab-retest.md)
 - [gitlab.md](gitlab.md)
 - [local.md](local.md)
 - [operations.md](operations.md)

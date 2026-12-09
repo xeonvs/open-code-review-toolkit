@@ -106,6 +106,7 @@ from ocr_toolkit.posting.markers import (
     annotate_comment_fingerprints,
     build_summary_run_marker,
     is_own_bot_note,
+    unique_publication_comments,
 )
 from ocr_toolkit.posting.payloads import build_marked_note_body
 from ocr_toolkit.posting.result import (
@@ -1331,6 +1332,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             f"Suppressed {suppressed_count} OCR comment(s) at locations resolved or "
             "suppressed by the reviewer."
         )
+    comments = unique_publication_comments(approval_comments, comments)
     carried_forward_count = 0
     if preserves_previous_findings(outcome, receipt_identity):
         comments, carried_forward_count = filter_previously_published_comments(

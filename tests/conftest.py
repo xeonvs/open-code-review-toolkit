@@ -7,6 +7,7 @@ import json
 import os
 import platform
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -80,6 +81,39 @@ def native_candidate_inventory() -> Callable[[str], tuple[str, str] | None]:
 
 
 @pytest.fixture
+def check_darwin_recovery_launches(monkeypatch):
+    from ocr_toolkit.darwin_launch import DarwinOCR
+
+    calls = []
+    installed = os.environ.get("OCR_FEDERATION_QUALIFY_BINARY")
+    original = DarwinOCR.run
+
+    def observe(guard, arguments, **options):
+        calls.append((Path(guard.path).resolve(), tuple(arguments)))
+        return original(guard, arguments, **options)
+
+    if platform.system() == "Darwin":
+        monkeypatch.setattr(DarwinOCR, "run", observe)
+
+    @contextmanager
+    def verify(*, resume=False):
+        calls.clear()
+        yield
+        if platform.system() == "Darwin":
+            assert installed and calls
+            assert all(path == Path(installed).resolve() for path, _ in calls)
+            if resume:
+                assert any("--resume" in args for _, args in calls)
+            assert any("--preview" in args for _, args in calls)
+            assert any(
+                "--from" in args and "--preview" not in args and ("--resume" in args) == resume
+                for _, args in calls
+            )
+
+    return verify
+
+
+@pytest.fixture
 def qualified_native_ocr(
     native_candidate_inventory: Callable[[str], tuple[str, str] | None],
     monkeypatch: pytest.MonkeyPatch,
@@ -89,6 +123,8 @@ def qualified_native_ocr(
     def select(variable: str, *, handoff: str | None = None) -> tuple[str, str]:
         candidate = native_candidate_inventory(variable)
         if candidate is None:
+            if handoff and os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") in {"1", "host-policy"}:
+                pytest.fail(f"required native recovery missing {variable}")
             pytest.skip(f"set {variable} to an official checksum-verified OCR executable")
         binary, version = candidate
         monkeypatch.setattr(
@@ -118,7 +154,25 @@ def qualified_native_ocr(
         elif handoff is not None and not preflight.local_review_executable_qualified(
             str(Path(binary).resolve(strict=True)), version, handoff
         ):
+            if os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") in {"1", "host-policy"}:
+                pytest.fail(f"required native recovery is unqualified for {handoff}")
             pytest.skip(f"the selected OCR asset is unqualified for {handoff}")
+        if handoff and platform.system() == "Darwin":
+            from ocr_toolkit.darwin_launch import DarwinEnforcementUnavailable, DarwinOCR
+
+            guard = DarwinOCR.identify(str(Path(binary).resolve(strict=True)))
+            assert guard is not None
+            try:
+                guard.verify_host()
+            except DarwinEnforcementUnavailable:
+                if (
+                    os.environ.get("OCR_QUALIFY_CANDIDATE")
+                    or os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") == "1"
+                ):
+                    pytest.fail("required native recovery needs an enforcing Darwin host")
+                pytest.skip(
+                    "host cannot enforce installed-image recovery; refusal covered by the CLI contract"
+                )
         return binary, version
 
     return select

@@ -1984,3 +1984,79 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     publication_event = parse_publication(summaries[0])
     assert publication_event and publication_event["coverage"]["excluded"] == 1
     assert publication_event["outcome"] == ("budget_exceeded" if budget else "incomplete")
+
+
+@pytest.mark.parametrize("suppress_high", [False, True])
+def test_exact_duplicates_use_one_inline_slot_before_posting_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    suppress_high: bool,
+) -> None:
+    result = _result("clean")
+    first = {"path": "module.py", "line": 8, "content": "Check the index.", "severity": "medium"}
+    findings = [
+        first,
+        dict(reversed(list(first.items()))),
+        {**first, "content": "Close the file."},
+        {**first, "severity": "high"},
+        {**first, "suggestion_code": "check(index)"},
+        {**first, "line": 9},
+    ]
+    result["comments"] = findings
+    monkeypatch.setattr(workflow, "max_post_comments", lambda: 5)
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+    # Previous releases assigned the high-severity occurrence ordinal 2.
+    high_marker = markers.occurrence_comment_fingerprint(first, 2)
+    assert high_marker is not None
+    previous = BotCommentRefs(suppressed_fingerprints={high_marker} if suppress_high else set())
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: previous)
+    posted = []
+
+    def discussion(**kwargs: Any) -> gitlab.GitLabWriteResult:
+        posted.append((kwargs["line"], kwargs["body"], kwargs["fingerprint"]))
+        return gitlab.GitLabWriteResult("posted")
+
+    monkeypatch.setattr(workflow, "post_review_discussion", discussion)
+    monkeypatch.setattr(workflow, "post_review_note_bounded", lambda *_args: {"id": 1})
+    monkeypatch.setattr(workflow, "finalize_review_approval", lambda *args, **kwargs: 0)
+
+    assert workflow.post_results(gitlab_config(), result) == 0
+    expected_lines = [8, 8, 8, 9] if suppress_high else [8, 8, 8, 8, 9]
+    assert [line for line, _, _ in posted] == expected_lines
+    assert "Close the file." in posted[1][1]
+    assert [fp for _, body, fp in posted if "high" in body] == (
+        [] if suppress_high else [high_marker]
+    )
+    assert len({fingerprint for _, _, fingerprint in posted}) == len(expected_lines)
+
+
+def test_suppressed_remapped_finding_keeps_its_duplicate_off_the_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = {"path": "module.py", "existing_code": "work()", "content": "Check the result."}
+    previous = BotCommentRefs()
+    posted = []
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_args: None)
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: previous)
+    monkeypatch.setattr(workflow, "remap_existing_code_location", lambda *a, **kw: ("module.py", 8))
+    monkeypatch.setattr(workflow, "post_review_note_bounded", lambda *_args: {"id": 1})
+    monkeypatch.setattr(workflow, "finalize_review_approval", lambda *a, **kw: 0)
+
+    def discussion(**kwargs: Any) -> gitlab.GitLabWriteResult:
+        posted.append((kwargs["path"], kwargs["line"], kwargs["fingerprint"]))
+        return gitlab.GitLabWriteResult("posted")
+
+    monkeypatch.setattr(workflow, "post_review_discussion", discussion)
+
+    def publish() -> None:
+        result = _result("clean")
+        result["comments"] = [dict(finding), dict(finding)]
+        assert workflow.post_results(gitlab_config(), result) == 0
+
+    publish()
+    assert len(posted) == 1
+    path, line, marker = posted.pop()
+    assert (path, line) == ("module.py", 8)
+    previous.suppressed_inline_keys.add((path, line))
+    previous.suppressed_fingerprints.add(marker)
+    publish()
+    assert posted == []

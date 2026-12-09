@@ -45,6 +45,7 @@ from ocr_toolkit.evidence.store.target import add_target_records
 from ocr_toolkit.evidence.store.values import (
     EvidenceValueRedactionError,
     delta_payload,
+    evidence_redaction_scope,
     safe_deltas,
     safe_diagnostic,
     safe_value,
@@ -378,6 +379,7 @@ class EvidenceStore:
             )
         )
 
+    @evidence_redaction_scope()
     def to_dict(self) -> dict[str, object]:
         """Return the complete versioned store representation."""
 

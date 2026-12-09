@@ -103,7 +103,11 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
         "matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}"
     )
     assert coverage_steps[0]["if"] == coverage_if
-    assert next(step["if"] for step in steps if step.get("id") == "native-ocr") == coverage_if
+    native_install = next(step for step in steps if step.get("id") == "native-ocr")
+    assert native_install["if"] == (
+        "${{ needs.classify.outputs.docs_only != 'true' && (matrix.python == '3.14' || "
+        "(github.event_name == 'workflow_dispatch' && matrix.os == 'macos-latest' && matrix.python == '3.12')) }}"
+    )
     assert next(step["if"] for step in steps if step.get("name") == "Test") == (
         "${{ needs.classify.outputs.docs_only != 'true' && "
         "(matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}"

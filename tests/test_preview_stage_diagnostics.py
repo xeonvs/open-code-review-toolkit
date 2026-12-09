@@ -79,8 +79,9 @@ def test_unknown_success_stderr_is_not_a_qualified_preview() -> None:
         ),
     ],
 )
+@pytest.mark.parametrize("legacy_local_mac", [False, True])
 def test_pinned_gitignore_preview_refusal_keeps_closed_pre_model_status(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure, reason
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure, reason, legacy_local_mac
 ) -> None:
     """Treat the executable's confirmed preview as part of the pre-model gate."""
 
@@ -119,6 +120,9 @@ def test_pinned_gitignore_preview_refusal_keeps_closed_pre_model_status(
 
         pytest.fail("model review started after a refused pinned preview")
 
+    if legacy_local_mac:
+        monkeypatch.setattr(review_runner.sys, "platform", "darwin")
+        monkeypatch.setattr(review_runner.DarwinOCR, "available", lambda: False)
     monkeypatch.setattr(review_runner, "_qualify_review_background", preview)
     monkeypatch.setattr(review_runner.preflight, "validate_ocr_binary", lambda **_: "1.14.6")
     monkeypatch.setattr(review_runner.preflight, "stage_local_review_executable", lambda *_: pinned)
@@ -140,7 +144,7 @@ def test_pinned_gitignore_preview_refusal_keeps_closed_pre_model_status(
             BACKGROUND_STATUS_IDENTITY, source_sha=head, diff_head_sha=head, diff_base_sha=base
         ),
         projection=projection,
-        state=review_runner.ReviewRunState(),
+        state=review_runner.ReviewRunState(local=legacy_local_mac),
     )
     assert code == 2
     assert preview_binaries == ["/private/original-ocr", pinned]

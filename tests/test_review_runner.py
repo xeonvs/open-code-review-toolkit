@@ -4450,7 +4450,10 @@ def test_local_review_orchestration_collects_policy_records_from_base(
     monkeypatch.setattr(review_runner.local_chatgpt, "auth_mode", lambda *_a, **_kw: "api")
     monkeypatch.setattr(review_runner, "repository_artifacts", lambda: artifacts)
     monkeypatch.setattr(review_runner, "_immutable_review_refs", lambda _refs: refs)
-    monkeypatch.setattr(review_runner, "GitRepositoryReader", lambda _root: SimpleNamespace())
+    monkeypatch.setattr(
+        review_runner, "GitRepositoryReader", lambda _root, **_kw: SimpleNamespace()
+    )
+    monkeypatch.setattr(review_runner, "plan_gitlink_input", lambda *_args: None)
     monkeypatch.setattr(review_runner, "_write_isolated_runtime_config", lambda: None)
     monkeypatch.setattr(
         review_runner,

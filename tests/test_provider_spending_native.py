@@ -42,8 +42,8 @@ def test_native_http_429_retry_ownership(
     has_reset,
 ):
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.6", "1.14.9"}:
-        pytest.skip("request counts characterize the qualified OCR 1.14.6 and 1.14.9 SDKs")
+    if version not in {"1.14.6", "1.14.9", "1.14.10"}:
+        pytest.skip("request counts characterize the qualified OCR SDKs with measured retry counts")
     compat = load_script()
     home = tmp_path / "home"
     environment = compat.execution._isolated_probe_environment(home)

@@ -131,6 +131,14 @@ ocr-ci review --local --continue-local --report "$review_dir/first.md" \
 
 After the limit clears, repeat the command with `retry.md`, `retry.json` and `retry.stderr`. The coverage summary shows completed and reused files. Continuation requires DLP and a qualified OCR executable.
 
+On macOS 14.4 and later, both recovery modes use the installed OCR path for
+preview and model calls, so the host can apply its existing firewall rule.
+Recovery requires a host that enforces launch constraints. The toolkit checks this before review preparation and before each guarded launch. A host that permits the control image or gives an inconclusive result stops recovery before OCR receives review data. Install the toolkit with its macOS dependencies. The release's [compatibility
+guide](compatibility.md) identifies the recovery-qualified OCR asset. If the
+installed image is replaced during review, the OS enforces the original code
+identity. Retry after installing the qualified version. An explicit full
+review uses the ordinary local policy. Validating a Git-ignored omission against the installed image also requires host enforcement.
+
 Each worktree has its own owner-only checkpoint directory under
 `~/.ocr-toolkit-state/continuation/`. Switching branches in the same worktree
 can reuse the checkpoint only if the immutable base, head and other inputs
@@ -276,7 +284,14 @@ inventory to qualify for reuse on a later commit. Run the file-only review
 again at the same head after a successful retry to give all groups that
 inventory.
 
-The reviewed revision must be the checkout's current HEAD. Copy the printed
+For incremental reuse, run from a local branch or detached worktree whose HEAD
+equals `--to`. To review a temporary commit, create a worktree with
+`git worktree add --detach <new-directory> <reviewed-commit>` and run the
+review there. Use that same worktree for subsequent reviews. A review from a
+different HEAD still produces findings, but cannot save a baseline. Repeating
+it from that checkout will run the full review again.
+
+Copy the printed
 paths if you want to delete the baseline or checkpoint later, including after
 removing the worktree. With no review running there, use `rm -i -- "$state_path"`
 for each path you want to remove. An earlier development build put its cache at

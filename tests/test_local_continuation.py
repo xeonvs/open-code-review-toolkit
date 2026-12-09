@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -256,7 +257,12 @@ def test_rejected_private_debug_destination_is_not_created(
 
 @pytest.mark.parametrize("change_rules", [False, True])
 def test_native_local_continuation_reuses_three_and_requests_fourteen(
-    tmp_path, monkeypatch, capsys, qualified_native_ocr, change_rules
+    tmp_path,
+    monkeypatch,
+    capsys,
+    qualified_native_ocr,
+    change_rules,
+    check_darwin_recovery_launches,
 ):
     """The selected provider peer sees the actual native per-item requests."""
 
@@ -267,11 +273,16 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
     compat = load_script()
     home = tmp_path / "home"
     environment = compat.execution._isolated_probe_environment(home)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    installed = bin_dir / "ocr"
-    shutil.copyfile(binary, installed)
-    installed.chmod(0o700)
+    if sys.platform == "darwin":
+        installed = Path(binary).resolve(strict=True)
+        bin_dir = installed.parent
+        assert installed.name == "ocr", "qualify the installed macOS OCR at its normal path"
+    else:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        installed = bin_dir / "ocr"
+        shutil.copyfile(binary, installed)
+        installed.chmod(0o700)
     environment["PATH"] = f"{bin_dir}{os.pathsep}{environment['PATH']}"
     for name in tuple(os.environ):
         if name.startswith(("OCR_", "GIT_", "CI_")):
@@ -428,10 +439,11 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
         def replace_installed_after_preview(*args, **kwargs):
             qualified = preview(*args, **kwargs)
             observed_executables.append(Path(kwargs["ocr_binary"]))
-            replacement = bin_dir / "replacement"
-            replacement.write_text("#!/bin/sh\nexit 97\n")
-            replacement.chmod(0o700)
-            replacement.replace(installed)
+            if sys.platform != "darwin":
+                replacement = bin_dir / "replacement"
+                replacement.write_text("#!/bin/sh\nexit 97\n")
+                replacement.chmod(0o700)
+                replacement.replace(installed)
             return qualified
 
         with monkeypatch.context() as patch:
@@ -439,7 +451,8 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
                 patch.setattr(
                     cli.review_runner, "_qualify_review_background", replace_installed_after_preview
                 )
-            code, result, report = run("retry")
+            with check_darwin_recovery_launches(resume=not change_rules):
+                code, result, report = run("retry")
         retried = capsys.readouterr()
         assert code == 0, retried.err
         expected = set() if change_rules else succeeds
@@ -461,7 +474,9 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
             assert "Local continuation inputs changed. Starting a full review." in retried.err
         assert {finding["path"] for finding in payload["comments"]} == paths
         assert actual_reused == expected
-        if not change_rules:
+        if not change_rules and sys.platform == "darwin":
+            assert observed_executables == [installed]
+        elif not change_rules:
             [staged] = observed_executables
             assert staged != installed
             assert not staged.exists()
