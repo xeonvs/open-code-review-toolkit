@@ -1,5 +1,135 @@
 # Execution Plans
 
+## Active Plan: Toolkit 0.16.5 — preserve exact repeated GitLab findings
+
+plan_schema_version: 2
+Status: active
+Release classification: release-required
+Target release: 0.16.5
+
+### Goal
+
+Across two publications in one GitLab MR, keep the original open discussion when
+the new head reports the exact same finding at a proved corresponding location.
+On 0.16.4 a synthetic MR in draft mode published two discussion IDs even when
+the file and finding were unchanged. The within-run duplicate fix already shipped.
+See [#385](https://github.com/xeonvs/open-code-review-toolkit/issues/385).
+
+### Plan Origin
+
+direct_execution
+
+### Requested Scope
+
+Open one draft into dev, publish the decision in #385, add two-pass acceptance
+tests and review the root README as part of this release.
+
+### Requirement Traceability
+
+| Requirement | Outcome | Work | Status |
+| --- | --- | --- | --- |
+| REQ-001 | One original discussion for an exact repeat across heads | WQ-01, WQ-02 | in_progress |
+| REQ-002 | Different finding, severity or suggestion remains visible | WQ-01, WQ-03 | in_progress |
+| REQ-003 | README guides a new operator through local and GitLab setup and accurately describes shipped behavior | WQ-04 | in_progress |
+
+### Explicit Non-Goals
+
+Semantic similarity, bulk thread replacement and automatic resolution are deferred.
+
+### Constraints
+
+Use synthetic MR data. Keep evidence of the original note and its replies.
+Treat uncertain matches as new findings.
+
+### Inputs And Sources
+
+- [Contributor report and maintainer reproduction](https://github.com/xeonvs/open-code-review-toolkit/issues/385)
+- [Accepted release scope](https://github.com/xeonvs/open-code-review-toolkit/issues/385#issuecomment-7560341068)
+- README.md, docs/local.md, docs/operations.md, docs/gitlab.md, and examples/gitlab/ocr-review.gitlab-ci.yml.
+
+### User Decisions And Answers
+
+Target 0.16.5. Include the root README review in this release plan.
+
+### Completed Baseline State
+
+0.16.4 collapses exact duplicates within a single run. On that tag the first
+open discussion survives a new push and an exact repeat creates a second one.
+
+### Current Work Queue
+
+- [x] WQ-01 (REQ-001, REQ-002) Reproduce through draft creation, publication, snapshot collection and the
+   second publication. Track both the discussion ID and the root note ID.
+   Check the visible body and position when text, severity or suggestion changes.
+- [ ] WQ-02 (REQ-001) Implement conservative matching of published bot-owned inline discussions
+   within this MR. Require exact finding fields and unambiguous source position
+   across revisions. Preserve the original thread. A normalized fingerprint alone
+   cannot prove equality of severity, whitespace-sensitive code or location.
+   Missing history, ambiguous anchors or unavailable identity must allow publication.
+- [ ] WQ-03 (REQ-002) Exercise a line shift, repeated code, same head with a new diff version,
+   human replies, resolved threads and a failed second publication.
+   Check posting limits, summary counts and approval against the full findings.
+   Exclude semantic paraphrase matching, historical thread deletion and automatic
+   resolution when a later review omits the finding.
+- [ ] WQ-04 (REQ-003) Revise the README from the perspective of a new operator. Put the
+   local and GitLab quick starts next to each other, link credential setup before
+   the first local review, and replace the literal ellipsis in the GitLab command
+   with the example pipeline's range and Rules arguments. Distinguish same-revision
+   reruns from new pushes and human-touched threads. Keep the approval default
+   visible and link its detailed conditions to operations. Check repository and
+   PyPI rendering of documentation links; the package uses README.md as its
+   long description. Verify examples with CLI help and documentation contracts.
+- [ ] WQ-05 (REQ-001, REQ-002, REQ-003) Before ready, require all acceptance cases to pass on product behavior,
+   review the aggregate diff and run the applicable posting and release gates.
+
+### Locked Decisions
+
+Preserve the original GitLab discussion ID, its root note ID and human history.
+
+### Verification
+
+Run the posting regression on two real Git commits with simulated draft and
+discussion endpoints. Compare the posted bodies and positions. Check the README
+examples against the distributed CLI and the version-matched GitLab pipeline.
+
+### Latest Validation Results
+
+The scope tests show three visible changes and one exact duplicate on the
+0.16.4 code. The strict expected failure covers only that duplicate; it must
+be removed when WQ-02 succeeds.
+
+### Risks And Recovery
+
+An ambiguous match could hide a second defect. If source or ownership proof
+is unavailable, publish. Keep the original discussion when publication fails.
+
+### Resume Point
+
+Implement WQ-02 in this draft; update the README lifecycle wording for the
+actual accepted behavior and validate WQ-03 and WQ-04 before ready.
+
+### Plan Fidelity Check
+
+REQ-001 through REQ-003 have scoped work and observable acceptance criteria.
+
+### Reconciliation Check
+
+The draft tests and README findings are preparation. Cross-push reuse still
+requires implementation on this branch.
+
+### Closure Gate
+
+Require all four acceptance cases passing without expected failures, the
+remaining controls, reviewed README examples and protected checks.
+
+### Post-Close Delivery
+
+Promote through the standard protected release path after review.
+
+### Handoff Notes
+
+This draft targets dev. Stable publication requires separate authorization.
+
 ## Recently Completed
 
 - [x] 2026-12-09: Completed Toolkit 0.16.4 — large MR preflight and local recovery; [full archived plan](docs/engineering/execution_history/plans/2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md).
