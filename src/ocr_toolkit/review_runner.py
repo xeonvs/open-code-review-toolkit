@@ -4017,6 +4017,14 @@ def _run_evidence_review(
                         "Local recovery requires an official Darwin OCR asset with a launch requirement. "
                         "Install an asset from the compatibility guide, or request a full review."
                     )
+                try:
+                    state.darwin_ocr.verify_host()
+                except OSError as exc:
+                    raise ReviewRunnerError(str(exc)) from exc
+                except subprocess.TimeoutExpired as exc:
+                    raise ReviewRunnerError(
+                        "Timed out confirming macOS launch constraint enforcement."
+                    ) from exc
                 native_version = state.darwin_ocr.version
             else:
                 native_version = preflight.validate_ocr_binary(

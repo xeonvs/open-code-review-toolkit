@@ -18,7 +18,7 @@ def _require_parent(pid: int) -> None:
         os.killpg(os.getpid(), signal.SIGKILL)
 
 
-def _run(request: dict[str, Any]) -> bytes:
+def _launch(request: dict[str, Any], *, probe: bool = False) -> bytes:
     foundation = import_module("Foundation")
     task = foundation.NSTask.alloc().init()
     if not all(
@@ -29,17 +29,24 @@ def _run(request: dict[str, Any]) -> bytes:
     if os.getpgrp() != os.getpid() or os.getsid(0) != os.getpid():
         return b"setup"
     task.setStartsNewProcessGroup_(False)
-    task.setLaunchRequirementData_(base64.b64decode(request["requirement"], validate=True))
+    if request["requirement"] is not None:
+        task.setLaunchRequirementData_(base64.b64decode(request["requirement"], validate=True))
     task.setExecutableURL_(foundation.NSURL.fileURLWithPath_(request["path"]))
     task.setCurrentDirectoryURL_(foundation.NSURL.fileURLWithPath_(request["cwd"]))
     task.setArguments_(request["args"])
     task.setEnvironment_(request["env"])
     task.setStandardInput_(foundation.NSFileHandle.fileHandleWithNullDevice())
-    task.setStandardOutput_(foundation.NSFileHandle.fileHandleWithStandardOutput())
-    task.setStandardError_(foundation.NSFileHandle.fileHandleWithStandardError())
+    null = foundation.NSFileHandle.fileHandleWithNullDevice()
+    task.setStandardOutput_(
+        null if probe else foundation.NSFileHandle.fileHandleWithStandardOutput()
+    )
+    task.setStandardError_(null if probe else foundation.NSFileHandle.fileHandleWithStandardError())
     started, error = task.launchAndReturnError_(None)
     if started:
+        deadline = time.monotonic() + 2 if probe else None
         while task.isRunning():
+            if deadline is not None and time.monotonic() >= deadline:
+                return b"setup"
             _require_parent(request["parent"])
             time.sleep(0.05)
         task.waitUntilExit()
@@ -47,6 +54,32 @@ def _run(request: dict[str, Any]) -> bytes:
             return f"exit:{int(task.terminationStatus())}".encode()
         return f"signal:{int(task.terminationStatus())}".encode()
     return f"launch:{int(error.code()) if error else 0}".encode()
+
+
+def _run(request: dict[str, Any]) -> bytes:
+    # Exercise the same Foundation launcher and requirement inside this supervisor.
+    # Only the sealed system control receives these fixed, non-review inputs.
+    if not request.get("requirement"):
+        return b"setup"
+    control = dict(
+        path="/usr/bin/printf",
+        args=["%s", "control"],
+        cwd="/",
+        env={},
+        requirement=None,
+        parent=request["parent"],
+    )
+    if _launch(control, probe=True) != b"exit:0":
+        return b"unconfirmed"
+    control["requirement"] = request["requirement"]
+    negative = _launch(control, probe=True)
+    if negative == b"exit:0":
+        return b"unenforced"
+    if negative != b"signal:9":
+        return b"unconfirmed"
+    if request.get("control_only"):
+        return b"exit:0"
+    return _launch(request)
 
 
 def main() -> None:

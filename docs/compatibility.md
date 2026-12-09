@@ -46,7 +46,7 @@ the handoff fails. On Apple Silicon, the official OCR 1.14.6 and 1.14.10 Darwin
 arm64 executables support `--continue-local` and `--incremental`. Newer Darwin
 Apple Silicon executables with a registered launch requirement start a full review
 for these options until recovery is qualified. Protected recovery requires macOS
-14.4 or newer. An unrecognized image cannot start a protected launch. Use an
+14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy.
 
 ### OCR 1.14.10

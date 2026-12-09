@@ -93,6 +93,8 @@ Record verification once for each tree, policy and environment. Before commit an
 
 - [ ] [#388](https://github.com/xeonvs/open-code-review-toolkit/issues/388): extend the manual distribution build with a verified GitLab bundle for the tip of protected `dev`. Validate source selection, installation from the bundle and existing PR build behavior. Release-deferred CI tooling for the next cycle. Local source selection, build, and clean installation verified. After promotion, dispatch from protected `main` and verify the downloaded Actions bundle.
 
+The hosted macOS 26.7.2 check did not establish rejection of a mismatched image. The approved host policy requires a bounded enforcement check before recovery and every guarded execution. A non-enforcing host must demonstrate refusal before data reaches OCR.
+
 ### Risks And Recovery
 
 A rejected preflight must preserve the previous review. On macOS an unqualified image cannot use native recovery. Require clean checks at the current base and head before promotion.

@@ -25,6 +25,10 @@ from ocr_toolkit.review_signals import (
 )
 
 
+class DarwinEnforcementUnavailable(OSError):
+    """The host ran a known mismatched image under the requested launch constraint."""
+
+
 @dataclass(frozen=True)
 class DarwinOCR:
     path: str
@@ -62,6 +66,10 @@ class DarwinOCR:
             path, record["version"], asset, base64.b64decode(record["requirement"], validate=True)
         )
 
+    def verify_host(self) -> None:
+        with open(os.devnull, "wb") as sink:
+            self.run([], cwd="/", env={}, stdout=sink, stderr=sink, timeout=10, _control_only=True)
+
     def run(
         self,
         arguments: list[str],
@@ -71,6 +79,7 @@ class DarwinOCR:
         env: dict[str, str],
         cwd: str | None = None,
         timeout: float | None = None,
+        _control_only: bool = False,
     ) -> int:
         # The supervisor is the session and group leader. Keep it waitable until
         # group cleanup is complete, including when either executable exits early.
@@ -85,6 +94,7 @@ class DarwinOCR:
                     "cwd": cwd or os.getcwd(),
                     "env": env,
                     "parent": os.getpid(),
+                    "control_only": _control_only,
                 }
             ).encode()
             child = None
@@ -145,6 +155,14 @@ class DarwinOCR:
                         _restore_signal_mask(cleanup)
                     finally:
                         _restore_termination_handlers(previous_handlers)
+            if status == b"unenforced":
+                raise DarwinEnforcementUnavailable(
+                    "macOS did not enforce the installed OCR identity. Local recovery stopped before OCR launch."
+                )
+            if status == b"unconfirmed":
+                raise OSError(
+                    "macOS could not confirm launch constraint enforcement. Local recovery stopped before OCR launch."
+                )
             kind, _, code = bytes(status).partition(b":")
             if len(code) <= 10 and code.isdigit():
                 if kind == b"exit" and int(code) <= 255:

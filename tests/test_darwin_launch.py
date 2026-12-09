@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from ocr_toolkit import darwin_launch, preflight
-from ocr_toolkit.darwin_launch import DarwinOCR
+from ocr_toolkit.darwin_launch import DarwinEnforcementUnavailable, DarwinOCR
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires macOS launch constraints")
@@ -30,9 +30,15 @@ def test_macos_rejects_replacement_before_it_can_write(tmp_path, native_candidat
     guard = DarwinOCR.identify(path)
     assert guard is not None and guard.version == version
     with (tmp_path / "output").open("w+b") as output:
-        assert guard.run(["--version"], stdout=output, stderr=output, env={}, timeout=10) == 0
-        output.seek(0)
-        assert version.encode() in output.read()
+        try:
+            guard.verify_host()
+        except DarwinEnforcementUnavailable:
+            with pytest.raises(DarwinEnforcementUnavailable):
+                guard.run(["--version"], stdout=output, stderr=output, env={}, timeout=10)
+        else:
+            assert guard.run(["--version"], stdout=output, stderr=output, env={}, timeout=10) == 0
+            output.seek(0)
+            assert version.encode() in output.read()
         # A harmless substituted executable would print the marker if main() ran.
         output.seek(0)
         output.truncate()
@@ -70,6 +76,10 @@ def test_real_foundation_child_shares_supervisor_group(tmp_path):
         (os.stat(fixture).st_size, digest.decode()),
         base64.b64decode(requirement, validate=True),
     )
+    try:
+        guard.verify_host()
+    except DarwinEnforcementUnavailable:
+        pytest.skip("native group qualification requires an enforcing host")
     with (tmp_path / "group").open("w+b") as output:
         assert (
             guard.run(
@@ -193,3 +203,98 @@ def test_stalled_supervisor_request_respects_launch_timeout(tmp_path, monkeypatc
     guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
     with (tmp_path / "out").open("wb") as stream, pytest.raises(subprocess.TimeoutExpired):
         guard.run([], stdout=stream, stderr=stream, env={"FIXTURE": "x" * 2_000_000}, timeout=0.1)
+
+
+@pytest.mark.parametrize(
+    ("positive", "negative", "expected"),
+    [
+        (b"exit:0", b"exit:0", b"unenforced"),
+        (b"exit:1", None, b"unconfirmed"),
+        (b"exit:0", b"launch:1", b"unconfirmed"),
+        (b"exit:0", b"signal:15", b"unconfirmed"),
+        (b"exit:0", b"signal:9", b"exit:42"),
+    ],
+)
+def test_host_control_isolated_before_native_inputs(monkeypatch, positive, negative, expected):
+    from ocr_toolkit import _darwin_task
+
+    request = dict(
+        path="/fixture/ocr",
+        cwd="/repo",
+        args=["review"],
+        env={"TEST": "private"},
+        parent=1,
+        requirement="qualified",
+    )
+    results = iter([positive, negative])
+    native = []
+
+    def launch(item, *, probe=False):
+        if probe:
+            assert item["path"] == "/usr/bin/printf" and item["cwd"] == "/"
+            assert item["env"] == {} and item["args"] == ["%s", "control"]
+            return next(results)
+        native.append(item)
+        return b"exit:42"
+
+    monkeypatch.setattr(_darwin_task, "_launch", launch)
+    assert _darwin_task._run(request) == expected
+    assert native == ([request] if expected == b"exit:42" else [])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires installed macOS recovery")
+@pytest.mark.parametrize("mode", ["--incremental", "--continue-local"])
+def test_cli_host_refusal_stops_before_review(
+    tmp_path, monkeypatch, capsys, mode, native_candidate_inventory
+):
+    from ocr_toolkit import cli, review_runner
+
+    candidate = native_candidate_inventory("OCR_FEDERATION_QUALIFY_BINARY")
+    if candidate is None:
+        pytest.skip("requires a qualified local OCR")
+    binary, _ = candidate
+    path = str(Path(binary).resolve(strict=True))
+    guard = DarwinOCR.identify(path)
+    assert guard is not None
+    try:
+        guard.verify_host()
+    except DarwinEnforcementUnavailable:
+        pass  # Exercise the real rejection on a non-enforcing host.
+    else:
+
+        def refuse(_self):
+            raise DarwinEnforcementUnavailable("macOS did not enforce the installed OCR identity")
+
+        monkeypatch.setattr(DarwinOCR, "verify_host", refuse)
+    root = tmp_path / "repo"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(review_runner, "_resolve_ocr_binary", lambda: path)
+    monkeypatch.setattr(
+        review_runner, "_collect_run_evidence", lambda *a, **kw: pytest.fail("collector started")
+    )
+    for name in tuple(os.environ):
+        if name.startswith(("OCR_", "CI_", "GIT_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    result = tmp_path / "result.json"
+    assert (
+        cli.main(
+            [
+                "review",
+                "--local",
+                mode,
+                "--result",
+                str(result),
+                "--stderr",
+                str(tmp_path / "err"),
+                "--",
+                "--commit",
+                "HEAD",
+            ]
+        )
+        == 2
+    )
+    assert "macOS did not enforce the installed OCR identity" in capsys.readouterr().err
+    assert not result.exists()

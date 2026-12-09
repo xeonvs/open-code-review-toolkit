@@ -133,7 +133,7 @@ After the limit clears, repeat the command with `retry.md`, `retry.json` and `re
 
 On macOS 14.4 and later, both recovery modes use the installed OCR path for
 preview and model calls, so the host can apply its existing firewall rule.
-Install the toolkit with its macOS dependencies. The release's [compatibility
+Recovery requires a host that enforces launch constraints. The toolkit checks this before review preparation and before each guarded launch. A host that permits the control image or gives an inconclusive result stops recovery before OCR receives review data. Install the toolkit with its macOS dependencies. The release's [compatibility
 guide](compatibility.md) identifies the recovery-qualified OCR asset. If the
 installed image is replaced during review, the OS enforces the original code
 identity. Retry after installing the qualified version. An explicit full

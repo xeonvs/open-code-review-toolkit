@@ -157,6 +157,19 @@ def qualified_native_ocr(
             if os.environ.get("OCR_REQUIRE_NATIVE_RECOVERY") == "1":
                 pytest.fail(f"required native recovery is unqualified for {handoff}")
             pytest.skip(f"the selected OCR asset is unqualified for {handoff}")
+        if handoff and platform.system() == "Darwin":
+            from ocr_toolkit.darwin_launch import DarwinEnforcementUnavailable, DarwinOCR
+
+            guard = DarwinOCR.identify(str(Path(binary).resolve(strict=True)))
+            assert guard is not None
+            try:
+                guard.verify_host()
+            except DarwinEnforcementUnavailable:
+                if os.environ.get("OCR_QUALIFY_CANDIDATE"):
+                    pytest.fail("candidate recovery requires an enforcing Darwin host")
+                pytest.skip(
+                    "host cannot enforce installed-image recovery; refusal covered by the CLI contract"
+                )
         return binary, version
 
     return select

@@ -162,7 +162,7 @@ OCR process with that environment. Native ChatGPT deliberately shares its
 validated persistent auth directory for refresh and locking.
 
 Local recovery on macOS verifies the complete installed asset against the packaged
-Darwin asset inventory and selects a packaged Apple launch requirement by SHA-256.
+Darwin asset inventory and selects a packaged Apple launch requirement by SHA-256. The same supervisor first runs a sealed system control with fixed arguments, an empty environment and no repository working directory. It requires the control to exit successfully without the constraint and to be killed with the image constraint. An unexpected result stops the invocation before handing data to OCR.
 The kernel checks the signed code-directory identity at each launch from the
 installed path, including a retry after native resume refusal. This binds the
 executable across a concurrent replacement between verification and launch.
