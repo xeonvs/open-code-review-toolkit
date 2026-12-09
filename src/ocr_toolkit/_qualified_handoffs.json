@@ -11,6 +11,38 @@
     "diagram_output",
     "gitlink_projection"
   ],
+  "1.14.10": {
+    "capabilities": [
+      "analysis",
+      "chatgpt_auth",
+      "diagram_output",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "46b1ede86557eec930968765a87ea6c82c9de86c0a8659823845d2f9fdad40da",
+        "size": 61046242
+      },
+      {
+        "capabilities": [
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "f9f94d264a238ab76b8034393cfb649dcab5f5cf1f0a9b2a75fbe2e41fd5c00f",
+        "size": 62464162
+      }
+    ]
+  },
   "1.14.2": [
     "analysis",
     "chatgpt_auth",
