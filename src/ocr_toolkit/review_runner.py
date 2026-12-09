@@ -8,17 +8,14 @@ import os
 import re
 import secrets
 import shutil
-import signal
 import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
-from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from io import BufferedWriter
@@ -73,6 +70,7 @@ from ocr_toolkit.context.store import (
     ContextStoreError,
     PendingContextRecord,
 )
+from ocr_toolkit.darwin_launch import DarwinOCR
 from ocr_toolkit.diagrams.contracts import (
     DiagramError,
     DiagramMode,
@@ -96,12 +94,13 @@ from ocr_toolkit.evidence.artifacts import (
     write_private_bytes,
     write_private_text,
 )
-from ocr_toolkit.evidence.budgets import EvidenceBudgetExceeded
+from ocr_toolkit.evidence.budgets import MAX_CHANGED_PATHS, EvidenceBudgetExceeded
 from ocr_toolkit.evidence.collect import collect_repository_evidence
 from ocr_toolkit.evidence.gitlink_projection import (
     GitignoreOmissions,
     GitlinkProjection,
     GitProjectionConfigError,
+    GitProjectionLimitError,
     PreviewExclusion,
     RawDiffEntry,
     ReviewSelection,
@@ -148,7 +147,12 @@ from ocr_toolkit.federation import start_gateway
 from ocr_toolkit.federation.contracts import Registry
 from ocr_toolkit.local_incremental_state import CACHE_NAME as INCREMENTAL_CACHE_NAME
 from ocr_toolkit.local_incremental_state import IncrementalError
-from ocr_toolkit.native_capabilities import require_native_inference_url, supports_native_capability
+from ocr_toolkit.native_capabilities import (
+    NativeCapability,
+    qualified_local_review_assets,
+    require_native_inference_url,
+    supports_native_capability,
+)
 from ocr_toolkit.ocr_result import (
     MAX_TOOLKIT_MCP_USAGE_COUNT,
     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
@@ -240,6 +244,15 @@ from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_progress import ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid, verified_evidence_actions
+from ocr_toolkit.review_signals import (
+    ReviewRunnerError as ReviewRunnerError,
+)
+from ocr_toolkit.review_signals import (
+    _block_termination_signals,
+    _install_termination_handlers,
+    _restore_signal_mask,
+    _restore_termination_handlers,
+)
 from ocr_toolkit.review_trace import NativeTraceSource
 
 STDERR_PROBE_BYTES = 64 * 1024
@@ -299,10 +312,6 @@ MAX_TOOL_FAILURE_LOG_FIELD_CHARS = 500
 FEDERATED_INCREMENTAL_REASON = (
     "Incremental reuse is unavailable while governed external MCP tools are configured."
 )
-
-
-class ReviewRunnerError(Exception):
-    """OCR execution or result admission failed safely."""
 
 
 class ReviewRunnerNoHandoff(ReviewRunnerError):
@@ -417,84 +426,6 @@ class BackgroundPreviewUnclassified(ReviewRunnerError):
         self.diagnostic_count = max(1, min(diagnostic_count, 1024))
 
 
-_DEFERRED_TERMINATION: ContextVar[list[int] | None] = ContextVar(
-    "deferred_review_termination", default=None
-)
-
-
-def _interrupt_review(signum: int, _frame: object) -> None:
-    deferred = _DEFERRED_TERMINATION.get()
-    if deferred is None:
-        raise ReviewRunnerError(f"OCR review interrupted by signal {signum}")
-    if not deferred:
-        deferred.append(signum)
-
-
-def _install_termination_handlers() -> dict[int, object]:
-    """Translate default process termination into an unwind through private cleanup."""
-
-    if threading.current_thread() is not threading.main_thread():
-        return {}
-    previous_handlers: dict[int, object] = {}
-
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        previous = signal.getsignal(signum)
-        if previous not in {signal.SIG_DFL, signal.default_int_handler}:
-            continue
-        try:
-            signal.signal(signum, _interrupt_review)
-        except (OSError, ValueError):
-            continue
-        previous_handlers[int(signum)] = previous
-    return previous_handlers
-
-
-def _restore_termination_handlers(previous_handlers: dict[int, object]) -> None:
-    """Restore every process handler replaced for one review invocation."""
-
-    for signum, previous in previous_handlers.items():
-        try:
-            signal.signal(signum, previous)  # type: ignore[arg-type]
-        except (OSError, ValueError):
-            # Cleanup must still run if the host changes signal ownership mid-review.
-            continue
-
-
-@dataclass
-class _DeferredSignals:
-    token: Token[list[int] | None]
-    pending: list[int]
-    previous_mask: set[signal.Signals] | None = None
-
-
-def _block_termination_signals() -> _DeferredSignals | None:
-    """Defer both main-thread and worker-delivered process signals through cleanup."""
-    if threading.current_thread() is not threading.main_thread():
-        return None
-    pending: list[int] = []
-    guard = _DeferredSignals(_DEFERRED_TERMINATION.set(pending), pending)
-    if hasattr(signal, "pthread_sigmask"):
-        try:
-            guard.previous_mask = signal.pthread_sigmask(
-                signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM}
-            )
-        except (OSError, ValueError):
-            pass
-    return guard
-
-
-def _restore_signal_mask(guard: _DeferredSignals | None) -> None:
-    if guard is None:
-        return
-    try:
-        if guard.previous_mask is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, guard.previous_mask)
-    finally:
-        _DEFERRED_TERMINATION.reset(guard.token)
-        if guard.pending:
-            _interrupt_review(guard.pending[0], None)
-
-
 @dataclass(frozen=True, slots=True)
 class ReviewRefs:
     """Name the immutable base and head refs represented by one OCR review."""
@@ -526,6 +457,7 @@ class ReviewRunState:
     continuation: local_continuation.Continuation | None = None
     incremental: bool = False
     incremental_session: local_incremental.IncrementalSession | None = None
+    darwin_ocr: DarwinOCR | None = None
 
     def enter(self, stage: FailureStage) -> None:
         """Enter a real execution phase and notify the optional progress observer."""
@@ -631,7 +563,7 @@ class EnrichmentReceipt:
 
 
 def _write_isolated_runtime_config(
-    *, debug: DebugBundle | None = None, local: bool = False
+    *, debug: DebugBundle | None = None, local: bool = False, qualified_version: str | None = None
 ) -> str | None:
     """Rebuild validated settings and return this execution's configured model."""
 
@@ -639,7 +571,7 @@ def _write_isolated_runtime_config(
     url = updates.get("llm.url")
     if isinstance(url, str) and urlsplit(url).query:
         try:
-            version = preflight.validate_ocr_binary(
+            version = qualified_version or preflight.validate_ocr_binary(
                 executable=_resolve_ocr_binary(), announce=False
             )
             require_native_inference_url(version, url)
@@ -2567,6 +2499,7 @@ def _qualify_review_background(
     session_home: Path,
     projection: GitlinkProjection | None = None,
     retain_preview: bool = False,
+    darwin_ocr: DarwinOCR | None = None,
     child_environment: dict[str, str] | None = None,
 ) -> BackgroundQualification:
     """Ask the installed qualified OCR to classify the exact production background."""
@@ -2585,17 +2518,17 @@ def _qualify_review_background(
                 stderr_file = stack.enter_context(
                     _open_private_artifact(stderr_path, "background preview stderr")
                 )
-                completed = subprocess.run(
-                    [ocr_binary, "review", *ocr_args, "--preview"],
-                    check=False,
-                    stdin=subprocess.DEVNULL,
-                    stdout=stdout_file,
-                    stderr=stderr_file,
-                    env=_ocr_child_environment(
+                code = _execute_native_review(
+                    ocr_binary,
+                    [*ocr_args, "--preview"],
+                    stdout_file,
+                    stderr_file,
+                    _ocr_child_environment(
                         projection.child_environment()
                         if projection is not None
                         else child_environment
                     ),
+                    darwin_ocr,
                 )
         except OSError as exc:
             raise ReviewRunnerError(f"could not execute OCR background preview: {exc}") from exc
@@ -2605,7 +2538,7 @@ def _qualify_review_background(
         stderr = _read_bounded_artifact(
             stderr_path, limit=BACKGROUND_PREVIEW_STDERR_BYTES, label="background preview stderr"
         )
-        qualification = _parse_background_preview(returncode=completed.returncode, stderr=stderr)
+        qualification = _parse_background_preview(returncode=code, stderr=stderr)
         if retain_preview:
             qualification = replace(qualification, preview_stdout=stdout)
         if projection is not None:
@@ -2639,22 +2572,45 @@ def _bind_gitignore_preview_executable(
     ocr_binary: str,
     session_home: Path,
     projection: GitlinkProjection,
+    state: ReviewRunState | None,
 ) -> tuple[BackgroundQualification, str]:
     if not any(exclusion.reason == "gitignore" for exclusion in qualification.excluded_diff):
         return qualification, ocr_binary
-    try:
-        version = preflight.validate_ocr_binary(executable=ocr_binary, announce=False)
-    except preflight.PreflightError:
-        return qualification, ocr_binary
     capability = "gitignore_preview_exclusions"
-    pinned = preflight.stage_local_review_executable(ocr_binary, version, capability, session_home)
-    if pinned is None:
-        return qualification, ocr_binary
-    asset = preflight.qualified_local_executable_identity(pinned, version, capability)
-    if asset is None:
-        return qualification, ocr_binary
+    guard = state.darwin_ocr if state is not None else None
+    if (
+        state is not None
+        and state.local
+        and sys.platform == "darwin"
+        and (guard is not None or DarwinOCR.available())
+    ):
+        if guard is None:
+            guard = DarwinOCR.identify(ocr_binary)
+        if guard is None or guard.asset not in qualified_local_review_assets(
+            guard.version, capability
+        ):
+            return qualification, ocr_binary
+        state.darwin_ocr = guard
+        asset, pinned = guard.asset, guard.path
+    else:
+        try:
+            version = preflight.validate_ocr_binary(executable=ocr_binary, announce=False)
+        except preflight.PreflightError:
+            return qualification, ocr_binary
+        pinned = preflight.stage_local_review_executable(
+            ocr_binary, version, capability, session_home
+        )
+        if pinned is None:
+            return qualification, ocr_binary
+        asset = preflight.qualified_local_executable_identity(pinned, version, capability)
+        if asset is None:
+            return qualification, ocr_binary
     checked = _qualify_review_background(
-        ocr_args, ocr_binary=pinned, session_home=session_home, projection=projection
+        ocr_args,
+        ocr_binary=pinned,
+        session_home=session_home,
+        projection=projection,
+        **({"darwin_ocr": guard} if guard is not None else {}),
     )
     if (
         checked.selected_diff != qualification.selected_diff
@@ -2707,11 +2663,17 @@ def _run_background_qualified_review(
             file=sys.stderr,
         )
         return 2, BackgroundQualification()
+    guard_options = (
+        {"darwin_ocr": state.darwin_ocr}
+        if state is not None and state.darwin_ocr is not None
+        else {}
+    )
     try:
         qualification = _qualify_review_background(
             production_args,
             ocr_binary=ocr_binary,
             session_home=session_home,
+            **guard_options,
             **({"projection": projection} if projection is not None else {}),
             **(
                 {"retain_preview": True, "child_environment": incremental.child_environment}
@@ -2729,6 +2691,7 @@ def _run_background_qualified_review(
                         session_home=session_home,
                         projection=projection,
                         retain_preview=True,
+                        **guard_options,
                         child_environment=incremental.child_environment,
                     )
                 except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
@@ -2739,7 +2702,7 @@ def _run_background_qualified_review(
                         qualification = narrowed
         if projection is not None and (not projection.gitlink_diff or qualification.selected_diff):
             qualification, ocr_binary = _bind_gitignore_preview_executable(
-                qualification, production_args, ocr_binary, session_home, projection
+                qualification, production_args, ocr_binary, session_home, projection, state
             )
     except BackgroundQualificationRejected as exc:
         if state is not None:
@@ -2858,6 +2821,8 @@ def _run_background_qualified_review(
             *(state.analysis.native_args() if state is not None else ()),
         ]
         child_options: dict[str, Any] = {}
+        if state is not None and state.darwin_ocr is not None:
+            child_options["darwin_ocr"] = state.darwin_ocr
         if state is not None and state.local:
             child_options["provider_trace"] = (session_home, ReviewRange(refs.base, refs.head))
         if projection is not None:
@@ -3001,6 +2966,35 @@ def _record_rules_path_setup(
     return True
 
 
+def _review_budget_failure(
+    exc: EvidenceBudgetExceeded,
+    refs: ReviewRefs,
+    identity: ReviewIdentity,
+    artifacts: EvidenceArtifacts,
+    *,
+    local: bool,
+) -> ReviewRunnerError:
+    if not local:
+        write_pre_execution_status(
+            artifacts.pre_execution_status,
+            PreExecutionStatus(
+                schema_version=EVIDENCE_BUDGET_STATUS_SCHEMA,
+                reason=EVIDENCE_BUDGET_EXCEEDED,
+                diff_base_sha=refs.base,
+                source_sha=refs.head,
+                policy_sha=identity.policy_sha,
+                review=_status_review(identity),
+                actual=exc.actual,
+                limit=exc.limit,
+                unit=exc.unit,
+            ),
+        )
+    return ReviewRunnerError(
+        f"repository evidence requires at least {exc.actual} {exc.unit}; "
+        f"limit {exc.limit}. No model review was started"
+    )
+
+
 def _collect_run_evidence(
     refs: ReviewRefs, identity: ReviewIdentity, artifacts: EvidenceArtifacts, *, local: bool
 ) -> EvidenceStore:
@@ -3015,25 +3009,7 @@ def _collect_run_evidence(
             include_policy_records=local or identity.has_protected_policy,
         )
     except EvidenceBudgetExceeded as exc:
-        if not local:
-            write_pre_execution_status(
-                artifacts.pre_execution_status,
-                PreExecutionStatus(
-                    schema_version=EVIDENCE_BUDGET_STATUS_SCHEMA,
-                    reason=EVIDENCE_BUDGET_EXCEEDED,
-                    diff_base_sha=refs.base,
-                    source_sha=refs.head,
-                    policy_sha=identity.policy_sha,
-                    review=_status_review(identity),
-                    actual=exc.actual,
-                    limit=exc.limit,
-                    unit=exc.unit,
-                ),
-            )
-        raise ReviewRunnerError(
-            f"repository evidence requires at least {exc.actual} {exc.unit}; "
-            f"limit {exc.limit}. No model review was started"
-        ) from exc
+        raise _review_budget_failure(exc, refs, identity, artifacts, local=local) from exc
     store.reserved_bytes = 0
     store.reserved_records = 0
     return store
@@ -4030,11 +4006,37 @@ def _run_evidence_review(
             local_chatgpt.provider_entry(os.environ)
         if chatgpt or state.analysis.enabled or state.continue_local or state.incremental:
             native_binary = _resolve_ocr_binary()
-            native_version = preflight.validate_ocr_binary(executable=native_binary, announce=False)
+            if sys.platform == "darwin" and (state.continue_local or state.incremental):
+                if not DarwinOCR.available():
+                    raise ReviewRunnerError(
+                        "Protected local OCR launch requires macOS 14.4 or newer and the toolkit macOS dependencies"
+                    )
+                state.darwin_ocr = DarwinOCR.identify(native_binary)
+                if state.darwin_ocr is None:
+                    raise ReviewRunnerError(
+                        "Local recovery requires an official Darwin OCR asset with a launch requirement. "
+                        "Install an asset from the compatibility guide, or request a full review."
+                    )
+                try:
+                    state.darwin_ocr.verify_host()
+                except OSError as exc:
+                    raise ReviewRunnerError(str(exc)) from exc
+                except subprocess.TimeoutExpired as exc:
+                    raise ReviewRunnerError(
+                        "Timed out confirming macOS launch constraint enforcement."
+                    ) from exc
+                native_version = state.darwin_ocr.version
+            else:
+                native_version = preflight.validate_ocr_binary(
+                    executable=native_binary, announce=False
+                )
         if chatgpt and native_version is not None:
             local_chatgpt.require_supported_version(native_version)
             if os.environ.get("OCR_HOME") and native_binary is not None:
-                local_chatgpt.verify_storage_override(native_binary)
+                local_chatgpt.verify_storage_override(
+                    native_binary,
+                    **({"guard": state.darwin_ocr} if state.darwin_ocr is not None else {}),
+                )
             native_store = local_chatgpt.native_store(os.environ)
         if state.analysis.enabled and not supports_native_capability(native_version, "analysis"):
             raise ReviewRunnerError("installed OCR lacks qualified Behavior/Impact Analysis")
@@ -4096,6 +4098,11 @@ def _run_evidence_review(
         try:
             state.enter("configuration")
             configured_model = _write_isolated_runtime_config(
+                **(
+                    {"qualified_version": state.darwin_ocr.version}
+                    if state.darwin_ocr is not None
+                    else {}
+                ),
                 **({"debug": state.debug} if state.debug is not None else {}),
                 **({"local": True} if native_store is not None else {}),
             )
@@ -4120,6 +4127,65 @@ def _run_evidence_review(
                 },
             )
             state.enter("evidence")
+            projection: GitlinkProjection | None = None
+            gitlink_detected = False
+            review_plan = None
+            try:
+                reader = GitRepositoryReader(Path.cwd(), local_only=True)
+                plan_input = plan_gitlink_input if state.local else plan_review_input
+                review_plan = plan_input(reader, refs.base, refs.head)
+                if (
+                    review_plan is not None
+                    and len(review_plan.ordinary) + len(review_plan.changes) > MAX_CHANGED_PATHS
+                ):
+                    # Each immutable changed path is represented once in the plan.
+                    # Let the evidence reader confirm its own rename-aware limit.
+                    reader.changed_paths(refs.base, refs.head)
+                if review_plan is not None and review_plan.changes:
+                    if native_version is None:
+                        try:
+                            native_binary = native_binary or _resolve_ocr_binary()
+                            native_version = preflight.validate_ocr_binary(
+                                executable=native_binary, announce=False
+                            )
+                        except preflight.PreflightError as exc:
+                            raise ReviewRunnerError(str(exc)) from exc
+                    if supports_native_capability(native_version, "gitlink_projection"):
+                        projection = make_gitlink_projection(reader, review_plan)
+                    else:
+                        gitlink_detected = True
+                elif review_plan is not None:
+                    projection = make_gitlink_projection(
+                        reader,
+                        review_plan,
+                        ordinary_config_home=session_home if not state.local else None,
+                    )
+            except EvidenceBudgetExceeded as exc:
+                raise _review_budget_failure(
+                    exc, refs, identity, artifacts, local=state.local
+                ) from exc
+            except RepositoryEvidenceError as exc:
+                if isinstance(exc, GitProjectionLimitError):
+                    gitlink_detected = False
+                elif review_plan is not None and review_plan.changes:
+                    gitlink_detected = True
+                else:
+                    try:
+                        gitlink_detected = bool(changed_gitlinks(reader, refs.base, refs.head))
+                    except RepositoryEvidenceError:
+                        pass
+                if not gitlink_detected:
+                    reason = "immutable review coverage could not be qualified"
+                    if isinstance(exc, (GitProjectionConfigError, GitProjectionLimitError)):
+                        reason += f": {exc}"
+                        with _open_private_artifact(stderr_path, "stderr") as diagnostic:
+                            diagnostic.write((reason + "\n").encode())
+                    raise ReviewRunnerError(reason) from exc
+                print(
+                    "OCR gitlink qualification: immutable changed pointer is outside the "
+                    "qualified subset; model review did not run",
+                    file=sys.stderr,
+                )
             store = _collect_run_evidence(refs, identity, artifacts, local=state.local)
             head_sha = store.head.commit_sha if store.head else ""
             identifiers = () if state.local else invocation_identifiers(os.environ)
@@ -4266,49 +4332,6 @@ def _run_evidence_review(
             configured_model = model_overrides[0] if len(model_overrides) == 1 else None
         state.enter("preview")
         ocr_binary = native_binary or _resolve_ocr_binary()
-        projection: GitlinkProjection | None = None
-        gitlink_detected = False
-        review_plan = None
-        try:
-            reader = GitRepositoryReader(Path.cwd(), local_only=True)
-            plan_input = plan_gitlink_input if state.local else plan_review_input
-            review_plan = plan_input(reader, refs.base, refs.head)
-            if review_plan is not None and review_plan.changes:
-                if native_version is None:
-                    try:
-                        native_version = preflight.validate_ocr_binary(
-                            executable=ocr_binary, announce=False
-                        )
-                    except preflight.PreflightError as exc:
-                        raise ReviewRunnerError(str(exc)) from exc
-                if supports_native_capability(native_version, "gitlink_projection"):
-                    projection = make_gitlink_projection(reader, review_plan)
-                else:
-                    gitlink_detected = True
-            elif review_plan is not None:
-                projection = make_gitlink_projection(
-                    reader,
-                    review_plan,
-                    ordinary_config_home=session_home if not state.local else None,
-                )
-        except RepositoryEvidenceError as exc:
-            if review_plan is not None and review_plan.changes:
-                gitlink_detected = True
-            else:
-                try:
-                    gitlink_detected = bool(changed_gitlinks(reader, refs.base, refs.head))
-                except RepositoryEvidenceError:
-                    pass
-            if not gitlink_detected:
-                reason = "immutable review coverage could not be qualified"
-                if isinstance(exc, GitProjectionConfigError):
-                    reason += f": {exc}"
-                raise ReviewRunnerError(reason) from exc
-            print(
-                "OCR gitlink qualification: immutable changed pointer is outside the "
-                "qualified subset; model review did not run",
-                file=sys.stderr,
-            )
         reuse_binary = None
         local_diagram = diagram_requested(state.diagram_mode, local=True)
         if (
@@ -4319,12 +4342,17 @@ def _run_evidence_review(
             and not gitlink_detected
             and (projection is None or not projection.gitlink_diff)
         ):
-            reuse_binary = preflight.stage_local_review_executable(
-                ocr_binary,
-                native_version,
-                "local_review_continuation" if state.continue_local else "local_review_incremental",
-                session_home,
+            capability: NativeCapability = (
+                "local_review_continuation" if state.continue_local else "local_review_incremental"
             )
+            if state.darwin_ocr is None:
+                reuse_binary = preflight.stage_local_review_executable(
+                    ocr_binary, native_version, capability, session_home
+                )
+            elif state.darwin_ocr.asset in qualified_local_review_assets(
+                native_version, capability
+            ):
+                reuse_binary = state.darwin_ocr.path
         if state.continue_local:
             if reuse_binary is None or native_version is None:
                 print(
@@ -4722,12 +4750,35 @@ def _resolve_ocr_binary() -> str:
     return str(resolved)
 
 
+def _execute_native_review(
+    binary: str,
+    arguments: list[str],
+    stdout: Any,
+    stderr: Any,
+    environment: dict[str, str],
+    guard: DarwinOCR | None,
+) -> int:
+    if guard is not None:
+        if binary != guard.path:
+            raise ReviewRunnerError("Qualified OCR path changed before launch")
+        return guard.run(["review", *arguments], stdout=stdout, stderr=stderr, env=environment)
+    return subprocess.run(
+        [binary, "review", *arguments],
+        check=False,
+        stdin=subprocess.DEVNULL,
+        stdout=stdout,
+        stderr=stderr,
+        env=environment,
+    ).returncode
+
+
 def run_review(
     result_path: Path,
     stderr_path: Path,
     ocr_args: list[str],
     *,
     ocr_binary: str = "ocr",
+    darwin_ocr: DarwinOCR | None = None,
     child_environment: dict[str, str] | None = None,
     provider_trace: tuple[Path, ReviewRange] | None = None,
 ) -> int:
@@ -4756,21 +4807,16 @@ def run_review(
                 # Native Analysis can ask Git to fill missing objects in a partial clone.
                 # Keep its source reads local even if repository or caller settings allow fetching.
                 environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
-            completed = subprocess.run(
-                [ocr_binary, "review", *ocr_args],
-                check=False,
-                stdin=subprocess.DEVNULL,
-                stdout=result_file,
-                stderr=stderr_file,
-                env=environment,
+            code = _execute_native_review(
+                ocr_binary, ocr_args, result_file, stderr_file, environment, darwin_ocr
             )
     except OSError as exc:
         raise ReviewRunnerError(f"could not execute OCR: {exc}") from exc
     finally:
         os.umask(previous_umask)
 
-    if completed.returncode != 0:
-        print(f"Open Code Review exited with code {completed.returncode}.", file=sys.stderr)
+    if code != 0:
+        print(f"Open Code Review exited with code {code}.", file=sys.stderr)
         provider_projection = _closed_provider_failure_projection(result_path, provider_trace)
         if provider_projection is not None:
             print(render_provider_diagnostics(provider_projection), file=sys.stderr)
@@ -4792,4 +4838,4 @@ def run_review(
                 print(excerpt, file=sys.stderr)
             else:
                 print("OCR did not provide a readable stderr diagnostic.", file=sys.stderr)
-    return completed.returncode
+    return code

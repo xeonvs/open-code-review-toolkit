@@ -27,6 +27,7 @@ from ocr_toolkit.evidence.repository import (
 )
 from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError, EvidenceStoreLimits
 from ocr_toolkit.evidence.store.contracts import POLICY_KINDS, TARGET_CONTEXT_KINDS
+from ocr_toolkit.evidence.store.values import evidence_redaction_scope
 
 MAX_TARGET_DIAGNOSTICS = 32
 
@@ -102,6 +103,7 @@ def _as_target_record(record: EvidenceRecord, target_sha: str) -> EvidenceRecord
     )
 
 
+@evidence_redaction_scope()
 def collect_repository_evidence(
     root: Path | None = None,
     *,

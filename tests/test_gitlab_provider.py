@@ -1355,8 +1355,9 @@ def test_bounded_fetch_gets_exact_commit_without_moving_refs(tmp_path: Path) -> 
 
 
 @pytest.mark.skipif(os.name == "nt", reason="synthetic executable contract is POSIX-only")
+@pytest.mark.parametrize("range_case", ["ordinary", "large", "over-limit", "mixed-over-limit"])
 def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundaries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, range_case: str
 ) -> None:
     """Prove the complete read-only review preflight with doubles only beyond its owners."""
 
@@ -1384,9 +1385,13 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
     _git(source, "checkout", "-qb", "source", base)
     (source / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
     (source / "synthetic-template.ocrfixture").write_text(
-        "value={{ source_value }}\n", encoding="utf-8"
+        ("value={{ source_value }}\n" if range_case != "large" else "x" * 511 + "\n")
+        * (23_000 if range_case == "large" else 1),
+        encoding="utf-8",
     )
     _git(source, "add", ".")
+    if range_case == "mixed-over-limit":
+        _git(source, "update-index", "--add", "--cacheinfo", f"160000,{base},submodule")
     _git(source, "commit", "-qm", "source change")
     head = _git(source, "rev-parse", "HEAD")
     _git(source, "push", "-q", "-u", "origin", "source")
@@ -1579,6 +1584,27 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         diff_start_sha=policy,
     ) as api_root:
         monkeypatch.setenv("CI_API_V4_URL", api_root)
+        if range_case in {"over-limit", "mixed-over-limit"}:
+            from ocr_toolkit.evidence import gitlink_projection
+
+            monkeypatch.setattr(gitlink_projection, "_PATCH_OUTPUT_LIMIT", 128)
+            for name in (
+                "_collect_run_evidence",
+                "_prepare_enrichment",
+                "start_gateway",
+                "_verify_evidence_mcp",
+                "run_review",
+            ):
+                monkeypatch.setattr(
+                    review_runner, name, lambda *_a, **_kw: pytest.fail("late preflight stage ran")
+                )
+            with pytest.raises(
+                review_runner.ReviewRunnerError, match=r"output limit .*128 bytes"
+            ) as error:
+                review_runner.run_evidence_review(result, stderr, ["--from", base, "--to", head])
+            assert stderr.read_text().strip() == str(error.value)
+            assert not result.exists()
+            return
         exit_code = review_runner.run_evidence_review(
             result,
             stderr,

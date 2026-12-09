@@ -10,7 +10,7 @@ import selectors
 import stat
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -47,6 +47,8 @@ _RAW_HEADER = re.compile(
 _ZERO_OID = "0" * 40
 _GIT_INPUT_LIMIT = 512_000
 _DIFF_OUTPUT_LIMIT = 8_000_000
+_PATCH_OUTPUT_LIMIT = 256_000_000
+_PATCH_LINE_LIMIT = 16_000_000
 _GIT_TIMEOUT_SECONDS = 30
 _DIFF_ENTRY_LIMIT = 20_000
 _GITLINK_SELECTION_SCHEMA = "ocr.gitlink-selection/v1"
@@ -63,6 +65,10 @@ _GIT_VIEW_INPUTS = ("config", "HEAD", "index", *_GIT_VIEW_COPIED)
 
 class GitProjectionConfigError(RepositoryEvidenceError):
     """A fixed diagnostic about local Git config isolation."""
+
+
+class GitProjectionLimitError(RepositoryEvidenceError):
+    """Fixed diagnostic safe for the job log and private diagnostics."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -416,6 +422,18 @@ def _projection_environment(plan: GitlinkInputPlan) -> dict[str, str]:
 
 
 def _git_output(root: Path, args: list[str], environment: dict[str, str]) -> bytes:
+    output = bytearray()
+    _read_git_output(root, args, environment, output.extend, _DIFF_OUTPUT_LIMIT)
+    return bytes(output)
+
+
+def _read_git_output(
+    root: Path,
+    args: list[str],
+    environment: dict[str, str],
+    consume: Callable[[bytes], None],
+    output_limit: int,
+) -> None:
     process: subprocess.Popen[bytes] | None = None
     try:
         process = subprocess.Popen(
@@ -425,7 +443,7 @@ def _git_output(root: Path, args: list[str], environment: dict[str, str]) -> byt
             env=environment,
         )
         assert process.stdout is not None and process.stderr is not None
-        output = bytearray()
+        received = 0
         deadline = time.monotonic() + _GIT_TIMEOUT_SECONDS
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ, "stdout")
@@ -438,7 +456,7 @@ def _git_output(root: Path, args: list[str], environment: dict[str, str]) -> byt
                 if not ready:
                     raise subprocess.TimeoutExpired(process.args, _GIT_TIMEOUT_SECONDS)
                 for key, _ in ready:
-                    limit = _DIFF_OUTPUT_LIMIT + 1 - len(output)
+                    limit = output_limit + 1 - received
                     chunk = os.read(key.fileobj.fileno(), min(65_536, max(1, limit)))
                     if not chunk:
                         selector.unregister(key.fileobj)
@@ -447,18 +465,22 @@ def _git_output(root: Path, args: list[str], environment: dict[str, str]) -> byt
                             "OCR Git diff inventory failed or produced diagnostics"
                         )
                     else:
-                        output.extend(chunk)
-                        if len(output) > _DIFF_OUTPUT_LIMIT:
-                            raise RepositoryEvidenceError(
-                                "OCR Git diff inventory exceeded its output limit"
+                        received += len(chunk)
+                        if received > output_limit:
+                            raise GitProjectionLimitError(
+                                f"OCR Git diff inventory exceeded its output limit ({output_limit} bytes)"
                             )
+                        consume(chunk)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise subprocess.TimeoutExpired(process.args, _GIT_TIMEOUT_SECONDS)
         if process.wait(timeout=remaining) != 0:
             raise RepositoryEvidenceError("OCR Git diff inventory failed or produced diagnostics")
-        return bytes(output)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired as exc:
+        raise GitProjectionLimitError(
+            f"OCR Git diff inventory could not complete within {_GIT_TIMEOUT_SECONDS} seconds"
+        ) from exc
+    except OSError as exc:
         raise RepositoryEvidenceError("OCR Git diff inventory could not complete") from exc
     finally:
         if process is not None:
@@ -500,7 +522,7 @@ def _raw_diff(
     index = 0
     while index < len(fields):
         if len(entries) >= _DIFF_ENTRY_LIMIT:
-            raise RepositoryEvidenceError("OCR Git raw diff exceeds its entry bound")
+            raise GitProjectionLimitError("OCR Git raw diff exceeds its entry bound")
         match = _RAW_HEADER.fullmatch(fields[index])
         if match is None:
             raise RepositoryEvidenceError("OCR Git raw diff contains an unsupported record")
@@ -891,7 +913,71 @@ def _patch_fingerprints(
 ) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, int, int], ...]]:
     """Reproduce the qualified OCR 1.13.3 raw patch fingerprint from Git."""
 
-    patch = _git_output(
+    fingerprints: list[tuple[str, str]] = []
+    line_counts: list[tuple[str, int, int]] = []
+    pending = bytearray()
+    entry_index = -1
+    digest = hashlib.sha256()
+    final_digest = digest.copy()
+    in_hunk = False
+    insertions = deletions = 0
+
+    def finish_section() -> None:
+        entry = entries[entry_index]
+        fingerprints.append((_manifest_id(entry), final_digest.hexdigest()))
+        line_counts.append((entry.path, insertions, deletions))
+
+    def line_received(raw: bytes) -> None:
+        nonlocal entry_index, digest, final_digest, in_hunk, insertions, deletions
+        line = raw.removesuffix(b"\r")
+        if line.startswith(b"diff --git "):
+            if entry_index >= 0:
+                finish_section()
+            entry_index += 1
+            if entry_index >= len(entries):
+                raise RepositoryEvidenceError("OCR projected patch disagrees with raw diff")
+            entry = entries[entry_index]
+            old = entry.old_path or entry.new_path or ""
+            new = entry.new_path or entry.old_path or ""
+            header = f"diff --git {_patch_header_path('a/', old)} {_patch_header_path('b/', new)}"
+            if line != header.encode():
+                raise RepositoryEvidenceError("OCR projected patch path is ambiguous")
+            digest = hashlib.sha256("\0".join(("range", old, new, "")).encode())
+            in_hunk = False
+            insertions = deletions = 0
+        elif entry_index < 0:
+            if line:
+                raise RepositoryEvidenceError("OCR projected patch has unexpected prelude")
+            return
+        if line.startswith(b"@@"):
+            in_hunk = True
+        if not in_hunk and line.startswith(b"index "):
+            return
+        if in_hunk:
+            insertions += line.startswith(b"+")
+            deletions += line.startswith(b"-")
+        # OCR trims trailing CR/LF from each section before hashing. Retain the
+        # hash at its last significant byte without retaining preceding lines.
+        content = line.rstrip(b"\r")
+        if content:
+            digest.update(content)
+            final_digest = digest.copy()
+        digest.update(line[len(content) :])
+        digest.update(b"\n")
+
+    def consume(chunk: bytes) -> None:
+        pieces = chunk.split(b"\n")
+        for index, piece in enumerate(pieces):
+            if len(pending) + len(piece) > _PATCH_LINE_LIMIT:
+                raise GitProjectionLimitError(
+                    f"OCR Git patch line exceeds {_PATCH_LINE_LIMIT} bytes"
+                )
+            pending.extend(piece)
+            if index < len(pieces) - 1:
+                line_received(bytes(pending))
+                pending.clear()
+
+    _read_git_output(
         root,
         [
             "-c",
@@ -910,49 +996,15 @@ def _patch_fingerprints(
             "--",
         ],
         environment,
+        consume,
+        _PATCH_OUTPUT_LIMIT,
     )
-    # Paths have already been validated from NUL-delimited Git records. Keep
-    # hunk bytes intact for native fingerprint matching and excluded inventory.
-    sections: list[list[bytes]] = []
-    for raw_line in patch.split(b"\n"):
-        line = raw_line.removesuffix(b"\r")
-        if line.startswith(b"diff --git "):
-            sections.append([])
-        if sections:
-            sections[-1].append(line)
-        elif line:
-            raise RepositoryEvidenceError("OCR projected patch has unexpected prelude")
-    if len(sections) != len(entries):
+    if pending:
+        line_received(bytes(pending))
+    if entry_index + 1 != len(entries):
         raise RepositoryEvidenceError("OCR projected patch disagrees with raw diff")
-    fingerprints: list[tuple[str, str]] = []
-    line_counts: list[tuple[str, int, int]] = []
-    for entry, lines in zip(entries, sections, strict=True):
-        old_path = entry.old_path or entry.new_path or ""
-        new_path = entry.new_path or entry.old_path or ""
-        old_header = _patch_header_path("a/", old_path)
-        new_header = _patch_header_path("b/", new_path)
-        if lines[0] != f"diff --git {old_header} {new_header}".encode():
-            raise RepositoryEvidenceError("OCR projected patch path is ambiguous")
-        in_hunk = False
-        insertions = 0
-        deletions = 0
-        filtered: list[bytes] = []
-        for line in lines:
-            if line.startswith(b"@@"):
-                in_hunk = True
-            if not in_hunk and line.startswith(b"index "):
-                continue
-            if in_hunk and line.startswith(b"+"):
-                insertions += 1
-            elif in_hunk and line.startswith(b"-"):
-                deletions += 1
-            filtered.append(line)
-        diff_text = b"\n".join(filtered).rstrip(b"\r\n")
-        fingerprint_prefix = "\0".join(("range", old_path, new_path, "")).encode()
-        fingerprints.append(
-            (_manifest_id(entry), hashlib.sha256(fingerprint_prefix + diff_text).hexdigest())
-        )
-        line_counts.append((entry.path, insertions, deletions))
+    if entry_index >= 0:
+        finish_section()
     if len({item_id for item_id, _ in fingerprints}) != len(fingerprints):
         raise RepositoryEvidenceError("OCR projected patch has duplicate identities")
     return tuple(fingerprints), tuple(line_counts)
@@ -991,7 +1043,9 @@ def make_gitlink_projection(
     if projected != ordinary:
         raise RepositoryEvidenceError("OCR Git config did not isolate the ordinary diff")
     if not plan.changes and len(ordinary) > MAX_COVERAGE_RECORDS:
-        raise RepositoryEvidenceError("OCR ordinary diff exceeds the review coverage record limit")
+        raise GitProjectionLimitError(
+            f"OCR ordinary diff exceeds the review coverage record limit ({MAX_COVERAGE_RECORDS})"
+        )
     if any(
         entry.status == "T"
         or entry.old_mode not in {"000000", "100644", "100755"}

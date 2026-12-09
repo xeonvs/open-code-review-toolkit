@@ -35,6 +35,7 @@ from ocr_toolkit.evidence.coverage import coverage_domains, record_in_coverage
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceDelta, EvidenceRecord, RefRole
 from ocr_toolkit.evidence.policy.schema import is_legacy_policy_value
 from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError
+from ocr_toolkit.evidence.store.values import evidence_redaction_scope
 from ocr_toolkit.review_range import ReviewRange
 
 TOOL_NAME = "ocr_toolkit_evidence"
@@ -114,6 +115,7 @@ def _text_result(payload: object) -> dict[str, object]:
     return {"content": [{"type": "text", "text": text}]}
 
 
+@evidence_redaction_scope()
 def evidence_summary(store: EvidenceStore) -> dict[str, object]:
     """Build compact counts and immutable refs without detailed values."""
 

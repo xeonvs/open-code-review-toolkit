@@ -161,10 +161,15 @@ operator variables can remain in the inherited environment. Trust the installed
 OCR process with that environment. Native ChatGPT deliberately shares its
 validated persistent auth directory for refresh and locking.
 
-Opted-in local review reuse verifies and stages the executable in the private
-session home. Preview and review use the same verified copy. A concurrent
-update to the installed OCR path cannot change the executable used by that
-review.
+Local recovery on macOS verifies the complete installed asset against the packaged
+Darwin asset inventory and selects a packaged Apple launch requirement by SHA-256. The same supervisor requires affirmative kernel AMFI flags for active enforcement and third-party constraints, then runs a sealed system control with fixed arguments, an empty environment and no repository working directory. It requires the control to exit successfully without the constraint and to be killed with the image constraint. An unexpected result stops the invocation before handing data to OCR.
+The kernel checks the signed code-directory identity at each launch from the
+installed path, including a retry after native resume refusal. This binds the
+executable across a concurrent replacement between verification and launch.
+An isolated toolkit subprocess holds the native process group until cleanup finishes. It sends the requested environment through a private socket, enforces the image requirement at the installed path, and retires surviving group members when the launcher exits.
+A registered image without the requested recovery handoff receives a protected
+full review. An unsupported asset or OS cannot enter protected macOS recovery. Linux
+recovery uses the same private verified copy for preview and model work.
 
 HTTP controls belong to each client. Preflight, snapshot, discussion and CI
 acquisition reads reject redirects. Posting permits only same-origin HTTPS

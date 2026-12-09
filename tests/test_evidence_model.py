@@ -341,10 +341,10 @@ def test_store_scans_live_secret_values_once_per_string_leaf(
 
     calls = 0
 
-    def counted_redaction(value: str) -> str:
+    def counted_redaction(value: str, *, values: tuple[str, ...] | None = None) -> str:
         nonlocal calls
         calls += 1
-        return redact_sensitive(value)
+        return redact_sensitive(value, values=values)
 
     monkeypatch.setattr("ocr_toolkit.evidence.store.values.redact_sensitive", counted_redaction)
     store = EvidenceStore()

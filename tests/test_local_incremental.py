@@ -8,6 +8,7 @@ import re
 import stat
 import threading
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -491,6 +492,38 @@ def _incremental_fixture(tmp_path, monkeypatch):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
     return root, base, head, operator_home
+
+
+@pytest.mark.parametrize("condition", ["different_commit", "unsupported_ref", "unborn"])
+def test_checkout_fallback_names_repair_and_preserves_baseline(
+    tmp_path, monkeypatch, capsys, condition
+):
+    root, base, head, home = _incremental_fixture(tmp_path, monkeypatch)
+    baseline = cache_path_for(home, root)
+    identity_key(baseline)
+    cached = CachedFile("100644", "e" * 40, head, _RUN, (), None)
+    previous = ReviewCache(ReviewRange(base, head), "a" * 64, "b" * 64, {"a.py": cached}, "c" * 64)
+    write_cache(baseline, previous)
+    git = load_script().execution._run
+    env = dict(os.environ)
+    if condition == "unborn":
+        git(["git", "symbolic-ref", "HEAD", "refs/heads/unborn"], cwd=root, env=env)
+        expected = "could not resolve checkout HEAD"
+    elif condition == "unsupported_ref":
+        git(["git", "update-ref", "refs/test/review", head], cwd=root, env=env)
+        git(["git", "symbolic-ref", "HEAD", "refs/test/review"], cwd=root, env=env)
+        expected = "outside refs/heads/"
+    else:
+        git(["git", "switch", "--detach", base], cwd=root, env=env)
+        expected = f"--to {head} does not match checkout HEAD {base}"
+    assert _prepare_session(root, base, head, home) is None
+    diagnostic = capsys.readouterr().err
+    assert expected in diagnostic
+    assert "without saving a baseline" in diagnostic
+    assert "refs/test/review" not in diagnostic
+    assert read_cache(baseline) == previous
+    git(["git", "switch", "--detach", head], cwd=root, env=env)
+    assert _prepare_session(root, base, head, home) is not None
 
 
 @pytest.mark.parametrize("damage", ["malformed", "wide_mode"])
@@ -1265,9 +1298,16 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
     capsys,
     analysis_input,
     source_reads,
+    check_darwin_recovery_launches,
 ):
     _native_incremental_case(
-        tmp_path, monkeypatch, qualified_native_ocr, capsys, analysis_input, source_reads
+        tmp_path,
+        monkeypatch,
+        qualified_native_ocr,
+        capsys,
+        analysis_input,
+        source_reads,
+        check_launches=check_darwin_recovery_launches,
     )
 
 
@@ -1743,6 +1783,7 @@ def _native_incremental_case(
     trace_limited=False,
     advanced=False,
     bounded_tools=False,
+    check_launches=nullcontext,
 ):
     qualifying_candidate = bool(os.environ.get("OCR_QUALIFY_CANDIDATE"))
     binary, _ = qualified_native_ocr(
@@ -1750,9 +1791,11 @@ def _native_incremental_case(
     )
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "ocr").symlink_to(binary)
+    bin_dir = Path(binary).parent
+    if Path(binary).name != "ocr":
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ocr").symlink_to(binary)
     environment["PATH"] = f"{bin_dir}{os.pathsep}{environment['PATH']}"
     for name in tuple(os.environ):
         if name.startswith(("OCR_", "GIT_", "CI_")):
@@ -2248,7 +2291,8 @@ def _native_incremental_case(
         # the toolkit-owned Git view, even when the caller points Git elsewhere.
         with monkeypatch.context() as override:
             override.setenv("GIT_DIR", str(alternate))
-            narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
+            with check_launches():
+                narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
         expected_fresh = changed_now | (
             {direct_affected, broad} if source_reads and not mixed else set()
         )
