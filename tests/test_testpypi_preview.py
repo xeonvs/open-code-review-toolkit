@@ -386,3 +386,24 @@ def test_required_dependency_review_runs_for_every_pull_request() -> None:
 
     assert "paths:" not in pull_request_block
     assert "paths-ignore:" not in pull_request_block
+
+
+def test_dev_retest_uses_fixed_protected_source_and_read_only_build() -> None:
+    workflow = yaml.safe_load(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    assert workflow["permissions"] == {"contents": "read"}
+    build = workflow["jobs"]["build"]
+    assert "permissions" not in build and "environment" not in build
+    resolve, checkout, *_ = build["steps"]
+    assert resolve["if"] == "github.event_name == 'workflow_dispatch' && inputs.dev_retest"
+    assert 'test "$GITHUB_REF" = refs/heads/main' in resolve["run"]
+    assert 'test "$GITHUB_REF_PROTECTED" = true' in resolve["run"]
+    assert '/branches/dev"' in resolve["run"] and "select(.protected == true)" in resolve["run"]
+    assert checkout["with"]["ref"] == "${{ steps.preview.outputs.sha || github.sha }}"
+    assert checkout["with"]["persist-credentials"] is False
+    bind = next(step for step in build["steps"] if "Bind preview version" in step.get("name", ""))
+    assert 'test "$(git rev-parse HEAD)" = "$DEV_SHA"' in bind["run"]
+    bundle = next(step for step in build["steps"] if "Package the GitLab" in step.get("name", ""))
+    assert bundle["if"] == bind["if"] == "steps.preview.outputs.sha != ''"
+    upload_name = build["steps"][-1]["with"]["name"]
+    assert "steps.preview.outputs.sha, github.run_attempt" in upload_name
+    assert upload_name.endswith("|| 'distributions' }}")

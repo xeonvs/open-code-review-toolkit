@@ -8,6 +8,10 @@ Release-required. Prepare one draft into `dev`.
 - [x] [#382](https://github.com/xeonvs/open-code-review-toolkit/issues/382): verified the receipt fix on a Git-backed review and merged [#383](https://github.com/xeonvs/open-code-review-toolkit/pull/383) into `dev`.
 - [ ] Reconcile the release scope before promotion. Stable publication requires separate authorization.
 
+## Active — On-demand contributor retests
+
+- [ ] [#388](https://github.com/xeonvs/open-code-review-toolkit/issues/388): extend the manual distribution build with a verified GitLab bundle for the tip of protected `dev`. Validate source selection, installation from the bundle and existing PR build behavior. Release-deferred CI tooling for the next cycle. Local source selection, build, and clean installation verified. After promotion, dispatch from protected `main` and verify the downloaded Actions bundle.
+
 ## Recently Completed
 
 - [x] 2026-12-04: Completed Post-release dev alignment.

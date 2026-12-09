@@ -2,6 +2,11 @@ name: Build artifacts
 
 on:
   workflow_dispatch:
+    inputs:
+      dev_retest:
+        description: Build the protected dev tip for a GitLab retest (select main)
+        type: boolean
+        default: false
   pull_request:
     branches: [main, dev]
     types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
@@ -10,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.dev_retest && 'retest' || 'regular' }}
   cancel-in-progress: true
 
 jobs:
@@ -52,9 +57,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Resolve the protected dev tip
+        if: github.event_name == 'workflow_dispatch' && inputs.dev_retest
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/dev" --jq 'select(.protected == true) | .commit.sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.classify.outputs.docs_only != 'true'
         with:
+          ref: ${{ steps.preview.outputs.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -65,6 +82,15 @@ jobs:
           checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
           enable-cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           save-cache: false
+      - name: Bind preview version to the checked-out source
+        if: steps.preview.outputs.sha != ''
+        env:
+          DEV_SHA: ${{ steps.preview.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$DEV_SHA"
+          version=$(python scripts/testpypi_preview.py development-version --run-number "$GITHUB_RUN_NUMBER")
+          echo "SETUPTOOLS_SCM_PRETEND_VERSION=${version}+g${DEV_SHA}" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked
       - if: needs.classify.outputs.docs_only != 'true'
@@ -95,12 +121,28 @@ jobs:
             --requirements /tmp/sdist-smoke-requirements.txt
           /tmp/sdist-smoke/bin/python -m pip check
           (cd /tmp && env -u PYTHONPATH /tmp/sdist-smoke/bin/python -I "${GITHUB_WORKSPACE}/scripts/installed_runtime_smoke.py")
+      - name: Package the GitLab retest bundle
+        if: steps.preview.outputs.sha != ''
+        env:
+          DEV_SHA: ${{ steps.preview.outputs.sha }}
+        run: |
+          cp /tmp/runtime-requirements.txt docs/gitlab-retest.md dist/
+          cd dist
+          echo "$DEV_SHA" > SOURCE_COMMIT
+          wheels=(*.whl)
+          test "${#wheels[@]}" -eq 1
+          wheel=${wheels[0]}
+          echo "./$wheel --hash=sha256:$(sha256sum "$wheel" | cut -d' ' -f1)" > wheel-requirement.txt
+          sha256sum "$wheel" *.tar.gz runtime-requirements.txt wheel-requirement.txt gitlab-retest.md SOURCE_COMMIT > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          echo "Protected dev commit: \`$DEV_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA256SUMS digest: \`$(sha256sum SHA256SUMS | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: >-
           needs.classify.outputs.docs_only != 'true' &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
-          name: distributions
+          name: ${{ steps.preview.outputs.sha && format('dev-retest-{0}-{1}', steps.preview.outputs.sha, github.run_attempt) || 'distributions' }}
           path: dist/
           if-no-files-found: error
           retention-days: 2
