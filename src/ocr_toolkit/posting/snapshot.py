@@ -326,26 +326,32 @@ def process_discussion_for_refs(
     if (
         scope_review
         and len(notes) == 1
-        and inline_key
         and REVIEW_REVISION.get()
         and type(first_note.get("id")) is int
         and first_note["id"] > 0
         and not first_note.get("last_edited_at")
         and not first_note.get("last_edited_by")
+        and first_note.get("updated_at") == first_note.get("created_at")
     ):
         body = first_note["body"]
         revision = note_review_revision(body)
         digest = published_repeat_digest(body)
-        position = first_note["position"]
-        if (
-            digest
-            and revision
-            and revision != REVIEW_REVISION.get()
-            and position.get("head_sha") == revision[0]
-            and position.get("new_path") == inline_key[0]
-            and position.get("position_type") == "text"
-        ):
-            refs.previous_inline_roots.setdefault(digest, set()).add((revision[0], *inline_key))
+        if digest and revision and revision != REVIEW_REVISION.get():
+            for position in (first_note.get("original_position"), first_note.get("position")):
+                if not isinstance(position, dict) or position.get("head_sha") != revision[0]:
+                    continue
+                path, line = position.get("new_path"), position.get("new_line")
+                if (
+                    position.get("position_type") == "text"
+                    and isinstance(path, str)
+                    and path
+                    and type(line) is int
+                    and line > 0
+                ):
+                    refs.previous_inline_roots.setdefault(digest, set()).add(
+                        (revision[0], path, line)
+                    )
+                    break
 
     for note in bot_notes:
         note_id = note.get("id")

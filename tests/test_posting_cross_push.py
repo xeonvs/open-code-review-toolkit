@@ -16,6 +16,9 @@ from tests.test_posting_v11_flow import _result
         pytest.param({}, None, "push", id="exact-repeat"),
         pytest.param({}, None, "version-only", id="new-version-same-head"),
         pytest.param({}, None, "shift", id="unique-shift"),
+        pytest.param({}, None, "reanchored", id="original-position-after-reanchor"),
+        pytest.param({}, "Close the file.", "edited-date", id="edited-visible-text"),
+        pytest.param({}, "with_file(data)", "omitted", id="previously-omitted-suggestion"),
         pytest.param(
             {"content": "Check the return value."},
             "Check the return value.",
@@ -134,7 +137,10 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         result["comments"] = [comment.copy()]
         if scenario == "limit" and version == 8:
             result["comments"].insert(0, finding.copy())
-        assert workflow.post_results(gitlab_config(), result) == expected_exit
+        with monkeypatch.context() as invocation:
+            if scenario == "omitted" and version == 7:
+                invocation.chdir(tmp_path.parent)  # Simulate unavailable suggestion source.
+            assert workflow.post_results(gitlab_config(), result) == expected_exit
         assert not drafts
 
     review(first_head, 7, finding)
@@ -146,6 +152,9 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         note["resolved"] = True
     if scenario == "edited":
         note["last_edited_by"] = {"id": 41}
+    if scenario == "edited-date":
+        note.update(created_at="2026-01-01T10:00:00Z", updated_at="2026-01-01T11:00:00Z")
+        note["body"] = note["body"].replace("Close the file.", "Edited by a reviewer.")
     if scenario == "legacy":
         lines = note["body"].split("\n", 2)
         lines[1] = markers.build_write_marker(markers.write_id_from_body(note["body"]))
@@ -153,14 +162,18 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     original = deepcopy(discussions[0])
     first = original["notes"][0]
     assert first["id"] == 101 and markers.note_review_revision(first["body"]) == (first_head, 7)
-    assert "with_file(data)" in first["body"]
+    assert ("with_file(data)" in first["body"]) == (scenario != "omitted")
 
     line = 1
-    if scenario in {"shift", "ambiguous"}:
+    if scenario in {"shift", "ambiguous", "reanchored"}:
         (tmp_path / "module.py").write_text("# new line\n" + source, encoding="utf-8")
         _git(tmp_path, "add", "module.py")
         line = 2
     second_head = first_head if scenario == "version-only" else _commit(tmp_path, "second push")
+    if scenario == "reanchored":
+        note["original_position"] = deepcopy(note["position"])
+        note["position"].update(head_sha=second_head, new_line=line)
+        original = deepcopy(discussions[0])
     review(
         second_head,
         8,
@@ -170,7 +183,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert discussions[0] == original
     if visible is None:
         assert len(discussions) == 1
-        if scenario in {"push", "version-only", "shift"}:
+        if scenario in {"push", "version-only", "shift", "reanchored"}:
             assert "1 matching previous finding retained" in summaries[-1]
         return
 
@@ -186,3 +199,13 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         assert "omitted by posting limit" not in summaries[-1]
     if change:
         assert visible not in first["body"]
+
+
+def test_same_head_exact_root_survives_additional_historical_copies():
+    from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
+
+    comment = {"path": "module.py", "line": 7, "content": "Check the index."}
+    digest = markers.repeat_digest(comment)
+    assert digest
+    history = {digest: {("a" * 40, "module.py", 7), ("b" * 40, "module.py", 9)}}
+    assert filter_cross_revision_repeats([comment], history, "a" * 40) == ([], 1)

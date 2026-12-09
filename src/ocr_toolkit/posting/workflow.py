@@ -134,6 +134,7 @@ from ocr_toolkit.posting.snapshot import (
 from ocr_toolkit.posting.source_suggestions import SuggestionSourceReader
 from ocr_toolkit.posting.suggestions import (
     SuggestionDecision,
+    SuggestionState,
 )
 from ocr_toolkit.posting.transaction import PostingTransaction
 from ocr_toolkit.pre_execution import (
@@ -1591,7 +1592,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             ),
             refs=refs,
             transaction=transaction,
-            repeat=repeat_digest(raw_comment) if receipt_identity else None,
+            repeat=repeat_digest(raw_comment)
+            if receipt_identity
+            and suggestion_decision.state in {SuggestionState.ABSENT, SuggestionState.ACTIONABLE}
+            else None,
             fingerprint=clean_text(raw_comment.get("_ocr_fingerprint")) or None,
             old_path=old_path,
         )

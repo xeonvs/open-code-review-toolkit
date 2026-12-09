@@ -80,20 +80,19 @@ def filter_cross_revision_repeats(
     for comment in comments:
         digest = repeat_digest(comment)
         anchors = history.get(digest) if digest else None
-        if (
-            not anchors
-            or len(anchors) != 1
-            or attempts >= MAX_MATCHES
-            or time.monotonic() >= deadline
-        ):
+        if not anchors or attempts >= MAX_MATCHES or time.monotonic() >= deadline:
             kept.append(comment)
             continue
         attempts += 1
-        revision, path, old_line = next(iter(anchors))
         line = comment_line(comment)
+        current_path = comment.get("path")
+        if isinstance(current_path, str) and (head, current_path, line) in anchors:
+            continue
+        if len(anchors) != 1:
+            kept.append(comment)
+            continue
+        revision, path, old_line = next(iter(anchors))
         if path == comment.get("path"):
-            if revision == head and line == old_line:
-                continue
             old, new = source(revision, path), source(head, path)
             span = max(comment.get("line", line), comment.get("end_line", line), line) - line + 1
             if old is not None and new is not None and _same_anchor(old, new, old_line, line, span):

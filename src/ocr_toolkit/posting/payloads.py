@@ -131,6 +131,10 @@ def build_marked_note_body(
 ) -> str:
     """Build the exact GitLab note payload, including marker and size limit."""
 
+    if repeat is not None and not _fits_limit(
+        body, note_body_budget(max_chars, fingerprint, write_id, repeat)
+    ):
+        repeat = None  # A shortened note does not prove delivery of the full finding.
     markers = [build_marker(fingerprint)]
     if write_id is not None:
         markers.append(build_write_marker(write_id, repeat))
