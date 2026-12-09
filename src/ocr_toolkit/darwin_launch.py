@@ -24,6 +24,8 @@ from ocr_toolkit.review_signals import (
     _restore_termination_handlers,
 )
 
+_HOST_CHECK_TIMEOUT = 10
+
 
 class DarwinEnforcementUnavailable(OSError):
     """The host ran a known mismatched image under the requested launch constraint."""
@@ -121,9 +123,9 @@ class DarwinOCR:
 
                 review_deadline = deadline
                 deadline = (
-                    min(deadline, time.monotonic() + 10)
+                    min(deadline, time.monotonic() + _HOST_CHECK_TIMEOUT)
                     if deadline is not None
-                    else time.monotonic() + 10
+                    else time.monotonic() + _HOST_CHECK_TIMEOUT
                 )
 
                 def remaining() -> float | None:
@@ -131,9 +133,7 @@ class DarwinOCR:
                         return None
                     left = deadline - time.monotonic()
                     if left <= 0:
-                        raise subprocess.TimeoutExpired(
-                            self.path, timeout if timeout is not None else 10
-                        )
+                        raise TimeoutError
                     return left
 
                 try:
@@ -152,9 +152,11 @@ class DarwinOCR:
                             break
                         status.extend(part)
                 except TimeoutError as exc:
-                    raise subprocess.TimeoutExpired(
-                        self.path, timeout if timeout is not None else 10
-                    ) from exc
+                    if timeout is None:
+                        raise OSError(
+                            "Timed out confirming macOS launch constraint enforcement."
+                        ) from exc
+                    raise subprocess.TimeoutExpired(self.path, timeout) from exc
             finally:
                 cleanup = _block_termination_signals()
                 try:

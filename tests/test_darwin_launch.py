@@ -193,7 +193,9 @@ def test_interrupted_handler_install_restores_original_handlers(tmp_path, monkey
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX sockets")
-def test_stalled_supervisor_request_respects_launch_timeout(tmp_path, monkeypatch):
+@pytest.mark.parametrize("timeout", [0.1, None])
+def test_stalled_supervisor_request_respects_launch_timeout(tmp_path, monkeypatch, timeout):
+    monkeypatch.setattr(darwin_launch, "_HOST_CHECK_TIMEOUT", 0.1)
     original = subprocess.Popen
 
     def stalled(_args, **kwargs):
@@ -201,8 +203,13 @@ def test_stalled_supervisor_request_respects_launch_timeout(tmp_path, monkeypatc
 
     monkeypatch.setattr(subprocess, "Popen", stalled)
     guard = DarwinOCR("/installed/ocr", "test", (0, ""), b"fixture")
-    with (tmp_path / "out").open("wb") as stream, pytest.raises(subprocess.TimeoutExpired):
-        guard.run([], stdout=stream, stderr=stream, env={"FIXTURE": "x" * 2_000_000}, timeout=0.1)
+    with (
+        (tmp_path / "out").open("wb") as stream,
+        pytest.raises(subprocess.TimeoutExpired if timeout is not None else OSError),
+    ):
+        guard.run(
+            [], stdout=stream, stderr=stream, env={"FIXTURE": "x" * 2_000_000}, timeout=timeout
+        )
 
 
 @pytest.mark.parametrize(
