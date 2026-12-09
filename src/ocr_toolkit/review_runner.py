@@ -94,14 +94,13 @@ from ocr_toolkit.evidence.artifacts import (
     write_private_bytes,
     write_private_text,
 )
-from ocr_toolkit.evidence.budgets import EvidenceBudgetExceeded
+from ocr_toolkit.evidence.budgets import MAX_CHANGED_PATHS, EvidenceBudgetExceeded
 from ocr_toolkit.evidence.collect import collect_repository_evidence
 from ocr_toolkit.evidence.gitlink_projection import (
     GitignoreOmissions,
     GitlinkProjection,
     GitProjectionConfigError,
     GitProjectionLimitError,
-    GitProjectionRecordLimitError,
     PreviewExclusion,
     RawDiffEntry,
     ReviewSelection,
@@ -4127,6 +4126,13 @@ def _run_evidence_review(
                 reader = GitRepositoryReader(Path.cwd(), local_only=True)
                 plan_input = plan_gitlink_input if state.local else plan_review_input
                 review_plan = plan_input(reader, refs.base, refs.head)
+                if (
+                    review_plan is not None
+                    and len(review_plan.ordinary) + len(review_plan.changes) > MAX_CHANGED_PATHS
+                ):
+                    # Each immutable changed path is represented once in the plan.
+                    # Let the evidence reader confirm its own rename-aware limit.
+                    reader.changed_paths(refs.base, refs.head)
                 if review_plan is not None and review_plan.changes:
                     if native_version is None:
                         try:
@@ -4151,17 +4157,6 @@ def _run_evidence_review(
                     exc, refs, identity, artifacts, local=state.local
                 ) from exc
             except RepositoryEvidenceError as exc:
-                if isinstance(exc, GitProjectionRecordLimitError):
-                    # Only re-read changed paths on a rejected projection. Its record
-                    # count and the evidence budget count renames differently.
-                    try:
-                        reader.changed_paths(refs.base, refs.head)
-                    except EvidenceBudgetExceeded as budget:
-                        raise _review_budget_failure(
-                            budget, refs, identity, artifacts, local=state.local
-                        ) from budget
-                    except RepositoryEvidenceError:
-                        pass  # The original projection limit remains authoritative.
                 if isinstance(exc, GitProjectionLimitError):
                     gitlink_detected = False
                 elif review_plan is not None and review_plan.changes:

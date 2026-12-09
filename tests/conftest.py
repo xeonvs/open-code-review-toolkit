@@ -7,6 +7,7 @@ import json
 import os
 import platform
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -94,10 +95,15 @@ def check_darwin_recovery_launches(monkeypatch):
     if platform.system() == "Darwin":
         monkeypatch.setattr(DarwinOCR, "run", observe)
 
-    def verify():
+    @contextmanager
+    def verify(*, resume=False):
+        calls.clear()
+        yield
         if platform.system() == "Darwin":
             assert installed and calls
             assert all(path == Path(installed).resolve() for path, _ in calls)
+            if resume:
+                assert any("--resume" in args for _, args in calls)
             assert any("--preview" in args for _, args in calls)
             assert any("--from" in args and "--preview" not in args for _, args in calls)
 

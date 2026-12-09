@@ -451,7 +451,8 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
                 patch.setattr(
                     cli.review_runner, "_qualify_review_background", replace_installed_after_preview
                 )
-            code, result, report = run("retry")
+            with check_darwin_recovery_launches(resume=not change_rules):
+                code, result, report = run("retry")
         retried = capsys.readouterr()
         assert code == 0, retried.err
         expected = set() if change_rules else succeeds
@@ -473,7 +474,6 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
             assert "Local continuation inputs changed. Starting a full review." in retried.err
         assert {finding["path"] for finding in payload["comments"]} == paths
         assert actual_reused == expected
-        check_darwin_recovery_launches()
         if not change_rules and sys.platform == "darwin":
             assert observed_executables == [installed]
         elif not change_rules:

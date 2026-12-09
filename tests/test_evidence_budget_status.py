@@ -173,6 +173,7 @@ def test_cli_real_git_budget_failure_never_starts_native_review(
                 lambda self, ref, **kw: list_objects(self, ref, max_entries=limit, **kw),
             )
         else:
+            monkeypatch.setattr(review_runner, "MAX_CHANGED_PATHS", limit)
             monkeypatch.setattr(gitlink_projection, "MAX_COVERAGE_RECORDS", limit)
             changed_paths = GitRepositoryReader.changed_paths
             monkeypatch.setattr(

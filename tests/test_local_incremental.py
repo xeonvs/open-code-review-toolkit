@@ -8,6 +8,7 @@ import re
 import stat
 import threading
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -1300,9 +1301,14 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
     check_darwin_recovery_launches,
 ):
     _native_incremental_case(
-        tmp_path, monkeypatch, qualified_native_ocr, capsys, analysis_input, source_reads
+        tmp_path,
+        monkeypatch,
+        qualified_native_ocr,
+        capsys,
+        analysis_input,
+        source_reads,
+        check_launches=check_darwin_recovery_launches,
     )
-    check_darwin_recovery_launches()
 
 
 def test_native_diagram_and_analysis_seed_independent_file_groups(
@@ -1777,6 +1783,7 @@ def _native_incremental_case(
     trace_limited=False,
     advanced=False,
     bounded_tools=False,
+    check_launches=nullcontext,
 ):
     qualifying_candidate = bool(os.environ.get("OCR_QUALIFY_CANDIDATE"))
     binary, _ = qualified_native_ocr(
@@ -2284,7 +2291,8 @@ def _native_incremental_case(
         # the toolkit-owned Git view, even when the caller points Git elsewhere.
         with monkeypatch.context() as override:
             override.setenv("GIT_DIR", str(alternate))
-            narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
+            with check_launches():
+                narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
         expected_fresh = changed_now | (
             {direct_affected, broad} if source_reads and not mixed else set()
         )

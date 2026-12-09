@@ -292,6 +292,7 @@ def test_draft_check_contexts_cannot_supply_ready_check_results(
         ("pull_request", "digest", True),
         ("workflow_dispatch", "version", True),
         ("workflow_dispatch", "version", False),
+        ("workflow_dispatch", "incremental-only", True),
     ],
 )
 @pytest.mark.parametrize("runner_os", ["Linux", "macOS"])
@@ -330,7 +331,7 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
                         "name": "opencodereview-darwin-arm64",
                         "size": len(versions[version]),
                         "sha256": digest,
-                        "capabilities": ["local_review_incremental"],
+                        "capabilities": ["local_review_incremental", "local_review_continuation"],
                     }
                 ]
             }
@@ -346,7 +347,12 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
     if pin_change == "digest":
         assets[0]["assets"][0]["sha256"] = "0" * 64
     digest = next(item for item in assets if item["version"] == version)["assets"][0]["sha256"]
-    handoffs.write_text(json.dumps(record(version, digest)))
+    candidate = record(version, digest)
+    if pin_change == "incremental-only":
+        candidate[version]["local_review_assets"][0]["capabilities"].remove(
+            "local_review_continuation"
+        )
+    handoffs.write_text(json.dumps(candidate))
     manifest_path.write_text(json.dumps({**manifest, "recommended_version": version}))
     _git(tmp_path, "add", "compatibility", "src")
     _git(tmp_path, "commit", "--allow-empty", "-qm", "candidate pin")
@@ -414,6 +420,9 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         timeout=10,
         check=False,
     )
+    if runner_os == "macOS" and pin_change == "incremental-only":
+        assert result.returncode != 0 and not output.exists()
+        return
     assert (result.returncode == 0) is valid_download, result.stderr
     assert output.exists() is valid_download
     if valid_download:

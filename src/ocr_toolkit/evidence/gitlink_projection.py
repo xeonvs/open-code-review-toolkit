@@ -71,10 +71,6 @@ class GitProjectionLimitError(RepositoryEvidenceError):
     """Fixed diagnostic safe for the job log and private diagnostics."""
 
 
-class GitProjectionRecordLimitError(GitProjectionLimitError):
-    """Projection record count may also exceed the evidence changed-path budget."""
-
-
 @dataclass(frozen=True, slots=True)
 class RawDiffEntry:
     """One complete raw diff record, preserving both tree endpoints."""
@@ -526,7 +522,7 @@ def _raw_diff(
     index = 0
     while index < len(fields):
         if len(entries) >= _DIFF_ENTRY_LIMIT:
-            raise GitProjectionRecordLimitError("OCR Git raw diff exceeds its entry bound")
+            raise RepositoryEvidenceError("OCR Git raw diff exceeds its entry bound")
         match = _RAW_HEADER.fullmatch(fields[index])
         if match is None:
             raise RepositoryEvidenceError("OCR Git raw diff contains an unsupported record")
@@ -1047,7 +1043,7 @@ def make_gitlink_projection(
     if projected != ordinary:
         raise RepositoryEvidenceError("OCR Git config did not isolate the ordinary diff")
     if not plan.changes and len(ordinary) > MAX_COVERAGE_RECORDS:
-        raise GitProjectionRecordLimitError(
+        raise GitProjectionLimitError(
             f"OCR ordinary diff exceeds the review coverage record limit ({MAX_COVERAGE_RECORDS})"
         )
     if any(
