@@ -333,3 +333,12 @@ Only notes from a repeated review of the same source revision are eligible for r
 Before old-review cleanup begins, a stale current identity stops publication and preserves the old review; direct current-run notes can then be rolled back. After any old-note deletion or resolution is attempted, a later stale identity or unconfirmed provider response stops further cleanup with a nonzero outcome and keeps current-run comments. This also applies to setup-pending replacement notes. The old state may be partial, so this path reports partial cleanup rather than claiming the previous review was preserved.
 
 Source and base merge-request SHAs define the reviewed range. A merge-result commit is not treated as the source branch head. The summary records the reviewed SHA and warns when the current MR head has moved, so reviewers can distinguish a current review from a stale pipeline result.
+
+### Large Git ranges during evidence preflight
+
+For a GitLab MR, toolkit checks the immutable Git range before collecting repository
+evidence and starting MCP. The patch includes excluded paths so the coverage receipt can
+account for them. Fingerprinting streams up to 256,000,000 bytes per patch and
+16,000,000 bytes per line; each Git inventory command has a 30-second deadline.
+A limit failure stops the job before model review. Consult the CI error and the private
+stderr artifact. The previous MR review is preserved.

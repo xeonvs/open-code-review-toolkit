@@ -442,7 +442,7 @@ def has_sensitive_material(
     )
 
 
-def redact_sensitive(text: str) -> str:
+def redact_sensitive(text: str, *, values: tuple[str, ...] | None = None) -> str:
     """Replace known secret values from the process environment with `***`.
 
     Used before publishing OCR-controlled text to the merge request and when
@@ -464,7 +464,7 @@ def redact_sensitive(text: str) -> str:
         return text
     redacted = normalize_redaction_tokens(strip_redaction_bypass_controls(text))
     redacted = redact_url_userinfo(redacted)
-    redacted = redact_env_secret_values(redacted)
+    redacted = redact_env_secret_values(redacted, values=values)
     for pattern, replacement in _AUTH_RULES:
         redacted = pattern.sub(replacement, redacted)
     redacted = _BEARER_RE.sub("Bearer ***", redacted)

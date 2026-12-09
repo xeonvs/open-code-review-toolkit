@@ -1475,6 +1475,10 @@ def test_installed_ocr_projected_review_matches_native_manifest(
     home = tmp_path / "ocr-home"
     home.mkdir(mode=0o700)
     if kind == "ordinary-runner":
+        # A tracked, ignored log still contributes to the immutable range patch.
+        (repo / "hidden.py").write_bytes((b"x" * 511 + b"\n") * 23_000)
+        _git(repo, "commit", "-qam", "include large ignored input")
+        head = _git(repo, "rev-parse", "HEAD")
         _include_runner_config(repo)
     reader = GitRepositoryReader(repo)
     plan = plan_review_input(reader, base, head)
@@ -1691,6 +1695,9 @@ def test_installed_ocr_toolkit_local_gitlink_route(
     if reports_gitignore:
         _verified_gitignore_probe_asset(binary, version, monkeypatch)
         base, head = _gitignore_fixture(repo)
+        (repo / "nested/ignored.php").write_bytes((b"x" * 511 + b"\n") * 23_000)
+        _git(repo, "commit", "-qam", "exercise local review with large excluded patch")
+        head = _git(repo, "rev-parse", "HEAD")
     elif kind == "only":
         base, head = _gitlink_only_fixture(repo)
     else:
@@ -1786,3 +1793,34 @@ def test_installed_ocr_toolkit_local_gitlink_route(
             assert "3 of 5 ordinary diff record(s) completed" in markdown
         elif kind == "updated":
             record_property("gitignore_preview_exclusions", "not-exercised")
+
+
+@pytest.mark.parametrize("patch_bytes", [7_999_999, 8_000_000, 8_000_001])
+def test_streamed_patch_matches_native_bytes_across_previous_limit(tmp_path, patch_bytes):
+    import hashlib
+
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.name", "Synthetic")
+    _git(tmp_path, "config", "user.email", "synthetic@example.invalid")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    relative = "example.py"
+    source = tmp_path / relative
+    source.write_bytes(b"first\r\nlast")
+    _git(tmp_path, "add", relative)
+    args = ["git", "-C", str(tmp_path), "diff", "--cached", "--abbrev=7", base]
+    reference = subprocess.check_output(args)
+    source.write_bytes(b"first\r\n" + b"x" * (patch_bytes - len(reference)) + b"last")
+    _git(tmp_path, "add", relative)
+    raw = subprocess.check_output(args)
+    assert len(raw) == patch_bytes
+    section = b"\n".join(
+        line.removesuffix(b"\r") for line in raw.split(b"\n") if not line.startswith(b"index ")
+    ).rstrip(b"\r\n")
+    expected = hashlib.sha256(b"range\0example.py\0example.py\0" + section).hexdigest()
+    _git(tmp_path, "commit", "-qm", "head")
+    reader = GitRepositoryReader(tmp_path)
+    plan = plan_review_input(reader, base, _git(tmp_path, "rev-parse", "HEAD"))
+    projection = make_gitlink_projection(reader, plan)
+    assert [digest for _, digest in projection.fingerprints] == [expected]
+    assert projection.line_counts == ((relative, 2, 0),)

@@ -100,6 +100,7 @@ from ocr_toolkit.evidence.gitlink_projection import (
     GitignoreOmissions,
     GitlinkProjection,
     GitProjectionConfigError,
+    GitProjectionLimitError,
     PreviewExclusion,
     RawDiffEntry,
     ReviewSelection,
@@ -4107,6 +4108,51 @@ def _run_evidence_review(
                 },
             )
             state.enter("evidence")
+            projection: GitlinkProjection | None = None
+            gitlink_detected = False
+            review_plan = None
+            try:
+                reader = GitRepositoryReader(Path.cwd(), local_only=True)
+                plan_input = plan_gitlink_input if state.local else plan_review_input
+                review_plan = plan_input(reader, refs.base, refs.head)
+                if review_plan is not None and review_plan.changes:
+                    if native_version is None:
+                        try:
+                            native_version = preflight.validate_ocr_binary(
+                                executable=native_binary or _resolve_ocr_binary(), announce=False
+                            )
+                        except preflight.PreflightError as exc:
+                            raise ReviewRunnerError(str(exc)) from exc
+                    if supports_native_capability(native_version, "gitlink_projection"):
+                        projection = make_gitlink_projection(reader, review_plan)
+                    else:
+                        gitlink_detected = True
+                elif review_plan is not None:
+                    projection = make_gitlink_projection(
+                        reader,
+                        review_plan,
+                        ordinary_config_home=session_home if not state.local else None,
+                    )
+            except RepositoryEvidenceError as exc:
+                if review_plan is not None and review_plan.changes:
+                    gitlink_detected = True
+                else:
+                    try:
+                        gitlink_detected = bool(changed_gitlinks(reader, refs.base, refs.head))
+                    except RepositoryEvidenceError:
+                        pass
+                if not gitlink_detected:
+                    reason = "immutable review coverage could not be qualified"
+                    if isinstance(exc, (GitProjectionConfigError, GitProjectionLimitError)):
+                        reason += f": {exc}"
+                        with _open_private_artifact(stderr_path, "stderr") as diagnostic:
+                            diagnostic.write((reason + "\n").encode())
+                    raise ReviewRunnerError(reason) from exc
+                print(
+                    "OCR gitlink qualification: immutable changed pointer is outside the "
+                    "qualified subset; model review did not run",
+                    file=sys.stderr,
+                )
             store = _collect_run_evidence(refs, identity, artifacts, local=state.local)
             head_sha = store.head.commit_sha if store.head else ""
             identifiers = () if state.local else invocation_identifiers(os.environ)
@@ -4253,49 +4299,6 @@ def _run_evidence_review(
             configured_model = model_overrides[0] if len(model_overrides) == 1 else None
         state.enter("preview")
         ocr_binary = native_binary or _resolve_ocr_binary()
-        projection: GitlinkProjection | None = None
-        gitlink_detected = False
-        review_plan = None
-        try:
-            reader = GitRepositoryReader(Path.cwd(), local_only=True)
-            plan_input = plan_gitlink_input if state.local else plan_review_input
-            review_plan = plan_input(reader, refs.base, refs.head)
-            if review_plan is not None and review_plan.changes:
-                if native_version is None:
-                    try:
-                        native_version = preflight.validate_ocr_binary(
-                            executable=ocr_binary, announce=False
-                        )
-                    except preflight.PreflightError as exc:
-                        raise ReviewRunnerError(str(exc)) from exc
-                if supports_native_capability(native_version, "gitlink_projection"):
-                    projection = make_gitlink_projection(reader, review_plan)
-                else:
-                    gitlink_detected = True
-            elif review_plan is not None:
-                projection = make_gitlink_projection(
-                    reader,
-                    review_plan,
-                    ordinary_config_home=session_home if not state.local else None,
-                )
-        except RepositoryEvidenceError as exc:
-            if review_plan is not None and review_plan.changes:
-                gitlink_detected = True
-            else:
-                try:
-                    gitlink_detected = bool(changed_gitlinks(reader, refs.base, refs.head))
-                except RepositoryEvidenceError:
-                    pass
-            if not gitlink_detected:
-                reason = "immutable review coverage could not be qualified"
-                if isinstance(exc, GitProjectionConfigError):
-                    reason += f": {exc}"
-                raise ReviewRunnerError(reason) from exc
-            print(
-                "OCR gitlink qualification: immutable changed pointer is outside the "
-                "qualified subset; model review did not run",
-                file=sys.stderr,
-            )
         reuse_binary = None
         local_diagram = diagram_requested(state.diagram_mode, local=True)
         if (
