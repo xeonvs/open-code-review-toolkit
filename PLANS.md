@@ -94,9 +94,10 @@ examples against the distributed CLI and the version-matched GitLab pipeline.
 
 ### Latest Validation Results
 
-All four two-push acceptance cases pass without an expected failure. Seven
+All four two-push acceptance cases pass without an expected failure. Ten
 additional cases cover line shifts, ambiguous anchors, version-only changes,
-legacy markers, reviewer decisions and failed publication. In the exact case
+legacy and malformed markers or note identities, reviewer decisions, edits, the
+posting cap and failed publication. In the exact case
 the second summary counts one retained finding. The two quick starts and the
 publication lifecycle now precede the architecture details in README.md.
 

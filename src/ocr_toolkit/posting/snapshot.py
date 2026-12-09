@@ -328,6 +328,8 @@ def process_discussion_for_refs(
         and len(notes) == 1
         and inline_key
         and REVIEW_REVISION.get()
+        and type(first_note.get("id")) is int
+        and first_note["id"] > 0
         and not first_note.get("last_edited_at")
         and not first_note.get("last_edited_by")
     ):

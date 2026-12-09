@@ -16,6 +16,14 @@ from tests.test_posting_v11_flow import _result
         pytest.param({}, None, "push", id="exact-repeat"),
         pytest.param({}, None, "version-only", id="new-version-same-head"),
         pytest.param({}, None, "shift", id="unique-shift"),
+        pytest.param(
+            {"content": "Check the return value."},
+            "Check the return value.",
+            "limit",
+            id="retained-finding-before-cap",
+        ),
+        pytest.param({}, "Close the file.", "edited", id="retain-edited-discussion"),
+        pytest.param({}, "Close the file.", "missing-id", id="malformed-history"),
         pytest.param({}, None, "reply", id="human-reply-retained"),
         pytest.param({}, None, "resolved", id="resolution-retained"),
         pytest.param({}, "Close the file.", "ambiguous", id="ambiguous-shift"),
@@ -56,12 +64,17 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         return {"id": 777}
 
     monkeypatch.setattr(workflow, "post_review_note_bounded", summary)
+    if scenario == "limit":
+        monkeypatch.setattr(workflow, "max_post_comments", lambda: 1)
     drafts = {}
     discussions = []
 
     def history(_config, endpoint, **_kwargs):
         if endpoint == "/discussions":
-            return deepcopy(discussions)
+            history = deepcopy(discussions)
+            if scenario == "missing-id" and history:
+                history[0]["notes"][0].pop("id")
+            return history
         if endpoint.startswith("/notes?"):
             return [deepcopy(thread["notes"][0]) for thread in discussions]
         assert endpoint == "/draft_notes" and not drafts
@@ -119,6 +132,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
             base_sha=base, head_sha=head, exact_range=f"{base}..{head}"
         )
         result["comments"] = [comment.copy()]
+        if scenario == "limit" and version == 8:
+            result["comments"].insert(0, finding.copy())
         assert workflow.post_results(gitlab_config(), result) == expected_exit
         assert not drafts
 
@@ -129,6 +144,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         discussions[0]["notes"].append({"id": 512, "body": "Investigating.", "author": {"id": 41}})
     if scenario == "resolved":
         note["resolved"] = True
+    if scenario == "edited":
+        note["last_edited_by"] = {"id": 41}
     if scenario == "legacy":
         lines = note["body"].split("\n", 2)
         lines[1] = markers.build_write_marker(markers.write_id_from_body(note["body"]))
@@ -164,5 +181,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert second["position"]["new_path"] == first["position"]["new_path"] == "module.py"
     assert second["position"]["new_line"] == line and first["position"]["new_line"] == 1
     assert visible in second["body"]
+    if scenario == "limit":
+        assert "1 matching previous finding retained" in summaries[-1]
+        assert "omitted by posting limit" not in summaries[-1]
     if change:
         assert visible not in first["body"]
