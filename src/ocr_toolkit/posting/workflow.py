@@ -711,7 +711,7 @@ MAX_REMAP_DIFF_BYTES = 8_000_000
 def _git_read_environment() -> dict[str, str]:
     """Return an isolated environment for untrusted-repository Git reads."""
 
-    return isolated_git_environment()
+    return {**isolated_git_environment(), "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
 
 
 def _git_read_prefix() -> list[str]:
@@ -1346,9 +1346,43 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 f"Preserved {carried_forward_count} matching finding(s) from the previous "
                 "OCR review instead of publishing duplicates."
             )
+    diff_line_cache: DiffLineCache = {}
+    file_line_cache: FileLineCache = {}
+    changed_path_cache: ChangedPathCache = {}
+
+    def locate_comment(raw_comment: dict[str, Any], refs: dict[str, str] | None) -> dict[str, Any]:
+        path = clean_text(raw_comment.get("path"))
+        line = comment_line(raw_comment)
+        if refs and line <= 0:
+            remapped_path, remapped_line = remap_existing_code_location(
+                refs,
+                path,
+                raw_comment,
+                diff_line_cache=diff_line_cache,
+                file_line_cache=file_line_cache,
+                changed_path_cache=changed_path_cache,
+            )
+            if remapped_line > 0:
+                path = remapped_path
+                line = remapped_line
+                raw_comment["path"] = remapped_path
+                raw_comment["line"] = remapped_line
+                raw_comment.pop("old_path", None)
+                print(
+                    "Inline posting remapped missing line from existing_code, "
+                    f"path={path!r}, line={line!r}.",
+                    file=sys.stderr,
+                )
+
+        return raw_comment
+
     if receipt_identity is not None:
+        current_refs = exact_receipt_diff_refs(receipt_identity)
         comments, cross_revision_count = filter_cross_revision_repeats(
-            comments, previous_bot_comment_refs.previous_inline_roots, receipt_identity.source_sha
+            comments,
+            previous_bot_comment_refs.previous_inline_roots,
+            receipt_identity.source_sha,
+            lambda comment: locate_comment(comment, current_refs),
         )
         carried_forward_count += cross_revision_count
     dlp_signal = publication_dlp_signal(
@@ -1521,42 +1555,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     inline_count = 0
     failed_comments: list[tuple[dict[str, Any], SuggestionDecision]] = []
     fallback_reasons: Counter[str] = Counter()
-    diff_line_cache: DiffLineCache = {}
-    file_line_cache: FileLineCache = {}
-    changed_path_cache: ChangedPathCache = {}
-    located_comments: list[dict[str, Any]] = []
-
-    for raw_comment in comments:
-        if not isinstance(raw_comment, dict):
-            continue
-
-        path = clean_text(raw_comment.get("path"))
-        old_path = clean_text(raw_comment.get("old_path")) or None
-        line = comment_line(raw_comment)
-        if refs and line <= 0:
-            remapped_path, remapped_line = remap_existing_code_location(
-                refs,
-                path,
-                raw_comment,
-                diff_line_cache=diff_line_cache,
-                file_line_cache=file_line_cache,
-                changed_path_cache=changed_path_cache,
-            )
-            if remapped_line > 0:
-                path = remapped_path
-                line = remapped_line
-                raw_comment["path"] = remapped_path
-                raw_comment["line"] = remapped_line
-                raw_comment.pop("old_path", None)
-                old_path = None
-                print(
-                    "Inline posting remapped missing line from existing_code, "
-                    f"path={path!r}, line={line!r}.",
-                    file=sys.stderr,
-                )
-
-        located_comments.append(raw_comment)
-
+    located_comments = [locate_comment(comment, refs) for comment in comments]
     suggestion_sources = SuggestionSourceReader(
         Path.cwd(), refs["head_sha"] if refs else "", located_comments
     )

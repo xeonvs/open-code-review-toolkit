@@ -32,16 +32,15 @@ python -m venv .venv
 python -m pip install open-code-review-toolkit
 ```
 
-For a published wheel, open the repository at the tag matching `ocr-ci --version`
-before selecting an OCR binary. Use `recommended_version` in the
-[compatibility manifest](https://github.com/xeonvs/open-code-review-toolkit/blob/main/compatibility/ocr-support.json) for this toolkit revision
-to select the exact [upstream release](https://github.com/alibaba/open-code-review/releases).
+Run `ocr-ci --version` and select the matching `v<toolkit-version>` on the
+[toolkit release page](https://github.com/xeonvs/open-code-review-toolkit/releases).
+Open the source tree at that tag. Use `recommended_version` in
+`compatibility/ocr-support.json` for this toolkit revision to select the exact
+[upstream release](https://github.com/alibaba/open-code-review/releases).
 Download its platform asset, verify it against that release entry's asset SHA-256,
 and place the verified binary on `PATH`. Do not substitute the latest upstream
-release or use another toolkit revision's manifest.
-
-When upgrading, install the wheel and its matching OCR binary together.
-See the [migration instructions and platform checksum](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/compatibility.md#upgrading-the-toolkit-and-ocr).
+release or use another toolkit revision's manifest. For an upgrade, follow
+`docs/compatibility.md` in the same tag and install the matching wheel and OCR binary.
 
 Verify the installation without contacting an LLM provider:
 
@@ -55,8 +54,6 @@ ocr-ci --help
 successfully. `ocr-ci preflight` is an operational configuration check, not the installation
 smoke test.
 
-The exact recommended OCR release and its verified asset checksums live in the [versioned compatibility manifest](https://github.com/xeonvs/open-code-review-toolkit/blob/main/compatibility/ocr-support.json). CI should pin that release and checksum before execution.
-The [versioned compatibility policy](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/compatibility.md) records tested assets and evidence and describes the conservative Dependabot-like qualification workflow for later upstream releases.
 Review output defaults to English. `OCR_REVIEW_LANGUAGE` accepts another explicit language name when a project needs localized review output; for example, `OCR_REVIEW_LANGUAGE=Russian`.
 The toolkit defaults `OCR_REVIEW_EFFORT` to `medium` for two review rounds. `low` and `high` are explicit one- and three-round alternatives; see the [configuration reference](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#review-effort) for cost, budget, and precedence boundaries.
 
@@ -84,10 +81,16 @@ failure behavior and optional private `--debug-dir` bundles. If a provider inter
 
 ## GitLab CI quick start
 
+Use the full pipeline from the **same toolkit release tag** as your wheel.
+The commands below are the script for a trusted, eligible detached merge-request
+job. GitLab controls which pipelines receive protected credentials and runners.
+Keep those credentials protected. The toolkit's target-policy setting grants
+no access to them.
+
 1. Configure protected/masked `GITLAB_API_TOKEN` and LLM variables in GitLab.
-2. Pin and checksum the OCR binary.
+2. Pin the toolkit package to the selected release and checksum its matching OCR binary.
 3. Leave `OCR_GITLAB_TARGET_PROTECTION_MODE` unset to use its `auto` default for a single MR targeting an unprotected branch under the same project's protected default-branch policy. Select explicit `required` to reject unprotected targets, or `unprotected` for the earlier limited profile.
-4. Merge repository review configuration, including the Rules path, into the protected policy branch before relying on it.
+4. Commit the Rules file to the protected policy branch. The command below uses `examples/gitlab/rules.json`; copy that file from the selected tag or use your own committed path. The example excludes `tests/**`, so choose test coverage for your project explicitly.
 5. Enable the CI review job in a later merge request and install this package.
 6. Run the four public helper stages around `ocr review`:
 
@@ -103,7 +106,7 @@ ocr-ci review --result "$review_result" --stderr "$review_stderr" -- \
 ocr-ci post --result "$review_result" --stderr "$review_stderr"
 ```
 
-See the [GitLab mode matrix](https://github.com/xeonvs/open-code-review-toolkit/blob/main/examples/gitlab/README.md), the complete [`ocr-review.gitlab-ci.yml`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/examples/gitlab/ocr-review.gitlab-ci.yml) pipeline, the [GitLab setup guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md), and [GitLab review operations](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/operations.md).
+See the [GitLab mode matrix](https://github.com/xeonvs/open-code-review-toolkit/blob/main/examples/gitlab/README.md), `examples/gitlab/ocr-review.gitlab-ci.yml` in your selected release tag, the [GitLab setup guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md), and [GitLab review operations](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/operations.md).
 
 The two-merge-request setup is recommended because repository Rules must already exist on the captured policy commit. For a protected target that is its own authority; for an unprotected target in `auto`, it is the protected default branch. The integration MR can add Rules and CI together when it need not be reviewed: its first run may stop with setup-pending, and later MRs work after the policy change merges. Retrying the same MR cannot promote its source Rules. An unprotected target in explicit `unprotected` mode with missing target Rules fails closed. A green advisory job or pipeline does not prove that OCR or its model executed. See the [GitLab setup guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#first-integration-sequence) for the exact boundary.
 

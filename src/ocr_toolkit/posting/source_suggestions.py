@@ -16,7 +16,9 @@ from ocr_toolkit.posting.suggestions import (
 class SuggestionSourceReader:
     """Share immutable reads after remapping, without retaining full syntax."""
 
-    def __init__(self, root: Path, head: str, comments: list[dict[str, Any]]) -> None:
+    def __init__(
+        self, root: Path, head: str, comments: list[dict[str, Any]], *, local_only: bool = False
+    ) -> None:
         requests: dict[str, set[TextSpan]] = {}
         for comment in comments:
             path = clean_text(comment.get("path"))
@@ -29,6 +31,7 @@ class SuggestionSourceReader:
                 head,
                 {path: tuple(sorted(spans)) for path, spans in requests.items()},
                 retain_syntax=False,
+                local_only=local_only,
             )
         except (ValueError, OSError):
             self._session = None

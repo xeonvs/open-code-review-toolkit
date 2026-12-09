@@ -1,6 +1,7 @@
 """Conservative cross-revision carry-forward for previously published inline roots."""
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 from subprocess import TimeoutExpired
 from typing import Any
@@ -8,6 +9,8 @@ from typing import Any
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.posting.comments import comment_line
 from ocr_toolkit.posting.markers import repeat_digest
+from ocr_toolkit.posting.source_suggestions import SuggestionSourceReader
+from ocr_toolkit.posting.suggestions import SuggestionState
 
 # Optional proof has a single deadline and a finite read/retention budget per post.
 MAX_SOURCE_FILES = 32
@@ -50,6 +53,7 @@ def filter_cross_revision_repeats(
     comments: list[dict[str, Any]],
     history: dict[str, set[Anchor]],
     head: str,
+    locate: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     if not history:
         return comments, 0
@@ -75,27 +79,53 @@ def filter_cross_revision_repeats(
                 pass
         return files.get(key)
 
-    kept = []
-    attempts = 0
-    for comment in comments:
+    # Prepare only plausible candidates. A location-less finding may have been
+    # published at an inferred line; the digest uses relative coordinates.
+    candidates = {}
+    remaps = 0
+    for original in comments:
+        if len(candidates) >= MAX_MATCHES or time.monotonic() >= deadline:
+            break
+        comment = original
+        if comment_line(original) <= 0 and locate and remaps < 8 and original.get("path"):
+            provisional = {**original, "line": 1}
+            provisional.pop("old_path", None)
+            if repeat_digest(provisional) in history:
+                remaps += 1
+                comment = locate(original.copy())
         digest = repeat_digest(comment)
-        anchors = history.get(digest) if digest else None
-        if not anchors or attempts >= MAX_MATCHES or time.monotonic() >= deadline:
-            kept.append(comment)
+        if digest and digest in history:
+            candidates[id(original)] = (comment, history[digest])
+    suggestions = SuggestionSourceReader(
+        Path.cwd(), head, [value[0] for value in candidates.values()], local_only=True
+    )
+    retained = set()
+    attempts = 0
+    for key, (comment, anchors) in candidates.items():
+        path = comment.get("path")
+        if not isinstance(path, str) or time.monotonic() >= deadline:
             continue
-        attempts += 1
         line = comment_line(comment)
-        current_path = comment.get("path")
-        if isinstance(current_path, str) and (head, current_path, line) in anchors:
+        if suggestions.evaluate(comment, path).state not in {
+            SuggestionState.ABSENT,
+            SuggestionState.ACTIONABLE,
+        }:
             continue
-        if len(anchors) != 1:
-            kept.append(comment)
+        if (head, path, line) in anchors:
+            retained.add(key)
             continue
-        revision, path, old_line = next(iter(anchors))
-        if path == comment.get("path"):
-            old, new = source(revision, path), source(head, path)
-            span = max(comment.get("line", line), comment.get("end_line", line), line) - line + 1
-            if old is not None and new is not None and _same_anchor(old, new, old_line, line, span):
-                continue
-        kept.append(comment)
-    return kept, len(comments) - len(kept)
+        span = max(comment.get("line", line), comment.get("end_line", line), line) - line + 1
+        for revision, previous_path, old_line in anchors:
+            if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
+                break
+            attempts += 1
+            if previous_path == path:
+                old, new = source(revision, path), source(head, path)
+                if (
+                    old is not None
+                    and new is not None
+                    and _same_anchor(old, new, old_line, line, span)
+                ):
+                    retained.add(key)
+                    break
+    return [comment for comment in comments if id(comment) not in retained], len(retained)

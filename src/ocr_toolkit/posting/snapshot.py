@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from ocr_toolkit.posting.comments import comment_line, line_number
@@ -240,6 +241,16 @@ def reviewer_command_in_thread(config: GitLabConfig, notes: Sequence[Any]) -> st
     return found
 
 
+def _unedited_root(note: dict[str, Any]) -> bool:
+    created = note.get("created_at")
+    if not isinstance(created, str) or len(created) > 40 or note.get("updated_at") != created:
+        return False
+    try:
+        return datetime.fromisoformat(created).tzinfo is not None
+    except ValueError:
+        return False
+
+
 def process_discussion_for_refs(
     config: GitLabConfig,
     refs: BotCommentRefs,
@@ -331,7 +342,7 @@ def process_discussion_for_refs(
         and first_note["id"] > 0
         and not first_note.get("last_edited_at")
         and not first_note.get("last_edited_by")
-        and first_note.get("updated_at") == first_note.get("created_at")
+        and _unedited_root(first_note)
     ):
         body = first_note["body"]
         revision = note_review_revision(body)

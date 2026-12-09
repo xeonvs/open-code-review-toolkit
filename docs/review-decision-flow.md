@@ -384,8 +384,9 @@ flowchart TD
     fresh -- No --> stale_error[Stale or unavailable;<br/>preserve prior review]
     fresh -- Yes --> projection{Publication projection}
     direct --> publish[Publish findings and summary]
-    projection -- passed or private-sanitized --> publish
-    projection -- publication-filtered --> publish_partial[Publish safe subset and explicit limitation]
+    projection -- passed or private-sanitized --> exact_repeat[Count verified earlier threads before posting cap]
+    exact_repeat --> publish
+    projection -- publication-filtered --> publish_partial[Count verified repeats; publish safe subset and limitation]
     publish --> writes{Posting transaction complete?}
     publish_partial --> writes
     writes -- No attempt or direct failure --> post_error[Posting failed;<br/>previous review state preserved]
@@ -439,7 +440,7 @@ standalone direct-posting path; local review stays receipt-less and does not pos
 to GitLab. Pre-write checks leave a provider-side race; neither the diagram nor a comment-only
 outcome implies that an earlier bot approval was revoked.
 
-Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. Across diff versions a verified exact repeat in an untouched published inline root is counted as retained before the posting limit. Unknown identity or location leaves the finding eligible for publication. Approval evaluates the full input finding set.
+Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set.
 
 Pending drafts are not counted as published findings on a later partial retry.
 After a draft publish attempt fails or freshness changes, the transaction retains

@@ -16,6 +16,9 @@ from tests.test_posting_v11_flow import _result
         pytest.param({}, None, "push", id="exact-repeat"),
         pytest.param({}, None, "version-only", id="new-version-same-head"),
         pytest.param({}, None, "shift", id="unique-shift"),
+        pytest.param({}, None, "remap", id="remapped-line"),
+        pytest.param({}, "suggestion", "invalid-text", id="currently-omitted-suggestion"),
+        pytest.param({}, "Close the file.", "missing-date", id="missing-edit-timestamps"),
         pytest.param({}, None, "reanchored", id="original-position-after-reanchor"),
         pytest.param({}, "Close the file.", "edited-date", id="edited-visible-text"),
         pytest.param({}, "with_file(data)", "omitted", id="previously-omitted-suggestion"),
@@ -100,6 +103,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
             "type": "DiffNote",
             "author": {"id": 7},
             "resolved": False,
+            "created_at": "2026-01-01T10:00:00Z",
+            "updated_at": "2026-01-01T10:00:00Z",
         }
         discussions.append({"id": f"{draft_id:040x}", "notes": [note]})
         return True
@@ -135,6 +140,9 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
             base_sha=base, head_sha=head, exact_range=f"{base}..{head}"
         )
         result["comments"] = [comment.copy()]
+        if scenario == "remap":
+            for field in ("line", "start_line", "end_line"):
+                result["comments"][0].pop(field, None)
         if scenario == "limit" and version == 8:
             result["comments"].insert(0, finding.copy())
         with monkeypatch.context() as invocation:
@@ -150,6 +158,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         discussions[0]["notes"].append({"id": 512, "body": "Investigating.", "author": {"id": 41}})
     if scenario == "resolved":
         note["resolved"] = True
+    if scenario == "missing-date":
+        del note["created_at"], note["updated_at"]
     if scenario == "edited":
         note["last_edited_by"] = {"id": 41}
     if scenario == "edited-date":
@@ -169,6 +179,9 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         (tmp_path / "module.py").write_text("# new line\n" + source, encoding="utf-8")
         _git(tmp_path, "add", "module.py")
         line = 2
+    if scenario == "invalid-text":
+        (tmp_path / "module.py").write_bytes(b"write(data)\n#\xff\n")
+        _git(tmp_path, "add", "module.py")
     second_head = first_head if scenario == "version-only" else _commit(tmp_path, "second push")
     if scenario == "reanchored":
         note["original_position"] = deepcopy(note["position"])
@@ -193,7 +206,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert markers.note_review_revision(second["body"]) == (second_head, 8)
     assert second["position"]["new_path"] == first["position"]["new_path"] == "module.py"
     assert second["position"]["new_line"] == line and first["position"]["new_line"] == 1
-    assert visible in second["body"]
+    assert visible.lower() in second["body"].lower()
     if scenario == "limit":
         assert "1 matching previous finding retained" in summaries[-1]
         assert "omitted by posting limit" not in summaries[-1]
