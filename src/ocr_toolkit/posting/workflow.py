@@ -747,7 +747,7 @@ def changed_new_lines(
             text=True,
             timeout=15,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, UnicodeDecodeError, subprocess.SubprocessError):
         lines: set[int] = set()
         if cache is not None:
             cache[cache_key] = lines
@@ -1377,12 +1377,11 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         return raw_comment
 
     if receipt_identity is not None:
-        current_refs = exact_receipt_diff_refs(receipt_identity)
         comments, cross_revision_count = filter_cross_revision_repeats(
             comments,
             previous_bot_comment_refs.previous_inline_roots,
             receipt_identity.source_sha,
-            lambda comment: locate_comment(comment, current_refs),
+            receipt_identity.diff_base_sha,
         )
         carried_forward_count += cross_revision_count
     dlp_signal = publication_dlp_signal(
@@ -1555,6 +1554,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     inline_count = 0
     failed_comments: list[tuple[dict[str, Any], SuggestionDecision]] = []
     fallback_reasons: Counter[str] = Counter()
+    finding_digests = (
+        {id(comment): repeat_digest(comment) for comment in comments} if receipt_identity else {}
+    )
     located_comments = [locate_comment(comment, refs) for comment in comments]
     suggestion_sources = SuggestionSourceReader(
         Path.cwd(), refs["head_sha"] if refs else "", located_comments
@@ -1591,7 +1593,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             ),
             refs=refs,
             transaction=transaction,
-            repeat=repeat_digest(raw_comment)
+            repeat=finding_digests.get(id(raw_comment))
             if receipt_identity
             and suggestion_decision.state in {SuggestionState.ABSENT, SuggestionState.ACTIONABLE}
             else None,

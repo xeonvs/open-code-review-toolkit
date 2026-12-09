@@ -132,7 +132,8 @@ On a complete rerun of the same GitLab diff version, the toolkit can replace
 untouched bot notes after publication succeeds. After a new push, an exact
 repeat stays in its original open discussion when the toolkit can verify the
 finding and its source location. The summary counts the retained finding.
-A different finding, severity or suggestion gets a new discussion. Older notes
+A different finding, severity or suggestion remains eligible for posting under the
+normal reviewer rules and posting limit. Older notes
 without exact-match metadata and ambiguous locations can produce a new thread.
 
 A human reply or resolution preserves the conversation. Reply with

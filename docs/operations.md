@@ -177,7 +177,9 @@ flowchart LR
 
     open --> action{Reviewer action before rerun}
     action -- Same revision and no action --> replace[Replace after successful complete rerun]
-    action -- New revision and no action --> retain[Keep prior thread and count a verified exact repeat]
+    action -- New revision and no action --> proof{Exact finding and location verified?}
+    proof -- Yes --> retain[Keep prior thread and count repeat]
+    proof -- No --> position
     replace --> open
     action -- Human reply --> owned[Human-owned and suppressed]
     action -- Resolve in GitLab --> resolved[Resolved and suppressed]
@@ -214,13 +216,13 @@ The command is applied when the next pipeline reads the discussion. `/ocr resolv
 
 Every OCR note contains an invisible toolkit marker and a stable finding fingerprint. The current fingerprint combines the repository path, normalized finding text, and the existing-code fragment when OCR supplies one. This lets suppression survive an ordinary line shift. Backward-compatible fingerprints keep review decisions made by earlier toolkit versions usable.
 
-For an untouched published inline root from an earlier diff version, the toolkit
+When posting with a validated review receipt, for an untouched published inline root from an earlier diff version, the toolkit
 compares its exact finding digest (including severity, suggestion and code whitespace)
 and its position. The same head, path and line can qualify after a version-only
 change. Across distinct heads, both regular files must be available locally
 within the per-file 128 KiB and shared lookup budgets; missing objects are
 never fetched for this proof. An unchanged file at the same line qualifies. In a changed file the anchor must be unique in both
-blobs and its entire range must belong to a matching prefix or suffix. Old notes
+blobs and its entire range must belong to a matching prefix or suffix. An inferred line requires the same diff base and identical file contents. A suggested edit must still be actionable at the current location. Old notes
 without an exact digest, ambiguous or unavailable source, and changed findings
 remain eligible for publication. The summary counts retained findings before the
 posting limit. Existing threads remain visible if the new run fails.

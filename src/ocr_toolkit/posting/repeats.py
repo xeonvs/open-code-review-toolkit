@@ -1,7 +1,6 @@
 """Conservative cross-revision carry-forward for previously published inline roots."""
 
 import time
-from collections.abc import Callable
 from pathlib import Path
 from subprocess import TimeoutExpired
 from typing import Any
@@ -9,14 +8,13 @@ from typing import Any
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
 from ocr_toolkit.posting.comments import comment_line
 from ocr_toolkit.posting.markers import repeat_digest
-from ocr_toolkit.posting.source_suggestions import SuggestionSourceReader
-from ocr_toolkit.posting.suggestions import SuggestionState
+from ocr_toolkit.posting.suggestions import SuggestionState, evaluate_suggestion
 
 # Optional proof has a single deadline and a finite read/retention budget per post.
 MAX_SOURCE_FILES = 32
 MAX_FILE_BYTES = 128 * 1024
 MAX_MATCHES = 256
-Anchor = tuple[str, str, int]
+Anchor = tuple[str, str, int, str]
 
 
 def _same_anchor(old: bytes, new: bytes, before: int, after: int, span: int) -> bool:
@@ -53,7 +51,7 @@ def filter_cross_revision_repeats(
     comments: list[dict[str, Any]],
     history: dict[str, set[Anchor]],
     head: str,
-    locate: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    base: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     if not history:
         return comments, 0
@@ -79,53 +77,59 @@ def filter_cross_revision_repeats(
                 pass
         return files.get(key)
 
-    # Prepare only plausible candidates. A location-less finding may have been
-    # published at an inferred line; the digest uses relative coordinates.
-    candidates = {}
-    remaps = 0
-    for original in comments:
-        if len(candidates) >= MAX_MATCHES or time.monotonic() >= deadline:
-            break
-        comment = original
-        if comment_line(original) <= 0 and locate and remaps < 8 and original.get("path"):
-            provisional = {**original, "line": 1}
-            provisional.pop("old_path", None)
-            if repeat_digest(provisional) in history:
-                remaps += 1
-                comment = locate(original.copy())
-        digest = repeat_digest(comment)
-        if digest and digest in history:
-            candidates[id(original)] = (comment, history[digest])
-    suggestions = SuggestionSourceReader(
-        Path.cwd(), head, [value[0] for value in candidates.values()], local_only=True
-    )
-    retained = set()
+    kept = []
     attempts = 0
-    for key, (comment, anchors) in candidates.items():
+    for comment in comments:
+        digest = repeat_digest(comment)
+        anchors = history.get(digest) if digest else None
+        matched = False
         path = comment.get("path")
-        if not isinstance(path, str) or time.monotonic() >= deadline:
-            continue
         line = comment_line(comment)
-        if suggestions.evaluate(comment, path).state not in {
-            SuggestionState.ABSENT,
-            SuggestionState.ACTIONABLE,
-        }:
-            continue
-        if (head, path, line) in anchors:
-            retained.add(key)
-            continue
-        span = max(comment.get("line", line), comment.get("end_line", line), line) - line + 1
-        for revision, previous_path, old_line in anchors:
-            if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
-                break
-            attempts += 1
-            if previous_path == path:
-                old, new = source(revision, path), source(head, path)
-                if (
-                    old is not None
-                    and new is not None
-                    and _same_anchor(old, new, old_line, line, span)
-                ):
-                    retained.add(key)
+        if anchors and isinstance(path, str):
+            for revision, previous_path, old_line, previous_base in anchors:
+                if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
                     break
-    return [comment for comment in comments if id(comment) not in retained], len(retained)
+                attempts += 1
+                if path != previous_path:
+                    continue
+                candidate = comment
+                if not line:
+                    # An earlier successful publication proved the inferred line.
+                    # Identical base and file preserve the original path-local remap.
+                    if not base or base != previous_base:
+                        continue
+                    candidate = {**comment, "line": old_line}
+                current_line = line or old_line
+                if revision != head or current_line != old_line:
+                    old, new = source(revision, path), source(head, path)
+                    if old is None or new is None or (not line and old != new):
+                        continue
+                    span = (
+                        max(
+                            candidate.get("line", current_line),
+                            candidate.get("end_line", current_line),
+                            current_line,
+                        )
+                        - current_line
+                        + 1
+                    )
+                    if not _same_anchor(old, new, old_line, current_line, span):
+                        continue
+                if candidate.get("suggestion_code"):
+                    blob = source(head, path)
+                    if blob is None or b"\x00" in blob:
+                        continue
+                    try:
+                        text = blob.decode("utf-8")
+                    except UnicodeDecodeError:
+                        continue
+                    if (
+                        evaluate_suggestion(candidate, path, lambda _: text).state
+                        != SuggestionState.ACTIONABLE
+                    ):
+                        continue
+                matched = True
+                break
+        if not matched:
+            kept.append(comment)
+    return kept, len(comments) - len(kept)

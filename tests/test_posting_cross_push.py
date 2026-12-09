@@ -60,7 +60,10 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     first_head = _commit(tmp_path, "add reviewed line")
 
     monkeypatch.setenv("OCR_POST_MODE", "draft")
-    monkeypatch.setenv("OCR_AUTO_APPROVE", "false")
+    monkeypatch.setenv("OCR_AUTO_APPROVE", "true" if scenario == "push" else "false")
+    monkeypatch.setattr(
+        gitlab, "approve_merge_request", lambda *_: pytest.fail("finding allowed approval")
+    )
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
     monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
     summaries = []
@@ -220,5 +223,5 @@ def test_same_head_exact_root_survives_additional_historical_copies():
     comment = {"path": "module.py", "line": 7, "content": "Check the index."}
     digest = markers.repeat_digest(comment)
     assert digest
-    history = {digest: {("a" * 40, "module.py", 7), ("b" * 40, "module.py", 9)}}
+    history = {digest: {("a" * 40, "module.py", 7, "c" * 40), ("b" * 40, "module.py", 9, "c" * 40)}}
     assert filter_cross_revision_repeats([comment], history, "a" * 40) == ([], 1)

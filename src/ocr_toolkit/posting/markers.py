@@ -86,7 +86,7 @@ def write_id_from_body(body: str) -> str | None:
 def repeat_digest(comment: dict[str, Any]) -> str | None:
     """Bind all finding fields exactly, expressing line coordinates relative to the anchor."""
     anchor = comment_line(comment)
-    if anchor <= 0:
+    if anchor <= 0 and not (comment.get("existing_code") and comment.get("path")):
         return None
     fields = {k: v for k, v in comment.items() if k != "_ocr_fingerprint"}
     for key in ("line", "start_line", "end_line"):
