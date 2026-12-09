@@ -101,6 +101,7 @@ from ocr_toolkit.evidence.gitlink_projection import (
     GitlinkProjection,
     GitProjectionConfigError,
     GitProjectionLimitError,
+    GitProjectionRecordLimitError,
     PreviewExclusion,
     RawDiffEntry,
     ReviewSelection,
@@ -2966,6 +2967,35 @@ def _record_rules_path_setup(
     return True
 
 
+def _review_budget_failure(
+    exc: EvidenceBudgetExceeded,
+    refs: ReviewRefs,
+    identity: ReviewIdentity,
+    artifacts: EvidenceArtifacts,
+    *,
+    local: bool,
+) -> ReviewRunnerError:
+    if not local:
+        write_pre_execution_status(
+            artifacts.pre_execution_status,
+            PreExecutionStatus(
+                schema_version=EVIDENCE_BUDGET_STATUS_SCHEMA,
+                reason=EVIDENCE_BUDGET_EXCEEDED,
+                diff_base_sha=refs.base,
+                source_sha=refs.head,
+                policy_sha=identity.policy_sha,
+                review=_status_review(identity),
+                actual=exc.actual,
+                limit=exc.limit,
+                unit=exc.unit,
+            ),
+        )
+    return ReviewRunnerError(
+        f"repository evidence requires at least {exc.actual} {exc.unit}; "
+        f"limit {exc.limit}. No model review was started"
+    )
+
+
 def _collect_run_evidence(
     refs: ReviewRefs, identity: ReviewIdentity, artifacts: EvidenceArtifacts, *, local: bool
 ) -> EvidenceStore:
@@ -2980,25 +3010,7 @@ def _collect_run_evidence(
             include_policy_records=local or identity.has_protected_policy,
         )
     except EvidenceBudgetExceeded as exc:
-        if not local:
-            write_pre_execution_status(
-                artifacts.pre_execution_status,
-                PreExecutionStatus(
-                    schema_version=EVIDENCE_BUDGET_STATUS_SCHEMA,
-                    reason=EVIDENCE_BUDGET_EXCEEDED,
-                    diff_base_sha=refs.base,
-                    source_sha=refs.head,
-                    policy_sha=identity.policy_sha,
-                    review=_status_review(identity),
-                    actual=exc.actual,
-                    limit=exc.limit,
-                    unit=exc.unit,
-                ),
-            )
-        raise ReviewRunnerError(
-            f"repository evidence requires at least {exc.actual} {exc.unit}; "
-            f"limit {exc.limit}. No model review was started"
-        ) from exc
+        raise _review_budget_failure(exc, refs, identity, artifacts, local=local) from exc
     store.reserved_bytes = 0
     store.reserved_records = 0
     return store
@@ -4134,7 +4146,22 @@ def _run_evidence_review(
                         review_plan,
                         ordinary_config_home=session_home if not state.local else None,
                     )
+            except EvidenceBudgetExceeded as exc:
+                raise _review_budget_failure(
+                    exc, refs, identity, artifacts, local=state.local
+                ) from exc
             except RepositoryEvidenceError as exc:
+                if isinstance(exc, GitProjectionRecordLimitError):
+                    # Only re-read changed paths on a rejected projection. Its record
+                    # count and the evidence budget count renames differently.
+                    try:
+                        reader.changed_paths(refs.base, refs.head)
+                    except EvidenceBudgetExceeded as budget:
+                        raise _review_budget_failure(
+                            budget, refs, identity, artifacts, local=state.local
+                        ) from budget
+                    except RepositoryEvidenceError:
+                        pass  # The original projection limit remains authoritative.
                 if isinstance(exc, GitProjectionLimitError):
                     gitlink_detected = False
                 elif review_plan is not None and review_plan.changes:

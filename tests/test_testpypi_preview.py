@@ -358,7 +358,10 @@ def test_ci_matrix_covers_supported_python_minors_and_os_boundaries() -> None:
     matrix = job["strategy"]["matrix"]
 
     assert "  push:" not in workflow
-    assert job["continue-on-error"] == "${{ matrix.os == 'macos-latest' }}"
+    assert (
+        job["continue-on-error"]
+        == "${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' }}"
+    )
     assert jobs["test-python312"]["name"].endswith("|| 'test-ubuntu-latest-py3.12' }}")
     assert job["name"].endswith("|| format('test-{0}-py{1}', matrix.os, matrix.python) }}")
     assert job["needs"] == "classify"

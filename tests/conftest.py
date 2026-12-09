@@ -80,6 +80,31 @@ def native_candidate_inventory() -> Callable[[str], tuple[str, str] | None]:
 
 
 @pytest.fixture
+def check_darwin_recovery_launches(monkeypatch):
+    from ocr_toolkit.darwin_launch import DarwinOCR
+
+    calls = []
+    installed = os.environ.get("OCR_FEDERATION_QUALIFY_BINARY")
+    original = DarwinOCR.run
+
+    def observe(guard, arguments, **options):
+        calls.append((Path(guard.path).resolve(), tuple(arguments)))
+        return original(guard, arguments, **options)
+
+    if platform.system() == "Darwin":
+        monkeypatch.setattr(DarwinOCR, "run", observe)
+
+    def verify():
+        if platform.system() == "Darwin":
+            assert installed and calls
+            assert all(path == Path(installed).resolve() for path, _ in calls)
+            assert any("--preview" in args for _, args in calls)
+            assert any("--from" in args and "--preview" not in args for _, args in calls)
+
+    return verify
+
+
+@pytest.fixture
 def qualified_native_ocr(
     native_candidate_inventory: Callable[[str], tuple[str, str] | None],
     monkeypatch: pytest.MonkeyPatch,

@@ -1,8 +1,55 @@
 # Execution Plans
 
-## Active — Toolkit 0.16.4
+## Active Plan: Toolkit 0.16.4 — large MR preflight and local recovery
 
-Release-required. [#386](https://github.com/xeonvs/open-code-review-toolkit/pull/386) merged into `dev`.
+plan_schema_version: 2
+Status: active
+Release classification: release-required
+Target release: 0.16.4
+Last Updated: 2026-12-09
+
+### Goal
+
+Complete a large eligible MR review with bounded preparation, preserve useful diagnostics on rejected ranges, and support reliable local recovery through the installed OCR executable on macOS.
+
+### Plan Origin
+
+plan_mode_approved
+
+### Requested Scope
+
+Deliver Toolkit 0.16.4 through the existing contributor-retest and product PRs. Verify the hosted retest bundle and public development distributions before preparing the signed release PR.
+
+### Requirement Traceability
+
+| Requirement | Outcome | Work | Status |
+| --- | --- | --- | --- |
+| REQ-001 | GitLab receipt and exact within-run duplicates | WQ-01 | done |
+| REQ-002 | Protected dev retest and clean installation | WQ-02 | in_progress |
+| REQ-003 | Large-range projection, redaction and bounded GitLab budget status | WQ-03 | done |
+| REQ-004 | Separate local recovery modes and constrained Darwin launch | WQ-03 | done |
+| REQ-005 | Qualify OCR 1.14.10 and test provider retry behavior | WQ-03 | done |
+| REQ-006 | Protected promotion, development publication and signed release preparation | WQ-04 | in_progress |
+
+### Explicit Non-Goals
+
+Cross-push discussion reconciliation remains tracked in #385. The previously closed CI and provider retry decisions in #364 and #375 stand.
+
+### Constraints
+
+Use one agent and the installed OCR path for local Mac reviews. Keep bounded resource use, exact image identity, private diagnostics and protected branch checks.
+
+### Inputs And Sources
+
+The accepted release plan, [#382](https://github.com/xeonvs/open-code-review-toolkit/issues/382), [#385](https://github.com/xeonvs/open-code-review-toolkit/issues/385), [#388](https://github.com/xeonvs/open-code-review-toolkit/issues/388), [#390](https://github.com/xeonvs/open-code-review-toolkit/issues/390), [#392](https://github.com/xeonvs/open-code-review-toolkit/issues/392), [#393](https://github.com/xeonvs/open-code-review-toolkit/issues/393), and the upstream [OCR 1.14.10 release](https://github.com/alibaba/open-code-review/releases/tag/v1.14.10).
+
+### User Decisions And Answers
+
+Merge the retest PR first, include the protected Mac launch and credit the external contributor. Stop before stable publication for separate authorization.
+
+### Completed Baseline State
+
+[#386](https://github.com/xeonvs/open-code-review-toolkit/pull/386) merged into `dev`.
 
 - [x] [#385](https://github.com/xeonvs/open-code-review-toolkit/issues/385): collapse exact duplicates within a single GitLab publication before the posting cap. Preserve distinct findings on one line and the original findings for approval. Verify inline writes and publication limits on synthetic results. Cross-push reconciliation remains open.
 - [x] [#382](https://github.com/xeonvs/open-code-review-toolkit/issues/382): verified the receipt fix on a Git-backed review and merged [#383](https://github.com/xeonvs/open-code-review-toolkit/pull/383) into `dev`.
@@ -10,9 +57,20 @@ Release-required. [#386](https://github.com/xeonvs/open-code-review-toolkit/pull
 - [x] [#390](https://github.com/xeonvs/open-code-review-toolkit/issues/390): diagnose checkout mismatch before full review, preserve checkout-bound state, and verify recovery at the reviewed HEAD.
 - [x] Protect local recovery on macOS 14.4+ with an Apple launch requirement for the exact recovery-qualified OCR asset. Use its installed path for preview, native resume and model requests. Verify a working launch and rejection of a substituted image before it produces output. The release includes the Darwin-only Cocoa binding and packaged launch requirements.
 - [x] Keep `--continue-local` for the same immutable range and native session. Keep `--incremental` for revalidating individual groups across commits and for partial checkpoints with verified dependencies. Each mode retains its own qualification.
-- [ ] Reconcile the release scope before promotion. Stable publication requires separate authorization.
+### Current Work Queue
 
-### Approved implementation and release sequence
+- [x] WQ-01 Preserve merged contributor, dependency and deduplication changes. REQ-001.
+- [ ] WQ-02 Exercise the hosted retest bundle once on protected main. REQ-002.
+- [x] WQ-03 Implement and exercise the product and native qualification changes. REQ-003, REQ-004, REQ-005.
+- [ ] WQ-04 Promote the reviewed tree, verify TestPyPI and prepare the signed release PR. REQ-006.
+
+### Locked Decisions
+
+The published GitLab example retains the shipped toolkit/OCR pair until the release PR. GitHub Actions uses verified platform assets. The Darwin qualification runner is isolated from the developer host.
+
+### Verification
+
+#### Approved implementation and release sequence
 
 Record verification once for each tree, policy and environment. Before commit and push compare this plan with the accepted issue scope, acceptance cases, merge order and publication boundary.
 
@@ -27,11 +85,41 @@ Record verification once for each tree, policy and environment. Before commit an
 9. After each logical fix run focused checks and local incremental review. Review the final range and changed Git, secret-handling and Darwin trust boundaries before ready. Verify protected checks on the reviewed heads. Merge #391, reconcile main..dev, and promote protected dev to main. Verify TestPyPI dev SHA, distributions, provenance and installation. Dispatch #389 once on main and install the exact dev bundle using its instructions.
 10. Prepare signed Release v0.16.4; verify metadata, pins, release notes, contributor credit and protected checks. Stop before squash merge for separate stable publication authorization. After authorization verify tag, PyPI wheel/sdist and attestations, immutable GitHub Release and receipt. Close completed issues, retaining cross-push #385 and any remaining #393 criterion. Apply #384 with audited branch protections, verify main...dev at 0/0 and remove merged temporary branches and task worktrees.
 
-#389 merged at b667e16 after all required checks passed. Both advisory macOS jobs expired without acquiring a runner. #392 passed the synthetic GitLab full review with an 11.8 MB patch, early rejection before collection/MCP/OCR, and actual local OCR review with a large excluded path. On a fixed 750-file, 11,800,931-byte range with 300 synthetic variables, collection/serialization/MCP summary fell from 4.646/1.984/1.966 seconds to 0.506/0.156/0.127 seconds. Each operation built one snapshot versus 13,500/6,000/6,000. The 1,500-record serialized result was byte-identical. Git qualification took 0.415 s; previously the 8 MB failure took 0.183 s. Process peak RSS was 49,217,536 vs 62,160,896 bytes. The one-file control produced identical evidence at both environment sizes. Incremental review found three issues; fixed mixed-range limit reporting, native path rebinding and eager secret snapshot construction. Real Darwin continuation and incremental recovery passed, and the four prior Linux failures passed on the updated source. OCR 1.14.10 passed its Linux qualification and five native Darwin recovery cases on the isolated macOS runner. Empty-tool control produced exactly three empty rounds, one retained finding, partial coverage and blocked approval. Resume with final range verification and protected promotion. Preserve evidence and referenced workflow artifacts until their acceptance checks are complete.
+### Latest Validation Results
 
-## Active — On-demand contributor retests
+2026-12-09. #389 merged at b667e16 after all required checks passed. Both advisory macOS jobs expired without acquiring a runner. #392 passed the synthetic GitLab full review with an 11.8 MB patch, early rejection before collection/MCP/OCR, and actual local OCR review with a large excluded path. On a fixed 750-file, 11,800,931-byte range with 300 synthetic variables, collection/serialization/MCP summary fell from 4.646/1.984/1.966 seconds to 0.506/0.156/0.127 seconds. Each operation built one snapshot versus 13,500/6,000/6,000. The 1,500-record serialized result was byte-identical. Git qualification took 0.415 s; previously the 8 MB failure took 0.183 s. Process peak RSS was 49,217,536 vs 62,160,896 bytes. The one-file control produced identical evidence at both environment sizes. Incremental review found three issues; fixed mixed-range limit reporting, native path rebinding and eager secret snapshot construction. Real Darwin continuation and incremental recovery passed, and the four prior Linux failures passed on the updated source. OCR 1.14.10 passed its Linux qualification and five native Darwin recovery cases on the isolated macOS runner. Empty-tool control produced exactly three empty rounds, one retained finding, partial coverage and blocked approval. Resume with final range verification and protected promotion. Preserve evidence and referenced workflow artifacts until their acceptance checks are complete.
+
+#### On-demand contributor retests
 
 - [ ] [#388](https://github.com/xeonvs/open-code-review-toolkit/issues/388): extend the manual distribution build with a verified GitLab bundle for the tip of protected `dev`. Validate source selection, installation from the bundle and existing PR build behavior. Release-deferred CI tooling for the next cycle. Local source selection, build, and clean installation verified. After promotion, dispatch from protected `main` and verify the downloaded Actions bundle.
+
+### Risks And Recovery
+
+A rejected preflight must preserve the previous review. On macOS an unqualified image cannot use native recovery. Require clean checks at the current base and head before promotion.
+
+### Resume Point
+
+WQ-02 requires promotion. Complete the product PR checks, promote to protected main, verify development artifacts and prepare the stable authorization request.
+
+### Plan Fidelity Check
+
+The ten approved steps above retain the original acceptance data, separate hosted and local boundaries, merge order and publication gate.
+
+### Reconciliation Check
+
+Merge order, issue acceptance and platform evidence are recorded here. Reconcile hosted development delivery against the protected promotion before release authorization.
+
+### Closure Gate
+
+Archive when the implementation and verified development delivery are on protected main and the release metadata matches the accepted issue scope.
+
+### Post-Close Delivery
+
+Explicit stable authorization, protected publication and external receipt verification are outside the repository plan. Apply the documented post-release dev alignment after stable delivery.
+
+### Handoff Notes
+
+Preserve the contributor credit in both release outputs and retain #385 for the cross-push case.
 
 ## Recently Completed
 

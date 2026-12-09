@@ -45,6 +45,47 @@ def test_macos_rejects_replacement_before_it_can_write(tmp_path, native_candidat
         assert b"replacement executed" not in output.read()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires Foundation launch constraints")
+def test_real_foundation_child_shares_supervisor_group(tmp_path):
+    import base64
+
+    if not DarwinOCR.available():
+        pytest.skip("requires a macOS runtime supporting launch requirements")
+    source = tmp_path / "group.c"
+    source.write_text(
+        "#include <stdio.h>\n#include <unistd.h>\n"
+        'int main(void) { printf("%d %d\\n", getppid(), getpgrp()); return 0; }\n'
+    )
+    fixture = str(tmp_path / "group-probe")
+    subprocess.run(["cc", str(source), "-o", fixture], check=True, timeout=30)
+    generator = (
+        Path(__file__).resolve().parents[1] / "scripts/ocr_qualification/darwin_requirement.swift"
+    )
+    digest, requirement = subprocess.check_output(
+        ["swift", str(generator), fixture], timeout=60
+    ).split()
+    guard = DarwinOCR(
+        fixture,
+        "fixture",
+        (os.stat(fixture).st_size, digest.decode()),
+        base64.b64decode(requirement, validate=True),
+    )
+    with (tmp_path / "group").open("w+b") as output:
+        assert (
+            guard.run(
+                [],
+                stdout=output,
+                stderr=output,
+                env={},
+                timeout=10,
+            )
+            == 0
+        )
+        output.seek(0)
+        supervisor, group = map(int, output.read().split())
+        assert group == supervisor
+
+
 def test_unqualified_file_cannot_select_a_macos_launch_requirement(tmp_path):
     path = tmp_path / "unqualified"
     path.write_text("fixture")

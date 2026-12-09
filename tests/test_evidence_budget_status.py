@@ -106,9 +106,12 @@ def test_v7_limits_cannot_exceed_their_resource_ceiling(tmp_path: Path) -> None:
         write_pre_execution_status(private_directory(tmp_path) / "status.json", value)
 
 
-@pytest.mark.parametrize("local", [False, True])
+@pytest.mark.parametrize(
+    ("local", "budget_kind"),
+    [(False, "records"), (True, "records"), (False, "tree"), (False, "paths")],
+)
 def test_cli_real_git_budget_failure_never_starts_native_review(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, local: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, local: bool, budget_kind: str
 ) -> None:
     """Cross real Git collection and prove a hard budget stops before OCR execution."""
     from ocr_toolkit import cli, review_runner
@@ -123,6 +126,9 @@ def test_cli_real_git_budget_failure_never_starts_native_review(
     git(repository, "commit", "-qm", "base")
     base = git(repository, "rev-parse", "HEAD")
     (repository / "file.txt").write_text("head\n")
+    if budget_kind != "records":
+        (repository / "added.txt").write_text("another path\n")
+        git(repository, "add", ".")
     git(repository, "commit", "-qam", "head")
     head = git(repository, "rev-parse", "HEAD")
     identity = review_identity()
@@ -151,7 +157,34 @@ def test_cli_real_git_budget_failure_never_starts_native_review(
         "_prepare_policy_context",
         lambda refs, args, artifacts, **kw: (captured, args),
     )
-    monkeypatch.setattr(budgets, "MAX_EVIDENCE_RECORDS", 8)
+    if budget_kind == "records":
+        monkeypatch.setattr(budgets, "MAX_EVIDENCE_RECORDS", 8)
+        actual, limit, unit = 11, 8, "records"
+    else:
+        from ocr_toolkit.evidence import gitlink_projection
+        from ocr_toolkit.evidence.repository import GitRepositoryReader
+
+        actual, limit, unit = 2, 1, "entries"
+        if budget_kind == "tree":
+            list_objects = GitRepositoryReader.list_objects
+            monkeypatch.setattr(
+                GitRepositoryReader,
+                "list_objects",
+                lambda self, ref, **kw: list_objects(self, ref, max_entries=limit, **kw),
+            )
+        else:
+            monkeypatch.setattr(gitlink_projection, "MAX_COVERAGE_RECORDS", limit)
+            changed_paths = GitRepositoryReader.changed_paths
+            monkeypatch.setattr(
+                GitRepositoryReader,
+                "changed_paths",
+                lambda self, base, head: changed_paths(self, base, head, max_paths=limit),
+            )
+        monkeypatch.setattr(
+            review_runner,
+            "_collect_run_evidence",
+            lambda *a, **kw: pytest.fail("collector started for a rejected projection"),
+        )
     monkeypatch.setattr(
         review_runner,
         "_run_background_qualified_review",
@@ -174,7 +207,7 @@ def test_cli_real_git_budget_failure_never_starts_native_review(
     )
     assert code == 2
     output = capsys.readouterr()
-    assert "requires at least 11 records; limit 8" in output.err
+    assert f"requires at least {actual} {unit}; limit {limit}" in output.err
     artifacts = repository_artifacts(repository)
     assert not artifacts.store.exists()
     if local:
@@ -185,7 +218,7 @@ def test_cli_real_git_budget_failure_never_starts_native_review(
             artifacts.pre_execution_status, expected_diff_base_sha=base, expected_source_sha=head
         )
         assert persisted.schema_version == EVIDENCE_BUDGET_STATUS_SCHEMA
-        assert persisted.actual == 11 and persisted.limit == 8
+        assert (persisted.actual, persisted.limit, persisted.unit) == (actual, limit, unit)
 
 
 @pytest.mark.parametrize("drift", ["none", "target", "policy", "job"])

@@ -102,7 +102,7 @@ jobs:
       ${{ github.event_name != 'pull_request' && format('manual-test-{0}-py{1}', matrix.os, matrix.python) ||
       github.event.pull_request.draft && 'draft-deferred-test-matrix' || format('test-{0}-py{1}', matrix.os, matrix.python) }}
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    continue-on-error: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
@@ -145,7 +145,7 @@ jobs:
                   [to_entries[] | .key as $version |
                    select($version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) |
                    .value | objects | .local_review_assets[] |
-                   select(.name == $name and (.capabilities | index("local_review_incremental"))) |
+                   select(.name == $name and (.capabilities | contains(["local_review_incremental", "local_review_continuation"]))) |
                    [$version, .sha256, .size]]
                   | sort_by(.[0] | split(".") | map(tonumber)) | last
                   | select(.[1] | type == "string" and test("^[0-9a-f]{64}$"))
@@ -229,7 +229,9 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && matrix.os == 'macos-latest' && matrix.python == '3.12' }}
         env:
           OCR_DARWIN_LAUNCH_BINARY: ${{ steps.native-ocr.outputs.binary }}
-        run: uv run --no-sync pytest -q tests/test_darwin_launch.py
+        run: |
+          test -x "${OCR_DARWIN_LAUNCH_BINARY}"
+          uv run --no-sync pytest -q tests/test_darwin_launch.py
       - name: Test with boundary coverage gates
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
         env:

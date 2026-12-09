@@ -1297,10 +1297,12 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
     capsys,
     analysis_input,
     source_reads,
+    check_darwin_recovery_launches,
 ):
     _native_incremental_case(
         tmp_path, monkeypatch, qualified_native_ocr, capsys, analysis_input, source_reads
     )
+    check_darwin_recovery_launches()
 
 
 def test_native_diagram_and_analysis_seed_independent_file_groups(

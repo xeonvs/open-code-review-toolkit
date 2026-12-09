@@ -257,7 +257,12 @@ def test_rejected_private_debug_destination_is_not_created(
 
 @pytest.mark.parametrize("change_rules", [False, True])
 def test_native_local_continuation_reuses_three_and_requests_fourteen(
-    tmp_path, monkeypatch, capsys, qualified_native_ocr, change_rules
+    tmp_path,
+    monkeypatch,
+    capsys,
+    qualified_native_ocr,
+    change_rules,
+    check_darwin_recovery_launches,
 ):
     """The selected provider peer sees the actual native per-item requests."""
 
@@ -468,6 +473,7 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
             assert "Local continuation inputs changed. Starting a full review." in retried.err
         assert {finding["path"] for finding in payload["comments"]} == paths
         assert actual_reused == expected
+        check_darwin_recovery_launches()
         if not change_rules and sys.platform == "darwin":
             assert observed_executables == [installed]
         elif not change_rules:
