@@ -2263,7 +2263,10 @@ class PostingWorkflowTests(unittest.TestCase):
                 for name in environment
             )
         )
-        self.assertEqual(environment, isolated_git_environment())
+        self.assertEqual(
+            environment,
+            {**isolated_git_environment(), "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"},
+        )
         self.assertEqual(workflow._git_read_prefix(), read_only_git_prefix())
 
     def test_existing_code_remap_ignores_blank_lines_with_line_mapping(self) -> None:

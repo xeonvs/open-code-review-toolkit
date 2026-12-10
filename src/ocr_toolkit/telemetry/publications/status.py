@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from ocr_toolkit.posting.markers import MARKER, SUMMARY_RUN_MARKER_RE, WRITE_MARKER_RE
+from ocr_toolkit.reporting.setup import missing_rules_body
 
 from .grammar import (
     OCR_EVIDENCE_ACTION_MAX_COUNT,
@@ -281,11 +282,13 @@ def parse_setup_authority(body: str) -> str:
             "subsequent merge requests can run a full review.\n\n"
             "No review findings were produced. Previous Open Code Review comments were preserved."
         )
-        if re.fullmatch(
+        match = re.fullmatch(
             r"\*\*(?:⏳ )?Open Code Review setup is pending\*\*\n\n"
-            r"<!-- open-code-review-setup-pending -->\n" + re.escape(text),
+            r"<!-- open-code-review-setup-pending -->\n(.+)",
             preview_status_body(body).strip(),
-        ):
+            re.DOTALL,
+        )
+        if match and match[1] in (text, missing_rules_body(destination)):
             return authority
     return "unavailable"
 

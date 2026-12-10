@@ -16,6 +16,8 @@ from ocr_toolkit.repository_coverage import RepositoryCoverageError, parse_repos
 from ocr_toolkit.review_receipt import ReceiptReviewIdentity, _parse_review_identity
 
 STATUS_SCHEMA = "ocr.pre-execution-status/v5"
+RULE_MISSING_STATUS_SCHEMA = "ocr.pre-execution-status/v8"
+PROTECTED_RULE_PATH_MISSING = "protected_rule_path_missing"
 GITLINK_STATUS_SCHEMA = "ocr.pre-execution-status/v6"
 EVIDENCE_BUDGET_STATUS_SCHEMA = "ocr.pre-execution-status/v7"
 EVIDENCE_BUDGET_EXCEEDED = "evidence_budget_exceeded"
@@ -92,6 +94,7 @@ def _validate(status: PreExecutionStatus) -> None:
         STATUS_SCHEMA,
         GITLINK_STATUS_SCHEMA,
         EVIDENCE_BUDGET_STATUS_SCHEMA,
+        RULE_MISSING_STATUS_SCHEMA,
     } or any(not _sha(value) for value in (status.diff_base_sha, status.source_sha)):
         raise PreExecutionStatusError("pre-execution status fields are invalid")
     if status.model_execution != MODEL_NOT_STARTED:
@@ -104,12 +107,16 @@ def _validate(status: PreExecutionStatus) -> None:
         return
     if status.repository_coverage is not None:
         raise PreExecutionStatusError("pre-execution status fields are invalid")
-    if status.reason in NOTE_REASONS:
+    missing = status.reason == PROTECTED_RULE_PATH_MISSING
+    if missing != (status.schema_version == RULE_MISSING_STATUS_SCHEMA):
+        raise PreExecutionStatusError("pre-execution status reason and version disagree")
+    if status.reason in NOTE_REASONS or missing:
         review = _parse_review_identity(status.review, STATUS_REVIEW_RECEIPT_VERSION)
         if (
             review is None
             or review.diff_base_sha != status.diff_base_sha
             or review.source_sha != status.source_sha
+            or (missing and review.policy_protection != "protected")
             or review.policy_sha != status.policy_sha
         ):
             raise PreExecutionStatusError("pre-execution status review identity is invalid")
@@ -217,6 +224,7 @@ def _validate(status: PreExecutionStatus) -> None:
     ):
         raise PreExecutionStatusError("pre-execution status fields are invalid")
     if status.reason in {
+        PROTECTED_RULE_PATH_MISSING,
         PROTECTED_TARGET_RULE_PATH_PENDING,
         PROTECTED_POLICY_RULE_PATH_PENDING,
     }:
@@ -491,7 +499,12 @@ def read_pre_execution_status(
             not isinstance(value, dict)
             or not isinstance(value.get("schema_version"), str)
             or value["schema_version"]
-            not in {STATUS_SCHEMA, GITLINK_STATUS_SCHEMA, EVIDENCE_BUDGET_STATUS_SCHEMA}
+            not in {
+                STATUS_SCHEMA,
+                GITLINK_STATUS_SCHEMA,
+                EVIDENCE_BUDGET_STATUS_SCHEMA,
+                RULE_MISSING_STATUS_SCHEMA,
+            }
             or set(value)
             != (
                 legacy_fields | {"repository_coverage"}

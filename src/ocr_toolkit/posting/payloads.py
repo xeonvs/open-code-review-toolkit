@@ -107,13 +107,16 @@ def limit_regular_note_body(body: str, max_chars: int = MAX_NOTE_CHARS) -> str:
 
 
 def note_body_budget(
-    max_chars: int, fingerprint: str | None = None, write_id: str | None = None
+    max_chars: int,
+    fingerprint: str | None = None,
+    write_id: str | None = None,
+    repeat: str | None = None,
 ) -> int:
     """Return content budget after reserving immutable toolkit markers."""
 
     markers = [build_marker(fingerprint)]
     if write_id is not None:
-        markers.append(build_write_marker(write_id))
+        markers.append(build_write_marker(write_id, repeat))
     return max(0, max_chars - len("\n".join(markers)) - 1)
 
 
@@ -123,18 +126,23 @@ def build_marked_note_body(
     fingerprint: str | None = None,
     write_id: str | None = None,
     max_chars: int = MAX_NOTE_CHARS,
+    repeat: str | None = None,
     inline: bool = False,
 ) -> str:
     """Build the exact GitLab note payload, including marker and size limit."""
 
+    if repeat is not None and not _fits_limit(
+        body, note_body_budget(max_chars, fingerprint, write_id, repeat)
+    ):
+        repeat = None  # A shortened note does not prove delivery of the full finding.
     markers = [build_marker(fingerprint)]
     if write_id is not None:
-        markers.append(build_write_marker(write_id))
+        markers.append(build_write_marker(write_id, repeat))
     marker = "\n".join(markers)
     if max_chars < len(marker) + 1:
         raise ValueError("GitLab note payload budget is too small for OCR marker")
 
-    budget = note_body_budget(max_chars, fingerprint, write_id)
+    budget = note_body_budget(max_chars, fingerprint, write_id, repeat)
     limited_body = (
         limit_inline_body(body, max_chars=budget)
         if inline
