@@ -79,12 +79,49 @@ open discussion survives a new push and an exact repeat creates a second one.
    visible and link its detailed conditions to operations. Check repository and
    PyPI rendering of documentation links; the package uses README.md as its
    long description. Verify examples with CLI help and documentation contracts.
-- [ ] WQ-05 (REQ-001, REQ-002, REQ-003) Before ready, require all acceptance cases to pass on product behavior,
+- [x] WQ-05 (REQ-001, REQ-002, REQ-003) Before ready, require all acceptance cases to pass on product behavior,
    review the aggregate diff and run the applicable posting and release gates.
 
 ### Locked Decisions
 
 Preserve the original GitLab discussion ID, its root note ID and human history.
+
+### Release intake after PR #396 became ready
+
+The maintainer accepted #397 for 0.16.5 and declined #398. The ready
+posting change can be reviewed independently.
+
+- [#397](https://github.com/xeonvs/open-code-review-toolkit/issues/397):
+  prioritize a bounded diagnostic for a missing Rules file. The current
+  setup classifier returns false when the path exists at the MR base. With
+  no Rules at the protected policy commit, review then raises a generic
+  error and post has no pre-execution receipt to publish. Reproduce through
+  review and post for a protected target and for auto with an unprotected
+  target. Give proved absence a closed reason and static text, retain the
+  nonzero job status and earlier review, and withhold approval. Preserve
+  setup-pending for an introducing MR. Distinguish an unavailable object,
+  unsafe path or stale policy from proved absence. Check note ownership,
+  same-head retries and removal of the diagnostic after Rules reach the
+  authority. Update operations and the decision flow with those outcomes.
+- [#398](https://github.com/xeonvs/open-code-review-toolkit/issues/398):
+  decline the proposed environment-based policy branch selector. A same-project protected branch can have weaker Rules or broader
+  context policy than the intended authority. The authenticated branch lookup
+  proves protection and SHA, but cannot prove who chose that branch. Keep authority selection unchanged.
+- [Ready CI](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/48374139056):
+  all 12 required checks passed on 64ef8a5. The two advisory macOS jobs
+  acquired no runner and executed zero steps. Retain the current gates.
+  If Darwin evidence is needed, request the specific platform check and
+  measure queue and execution separately.
+- [#399](https://github.com/xeonvs/open-code-review-toolkit/issues/399):
+  the [qualification](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/48563106354)
+  of 1.14.11 against 1.14.10 passed Linux amd64 probes and asset digest
+  verification. Classification is human-review-required. Keep the existing
+  recommendation during acceptance. Test literal and regex excerpts on a long
+  UTF-8 line, byte-offset reads at character boundaries and after a changed
+  byte. Compare what OCR saw with incremental replay and require fresh review
+  for unknown arguments or response shapes. Check Darwin before promoting a
+  pin. Upstream GitHub Actions suggestion filtering has a different publisher
+  from toolkit's GitLab post.
 
 ### Verification
 
@@ -108,7 +145,8 @@ is unavailable, publish. Keep the original discussion when publication fails.
 
 ### Resume Point
 
-Finish WQ-05 on the candidate commit and hand off the ready PR for review.
+PR #396 is ready at 64ef8a5. Implement and test #397, decide the OCR pin from #399 evidence, and run one
+local toolkit review over the final range before push.
 
 ### Plan Fidelity Check
 
@@ -130,7 +168,7 @@ Promote through the standard protected release path after review.
 
 ### Handoff Notes
 
-This draft targets dev. Stable publication requires separate authorization.
+The ready PR targets dev. Stable publication requires separate authorization.
 
 ## Recently Completed
 
