@@ -166,6 +166,7 @@ from ocr_toolkit.providers.gitlab import (
     parse_merge_request_lifecycle,
 )
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
+from ocr_toolkit.reporting.setup import missing_rules_body
 from ocr_toolkit.repository_coverage import (
     RepositoryCoverage,
     RepositoryCoverageError,
@@ -2437,11 +2438,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     if missing_rules:
         default_policy = (status.review or {}).get("target_protection") == "unprotected"
         destination = "protected default branch" if default_policy else "protected target branch"
-        body = (
-            f"Open Code Review did not run. The {destination} supplying review policy "
-            "does not contain the configured rules file. Add valid rules to that branch "
-            "and start a new pipeline. Previous review comments were preserved."
-        )
+        body = missing_rules_body(destination)
     else:
         authority = (
             "protected default-branch policy commit"

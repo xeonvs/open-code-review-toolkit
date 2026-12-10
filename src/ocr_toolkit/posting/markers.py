@@ -104,7 +104,7 @@ def repeat_digest(comment: dict[str, Any]) -> str | None:
 def published_repeat_digest(body: str) -> str | None:
     """Accept the write preamble only, never marker-like text in a finding."""
     lines = body.split("\n", 2)
-    if len(lines) < 3 or not fingerprint_from_marker(lines[0]):
+    if len(lines) < 3 or not fingerprint_from_marker(lines[0].removesuffix("\r")):
         return None
     match = WRITE_MARKER_RE.fullmatch(lines[1].removesuffix("\r"))
     return match.group(2) if match else None

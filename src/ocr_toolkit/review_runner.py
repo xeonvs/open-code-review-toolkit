@@ -3207,7 +3207,9 @@ def _prepare_policy_context(
                             review=_status_review(identity),
                         ),
                     )
-            except (PreExecutionStatusError, RepositoryEvidenceError) as exc:
+            except (PreExecutionStatusError, OSError) as exc:
+                raise ReviewRunnerError("could not persist protected Rules setup status") from exc
+            except RepositoryEvidenceError as exc:
                 raise ReviewRunnerError(
                     f"{protected_branch_label} OCR rule does not exist and the source candidate is unsafe"
                 ) from exc

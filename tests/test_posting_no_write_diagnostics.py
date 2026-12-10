@@ -246,11 +246,18 @@ def test_auto_fallback_setup_note_names_protected_policy(
     missing: bool,
     target: str,
 ) -> None:
+    from ocr_toolkit.telemetry.publications.status import parse_setup_authority
+
     notes: list[str] = []
 
     def capture_note(
         _config: object, _title: str, body: str, _transaction: object
     ) -> dict[str, int]:
+        if missing:
+            authority = (
+                "protected_default_branch" if target == "unprotected" else "protected_target"
+            )
+            assert parse_setup_authority(f"{_title}\n\n{body}") == authority
         notes.append(body)
         return {"id": 1}
 

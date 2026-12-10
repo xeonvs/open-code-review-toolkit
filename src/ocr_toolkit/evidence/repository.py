@@ -617,7 +617,9 @@ class GitRepositoryReader:
         sha = self.resolve_commit(ref)
         result = self._run(["ls-tree", "-z", sha, "--", safe_path], text=False)
         assert isinstance(result.stdout, bytes)
-        if result.returncode != 0 or not result.stdout:
+        if result.returncode != 0:
+            raise RepositoryEvidenceError("failed to inspect repository tree entry")
+        if not result.stdout:
             return None
         records = result.stdout.split(b"\0")
         if records[-1] or len(records) != 2:

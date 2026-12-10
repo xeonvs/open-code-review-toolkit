@@ -240,3 +240,10 @@ def test_repeat_marker_uses_only_public_scalar_finding_fields():
     assert marker
     assert markers.repeat_digest({**public, "thinking": "synthetic private reasoning"}) == marker
     assert markers.repeat_digest({**public, "content": {"internal": "example"}}) is None
+
+
+def test_repeat_marker_accepts_gitlab_crlf():
+    digest = "d" * 64
+    marker = "<!-- open-code-review-bot fp=01234567 -->"
+    write = markers.build_write_marker("b" * 32, digest)
+    assert markers.published_repeat_digest(f"{marker}\r\n{write}\r\nfinding") == digest

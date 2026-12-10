@@ -152,8 +152,12 @@ Darwin passed, including signed-image enforcement and the local recovery
 contracts. The native file_read schema uses line ranges. A long-line search
 window that replay cannot reproduce returns the group to fresh review.
 The diff scan at 64ef8a5 reviewed all 14 changed files. The follow-up limits
-the public repeat marker to publication fields. Run the final toolkit review
-once before pushing and retain protected CI and release authorization gates.
+the public repeat marker to publication fields. One incremental toolkit review
+on 29308bd completed all 17 selected files, with 13 excluded by native policy.
+Its four findings led to explicit failures for unreadable Git trees and status
+writes, CRLF repeat-marker parsing, and telemetry attribution for both Rules
+authorities. Use focused tests and inspect the correction before push.
+The next release step is protected dev integration after CI.
 
 ### Plan Fidelity Check
 

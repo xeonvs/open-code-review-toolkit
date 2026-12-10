@@ -1279,6 +1279,20 @@ def test_missing_rules_on_captured_authority_writes_bound_status(tmp_path, monke
         for name, value in _environment(api_root).items():
             monkeypatch.setenv(name, value)
         monkeypatch.setenv("OCR_GITLAB_TARGET_PROTECTION_MODE", "auto")
+        original = GitRepositoryReader._run
+
+        def failed_lookup(reader, args, **options):
+            if args[:2] == ["ls-tree", "-z"] and args[-1] == "rules.json":
+                return subprocess.CompletedProcess(args, 128, stdout=b"", stderr=b"unavailable")
+            return original(reader, args, **options)
+
+        with monkeypatch.context() as failure:
+            failure.setattr(GitRepositoryReader, "_run", failed_lookup)
+            with pytest.raises(ReviewRunnerError, match="unavailable or unsafe"):
+                _prepare_policy_context(
+                    ReviewRefs(base, source), ["--rule", "rules.json"], artifacts
+                )
+            assert not artifacts.pre_execution_status.exists()
         with pytest.raises(ReviewRunnerError, match="OCR rule does not exist"):
             _prepare_policy_context(ReviewRefs(base, source), ["--rule", "rules.json"], artifacts)
     status = read_pre_execution_status(
