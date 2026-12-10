@@ -8,6 +8,7 @@ import re
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from ocr_toolkit.ocr_result import PUBLIC_FINDING_FIELDS
 from ocr_toolkit.posting.comments import clean_text, code_text, comment_line, line_number
 
 if TYPE_CHECKING:
@@ -84,11 +85,13 @@ def write_id_from_body(body: str) -> str | None:
 
 
 def repeat_digest(comment: dict[str, Any]) -> str | None:
-    """Bind all finding fields exactly, expressing line coordinates relative to the anchor."""
+    """Bind public finding fields exactly, expressing line coordinates relative to the anchor."""
     anchor = comment_line(comment)
     if anchor <= 0:
         return None
-    fields = {k: v for k, v in comment.items() if k != "_ocr_fingerprint"}
+    fields = {key: value for key, value in comment.items() if key in PUBLIC_FINDING_FIELDS}
+    if any(type(value) not in (str, int) for value in fields.values()):
+        return None
     for key in ("line", "start_line", "end_line"):
         if key in fields:
             if type(fields[key]) is not int or fields[key] < anchor:

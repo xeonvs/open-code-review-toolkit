@@ -145,8 +145,15 @@ is unavailable, publish. Keep the original discussion when publication fails.
 
 ### Resume Point
 
-PR #396 is ready at 64ef8a5. Implement and test #397, decide the OCR pin from #399 evidence, and run one
-local toolkit review over the final range before push.
+The #397 review and post paths now record and render a bound missing-Rules
+status with a nonzero exit. Both policy authorities are covered. #398 is
+closed as not planned. For #399 the recommended pin is 1.14.11: Linux and
+Darwin passed, including signed-image enforcement and the local recovery
+contracts. The native file_read schema uses line ranges. A long-line search
+window that replay cannot reproduce returns the group to fresh review.
+The diff scan at 64ef8a5 reviewed all 14 changed files. The follow-up limits
+the public repeat marker to publication fields. Run the final toolkit review
+once before pushing and retain protected CI and release authorization gates.
 
 ### Plan Fidelity Check
 

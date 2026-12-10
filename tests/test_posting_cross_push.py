@@ -232,3 +232,11 @@ def test_inferred_line_cannot_claim_an_explicit_marker():
     assert markers.repeat_digest({**finding, "line": 12})
     assert markers.repeat_digest({**finding, "line": 0}) is None
     assert markers.repeat_digest(finding) is None
+
+
+def test_repeat_marker_uses_only_public_scalar_finding_fields():
+    public = {"path": "module.py", "line": 2, "content": "Close the file."}
+    marker = markers.repeat_digest(public)
+    assert marker
+    assert markers.repeat_digest({**public, "thinking": "synthetic private reasoning"}) == marker
+    assert markers.repeat_digest({**public, "content": {"internal": "example"}}) is None

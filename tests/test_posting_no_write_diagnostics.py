@@ -238,10 +238,13 @@ def test_failure_note_requires_current_open_mr_identity(
     assert "Previous review preserved" in stderr.getvalue()
 
 
-@pytest.mark.parametrize("missing", [False, True])
+@pytest.mark.parametrize(
+    ("missing", "target"), [(False, "protected"), (True, "protected"), (True, "unprotected")]
+)
 def test_auto_fallback_setup_note_names_protected_policy(
     monkeypatch: pytest.MonkeyPatch,
     missing: bool,
+    target: str,
 ) -> None:
     notes: list[str] = []
 
@@ -275,13 +278,25 @@ def test_auto_fallback_setup_note_names_protected_policy(
     if missing:
         from dataclasses import replace
 
+        assert status.review
+        review = dict(status.review)
+        if target == "unprotected":
+            review.update(
+                target_protection=target, target_branch="integration", target_sha="e" * 40
+            )
         status = replace(
-            status, schema_version=RULE_MISSING_STATUS_SCHEMA, reason=PROTECTED_RULE_PATH_MISSING
+            status,
+            review=review,
+            schema_version=RULE_MISSING_STATUS_SCHEMA,
+            reason=PROTECTED_RULE_PATH_MISSING,
         )
     assert workflow.post_pre_execution_status(gitlab_config(), status) == int(missing)
     assert len(notes) == 1
     if missing:
-        assert "protected target branch" in notes[0]
+        authority = (
+            "protected default branch" if target == "unprotected" else "protected target branch"
+        )
+        assert authority in notes[0]
         assert "adds the repository rules" not in notes[0]
         return
     assert "protected default-branch policy commit" in notes[0]
