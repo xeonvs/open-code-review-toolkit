@@ -99,7 +99,7 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     coverage_steps = [s for s in steps if s.get("name") == "Test with boundary coverage gates"]
     assert len(coverage_steps) == 1
     coverage_if = (
-        "${{ needs.classify.outputs.docs_only != 'true' && "
+        "${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && "
         "matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}"
     )
     assert coverage_steps[0]["if"] == coverage_if
@@ -109,7 +109,7 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
         "(github.event_name == 'workflow_dispatch' && matrix.os == 'macos-latest' && matrix.python == '3.12')) }}"
     )
     assert next(step["if"] for step in steps if step.get("name") == "Test") == (
-        "${{ needs.classify.outputs.docs_only != 'true' && "
+        "${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && "
         "(matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}"
     )
     hosted = subprocess.run(

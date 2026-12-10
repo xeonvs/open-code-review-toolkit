@@ -74,7 +74,7 @@ def development_only_path(path: str) -> bool:
     return (
         documentation_path(path)
         or path in _INTERNAL_WORKFLOWS
-        or path == "scripts/docs_only.py"
+        or path in {"scripts/docs_only.py", "scripts/ci_matrix.py"}
         or (path.startswith("tests/") and path.endswith(".py"))
     )
 
