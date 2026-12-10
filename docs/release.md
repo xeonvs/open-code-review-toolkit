@@ -118,6 +118,12 @@ The official installation first verifies the runtime lock against the release ch
 
 Registry reruns are fail-closed. An absent release may be published and an exact existing artifact set may be accepted; partial sets, extra files, unexpected hosts, or digest mismatches stop the workflow. No registry API token or long-lived release PAT is stored in GitHub.
 
+## Reuse of source tests
+
+First-party ready PRs from `dev` to `main` can reuse the most recent full Linux CI run on the product head already integrated into protected dev. The classifier checks the merged PR identity, actual tested tree, workflow and classifier policy, all four successful test steps and the current run attempt. Each Linux job compares its runner image, architecture, Python build, uv version and base OCR manifest with its own prior result. Missing evidence, including evidence removed by retention, runs the affected tests locally on that runner. A missing or unsuccessful source matrix runs the whole Linux matrix. The required contexts are still emitted on the new PR.
+
+A same-repository `Release vX.Y.Z` PR from the matching release branch can use this route when based on the protected promotion. Eligible changes are stable markers, generated notes, fragment removals, plan archival and literal substitutions of the three GitLab example pins. Python 3.12 runs the focused release contracts against the new checkout. A mixed diff takes the ordinary route. Build smoke, secrets, dependency review, CodeQL, release authorization and independent registry and provenance verification keep their existing gates.
+
 ## Align dev after publication
 
 The release maintainer closes the development cycle after verifying the immutable receipt and annotated tag. A squash promotion retains the development tree under a new commit ID. Merging main back into dev can leave every earlier development commit visible in the next promotion.

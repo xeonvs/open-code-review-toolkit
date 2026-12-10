@@ -373,7 +373,8 @@ def test_ci_matrix_covers_supported_python_minors_and_os_boundaries() -> None:
     assert 'uv sync --locked --python "${{ matrix.python }}"' in workflow
     assert (
         "github.event_name == 'pull_request' && needs.classify.result == 'success' && "
-        "needs.classify.outputs.skip_macos == 'true' &&"
+        "(needs.classify.outputs.skip_macos == 'true' || "
+        "fromJSON(needs.classify.outputs.matrix_evidence || '{}').mode == 'release') &&"
     ) in matrix["os"]
     selected, fallback = (json.loads(value) for value in re.findall(r"'(\[[^']*\])'", matrix["os"]))
     excluded = {(row["os"], row["python"]) for row in matrix["exclude"]}

@@ -15,17 +15,38 @@ concurrency:
 
 jobs:
   classify:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     name: classify-documentation
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.paths.outputs.docs_only }}
+      matrix_evidence: ${{ steps.matrix.outputs.evidence }}
       skip_macos: ${{ steps.paths.outputs.skip_macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: matrix
+        name: Look up a full matrix for this protected integration
+        if: >-
+          ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (github.event.pull_request.head.ref == 'dev' || startsWith(github.event.pull_request.head.ref, 'release/v')) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          evidence='{}'
+          if git show "${BASE}:scripts/ci_matrix.py" > "$RUNNER_TEMP/ci_matrix.py"; then
+            evidence=$(python -I "$RUNNER_TEMP/ci_matrix.py") || evidence='{}'
+          fi
+          echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
       - id: paths
         if: github.event_name == 'pull_request'
         env:
@@ -92,9 +113,31 @@ jobs:
           python-version: "3.12"
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked --python 3.12
+      - id: identity
+        name: Identify Linux test inputs
+        if: github.event_name == 'pull_request' && runner.os == 'Linux' && needs.classify.outputs.docs_only != 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs['3.12'] }}
+        run: |
+          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            if [[ "$digest" == "$EXPECTED" ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - name: Matrix ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
+        if: steps.identity.outputs.digest != '' && steps.identity.outputs.reuse != 'true'
+        run: echo "Full matrix inputs recorded."
       - name: Test
-        if: needs.classify.outputs.docs_only != 'true'
+        if: needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true'
         run: uv run --no-sync pytest -q
+
+
+      - name: Verify release preparation
+        if: fromJSON(needs.classify.outputs.matrix_evidence || '{}').mode == 'release' && steps.identity.outputs.reuse == 'true'
+        run: >-
+          uv run --no-sync pytest -q tests/test_release_authorization.py tests/test_release_receipt.py
+          tests/test_release_notes.py tests/test_environment_contract.py tests/test_operations_docs.py
 
   test-matrix:
     needs: classify
@@ -110,7 +153,7 @@ jobs:
       matrix:
         os: >-
           ${{ fromJSON(github.event_name == 'pull_request' && needs.classify.result == 'success' &&
-          needs.classify.outputs.skip_macos == 'true' && '["ubuntu-latest"]' ||
+          (needs.classify.outputs.skip_macos == 'true' || fromJSON(needs.classify.outputs.matrix_evidence || '{}').mode == 'release') && '["ubuntu-latest"]' ||
           '["ubuntu-latest","macos-latest"]') }}
         python: ["3.12", "3.13", "3.14", "3.15"]
         exclude:
@@ -213,11 +256,26 @@ jobs:
           python-version: ${{ matrix.python }}
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked --python "${{ matrix.python }}"
+      - id: identity
+        name: Identify Linux test inputs
+        if: github.event_name == 'pull_request' && runner.os == 'Linux' && needs.classify.outputs.docs_only != 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs[matrix.python] }}
+        run: |
+          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            if [[ "$digest" == "$EXPECTED" ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - name: Matrix ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
+        if: steps.identity.outputs.digest != '' && steps.identity.outputs.reuse != 'true'
+        run: echo "Full matrix inputs recorded."
       - name: Test
-        if: ${{ needs.classify.outputs.docs_only != 'true' && (matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && (matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}
         run: uv run --no-sync pytest -q --ignore=tests/test_installed_policy_e2e.py
       - name: Verify the installed macOS launch requirement
-        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
         env:
           OCR_REQUIRE_NATIVE_RECOVERY: "host-policy"
           OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
@@ -233,7 +291,7 @@ jobs:
           test -x "${OCR_DARWIN_LAUNCH_BINARY}"
           uv run --no-sync pytest -q tests/test_darwin_launch.py
       - name: Test with boundary coverage gates
-        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
         env:
           OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
           OCR_GITLINK_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}

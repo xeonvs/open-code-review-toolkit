@@ -17,14 +17,14 @@ The [0.16.5 promotion](https://github.com/xeonvs/open-code-review-toolkit/pull/4
 
 ### Current Work Queue
 
-- [ ] Bind successful full Linux jobs to the actual checked-out tree, trusted workflow, environment and current attempt. Use read-only provider metadata. Missing or ambiguous evidence takes the full route.
-- [ ] Limit reuse to first-party dev → main and release/vX.Y.Z → main. Require release-only changes, with focused contracts covering markers, generated notes, archive and example pins. Exercise invalid evidence, mixed changes and fork inputs.
-- [ ] Document change-scoped local validation. Run affected classifier, workflow and release contracts. Preserve publication checks on TestPyPI, PyPI, the immutable Release and attestations.
+- [x] Bind successful full Linux jobs to the actual checked-out tree, trusted workflow, environment and current attempt. Use read-only provider metadata. Missing or ambiguous evidence takes the full route.
+- [x] Limit reuse to first-party dev → main and release/vX.Y.Z → main. Require release-only changes, with focused contracts covering markers, generated notes, archive and example pins. Exercise invalid evidence, mixed changes and fork inputs.
+- [x] Document change-scoped local validation. Run affected classifier, workflow and release contracts. Preserve publication checks on TestPyPI, PyPI, the immutable Release and attestations.
 - [ ] Observe the first eligible protected promotion and release in their normal cycle. Compare runner minutes and time to the last required status with 0.16.5. This infrastructure PR has no version bump, release dispatch or test publication.
 
 ### Resume Point
 
-Implement the eligibility checks and verify the full-matrix fallback before marking the PR ready.
+Draft implementation and scoped contract tests are in #402. Confirm the hosted step markers on the first full ready run. Compare actual reuse during the next protected promotion and release.
 
 ## Recently Completed
 
