@@ -22,6 +22,12 @@ The [0.16.5 promotion](https://github.com/xeonvs/open-code-review-toolkit/pull/4
 - [x] Document change-scoped local validation. Run affected classifier, workflow and release contracts. Preserve publication checks on TestPyPI, PyPI, the immutable Release and attestations.
 - [ ] Observe the first eligible protected promotion and release in their normal cycle. Compare runner minutes and time to the last required status with 0.16.5. This infrastructure PR has no version bump, release dispatch or test publication.
 
+### Latest Validation Results
+
+168 focused CI, release, documentation and classifier tests passed. Actionlint accepted the workflow. The 0.16.5 release diff qualifies for the release-only file policy. Its historical jobs have no matrix evidence and correctly take the full route. The internal-only main-push classifier accepts this change set.
+
+The single local OCR review completed all six selected files and excluded three under native policy. Its five observations led to tighter source-run binding, retained advisory macOS coverage, a focused manifest-pin check and corrections to the fallback documentation. No release workflow or registry smoke check changed.
+
 ### Resume Point
 
 Draft implementation and scoped contract tests are in #402. Confirm the hosted step markers on the first full ready run. Compare actual reuse during the next protected promotion and release.

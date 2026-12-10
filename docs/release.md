@@ -86,8 +86,8 @@ The focused release set includes `tests/test_release_authorization.py`,
 `tests/test_environment_contract.py` and `tests/test_operations_docs.py`.
 Run it after preparing the final markers, archive and indexes: those documents
 are inputs to the release contracts, not bookkeeping covered by an earlier run.
-Other changed release boundaries add their own tests; this set does not replace
-the final quality gate or protected CI.
+Add focused tests for any other changed release boundaries. Protected CI owns
+the complete source matrix or verifies eligible prior results.
 
 Squash-merging the exact repository-owned release PR authorizes publication. Start the Release workflow once on protected `main` using the reviewed identities, preferably before advancing the branch again.
 
@@ -120,9 +120,9 @@ Registry reruns are fail-closed. An absent release may be published and an exact
 
 ## Reuse of source tests
 
-First-party ready PRs from `dev` to `main` can reuse the most recent full Linux CI run on the product head already integrated into protected dev. The classifier checks the merged PR identity, actual tested tree, workflow and classifier policy, all four successful test steps and the current run attempt. Each Linux job compares its runner image, architecture, Python build, uv version and base OCR manifest with its own prior result. Missing evidence, including evidence removed by retention, runs the affected tests locally on that runner. A missing or unsuccessful source matrix runs the whole Linux matrix. The required contexts are still emitted on the new PR.
+First-party ready PRs from `dev` to `main` inspect only the latest CI run on the product head already integrated into protected dev. Reuse requires GitHub’s workflow file revision, the PR merge ref in its run name, both merge parents, an identical tested tree and matching classifier policy. All four Linux jobs must show successful full test steps in the current attempt. A newer incomplete or failed run sends the PR back to full tests. Each Linux job compares its runner image, architecture, Python build, uv version and base OCR manifest with its own prior result. Missing evidence, including evidence removed by retention, runs the affected tests locally on that runner. A missing or unsuccessful source matrix runs the whole Linux matrix. The required contexts are still emitted on the new PR.
 
-A same-repository `Release vX.Y.Z` PR from the matching release branch can use this route when based on the protected promotion. Eligible changes are stable markers, generated notes, fragment removals, plan archival and literal substitutions of the three GitLab example pins. Python 3.12 runs the focused release contracts against the new checkout. A mixed diff takes the ordinary route. Build smoke, secrets, dependency review, CodeQL, release authorization and independent registry and provenance verification keep their existing gates.
+A same-repository `Release vX.Y.Z` PR from the matching release branch can use this route when based on the protected promotion. Eligible changes are stable markers, generated notes, fragment removals, plan archival and literal substitutions of the three GitLab example pins. With a matching environment Python 3.12 runs the focused release contracts, including the example’s manifest digest. Otherwise its full suite covers those contracts. Release PRs retain their advisory macOS checks. A mixed diff takes the ordinary route. Build smoke, secrets, dependency review, CodeQL, release authorization and independent registry and provenance verification keep their existing gates.
 
 ## Align dev after publication
 

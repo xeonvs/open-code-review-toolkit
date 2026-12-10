@@ -1,4 +1,5 @@
 name: CI
+run-name: CI ${{ github.ref }} ${{ github.base_ref }} ${{ github.sha }}
 
 on:
   pull_request:
@@ -138,6 +139,7 @@ jobs:
         run: >-
           uv run --no-sync pytest -q tests/test_release_authorization.py tests/test_release_receipt.py
           tests/test_release_notes.py tests/test_environment_contract.py tests/test_operations_docs.py
+          tests/test_integration_contracts.py::test_gitlab_docs_match_the_current_review_surface
 
   test-matrix:
     needs: classify
@@ -153,7 +155,7 @@ jobs:
       matrix:
         os: >-
           ${{ fromJSON(github.event_name == 'pull_request' && needs.classify.result == 'success' &&
-          (needs.classify.outputs.skip_macos == 'true' || fromJSON(needs.classify.outputs.matrix_evidence || '{}').mode == 'release') && '["ubuntu-latest"]' ||
+          needs.classify.outputs.skip_macos == 'true' && '["ubuntu-latest"]' ||
           '["ubuntu-latest","macos-latest"]') }}
         python: ["3.12", "3.13", "3.14", "3.15"]
         exclude:
@@ -275,7 +277,7 @@ jobs:
         if: ${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && (matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}
         run: uv run --no-sync pytest -q --ignore=tests/test_installed_policy_e2e.py
       - name: Verify the installed macOS launch requirement
-        if: ${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
+        if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
         env:
           OCR_REQUIRE_NATIVE_RECOVERY: "host-policy"
           OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}

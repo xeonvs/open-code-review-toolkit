@@ -116,6 +116,38 @@ def merged_pr(repo: str, commit: str, branch: str):
     return matches[0]
 
 
+def workflow_file(node_id: str) -> str:
+    query = "query($id:ID!){node(id:$id){... on WorkflowRun{file{repositoryFileUrl}}}}"
+    response = subprocess.check_output(
+        ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"id={node_id}"],
+        timeout=10,
+        stderr=subprocess.DEVNULL,
+    )
+    return json.loads(response)["data"]["node"]["file"]["repositoryFileUrl"]
+
+
+def source_execution(repo: str, review: dict, run: dict, expected_tree: str) -> bool:
+    # GitHub can clear pull_requests on a merged run. Its workflow file URL
+    # identifies the code that defined the provider-rendered run name.
+    number, source = review["number"], review["head"]["sha"]
+    marker = re.fullmatch(
+        rf"CI refs/pull/{int(number)}/merge dev ([0-9a-f]{{40}})", run["display_title"]
+    )
+    if not marker or run["head_branch"] != review["head"]["ref"]:
+        return False
+    merge = marker[1]
+    file_url = workflow_file(run["node_id"])
+    if file_url not in {
+        f"https://github.com/{repo}/blob/{sha}/{POLICY[0]}" for sha in (source, merge)
+    }:
+        return False
+    tested = api(repo, f"git/commits/{merge}")
+    return tested["tree"]["sha"] == expected_tree and [p["sha"] for p in tested["parents"]] == [
+        review["base"]["sha"],
+        source,
+    ]
+
+
 def job_proofs(jobs: list, source_tree: str, number: int) -> dict[str, str]:
     proofs = {}
     for version in VERSIONS:
@@ -182,6 +214,7 @@ def lookup(event: dict, repo: str, checkout: str) -> dict:
         or run["status"] != "completed"
         or run["path"] != POLICY[0]
         or run["event"] != "pull_request"
+        or not source_execution(repo, review, run, source_tree)
     ):
         return {}
     run_id, attempt = int(run["id"]), int(run["run_attempt"])

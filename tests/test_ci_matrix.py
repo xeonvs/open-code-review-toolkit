@@ -72,6 +72,9 @@ def cycle(tmp_path, monkeypatch):
     ]
     run = {
         "head_sha": feature,
+        "node_id": "WFR_test",
+        "head_branch": "feature",
+        "display_title": f"CI refs/pull/10/merge dev {integrated}",
         "head_repository": {"full_name": REPO},
         "conclusion": "success",
         "status": "completed",
@@ -92,6 +95,10 @@ def cycle(tmp_path, monkeypatch):
     responses = {
         f"commits/{promoted}/pulls?per_page=100": [promotion],
         f"commits/{integrated}/pulls?per_page=100": [source_pr],
+        f"git/commits/{integrated}": {
+            "tree": {"sha": ci.tree(feature)},
+            "parents": [{"sha": base}, {"sha": feature}],
+        },
         f"git/commits/{feature}": {"tree": {"sha": ci.tree(feature)}},
         f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={feature}&per_page=1": {
             "workflow_runs": [run]
@@ -99,6 +106,11 @@ def cycle(tmp_path, monkeypatch):
         "actions/runs/123/attempts/2/jobs?per_page=100": {"jobs": jobs, "total_count": 4},
     }
     monkeypatch.setattr(ci, "api", lambda repo, endpoint: responses[endpoint])
+    monkeypatch.setattr(
+        ci,
+        "workflow_file",
+        lambda node_id: f"https://github.com/{REPO}/blob/{feature}/{ci.POLICY[0]}",
+    )
     return promotion, pr(promoted, release, "release/v1.2.3", "main"), jobs, run
 
 
@@ -159,3 +171,19 @@ def test_uncertain_evidence_runs_full_matrix(cycle, case):
     else:
         sha = current["base"]["sha"]
     assert not ci.lookup({"pull_request": current}, REPO, sha)
+
+
+def test_other_workflow_revision_cannot_supply_proof(cycle, monkeypatch):
+    promotion = cycle[0]
+    monkeypatch.setattr(
+        ci,
+        "workflow_file",
+        lambda _: "https://github.com/example/toolkit/blob/main/.github/workflows/ci.yml",
+    )
+    assert not ci.lookup({"pull_request": promotion}, REPO, promotion["head"]["sha"])
+
+
+def test_different_pr_on_same_head_cannot_supply_proof(cycle):
+    promotion, _, _, run = cycle
+    run["display_title"] = run["display_title"].replace("pull/10/", "pull/99/")
+    assert not ci.lookup({"pull_request": promotion}, REPO, promotion["head"]["sha"])
