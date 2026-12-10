@@ -1,0 +1,19 @@
+{
+  "runs": [
+    {
+      "executable": {
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "9a52dc02b60cce48667041a8cb45326b3acbb20b6a8e73f19d4e5fee722bf3fa",
+        "size": 61046258
+      },
+      "native_handoffs": {
+        "gitignore_preview_exclusions": {
+          "consumer": "toolkit-local",
+          "manifest_omission_verified": true
+        }
+      }
+    }
+  ],
+  "schema_version": 1,
+  "version": "1.14.11"
+}
