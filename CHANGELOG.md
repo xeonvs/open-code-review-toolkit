@@ -1,3 +1,15 @@
+## 0.16.5 - 2026-12-10
+
+### 🐛 Bug Fixes
+
+- The toolkit keeps the original open GitLab discussion when a receipt-bound review verifies an exact repeat after a push. Different findings, severities and suggestions remain eligible for posting. Findings from older discussions without exact-match metadata can produce a new discussion. ([#385](https://github.com/xeonvs/open-code-review-toolkit/issues/385))
+- GitLab posts a setup note when the protected branch supplying review policy lacks the configured Rules file. The job still reports failure and preserves earlier review discussions. ([#397](https://github.com/xeonvs/open-code-review-toolkit/issues/397))
+
+### 🛠 Maintenance
+
+- Target checksum-verified Open Code Review 1.14.11 after qualifying 1.14.11. ([#399](https://github.com/xeonvs/open-code-review-toolkit/issues/399))
+
+
 ## 0.16.4 - 2026-12-09
 
 ### 🐛 Bug Fixes
