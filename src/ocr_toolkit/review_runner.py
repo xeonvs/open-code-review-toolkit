@@ -187,9 +187,11 @@ from ocr_toolkit.pre_execution import (
     GITLINK_STATUS_SCHEMA,
     OCR_PREVIEW_STAGE,
     PROTECTED_POLICY_RULE_PATH_PENDING,
+    PROTECTED_RULE_PATH_MISSING,
     PROTECTED_TARGET_RULE_PATH_PENDING,
     REVIEW_IDENTITY_UNAVAILABLE,
     REVIEWED_REVISION_NO_LONGER_CURRENT,
+    RULE_MISSING_STATUS_SCHEMA,
     STATUS_SCHEMA,
     UNCLASSIFIED_PREVIEW_DIAGNOSTICS,
     PreExecutionStatus,
@@ -3207,6 +3209,18 @@ def _prepare_policy_context(
                         else PROTECTED_TARGET_RULE_PATH_PENDING
                     ),
                 )
+                if not setup_pending:
+                    write_pre_execution_status(
+                        artifacts.pre_execution_status,
+                        PreExecutionStatus(
+                            schema_version=RULE_MISSING_STATUS_SCHEMA,
+                            reason=PROTECTED_RULE_PATH_MISSING,
+                            diff_base_sha=refs.base,
+                            source_sha=refs.head,
+                            policy_sha=policy_sha,
+                            review=_status_review(identity),
+                        ),
+                    )
             except (PreExecutionStatusError, RepositoryEvidenceError) as exc:
                 raise ReviewRunnerError(
                     f"{protected_branch_label} OCR rule does not exist and the source candidate is unsafe"

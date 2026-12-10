@@ -246,7 +246,7 @@ A stale merge-request revision is reported only in the old job's local output;
 it never posts into the newer merge request. Pure changed gitlinks under
 capability-qualified OCR are projected from the original trees before preview; unsafe forms
 stop. Zero selected ordinary files also stop without model execution and use
-an advisory v6 status. Note-capable setup and preview statuses carry the complete authenticated
+an advisory v6 status. A missing Rules path on the protected policy commit, outside the introducing MR case, produces a v8 setup note after exact-policy revalidation and exits nonzero. Note-capable setup and preview statuses carry the complete authenticated
 B/H/T/P identity for live revalidation before each write; setup also requires
 the exact captured P. Unclassified preview diagnostics retain only a bounded
 count, never raw stderr. Generic OCR, parse, schema and provider failures

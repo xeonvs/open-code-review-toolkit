@@ -145,6 +145,7 @@ from ocr_toolkit.pre_execution import (
     GITLINK_PREVIEW_UNSUPPORTED,
     GITLINK_PROJECTION_UNQUALIFIED,
     PROTECTED_POLICY_RULE_PATH_PENDING,
+    PROTECTED_RULE_PATH_MISSING,
     PROTECTED_TARGET_RULE_PATH_PENDING,
     REVIEW_IDENTITY_UNAVAILABLE,
     REVIEWED_REVISION_NO_LONGER_CURRENT,
@@ -2265,6 +2266,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     exact_policy = status.reason in {
         PROTECTED_TARGET_RULE_PATH_PENDING,
         PROTECTED_POLICY_RULE_PATH_PENDING,
+        PROTECTED_RULE_PATH_MISSING,
     }
     if pre_execution_status_fresh_or_exit(config, status, exact_policy=exact_policy) is not None:
         return 1
@@ -2422,6 +2424,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     if status.reason not in {
         PROTECTED_TARGET_RULE_PATH_PENDING,
         PROTECTED_POLICY_RULE_PATH_PENDING,
+        PROTECTED_RULE_PATH_MISSING,
     }:
         raise ValueError("unsupported pre-execution status")
     transaction = PostingTransaction()
@@ -2430,24 +2433,34 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
         if post_emoji()
         else "**Open Code Review setup is pending**"
     )
-    authority = (
-        "protected default-branch policy commit"
-        if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
-        else "protected-target commit"
-    )
-    destination = (
-        "protected default branch"
-        if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
-        else "protected target branch"
-    )
-    body = (
-        "This merge request adds the repository rules file configured for Open Code Review. "
-        f"Open Code Review did not run because this file was not present in the {authority} "
-        "captured for this pipeline. This is expected while the rules path is being "
-        f"introduced. Once valid rules are available at this path in the {destination}, "
-        "subsequent merge requests can run a full review.\n\n"
-        "No review findings were produced. Previous Open Code Review comments were preserved."
-    )
+    missing_rules = status.reason == PROTECTED_RULE_PATH_MISSING
+    if missing_rules:
+        default_policy = (status.review or {}).get("target_protection") == "unprotected"
+        destination = "protected default branch" if default_policy else "protected target branch"
+        body = (
+            f"Open Code Review did not run. The {destination} supplying review policy "
+            "does not contain the configured rules file. Add valid rules to that branch "
+            "and start a new pipeline. Previous review comments were preserved."
+        )
+    else:
+        authority = (
+            "protected default-branch policy commit"
+            if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
+            else "protected-target commit"
+        )
+        destination = (
+            "protected default branch"
+            if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
+            else "protected target branch"
+        )
+        body = (
+            "This merge request adds the repository rules file configured for Open Code Review. "
+            f"Open Code Review did not run because this file was not present in the {authority} "
+            "captured for this pipeline. This is expected while the rules path is being "
+            f"introduced. Once valid rules are available at this path in the {destination}, "
+            "subsequent merge requests can run a full review.\n\n"
+            "No review findings were produced. Previous Open Code Review comments were preserved."
+        )
     if not current_or_rollback(transaction, previous_refs):
         return 1
     response = post_review_note_bounded(
@@ -2458,7 +2471,8 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     )
     if response is None:
         print("Failed to create OCR setup-pending note.", file=sys.stderr)
-        return posting_failure_exit(config, previous_refs, transaction)
+        failure = posting_failure_exit(config, previous_refs, transaction)
+        return 1 if missing_rules else failure
     if not current_or_rollback(transaction, previous_refs):
         return 1
     attempted_draft_publish = post_mode() == "draft" and bool(transaction.draft_note_ids)
@@ -2494,7 +2508,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     for note_id in previous_refs.setup_draft_note_ids:
         if not remove_setup_if_current(gitlab_api.delete_draft_note, note_id):
             return 1
-    return 1 if strict_posting() else 0
+    return 1 if missing_rules or strict_posting() else 0
 
 
 def main(argv: list[str] | None = None, *, include_analysis: bool = False) -> int:
