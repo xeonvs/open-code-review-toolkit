@@ -282,6 +282,8 @@ def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_
         "docs/c.md": "release-note9\n",
         "docs/excluded/manual.md": "release-note10\n",
     }
+    if native_version >= (1, 14, 11):
+        contents["docs/window.md"] = "界" * 100 + "needle" + "界" * 100 + "\n"
     root, base, before_binary = compat.execution._synthetic_repo(
         tmp_path, git_env, context_files=contents
     )
@@ -329,6 +331,18 @@ def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_
             f"SIDE: old\nREVISION: {base}\nFile: example.py\nMatch lines: 1\n2|    return 1\n\n",
         ),
     )
+    if native_version >= (1, 14, 11):
+        hint = (
+            "Matching lines over 512 bytes show only a window around the first match. "
+            "To see another part of a long line, search for text there."
+        )
+        for regex in (False, True):
+            args = {
+                "search_text": "needle",
+                "use_perl_regexp": regex,
+                "file_patterns": ["docs/window.md"],
+            }
+            cases += ((args, ""),)
     conversation = ComparisonConversation(
         [ToolCase("code_search", arguments, ()) for arguments, _ in cases]
     )
@@ -380,6 +394,12 @@ def test_native_search_boundaries_match_saved_replay(tmp_path, qualified_native_
     verifier = ReplayVerifier(reader, ReviewRange(base, head), None, lambda _: True)
     for index, (arguments, expected) in enumerate(cases):
         actual = witnessed[f"comparison-{index}"]
+        if arguments.get("file_patterns") == ["docs/window.md"]:
+            assert "needle" in actual and hint in actual
+            assert contents["docs/window.md"].strip() not in actual
+            observed = observed_replay("code_search", arguments, actual)
+            assert not verifier.verifies(observed)
+            continue
         assert actual == expected
         observed = observed_replay("code_search", arguments, actual)
         assert prior.verifies(observed)

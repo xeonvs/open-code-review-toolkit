@@ -14,7 +14,9 @@ from ocr_toolkit.posting import workflow
 from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.pre_execution import (
     PROTECTED_POLICY_RULE_PATH_PENDING,
+    PROTECTED_RULE_PATH_MISSING,
     REVIEW_IDENTITY_UNAVAILABLE,
+    RULE_MISSING_STATUS_SCHEMA,
     STATUS_SCHEMA,
     PreExecutionStatus,
     PreExecutionStatusError,
@@ -236,14 +238,26 @@ def test_failure_note_requires_current_open_mr_identity(
     assert "Previous review preserved" in stderr.getvalue()
 
 
+@pytest.mark.parametrize(
+    ("missing", "target"), [(False, "protected"), (True, "protected"), (True, "unprotected")]
+)
 def test_auto_fallback_setup_note_names_protected_policy(
     monkeypatch: pytest.MonkeyPatch,
+    missing: bool,
+    target: str,
 ) -> None:
+    from ocr_toolkit.telemetry.publications.status import parse_setup_authority
+
     notes: list[str] = []
 
     def capture_note(
         _config: object, _title: str, body: str, _transaction: object
     ) -> dict[str, int]:
+        if missing:
+            authority = (
+                "protected_default_branch" if target == "unprotected" else "protected_target"
+            )
+            assert parse_setup_authority(f"{_title}\n\n{body}") == authority
         notes.append(body)
         return {"id": 1}
 
@@ -267,13 +281,31 @@ def test_auto_fallback_setup_note_names_protected_policy(
         lambda *_args: workflow.ReviewFreshnessResult(POLICY, False),
     )
     monkeypatch.setenv("OCR_STRICT_POSTING", "false")
-    assert (
-        workflow.post_pre_execution_status(
-            gitlab_config(), _status(PROTECTED_POLICY_RULE_PATH_PENDING, POLICY)
+    status = _status(PROTECTED_POLICY_RULE_PATH_PENDING, POLICY)
+    if missing:
+        from dataclasses import replace
+
+        assert status.review
+        review = dict(status.review)
+        if target == "unprotected":
+            review.update(
+                target_protection=target, target_branch="integration", target_sha="e" * 40
+            )
+        status = replace(
+            status,
+            review=review,
+            schema_version=RULE_MISSING_STATUS_SCHEMA,
+            reason=PROTECTED_RULE_PATH_MISSING,
         )
-        == 0
-    )
+    assert workflow.post_pre_execution_status(gitlab_config(), status) == int(missing)
     assert len(notes) == 1
+    if missing:
+        authority = (
+            "protected default branch" if target == "unprotected" else "protected target branch"
+        )
+        assert authority in notes[0]
+        assert "adds the repository rules" not in notes[0]
+        return
     assert "protected default-branch policy commit" in notes[0]
     assert "protected default branch" in notes[0]
     assert "protected-target commit" not in notes[0]

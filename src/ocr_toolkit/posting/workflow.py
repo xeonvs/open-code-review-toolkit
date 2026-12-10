@@ -106,9 +106,11 @@ from ocr_toolkit.posting.markers import (
     annotate_comment_fingerprints,
     build_summary_run_marker,
     is_own_bot_note,
+    repeat_digest,
     unique_publication_comments,
 )
 from ocr_toolkit.posting.payloads import build_marked_note_body
+from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
 from ocr_toolkit.posting.result import (
     llm_billing_failure_reason,
     normalize_coverage_diagnostics,
@@ -132,6 +134,7 @@ from ocr_toolkit.posting.snapshot import (
 from ocr_toolkit.posting.source_suggestions import SuggestionSourceReader
 from ocr_toolkit.posting.suggestions import (
     SuggestionDecision,
+    SuggestionState,
 )
 from ocr_toolkit.posting.transaction import PostingTransaction
 from ocr_toolkit.pre_execution import (
@@ -142,6 +145,7 @@ from ocr_toolkit.pre_execution import (
     GITLINK_PREVIEW_UNSUPPORTED,
     GITLINK_PROJECTION_UNQUALIFIED,
     PROTECTED_POLICY_RULE_PATH_PENDING,
+    PROTECTED_RULE_PATH_MISSING,
     PROTECTED_TARGET_RULE_PATH_PENDING,
     REVIEW_IDENTITY_UNAVAILABLE,
     REVIEWED_REVISION_NO_LONGER_CURRENT,
@@ -162,6 +166,7 @@ from ocr_toolkit.providers.gitlab import (
     parse_merge_request_lifecycle,
 )
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
+from ocr_toolkit.reporting.setup import missing_rules_body
 from ocr_toolkit.repository_coverage import (
     RepositoryCoverage,
     RepositoryCoverageError,
@@ -708,7 +713,7 @@ MAX_REMAP_DIFF_BYTES = 8_000_000
 def _git_read_environment() -> dict[str, str]:
     """Return an isolated environment for untrusted-repository Git reads."""
 
-    return isolated_git_environment()
+    return {**isolated_git_environment(), "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
 
 
 def _git_read_prefix() -> list[str]:
@@ -744,7 +749,7 @@ def changed_new_lines(
             text=True,
             timeout=15,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, UnicodeDecodeError, subprocess.SubprocessError):
         lines: set[int] = set()
         if cache is not None:
             cache[cache_key] = lines
@@ -1343,6 +1348,43 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 f"Preserved {carried_forward_count} matching finding(s) from the previous "
                 "OCR review instead of publishing duplicates."
             )
+    diff_line_cache: DiffLineCache = {}
+    file_line_cache: FileLineCache = {}
+    changed_path_cache: ChangedPathCache = {}
+
+    def locate_comment(raw_comment: dict[str, Any], refs: dict[str, str] | None) -> dict[str, Any]:
+        path = clean_text(raw_comment.get("path"))
+        line = comment_line(raw_comment)
+        if refs and line <= 0:
+            remapped_path, remapped_line = remap_existing_code_location(
+                refs,
+                path,
+                raw_comment,
+                diff_line_cache=diff_line_cache,
+                file_line_cache=file_line_cache,
+                changed_path_cache=changed_path_cache,
+            )
+            if remapped_line > 0:
+                path = remapped_path
+                line = remapped_line
+                raw_comment["path"] = remapped_path
+                raw_comment["line"] = remapped_line
+                raw_comment.pop("old_path", None)
+                print(
+                    "Inline posting remapped missing line from existing_code, "
+                    f"path={path!r}, line={line!r}.",
+                    file=sys.stderr,
+                )
+
+        return raw_comment
+
+    if receipt_identity is not None:
+        comments, cross_revision_count = filter_cross_revision_repeats(
+            comments,
+            previous_bot_comment_refs.previous_inline_roots,
+            receipt_identity.source_sha,
+        )
+        carried_forward_count += cross_revision_count
     dlp_signal = publication_dlp_signal(
         publication,
         carried_forward_comments=(
@@ -1513,42 +1555,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     inline_count = 0
     failed_comments: list[tuple[dict[str, Any], SuggestionDecision]] = []
     fallback_reasons: Counter[str] = Counter()
-    diff_line_cache: DiffLineCache = {}
-    file_line_cache: FileLineCache = {}
-    changed_path_cache: ChangedPathCache = {}
-    located_comments: list[dict[str, Any]] = []
-
-    for raw_comment in comments:
-        if not isinstance(raw_comment, dict):
-            continue
-
-        path = clean_text(raw_comment.get("path"))
-        old_path = clean_text(raw_comment.get("old_path")) or None
-        line = comment_line(raw_comment)
-        if refs and line <= 0:
-            remapped_path, remapped_line = remap_existing_code_location(
-                refs,
-                path,
-                raw_comment,
-                diff_line_cache=diff_line_cache,
-                file_line_cache=file_line_cache,
-                changed_path_cache=changed_path_cache,
-            )
-            if remapped_line > 0:
-                path = remapped_path
-                line = remapped_line
-                raw_comment["path"] = remapped_path
-                raw_comment["line"] = remapped_line
-                raw_comment.pop("old_path", None)
-                old_path = None
-                print(
-                    "Inline posting remapped missing line from existing_code, "
-                    f"path={path!r}, line={line!r}.",
-                    file=sys.stderr,
-                )
-
-        located_comments.append(raw_comment)
-
+    finding_digests = (
+        {id(comment): repeat_digest(comment) for comment in comments} if receipt_identity else {}
+    )
+    located_comments = [locate_comment(comment, refs) for comment in comments]
     suggestion_sources = SuggestionSourceReader(
         Path.cwd(), refs["head_sha"] if refs else "", located_comments
     )
@@ -1584,6 +1594,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             ),
             refs=refs,
             transaction=transaction,
+            repeat=finding_digests.get(id(raw_comment))
+            if receipt_identity
+            and suggestion_decision.state in {SuggestionState.ABSENT, SuggestionState.ACTIONABLE}
+            else None,
             fingerprint=clean_text(raw_comment.get("_ocr_fingerprint")) or None,
             old_path=old_path,
         )
@@ -2253,6 +2267,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     exact_policy = status.reason in {
         PROTECTED_TARGET_RULE_PATH_PENDING,
         PROTECTED_POLICY_RULE_PATH_PENDING,
+        PROTECTED_RULE_PATH_MISSING,
     }
     if pre_execution_status_fresh_or_exit(config, status, exact_policy=exact_policy) is not None:
         return 1
@@ -2410,6 +2425,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     if status.reason not in {
         PROTECTED_TARGET_RULE_PATH_PENDING,
         PROTECTED_POLICY_RULE_PATH_PENDING,
+        PROTECTED_RULE_PATH_MISSING,
     }:
         raise ValueError("unsupported pre-execution status")
     transaction = PostingTransaction()
@@ -2418,24 +2434,30 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
         if post_emoji()
         else "**Open Code Review setup is pending**"
     )
-    authority = (
-        "protected default-branch policy commit"
-        if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
-        else "protected-target commit"
-    )
-    destination = (
-        "protected default branch"
-        if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
-        else "protected target branch"
-    )
-    body = (
-        "This merge request adds the repository rules file configured for Open Code Review. "
-        f"Open Code Review did not run because this file was not present in the {authority} "
-        "captured for this pipeline. This is expected while the rules path is being "
-        f"introduced. Once valid rules are available at this path in the {destination}, "
-        "subsequent merge requests can run a full review.\n\n"
-        "No review findings were produced. Previous Open Code Review comments were preserved."
-    )
+    missing_rules = status.reason == PROTECTED_RULE_PATH_MISSING
+    if missing_rules:
+        default_policy = (status.review or {}).get("target_protection") == "unprotected"
+        destination = "protected default branch" if default_policy else "protected target branch"
+        body = missing_rules_body(destination)
+    else:
+        authority = (
+            "protected default-branch policy commit"
+            if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
+            else "protected-target commit"
+        )
+        destination = (
+            "protected default branch"
+            if status.reason == PROTECTED_POLICY_RULE_PATH_PENDING
+            else "protected target branch"
+        )
+        body = (
+            "This merge request adds the repository rules file configured for Open Code Review. "
+            f"Open Code Review did not run because this file was not present in the {authority} "
+            "captured for this pipeline. This is expected while the rules path is being "
+            f"introduced. Once valid rules are available at this path in the {destination}, "
+            "subsequent merge requests can run a full review.\n\n"
+            "No review findings were produced. Previous Open Code Review comments were preserved."
+        )
     if not current_or_rollback(transaction, previous_refs):
         return 1
     response = post_review_note_bounded(
@@ -2446,7 +2468,8 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     )
     if response is None:
         print("Failed to create OCR setup-pending note.", file=sys.stderr)
-        return posting_failure_exit(config, previous_refs, transaction)
+        failure = posting_failure_exit(config, previous_refs, transaction)
+        return 1 if missing_rules else failure
     if not current_or_rollback(transaction, previous_refs):
         return 1
     attempted_draft_publish = post_mode() == "draft" and bool(transaction.draft_note_ids)
@@ -2482,7 +2505,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
     for note_id in previous_refs.setup_draft_note_ids:
         if not remove_setup_if_current(gitlab_api.delete_draft_note, note_id):
             return 1
-    return 1 if strict_posting() else 0
+    return 1 if missing_rules or strict_posting() else 0
 
 
 def main(argv: list[str] | None = None, *, include_analysis: bool = False) -> int:

@@ -156,6 +156,7 @@ from ocr_toolkit.native_capabilities import (
 from ocr_toolkit.ocr_result import (
     MAX_TOOLKIT_MCP_USAGE_COUNT,
     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
+    PUBLIC_FINDING_FIELDS,
     PUBLIC_REVIEW_TOOL_CALL_NAMES,
     TOOLKIT_ADVISORY_KEY,
     TOOLKIT_GITLINK_SELECTION_KEY,
@@ -187,9 +188,11 @@ from ocr_toolkit.pre_execution import (
     GITLINK_STATUS_SCHEMA,
     OCR_PREVIEW_STAGE,
     PROTECTED_POLICY_RULE_PATH_PENDING,
+    PROTECTED_RULE_PATH_MISSING,
     PROTECTED_TARGET_RULE_PATH_PENDING,
     REVIEW_IDENTITY_UNAVAILABLE,
     REVIEWED_REVISION_NO_LONGER_CURRENT,
+    RULE_MISSING_STATUS_SCHEMA,
     STATUS_SCHEMA,
     UNCLASSIFIED_PREVIEW_DIAGNOSTICS,
     PreExecutionStatus,
@@ -275,22 +278,7 @@ BACKGROUND_HARD_FILE_RE = re.compile(
     r'Error: background file "[^"\r\n]+" is ([0-9]{1,12}) bytes, exceeding the maximum '
     r"of ([0-9]{1,12}) bytes; please provide a smaller file\n?\Z"
 )
-QUARANTINE_COMMENT_FIELDS = frozenset(
-    {
-        "category",
-        "content",
-        "end_line",
-        "existing_code",
-        "line",
-        "old_path",
-        "path",
-        "priority",
-        "rule_id",
-        "severity",
-        "start_line",
-        "suggestion_code",
-    }
-)
+
 PROVIDER_PRIVATE_RESULT_KEYS = frozenset(
     {
         "encrypted_content",
@@ -1069,7 +1057,7 @@ def _publication_sinks(payload: dict[str, object]) -> list[tuple[object, bool, t
                     ("comments", index, key),
                 )
                 for key, value in item.items()
-                if key in QUARANTINE_COMMENT_FIELDS
+                if key in PUBLIC_FINDING_FIELDS
             )
     warnings = payload.get("warnings")
     if warnings is not None:
@@ -1097,7 +1085,7 @@ def _is_publication_sink_path(path: tuple[object, ...]) -> bool:
         len(path) >= 3
         and path[0] == "comments"
         and isinstance(path[1], int)
-        and path[2] in QUARANTINE_COMMENT_FIELDS
+        and path[2] in PUBLIC_FINDING_FIELDS
     ):
         return True
     return bool(
@@ -1254,7 +1242,7 @@ def _safe_publication_comments(
         projected: dict[str, object] = {}
         content_unsafe = False
         for key, field_value in item.items():
-            if not isinstance(key, str) or key not in QUARANTINE_COMMENT_FIELDS:
+            if not isinstance(key, str) or key not in PUBLIC_FINDING_FIELDS:
                 continue
             if ("comments", index, key) in unsafe_rendered or _dlp_reasons(
                 field_value,
@@ -1524,7 +1512,7 @@ def _canonical_result_projection(
     if token_usage_mapping(payload) is not None and normalized_usage is None:
         raise OcrResultContractError("token telemetry is malformed or contradictory")
     projected_comments = [
-        {key: value for key, value in comment.items() if key in QUARANTINE_COMMENT_FIELDS}
+        {key: value for key, value in comment.items() if key in PUBLIC_FINDING_FIELDS}
         if isinstance(comment, dict)
         else comment
         for comment in comments
@@ -3207,7 +3195,21 @@ def _prepare_policy_context(
                         else PROTECTED_TARGET_RULE_PATH_PENDING
                     ),
                 )
-            except (PreExecutionStatusError, RepositoryEvidenceError) as exc:
+                if not setup_pending:
+                    write_pre_execution_status(
+                        artifacts.pre_execution_status,
+                        PreExecutionStatus(
+                            schema_version=RULE_MISSING_STATUS_SCHEMA,
+                            reason=PROTECTED_RULE_PATH_MISSING,
+                            diff_base_sha=refs.base,
+                            source_sha=refs.head,
+                            policy_sha=policy_sha,
+                            review=_status_review(identity),
+                        ),
+                    )
+            except (PreExecutionStatusError, OSError) as exc:
+                raise ReviewRunnerError("could not persist protected Rules setup status") from exc
+            except RepositoryEvidenceError as exc:
                 raise ReviewRunnerError(
                     f"{protected_branch_label} OCR rule does not exist and the source candidate is unsafe"
                 ) from exc

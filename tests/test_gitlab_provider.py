@@ -1248,6 +1248,63 @@ def test_rules_path_setup_uses_only_protected_identity_and_source_blob_metadata(
     assert not artifacts.pre_execution_status.exists()
 
 
+@pytest.mark.parametrize("mode", ["valid", "unprotected"])
+def test_missing_rules_on_captured_authority_writes_bound_status(tmp_path, monkeypatch, mode):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Synthetic")
+    _git(repo, "config", "user.email", "synthetic@example.invalid")
+    _git(repo, "commit", "--allow-empty", "-qm", "policy without rules")
+    policy = _git(repo, "rev-parse", "HEAD")
+    (repo / "rules.json").write_text("{}")
+    _git(repo, "add", "rules.json")
+    _git(repo, "commit", "-qm", "integration already has rules")
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "commit", "--allow-empty", "-qm", "MR")
+    source = _git(repo, "rev-parse", "HEAD")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(_GitLabHandler, "policy_sha", policy)
+    artifacts = repository_artifacts(repo)
+    prepare_artifact_directory(artifacts)
+    target = base if mode == "unprotected" else policy
+    with _https_gitlab(
+        tmp_path / "tls",
+        mode,
+        source_sha=source,
+        target_sha=target,
+        diff_base_sha=base,
+        diff_start_sha=target,
+    ) as api_root:
+        for name, value in _environment(api_root).items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.setenv("OCR_GITLAB_TARGET_PROTECTION_MODE", "auto")
+        original = GitRepositoryReader._run
+
+        def failed_lookup(reader, args, **options):
+            if args[:2] == ["ls-tree", "-z"] and args[-1] == "rules.json":
+                return subprocess.CompletedProcess(args, 128, stdout=b"", stderr=b"unavailable")
+            return original(reader, args, **options)
+
+        with monkeypatch.context() as failure:
+            failure.setattr(GitRepositoryReader, "_run", failed_lookup)
+            with pytest.raises(ReviewRunnerError, match="unavailable or unsafe"):
+                _prepare_policy_context(
+                    ReviewRefs(base, source), ["--rule", "rules.json"], artifacts
+                )
+            assert not artifacts.pre_execution_status.exists()
+        with pytest.raises(ReviewRunnerError, match="OCR rule does not exist"):
+            _prepare_policy_context(ReviewRefs(base, source), ["--rule", "rules.json"], artifacts)
+    status = read_pre_execution_status(
+        artifacts.pre_execution_status, expected_diff_base_sha=base, expected_source_sha=source
+    )
+    assert status.reason == "protected_rule_path_missing"
+    assert status.policy_sha == policy
+    assert status.review["target_protection"] == (
+        "unprotected" if mode == "unprotected" else "protected"
+    )
+
+
 def test_rules_path_setup_rejects_unsafe_and_oversized_source_objects(
     tmp_path: Path,
 ) -> None:

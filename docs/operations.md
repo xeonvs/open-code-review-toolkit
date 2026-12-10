@@ -176,7 +176,11 @@ flowchart LR
     position -- Yes --> open[Open OCR discussion]
 
     open --> action{Reviewer action before rerun}
-    action -- No action --> replace[Replace after successful rerun]
+    action -- Same revision and no action --> replace[Replace after successful complete rerun]
+    action -- New revision and no action --> proof{Exact finding and location verified?}
+    proof -- Yes --> retain[Keep prior thread and count repeat]
+    proof -- No --> eligible[Keep prior thread and apply posting limit to current finding]
+    eligible -- Within limit --> position
     replace --> open
     action -- Human reply --> owned[Human-owned and suppressed]
     action -- Resolve in GitLab --> resolved[Resolved and suppressed]
@@ -188,7 +192,7 @@ flowchart LR
 
 If posting fails, the transition does not complete: the previous review and every human-owned, suppressed, or resolve-requested discussion keep their prior state. Matching findings remain suppressed on later runs.
 
-An untouched open OCR discussion is bot-owned. A successful rerun replaces bot-owned notes with the current review instead of accumulating stale copies. Once a person replies, the discussion becomes human-owned: the toolkit preserves the complete conversation and suppresses a finding at the recorded inline position or with a compatible fingerprint.
+An untouched open OCR discussion is bot-owned. On the same diff version a successful complete rerun can replace untouched bot notes. Earlier-version discussions stay in the MR. Once a person replies, the discussion becomes human-owned: the toolkit preserves the complete conversation and suppresses a finding at the recorded inline position on the same diff version or with a compatible fingerprint across revisions.
 
 A discussion resolved with GitLab's normal Resolve action is also preserved and suppresses a matching future finding. The toolkit never reopens a discussion.
 
@@ -200,7 +204,7 @@ Reply inside an OCR-created discussion with exactly one command. Commands are ca
 | --- | --- | --- |
 | `/ocr suppress` or `@<live-bot-username> suppress` | Remains open | Suppressed |
 | `/ocr resolve` or `@<live-bot-username> resolve` | Resolved after the next successful posting transaction | Suppressed |
-| Ordinary human reply | Remains in its current state and becomes human-owned | Matching position or fingerprint suppressed |
+| Ordinary human reply | Remains in its current state and becomes human-owned | Same-version position or compatible fingerprint suppressed |
 | GitLab Resolve action | Resolved | Suppressed |
 
 The mention form uses the username returned by authenticated `GET /user`; no configured username is trusted. A GitLab username may contain punctuation, so a bot named `mr.bot` accepts the exact reply `@mr.bot resolve`. A typo such as `supress`, a different mention, or `@mr.bot retest` is not a lifecycle command.
@@ -213,7 +217,19 @@ The command is applied when the next pipeline reads the discussion. `/ocr resolv
 
 Every OCR note contains an invisible toolkit marker and a stable finding fingerprint. The current fingerprint combines the repository path, normalized finding text, and the existing-code fragment when OCR supplies one. This lets suppression survive an ordinary line shift. Backward-compatible fingerprints keep review decisions made by earlier toolkit versions usable.
 
-Suppression checks both the recorded inline position and compatible fingerprints. A new finding anchored to the same recorded path and line is suppressed even if its text changes; elsewhere, the fingerprint prevents ordinary line movement from bypassing the decision. Suppression is intentionally not a permanent rule for an entire file: a materially different explanation, code fragment, path, or duplicate occurrence at another location can become a new finding and receive a new discussion. When identical findings occur more than once, occurrence-aware fingerprints prevent suppressing every occurrence after a reviewer acts on only one of them.
+When posting with a validated review receipt, for an untouched published inline root from an earlier diff version, the toolkit
+compares its exact finding digest (including severity, suggestion and code whitespace)
+and its position. The same head, path and line can qualify after a version-only
+change. Across distinct heads, both regular files must be available locally
+within the per-file 128 KiB and shared lookup budgets; missing objects are
+never fetched for this proof. An unchanged file at the same line qualifies. In a changed file the anchor must be unique in both
+blobs and its entire range must belong to a matching prefix or suffix. If OCR omits the line, the toolkit uses normal location remapping and can post another note. A suggested edit must still be actionable at the current location. Old notes
+without an exact digest, ambiguous or unavailable source, and changed findings
+remain eligible for publication. The summary counts retained findings before the
+posting limit. Existing threads remain visible if the new run fails.
+
+For reviewer-touched threads, suppression checks the inline position on the same
+diff version and compatible fingerprints across revisions. Within the same diff version a new finding anchored to the same recorded path and line is suppressed even if its text changes; elsewhere, the fingerprint prevents ordinary line movement from bypassing the decision. Suppression is intentionally not a permanent rule for an entire file: a materially different explanation, code fragment, path, or duplicate occurrence at another location can become a new finding and receive a new discussion. When identical findings occur more than once, occurrence-aware fingerprints prevent suppressing every occurrence after a reviewer acts on only one of them.
 
 ## Posting modes and blocking behavior
 
@@ -314,7 +330,7 @@ For an admitted ordinary review result with a validated receipt, `post` re-reads
 
 A successful retry replaces only an earlier toolkit-owned setup-pending note; background rejection and job-local generic failures never replace previous review findings or summaries. Static outcomes include no rules/background path or raw stderr and trust no repository/provider display text. A present malformed, stale, unsafe, unknown, or identity-mismatched private status stops posting without a new note. `OCR_POST_EMOJI=false` removes the heading emoji.
 
-The setup-pending case is the supported one-merge-request installation path, not a completed review. Retrying the same merge request does not help because the captured protected policy commit still lacks Rules; merge the setup change and use a later merge request. In detached pipelines, the recognized note uses the same validated source H as execution: `CI_COMMIT_SHA` must match the authenticated current MR source, and any populated MR-specific source SHA must agree. Synthetic merge-result, merge-train, missing, and contradictory event identities cannot supply H. An identity or status mismatch stays in the job and preserves the previous review. A green advisory job still does not prove OCR/model execution; require a valid result, complete manifest coverage where expected, reconciled receipt/action counts, and the published review state.
+The setup-pending case is the supported one-merge-request installation path, not a completed review. Retrying the same merge request does not help because the captured protected policy commit still lacks Rules; start a new pipeline after valid Rules reach the branch that supplies policy. For a merge request that does not introduce the path, a missing Rules file at that protected commit produces a static setup note and a nonzero job status even in advisory mode. In auto mode with an unprotected target, add Rules to the protected default branch or protect the target and provide Rules there. Operators choosing explicit limited mode must use a supported context mode. Successful publication replaces the stale setup note. In detached pipelines, the recognized note uses the same validated source H as execution: `CI_COMMIT_SHA` must match the authenticated current MR source, and any populated MR-specific source SHA must agree. Synthetic merge-result, merge-train, missing, and contradictory event identities cannot supply H. An identity or status mismatch stays in the job and preserves the previous review. A green advisory job still does not prove OCR/model execution; require a valid result, complete manifest coverage where expected, reconciled receipt/action counts, and the published review state.
 
 ## GitLab identity and permissions
 

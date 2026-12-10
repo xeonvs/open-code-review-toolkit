@@ -17,7 +17,7 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-When the installed toolkit release recommends OCR 1.14.10, verify the Linux
+When the installed toolkit release recommends OCR 1.14.11, verify the Linux
 amd64 download in a private directory before installing the executable.
 
 ```sh
@@ -26,8 +26,8 @@ amd64 download in a private directory before installing the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.10/opencodereview-linux-amd64
-  echo 'f9f94d264a238ab76b8034393cfb649dcab5f5cf1f0a9b2a75fbe2e41fd5c00f  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.11/opencodereview-linux-amd64
+  echo 'e8548a703915a0cb71411984a252e500b71c4d6713899fc6356b94043f7aec0b  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -36,18 +36,27 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.14.10 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.10)
+release tag to verify the downloads in CI. [OCR 1.14.11 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.11)
 
 The continuation, incremental review and Git-ignore omission handoffs for
 OCR 1.14.7 through 1.14.9 are qualified on the official Linux amd64
 executables. Other official binaries may pass version preflight. If their
 manifest omits a Git-ignored row when the toolkit verifies projected coverage,
-the handoff fails. On Apple Silicon, the official OCR 1.14.6 and 1.14.10 Darwin
+the handoff fails. On Apple Silicon, the official OCR 1.14.6, 1.14.10 and 1.14.11 Darwin
 arm64 executables support `--continue-local` and `--incremental`. Newer Darwin
 Apple Silicon executables with a registered launch requirement start a full review
 for these options until recovery is qualified. Protected recovery requires macOS
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy. A Git-ignored omission that needs a protected preview also requires confirmed host enforcement.
+
+### OCR 1.14.11
+
+Linux amd64 and Darwin arm64 passed the native contracts. Long-line literal and
+regex searches return a window around the first match. If the saved response
+differs from toolkit replay, the affected group receives a fresh review.
+The released native `file_read` interface accepts line ranges. The upstream
+GitHub Actions suggestion change does not affect toolkit GitLab publication.
+[Qualification run](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/48563106354)
 
 ### OCR 1.14.10
 
