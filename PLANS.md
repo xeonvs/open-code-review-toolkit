@@ -31,7 +31,7 @@ Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#4
 | R5 / #406 | Show validated partial GitLab coverage next to the outcome. Count retained findings separately across collect/update/offline report in English/Russian HTML and stable aggregate JSON. | verified with installed distributions |
 | R6 / maintenance | Reconcile current guides, CLI, flow, evidence matrix, backlog BL-025 and agent routes. Improve OCR release intake to catch integration changes outside keyword-matched release notes. | reviewed and updated |
 | R8 / #407 | Verify draft coordinates and delivery counts for the configured GitLab bot, including missing inline and fallback readback. | current GitLab and controlled publication checked |
-| R9 / #408 | Distinguish evidence server availability, tool registration and skipped calls with closed diagnostics. Preserve the evidence admission rule and propagate a selective CI retry outcome. | implementation and acceptance checks in progress |
+| R9 / #408 | Distinguish evidence server availability, tool registration and skipped calls with closed diagnostics. Preserve the evidence admission rule and propagate a selective CI retry outcome. | review/post exit 76, protocol and warning diagnostics, optional CI graph verified |
 | R7 / delivery | Pre-push plan fidelity, protected dev/main PRs, verified development and stable publication, issue/milestone receipts and dev alignment. Observe #402 across promotion and release. | local gates in progress |
 
 ### Explicit Non-Goals
@@ -115,13 +115,13 @@ The changes committed in a2fef8c and 2c754d3 passed 134 checks with
 `pytest -q tests/test_evidence_optional_bytes.py tests/test_telemetry_metrics.py tests/test_telemetry_publications.py tests/test_installed_policy_e2e.py -k 'not test_installed_policy or installed_telemetry_cli'`.
 
 The first full quality run passed 7,004 tests, then missed the runtime coverage
-floor with only one native test binary variable set. With both qualified assets the subsequent run passed 7,076 tests and all coverage floors before #407. Repeat on the #407 range. The Codex Security diff scan for 83b0cba..e73bde4 covered all 60 changed paths with zero reportable findings. The release 0.16 workaround also succeeded here: run the installed workbench CLI with an explicit Git executable and owning thread ID against a fresh local clone when the recorded target history conflicts. Read the resulting sealed report through the native scan interface.
+floor with only one native test binary variable set. With both qualified assets the subsequent run passed 7,076 tests and all coverage floors before #407. Run final gates including #407 and #408. The Codex Security diff scan for 83b0cba..e73bde4 covered all 60 changed paths with zero reportable findings. The release 0.16 workaround also succeeded here: run the installed workbench CLI with an explicit Git executable and owning thread ID against a fresh local clone when the recorded target history conflicts. Read the resulting sealed report through the native scan interface.
 
 Keep the last delivered state until replacement is verified. For missing input identities or unsupported paths use a full run. For an unresolved strict finding keep incomplete status. Preserve existing source/test proof gates and signed release authorization. Use exact external state to resume publication. No prior release authorization substitutes for permission to force-update refs.
 
 ### Resume Point
 
-Issues #403–407 have local implementation. Complete #408 and validate the final CI handoff before publishing. Complete final range review and gates, then publish the feature draft to dev. The owner authorized push when the complete change is ready. Merge and stable publication are separate steps.
+All six milestone issues have local implementation. The #408 tests trace the protected preview pipeline shape and selective retry through both CLI commands. The #407 HTTP tests include missing and edited inline, fallback and summary bodies. Complete final range review and gates, then publish the feature draft to dev. The owner authorized push when the complete change is ready. Merge and stable publication are separate steps.
 
 ### Plan Fidelity Check
 
