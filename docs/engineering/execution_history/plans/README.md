@@ -25,4 +25,5 @@ Each new repository plan archived through the engineering-workflow lifecycle is 
 - [2026-12-04-toolkit-0-16-3-resilient-incremental-reviews-and-ocr-qualification.md](2026-12-04-toolkit-0-16-3-resilient-incremental-reviews-and-ocr-qualification.md)
 - [2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md](2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md)
 - [2026-12-10-toolkit-0-16-5-preserve-exact-repeated-gitlab-findings.md](2026-12-10-toolkit-0-16-5-preserve-exact-repeated-gitlab-findings.md)
+- [2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md](2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md)
 <!-- engineering-workflow:index:end -->
