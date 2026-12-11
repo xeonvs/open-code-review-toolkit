@@ -25,7 +25,7 @@ requests, result coverage, original run IDs and delivered Markdown. A full
 diagram review followed by a file-only run on the same head requires zero
 fresh file reviews. Editing two files requires two. Explicitly requesting
 the diagram again selects the full range. The native sequence/repair cases in
-`tests/diagrams/test_native.py` require a delivered `sequenceDiagram` fence.
+`tests/diagrams/test_native.py` use `OCR_GITLINK_QUALIFY_BINARY` and require a delivered `sequenceDiagram` fence.
 The peer chooses the diagram kind in these tests.
 
 ## Immutable ordinary-review coverage

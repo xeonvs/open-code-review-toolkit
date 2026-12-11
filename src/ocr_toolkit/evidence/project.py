@@ -49,7 +49,7 @@ _DIAGRAM_GUIDANCE = (
     f"`{DIAGRAM_TOOL_NAME}`: state=generated, base_sha/head_sha from refs above. "
     "Choose kind=sequence (participants/steps) for ordered calls, replies or retries across "
     "components; kind=flowchart (nodes/edges) for decisions and alternate paths. "
-    "Use verified head references. not-applicable omits diagram. "
+    "Use file_read on each exact head path; cite only returned lines. not-applicable omits diagram. "
     "Retry invalid while allowed. Other groups/received output skip; "
     "unavailable context/tool permits omission.\n"
 )

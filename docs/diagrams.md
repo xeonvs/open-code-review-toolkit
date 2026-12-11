@@ -15,7 +15,7 @@ Set `OCR_REVIEW_DIAGRAM_MODE` for both review and posting:
 | `spoiler` | Request and show collapsed | Do not request |
 | `local` | Configuration error before acquisition | Request for private Markdown |
 
-For local fix rounds, leave the mode unset and use `--reuse`. Set `local`
+For local fix rounds, leave the mode unset and use `--reuse` with Analysis disabled (set `OCR_ANALYSIS=false` if exported). Set `local`
 for a single full-range review when a reader needs to follow the change
 across components, typically before opening the draft. A later file-only
 round can use its completed work if that full run also used `--reuse`. [Local reuse and report

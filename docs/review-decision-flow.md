@@ -309,6 +309,10 @@ hostile readback input and cannot authorize even receipt-less posting; current
 execution does not produce those envelopes. By contrast, OCR's additive failed-tool envelope is diagnostic: it
 cannot replace an otherwise valid manifest, findings, summary, or posting transaction.
 
+For a rejected review with valid zero primary evidence usage, review and post return 76.
+The job log distinguishes startup or registration warnings and observed listing without calls.
+An unavailable observation leaves the cause unknown. This exit preserves the previous MR state.
+
 ## Additive failed-tool diagnostic states
 
 ```mermaid

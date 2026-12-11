@@ -344,7 +344,7 @@ def render_issue(evidence: dict[str, Any]) -> str:
         f"```text\n{release_changes}\n```\n\n"
         f"### Classification reasons\n\n{reason_lines}\n\n"
         "### Human checklist\n\n"
-        "- [ ] Compare the complete adjacent tag diff with the release notes, including integration wrappers, docs and tests.\n"
+        "- [ ] Compare the complete adjacent tag diff with the release notes, including integration wrappers, docs and tests. If the comparison spans several releases, inspect each consecutive tag pair.\n"
         "- [ ] Trace changed upstream behavior to toolkit consumers and their reports; record existing coverage, adoption, deferral or the unsupported boundary.\n"
         "- [ ] Confirm compatible or incompatible.\n"
         "- [ ] Confirm tested support and recommended-version promotion.\n"

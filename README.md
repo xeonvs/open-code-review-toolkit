@@ -79,9 +79,7 @@ fabricated publication receipt. See [local review](https://github.com/xeonvs/ope
 failure behavior and optional private `--debug-dir` bundles. If a provider interrupts a review, [retry on the same commit](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit). After committing a fix, [run an incremental follow-up](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
 
 
-To save a baseline, include `--reuse` on the first run. For repeated local fix rounds use `ocr-ci review --local --reuse`. The report
-identifies fresh reviews, proven findings carried forward, skipped files and
-unfinished work. See the [local review guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
+For repeated fix rounds, use the fixed-base commands in the local guide and include `--reuse` from the first review. With DLP enabled and a qualified OCR executable, the report identifies fresh reviews, proven findings carried forward, skipped files and unfinished work. See the [local review guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
 
 ## GitLab CI quick start
 

@@ -582,8 +582,7 @@ acceptance; a safe report with no findings does not establish a clean native
 review. Keep that raw material private and verify the correction through the
 production DLP boundary as well as the finding's own regression test.
 
-During implementation, run `ocr-ci review --local --reuse` across logical
-commits with the same base. Leave the diagram mode unset (or set it to `off`
+During implementation, use the [fixed-base local review commands](local.md#review-a-fix-after-an-earlier-review) across logical commits. Set distinct private result, stderr and report paths on each run. Leave the diagram mode unset (or set it to `off`
 for the command when the shell exports `local`). Remove any explicit `--analysis` flag
 and set `OCR_ANALYSIS=false` to override an exported setting. To qualify
 Rules changes absent from the immutable base, use an absolute Rules copy
