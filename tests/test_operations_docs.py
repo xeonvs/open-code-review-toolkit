@@ -386,7 +386,9 @@ def test_canonical_decision_flow_has_stable_palette_and_runtime_boundaries() -> 
     )
     root_instructions = (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8")
 
-    assert flow.count("```mermaid") == 4
+    assert flow.count("```mermaid\nflowchart") == 4
+    assert flow.count("```mermaid\nsequenceDiagram") == 1
+    assert "Read published discussions" in flow and "Verify published fallback notes" in flow
     for color in ("#d1fae5", "#ffedd5", "#fee2e2", "#f3f4f6", "#dbeafe"):
         assert flow.count(color) == 4
     for phrase in (
@@ -798,7 +800,9 @@ def test_inline_create_reconciliation_contract_is_bounded_and_nonretrying() -> N
 
     for phrase in (
         "`posted`, `invalid_position`, `definite_failure`, or `ambiguous_create`",
-        "Only `invalid_position` may enter bounded fallback",
+        "only a definite invalid position enters fallback",
+        "confirmed absence sends the finding to fallback once",
+        "delivery remains unconfirmed",
         "no retry and no fallback",
         "marker-only global rescan",
         "exactly once",
