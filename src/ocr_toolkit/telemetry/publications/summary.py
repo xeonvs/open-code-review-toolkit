@@ -179,6 +179,9 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         findings = posting["inline"] + posting["fallback"]
     review_mode, review_mode_invalid = parse_ocr_review_mode(body)
     repository_coverage, repository_coverage_invalid = parse_ocr_repository_coverage(body)
+    retained, retained_invalid = (
+        retained_findings(status_text, technical or "") if canonical_status else (None, False)
+    )
     return {
         "outcome": outcome,
         "recognized": layout != "unknown",
@@ -186,9 +189,8 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "result_kind": "model",
         "findings": findings,
         "findings_reported": findings is not None,
-        "retained_findings": retained_findings(status_text, technical or "")
-        if canonical_status
-        else None,
+        "retained_findings": retained,
+        **({"retained_findings_invalid": True} if retained_invalid else {}),
         "model_started": False if outcome == "skipped" else None,
         "severity": {key: value for key, value in counts.items() if key in SEVERITIES},
         "categories": {key: value for key, value in counts.items() if key not in SEVERITIES},

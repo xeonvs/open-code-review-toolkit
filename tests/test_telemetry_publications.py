@@ -836,6 +836,11 @@ def test_retained_findings_and_visible_coverage_follow_actual_summary():
         assert row and row["retained_findings"] == 1 and row["findings"] == 0
         assert row["coverage"]["failed"] == 1 and row["reviewer_suppressed_findings"] == 0
     clean = build_marked_note_body(summarize_result(0, 0, 0, 0))
+    contradictory = parse_publication(
+        body.replace("- Retained previous findings: 1", "- Retained previous findings: 0")
+    )
+    assert contradictory and contradictory["retained_findings"] is None
+    assert contradictory["retained_findings_invalid"]
     assert parse_publication(clean)["retained_findings"] == 0
     assert (
         parse_publication(clean.replace("- Retained previous findings: 0\n", ""))[
