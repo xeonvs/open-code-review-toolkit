@@ -125,6 +125,7 @@ def published_writes(
     expected: set[str],
     *,
     inline: bool,
+    bodies: dict[str, str],
     positions: dict[str, dict[str, Any]] | None = None,
 ) -> set[str] | None:
     """Return markers observed once in a complete snapshot of published MR notes."""
@@ -153,6 +154,7 @@ def published_writes(
             continue
         if (
             marker in seen
+            or body != bodies.get(marker)
             or author_id_from_note(note) != config.current_user_id
             or gitlab.plain_note_id(note) is None
             or (note.get("type") == "DiffNote") != inline

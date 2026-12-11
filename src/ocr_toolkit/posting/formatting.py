@@ -300,22 +300,22 @@ def fallback_comment_batches(
     current_bytes = 0
 
     for comment, suggestion_decision in comments:
-        item = truncate_note_body(
-            format_fallback_comment(
-                comment,
-                suggestion_decision=suggestion_decision,
-                emoji=emoji,
-                badge_mode=badge_mode,
-            ),
-            max_chars=FALLBACK_NOTE_CHUNK_BUDGET,
+        original = format_fallback_comment(
+            comment,
+            suggestion_decision=suggestion_decision,
+            emoji=emoji,
+            badge_mode=badge_mode,
         )
+        item = truncate_note_body(original, max_chars=FALLBACK_NOTE_CHUNK_BUDGET)
         separator = "\n\n---\n\n" if current else ""
 
         fingerprint = comment.get("_ocr_fingerprint")
         severity, _ = finding_metadata(comment)
         identity = (
             f"{fingerprint}:{severity}"
-            if isinstance(fingerprint, str) and re.fullmatch(r"[a-f0-9]{32}", fingerprint)
+            if item == original
+            and isinstance(fingerprint, str)
+            and re.fullmatch(r"[a-f0-9]{32}", fingerprint)
             else ""
         )
         item_bytes = len(item.encode("utf-8")) + len(identity) + 1

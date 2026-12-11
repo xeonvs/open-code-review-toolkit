@@ -487,7 +487,9 @@ def summary_with_run_marker(body: str, run_id: str) -> str:
     return "\n".join((build_summary_run_marker(run_id), body))
 
 
-def find_current_summary_note(config: GitLabConfig, run_id: str) -> int | None:
+def find_current_summary_note(
+    config: GitLabConfig, run_id: str, expected_body: str | None = None
+) -> int | None:
     """Find exactly one owned published summary for this posting transaction."""
 
     marker = build_summary_run_marker(run_id)
@@ -512,6 +514,8 @@ def find_current_summary_note(config: GitLabConfig, run_id: str) -> int | None:
             and not isinstance(note_id, bool)
             and note_id > 0
         ):
+            if expected_body is not None and body != expected_body:
+                return None
             matches.append(note_id)
     return matches[0] if len(matches) == 1 else None
 
@@ -649,7 +653,19 @@ def finalize_review_approval(
     ):
         return stop_current_review()
 
-    if verify_summary and find_current_summary_note(config, run_id) is None:
+    provisional_body = summary_with_run_marker(
+        render_summary(provisional_approval_result(eligibility)),
+        run_id,
+    )
+    if (
+        verify_summary
+        and find_current_summary_note(
+            config,
+            run_id,
+            build_marked_note_body(gitlab_api.bounded_note_text("", provisional_body)),
+        )
+        is None
+    ):
         print("Draft summary delivery unconfirmed; previous review preserved.", file=sys.stderr)
         return 1
     freshness_options = (
@@ -681,10 +697,6 @@ def finalize_review_approval(
         return 1
     final_body = summary_with_run_marker(
         render_summary(execution.result),
-        run_id,
-    )
-    provisional_body = summary_with_run_marker(
-        render_summary(provisional_approval_result(eligibility)),
         run_id,
     )
     if (
@@ -1602,7 +1614,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     )
     expected_positions: dict[str, dict[str, Any]] = {}
     pending_inline: dict[str, tuple[dict[str, Any], SuggestionDecision]] = {}
-    fallback_markers: set[str] = set()
+    expected_inline_bodies: dict[str, str] = {}
+    fallback_bodies: dict[str, str] = {}
     inline_count = 0
     failed_comments: list[tuple[dict[str, Any], SuggestionDecision]] = []
     fallback_reasons: Counter[str] = Counter()
@@ -1665,6 +1678,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                     return posting_failure_exit(config, previous_bot_comment_refs, transaction)
                 if inline_result.expected_position is not None:
                     expected_positions[inline_result.write_id] = inline_result.expected_position
+                if inline_result.expected_body is not None:
+                    expected_inline_bodies[inline_result.write_id] = inline_result.expected_body
                 pending_inline[inline_result.write_id] = (raw_comment, suggestion_decision)
             else:
                 inline_count += 1
@@ -1693,7 +1708,11 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         ):
             return 1
         visible = published_writes(
-            config, set(pending_inline), inline=True, positions=expected_positions
+            config,
+            set(pending_inline),
+            inline=True,
+            positions=expected_positions,
+            bodies=expected_inline_bodies,
         )
         if visible is None:
             print("Inline draft readback unconfirmed; previous review preserved.", file=sys.stderr)
@@ -1729,9 +1748,11 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 return 1
             if post_mode() == "draft":
                 marker = secrets.token_hex(16)
-                fallback_markers.add(marker)
                 content = f"{fallback_title}\n\n{fallback_body}"
                 fallback_title = f"{build_write_marker(marker)}\n{fallback_manifest(identities, content)}\n{fallback_title}"
+                fallback_bodies[marker] = build_marked_note_body(
+                    gitlab_api.bounded_note_text(fallback_title, fallback_body)
+                )
             fallback_response = post_review_note_bounded(
                 config,
                 fallback_title,
@@ -1742,14 +1763,17 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             if fallback_response is None:
                 print("Failed to create OCR fallback note.", file=sys.stderr)
                 failure_exit = posting_failure_exit(config, previous_bot_comment_refs, transaction)
-                return 1 if fallback_markers else failure_exit
+                return 1 if fallback_bodies else failure_exit
 
-    if fallback_markers:
+    if fallback_bodies:
         if not publish_finding_drafts(
-            config, transaction, previous_bot_comment_refs, receipt_identity, len(fallback_markers)
+            config, transaction, previous_bot_comment_refs, receipt_identity, len(fallback_bodies)
         ):
             return 1
-        if published_writes(config, fallback_markers, inline=False) != fallback_markers:
+        if (
+            published_writes(config, set(fallback_bodies), inline=False, bodies=fallback_bodies)
+            != fallback_bodies.keys()
+        ):
             print("Fallback delivery unconfirmed; previous review preserved.", file=sys.stderr)
             return 1
         transaction = PostingTransaction()
@@ -1772,7 +1796,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         if omitted_response is None:
             print("Failed to create OCR omitted-comments note.", file=sys.stderr)
             failure_exit = posting_failure_exit(config, previous_bot_comment_refs, transaction)
-            return 1 if pending_inline or fallback_markers else failure_exit
+            return 1 if pending_inline or fallback_bodies else failure_exit
 
     def render_findings_summary(approval_result: ApprovalResult) -> str:
         """Render the findings summary with one approval state."""
@@ -1839,7 +1863,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     if summary_response is None:
         print("Failed to create OCR summary note.", file=sys.stderr)
         failure_exit = posting_failure_exit(config, previous_bot_comment_refs, transaction)
-        return 1 if pending_inline or fallback_markers else failure_exit
+        return 1 if pending_inline or fallback_bodies else failure_exit
 
     approval_exit = finalize_review_approval(
         config,

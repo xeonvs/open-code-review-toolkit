@@ -25,6 +25,9 @@ from tests.test_posting_v11_flow import _result
         "duplicate",
         "foreign",
         "wrong_position",
+        "edited_inline",
+        "edited_fallback",
+        "edited_summary",
         "fallback_missing",
         "summary_missing",
         "paginated",
@@ -111,6 +114,12 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
                 return self.respond({})
             if failure == "wrong_position" and "position" in draft:
                 draft["position"] = {**draft["position"], "new_line": 99}
+            if (
+                (failure == "edited_inline" and "position" in draft)
+                or (failure == "edited_fallback" and "fallback comments (" in draft["note"])
+                or (failure == "edited_summary" and "- Posting:" in draft["note"])
+            ):
+                draft["note"] += " edited"
             visible.append(
                 {
                     "body": draft["note"],
@@ -176,7 +185,9 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
     assert all(p["old_path"] == "previous.py" and p["head_sha"] == head for p in positions)
     if failure:
         assert status == 1 and not cleanup and "Posted OCR comments" not in output
-        assert not any("- Posting:" in note["body"] for note in visible)
+        assert any("- Posting:" in note["body"] for note in visible) == (
+            failure == "edited_summary"
+        )
         return
     assert status == 0 and cleanup and not drafts
     assert "inline=3, fallback=2, omitted=0, total=5" in output
