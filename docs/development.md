@@ -157,6 +157,8 @@ exchanges, including exact tool-call identities for context-read evidence.
 Tests patch the actual owning modules rather than a compatibility re-export.
 These tools and their controlled peer are excluded from installed distributions.
 
+During release intake, follow the tag-to-tag integration review in [the compatibility policy](compatibility.md). Trace changes in upstream wrappers to the toolkit consumer even when the native asset passes its probes.
+
 Current operator guidance describes the qualified OCR contract without repeating
 release numbers or asset hashes; link to `compatibility/ocr-support.json` for the
 exact recommendation of the same toolkit revision. Keep exact versions in
@@ -641,6 +643,8 @@ integrations outside the public contract.
 Apply the [cohesive-module invariant](engineering/project_principles.md#product-and-architecture) during self-review. Prefer an extract-and-delegate refactor that moves already characterized functions or classes intact, preserves the intentional package facade, and reruns the same contract suite before and after each move. Split on distinct responsibility and dependency direction, not an arbitrary line count; do not rewrite a working algorithm merely to make a file shorter. Architecture tests should protect required owners and forbidden upward dependencies without freezing every future helper-module name.
 
 ## Review reporting and provider adapters
+
+For a changed reporting signal, generate the normal producer output and follow it to its readers. Check the private Markdown, JSON and console for local-only facts. For a GitLab summary, feed the actual note to the collector and inspect the offline report; for example, retained findings and newly posted findings have separate counts. Keep unknown measurements distinguishable from measured zero.
 
 `ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION` owns the current ordinary receipt format;
 `PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION` owns the qualified gitlink partial

@@ -121,6 +121,28 @@ The built-in stdio entry uses the toolkit's current absolute Python executable i
 
 Compatible candidates enter one of two promotion lanes.
 
+For each new OCR release, use the previously assessed and candidate tag commits
+to inventory the changed paths as well as reading the complete release notes.
+For a release series, inspect adjacent tags so an intermediate addition or
+revert stays visible. Include GitLab CI examples, shared publishing code,
+Actions, CLI/config defaults, docs and tests when they changed. Follow renamed
+paths and the merged PRs behind them. A release title or keyword search can
+miss a change in a wrapper the toolkit implements independently.
+
+For each relevant integration change, identify the operator-visible outcome,
+the toolkit entry point and the downstream reader. Compare the actual upstream
+diff and tests with toolkit behavior. Record the disposition in the existing
+candidate issue or release plan: already covered (name the check), adopt (name
+the missing behavior and its acceptance case), defer (give the activation
+condition), or outside the supported integration (explain why). For example,
+upstream [#2107](https://github.com/alibaba/open-code-review/pull/2107) changed
+visible coverage in a shared PR/MR summary; examining the GitLab posting path
+exposes the opportunity even when the binary contract is unchanged. For a
+summary change, inspect its rendered note, the telemetry parser and the offline
+report. Binary qualification and product adoption have separate outcomes.
+If the compare response is capped or incomplete, inspect a local upstream
+tag-to-tag diff before declaring the inventory complete.
+
 Before selecting a lane, classify every upstream changelog item as a toolkit-consumed contract change, a demonstrated future-backlog impact, or release-note-only context. For each added capability, record whether the toolkit consumes it, which runtime or CI boundary it can affect, whether adaptation is required, and which source/probe supports that conclusion. Only consumed contracts justify toolkit code or release scope; a new upstream capability does not create roadmap work unless the toolkit has a demonstrated need for it. If qualification requires a CI behavior change beyond version and checksum pins, record that impact in its own Towncrier fragment rather than hiding it inside the compatibility-version entry.
 
 Classify a pin-only promotion and its machine or human qualification evidence as Maintenance. If the qualification exposes an existing toolkit incompatibility and the delivery corrects it, classify that outcome as a Bug Fix. If the toolkit begins exposing or consuming an upstream capability, classify that outcome as a Feature. Effective built-in rule or reviewable-file changes remain Rules even when they arrive with an otherwise maintenance-only OCR promotion.
