@@ -293,7 +293,7 @@ def test_review_signal_audit_keeps_group_data_outside_toolkit_authority() -> Non
     for phrase in (
         "Source-to-signal matrix",
         "receipt v10",
-        "action-receipt-v3 accounting",
+        "Private action receipt v4 counts protocol observations separately",
         "Group labels are model-produced",
         "sorted changed paths",
         "no exporter of its own",
