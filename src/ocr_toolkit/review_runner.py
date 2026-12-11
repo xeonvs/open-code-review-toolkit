@@ -1979,11 +1979,7 @@ def _finalize_ocr_result(
         incremental = state.incremental_session if state is not None else None
         if incremental is not None:
             try:
-                incremental.verify_native(
-                    payload,
-                    evidence_actions=evidence_action_counts,
-                    verify_gitignore_separately=projection is not None,
-                )
+                incremental.verify_native(payload, evidence_actions=evidence_action_counts)
             except IncrementalError as exc:
                 raise ReviewRunnerError(str(exc)) from exc
 

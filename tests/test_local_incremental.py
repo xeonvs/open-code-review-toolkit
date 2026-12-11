@@ -1341,6 +1341,14 @@ def test_narrowed_preview_requires_exact_selection(tmp_path):
         {"item_id": "b" * 64, "path": "tests/ignored.py", "exclude_reason": "default_path"}
     )
     assert session.verify_native(payload)
+    session.full["tracked.py"] = local_incremental.PreviewFile("modified", 1, 1, False, "gitignore")
+    with pytest.raises(IncrementalError, match="narrowed"):
+        session.verify_native(payload)
+    session.allows_gitignore_omission = True
+    assert session.verify_native(payload)
+    coverage["excluded"].pop()
+    with pytest.raises(IncrementalError, match="narrowed"):
+        session.verify_native(payload)
 
 
 @pytest.mark.parametrize(

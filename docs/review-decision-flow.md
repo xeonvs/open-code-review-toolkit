@@ -102,7 +102,11 @@ flowchart TD
     native_auth --> input
     input -- No --> preflight_error
     input -- Yes --> profile{Local or GitLab MR?}
-    profile -- Local --> acquire
+    profile -- Local --> recovery_host{macOS reuse requested?}
+    recovery_host -- No --> acquire
+    recovery_host -- Yes --> protected_launch{Registered image and host launch enforcement verified?}
+    protected_launch -- No --> preflight_error
+    protected_launch -- Yes --> acquire
     profile -- GitLab MR --> detached{Detached pipeline and<br/>checked-out source H?}
     detached -- No --> preflight_error
     detached -- Yes --> initial_state{Same-project MR identity<br/>and lifecycle valid?}
@@ -154,7 +158,8 @@ flowchart TD
     continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
     incremental_preview -- Confirmed --> review[Run OCR against immutable from/to refs<br/>with the admitted tools and review guidance]
     reconstruct -- Accepted --> review
-    incremental_preview -- Exclusions unrepresentable or unconfirmed --> incremental_federation_free[Keep full native selection]
+    incremental_preview -- Execution or artifact failure --> preview_error
+    incremental_preview -- Unrepresentable, refused or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
     incremental -- No --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]

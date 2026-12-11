@@ -577,10 +577,10 @@ production DLP boundary as well as the finding's own regression test.
 
 During implementation, run `ocr-ci review --local --reuse` across logical
 commits with the same base. Leave the diagram mode unset (or set it to `off`
-for the command when the shell exports `local`). Keep Analysis disabled
-(`OCR_ANALYSIS=false` overrides an exported setting). An absolute operator
-Rules copy selects a full review without reuse state. Use that copy when
-qualifying Rules changes absent from the immutable base. Check the reviewed, carried
+for the command when the shell exports `local`). Remove any explicit `--analysis` flag
+and set `OCR_ANALYSIS=false` to override an exported setting. To qualify
+Rules changes absent from the immutable base, use an absolute Rules copy
+outside the checkout and omit `--reuse` for that full review. Check the reviewed, carried
 and skipped counts after each edit. For final pre-push acceptance, review the
 complete feature range, set `OCR_REVIEW_DIAGRAM_MODE=local` for that command,
 and require an actual model-generated, admitted diagram before accepting that

@@ -76,7 +76,10 @@ from ocr_toolkit.local_incremental_state import (
 )
 from ocr_toolkit.local_reuse import EXCLUSION_ARGUMENT_BYTES, LocalReuse, exclusion_patterns
 from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
-from ocr_toolkit.native_capabilities import supports_incremental_selection
+from ocr_toolkit.native_capabilities import (
+    qualified_local_review_assets,
+    supports_incremental_selection,
+)
 from ocr_toolkit.ocr_result import encode_ocr_result, max_result_bytes
 from ocr_toolkit.posting.suggestions import bounded_source_range
 from ocr_toolkit.provider_failure import provider_failure_projection
@@ -826,6 +829,7 @@ class IncrementalSession:
     resumed: set[str] = field(default_factory=set)
     persist_completions: bool = False
     strict_selection: bool = True
+    allows_gitignore_omission: bool = False
 
     def select(self, preview_stdout: bytes) -> list[str] | None:
         """Combine proven whole groups with explicitly unreviewed matching files."""
@@ -1089,7 +1093,6 @@ class IncrementalSession:
         payload: dict[str, object],
         *,
         evidence_actions: object = None,
-        verify_gitignore_separately: bool = False,
     ) -> bool:
         """Bind fresh native work to the actual preview without writing native state."""
 
@@ -1133,7 +1136,7 @@ class IncrementalSession:
                     for path, row in self.full.items()
                     if not row.selected
                     and not (
-                        verify_gitignore_separately
+                        self.allows_gitignore_omission
                         and row.reason == "gitignore"
                         and path not in excluded
                     )
@@ -1742,6 +1745,9 @@ def prepare(
             ForbiddenMatcher.compile((*forbidden, *_runtime_forbidden(raw_config))),
             prior,
             native_version=native_version or "",
+            allows_gitignore_omission=native_asset is not None
+            and native_asset
+            in qualified_local_review_assets(native_version, "gitignore_preview_exclusions"),
             checkout_scope=checkout_scope,
             child_environment=child_environment,
             checkpoint=checkpoint,

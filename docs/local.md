@@ -121,9 +121,10 @@ Use `ocr-ci review --local --reuse` from the same physical worktree across
 fix rounds. The first run reviews the full selection. Saving file history
 requires enabled DLP and a recovery-qualified OCR executable. Look for
 `Private local file history` after delivery. On macOS, every invocation
-with `--reuse` requires the qualified Apple Silicon executable, macOS 14.4+
+with `--reuse` requires a launch-recognized Apple Silicon executable, macOS 14.4+
 and the launch-verification dependencies. If that check stops execution,
-omit the flag to request an ordinary full review.
+omit the flag to request an ordinary full review. A launch-recognized
+image without the recovery qualification runs the full selection.
 A run without the flag reviews the full selection without saving reuse state.
 The deprecated aliases `--continue-local` and `--incremental` select the
 same behavior in 0.17.0; switch scripts to `--reuse` before the next release.
