@@ -118,6 +118,8 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
                     "id": len(visible) + 1,
                     "type": "DiffNote" if "position" in draft else None,
                     "position": draft.get("position"),
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z",
                 }
             )
             return self.respond({})
@@ -155,6 +157,11 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
             refs = snapshot.collect_previous_bot_comment_refs(config)
             _, count = snapshot.filter_previously_published_comments(comments[-2:], refs)
             assert count == 2
+            next(note for note in visible if "fallback comments (" in note["body"])[
+                "last_edited_by"
+            ] = {"id": 8}
+            edited = snapshot.collect_previous_bot_comment_refs(config)
+            assert snapshot.filter_previously_published_comments(comments[-2:], edited)[1] == 0
     finally:
         server.shutdown()
         thread.join()

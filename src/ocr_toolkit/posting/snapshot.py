@@ -469,10 +469,15 @@ def collect_previous_bot_comment_refs(
             if not replaceable(note, "body"):
                 continue
             body = str(note.get("body") or "")
-            for identity in published_fallback_identities(body):
-                refs.published_finding_counts[identity] = (
-                    refs.published_finding_counts.get(identity, 0) + 1
-                )
+            if (
+                _unedited_root(note)
+                and not note.get("last_edited_at")
+                and not note.get("last_edited_by")
+            ):
+                for identity in published_fallback_identities(body):
+                    refs.published_finding_counts[identity] = (
+                        refs.published_finding_counts.get(identity, 0) + 1
+                    )
             if fingerprint := fingerprint_from_marker(body):
                 _record_published_finding(refs, fingerprint, body)
 
