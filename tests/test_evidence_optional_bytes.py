@@ -60,6 +60,32 @@ def test_delta_bytes_can_exhaust_capacity_even_when_all_records_fit():
     assert store.to_json()
 
 
+def test_byte_limited_facts_and_multivalue_delta_are_stable_across_heads():
+    def collect_at(head):
+        store = EvidenceStore(EvidenceStoreLimits(max_bytes=6000))
+        records = [
+            replace(fact(i, role=role), commit_sha=head if role == RefRole.HEAD else "a" * 40)
+            for role in (RefRole.BASE, RefRole.HEAD)
+            for i in range(10)
+        ]
+        records.extend(
+            replace(
+                fact(kind="container.image", size=size, role=role),
+                commit_sha=head if role == RefRole.HEAD else "a" * 40,
+            )
+            for role, sizes in ((RefRole.BASE, (1, 2)), (RefRole.HEAD, (2, 3)))
+            for size in sizes
+        )
+        admit_typed_facts(store, sorted(records, key=EvidenceRecord.semantic_order))
+        admitted = [(r.ref, r.value) for r in store.records if r.kind == "dependency.declared"]
+        assert 0 < len(admitted) < 20
+        assert len(store.deltas) == 1 and store.deltas[0].change == "changed"
+        assert store.deltas[0].before != store.deltas[0].after
+        return admitted, store.deltas
+
+    assert collect_at("b" * 40) == collect_at("c" * 40)
+
+
 def test_oversized_base_prefix_leaves_space_for_a_head_fact():
     store = EvidenceStore(EvidenceStoreLimits(max_bytes=1600))
     head = fact(size=3)
