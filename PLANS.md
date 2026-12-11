@@ -72,7 +72,7 @@ Run the qualified native 17-file proof and a three-round mixed C#/TypeScript/she
 
 ### Latest Validation Results
 
-Baseline observations above predate implementation. No feature or stable delivery gate has passed yet.
+Intake instructions, upstream checklist and BL-025 correction passed instruction-contract plus 321 qualification tests (3 optional skips). The bounded collector regression exercised the 512-kind and 64-target limits. The first real local --reuse review used base 28802d2 and head 34c7aec: native OCR completed all four selected files, excluded one, made 59 tool calls with zero failures, and qualified no strict group due to a search tool. Its two findings led to a same-source projection regression and more precise release wording. The next run uses the same base and worktree.
 
 ### Risks And Recovery
 
@@ -80,7 +80,7 @@ Keep the last delivered state until replacement is verified. For missing input i
 
 ### Resume Point
 
-Implement R1 on the verified dev-based branch. Subsequent work follows the queue and the pre-push fidelity check.
+Verify the next --reuse review after the R1 follow-up. Complete R2–R6 and reconcile the handoff before the first push.
 
 ### Plan Fidelity Check
 

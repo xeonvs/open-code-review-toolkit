@@ -1044,6 +1044,14 @@ def test_fact_deltas_preserve_duplicate_semantic_identities_by_source() -> None:
         {"source_path": "two.txt", "fact": {"version": "3"}},
     )
 
+    # Two jobs in one CI manifest can declare different tags of the same image.
+    same_source = [
+        fact("jobs.yml", ref, version)
+        for ref in (RefRole.BASE, RefRole.HEAD)
+        for version in ("1", "2", "3", "4")
+    ]
+    assert fact_deltas(reversed(same_source)) == ()
+
 
 def test_fact_deltas_expose_a_semantic_fact_moving_between_sources() -> None:
     """Do not hide a source move when semantic identity and value stay equal."""
