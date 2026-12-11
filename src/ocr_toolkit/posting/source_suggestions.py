@@ -23,6 +23,7 @@ class SuggestionSourceReader:
             span = suggestion_source_request(comment, path)
             if span is not None:
                 requests.setdefault(path, set()).add(span)
+        self._suggestion_paths = tuple(requests)
         try:
             self._session: SourceReadSession | None = SourceReadSession(
                 root,
@@ -38,7 +39,8 @@ class SuggestionSourceReader:
         """Resolve line bounds before publication, sharing the planned excerpt reads."""
         counts: dict[str, int] = {}
         if self._session is not None:
-            for path in dict.fromkeys(clean_text(row.get("path")) for row in comments):
+            paths = (clean_text(row.get("path")) for row in comments)
+            for path in dict.fromkeys((*self._suggestion_paths, *paths)):
                 if metadata := self._session.read(path).metadata:
                     counts[path] = metadata.line_count
         return counts

@@ -958,8 +958,13 @@ def serve(
             )
         except Exception:
             diagram_warning()
-    listed = False
+    initialized = listed = False
     observed_no_calls = True
+    if action_receipt_path is not None:
+        try:
+            record_action(action_receipt_path, "sessions_started")
+        except (OSError, ValueError):
+            observed_no_calls = False
     for line in _bounded_lines(stdin):
         protocol_event = ""
         has_request_id = True
@@ -1012,7 +1017,8 @@ def serve(
             except (OSError, ValueError):
                 observed_no_calls = False
             else:
-                listed |= protocol_event == "tools/list"
+                initialized |= protocol_event == "initialize"
+                listed |= initialized and protocol_event == "tools/list"
     if listed and observed_no_calls and action_receipt_path is not None:
         try:
             record_action(action_receipt_path, "closed_without_calls")

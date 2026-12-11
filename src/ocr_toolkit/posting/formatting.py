@@ -258,8 +258,8 @@ def format_fallback_comment(
         comment, include_suggestion=False, emoji=emoji, badge_mode=badge_mode
     )
     prose = prose.replace("<!--", "&lt;!--")
-    if fence := open_markdown_fence(prose):
-        prose += "\n" + fence
+    if open_markdown_fence(prose):
+        prose = markdown_code_block("markdown", prose)
     body = f"### {safe_path}{location}\n\n{prose}"
 
     decision = suggestion_decision or SuggestionDecision(SuggestionState.ABSENT)

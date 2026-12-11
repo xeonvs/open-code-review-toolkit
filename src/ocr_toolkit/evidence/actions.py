@@ -14,7 +14,7 @@ from typing import Any
 from ocr_toolkit.evidence.store.atomic import atomic_write
 
 PROTOCOL_SCHEMA = "ocr.evidence-action-receipt/v4"
-PROTOCOL_EVENTS = ("initialize", "tools/list", "closed_without_calls")
+PROTOCOL_EVENTS = ("sessions_started", "initialize", "tools/list", "closed_without_calls")
 ACTION_RECEIPT_SCHEMA = "ocr.evidence-action-receipt/v3"
 EVIDENCE_ACTIONS = ("summary", "list", "get", "search", "coverage")
 UNATTRIBUTED_ACTION = "unattributed"

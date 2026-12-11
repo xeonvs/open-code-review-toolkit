@@ -325,7 +325,11 @@ def test_closed_registration_and_handshake_diagnosis(stderr, listed, cause):
 
     warnings = evidence_warnings(stderr)
     assert "private" not in repr(warnings)
-    protocol = {"initialize": 1, "tools/list": 1, "closed_without_calls": 1} if listed else None
+    protocol = (
+        {"sessions_started": 1, "initialize": 1, "tools/list": 1, "closed_without_calls": 1}
+        if listed
+        else None
+    )
     assert evidence_rejection_cause(warnings, protocol, {"attempted": {"summary": 0}}) == cause
     assert evidence_rejection_cause(None, protocol, {"attempted": {"summary": 0}}) == "unknown"
 
