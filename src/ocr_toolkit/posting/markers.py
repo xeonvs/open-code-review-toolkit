@@ -98,7 +98,7 @@ def published_fallback_identities(body: str) -> list[tuple[str, str]]:
     if len(parts) != 4 or not parts[3].startswith("**Open Code Review fallback comments ("):
         return []
     match = re.fullmatch(
-        r"<!-- open-code-review-fallback sha256=([0-9a-f]{64}) findings=([a-f0-9: a-z]*) -->",
+        r"<!-- open-code-review-fallback sha256=([0-9a-f]{64}) findings=([a-z0-9: ]*) -->",
         parts[2],
     )
     if not match or hashlib.sha256(parts[3].encode()).hexdigest() != match[1]:
