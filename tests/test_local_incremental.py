@@ -61,7 +61,7 @@ from tests.test_ocr_compat import load_script
 _RUN = "11111111-1111-1111-1111-111111111111"
 
 
-def _fixture(tmp_path, environment, *, guidance_overview=False):
+def _fixture(tmp_path, environment, *, guidance_overview=False, bounded_dependencies=False):
     compat = load_script()
     paths = sorted(f"module_{index:02}.py" for index in range(17))
     guidance = {}
@@ -75,6 +75,10 @@ def _fixture(tmp_path, environment, *, guidance_overview=False):
         }
     baseline = "".join(f"def value_{index}():\n    return 1 + {index}\n" for index in range(20))
     changed = baseline.replace("return 1 +", "return 2 +")
+    if bounded_dependencies:
+        guidance["package.json"] = json.dumps(
+            {"dependencies": {f"dep-{i:04}": "1.0.0" for i in range(650)}}
+        )
     first, *others = paths
     root, base, _ = compat.execution._synthetic_repo(
         tmp_path,
@@ -1816,7 +1820,10 @@ def _native_incremental_case(
         rule.write_text('{"include":["*.md"]}')
     else:
         root, base, first, paths, previous_text = _fixture(
-            tmp_path, environment, guidance_overview=diagram
+            tmp_path,
+            environment,
+            guidance_overview=diagram,
+            bounded_dependencies=analysis_input == "env",
         )
         texts = dict.fromkeys(paths, previous_text)
     monkeypatch.chdir(root)
