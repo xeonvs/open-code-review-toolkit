@@ -77,6 +77,8 @@ The 0.17.0 recommendation and monitoring floor are both 1.14.11. The floor contr
 
 ### Latest Validation Results
 
+Local aggregate run with both native probe variables passed 7,116 tests with 19 skips and 89.98% coverage. Its only failure involved random synthetic input in the real Gitleaks history test. The complete 14-test wrapper suite passed after switching to fixed synthetic digests. All 53 module coverage checks passed against the aggregate data. No scanner policy changed.
+
 Dependency intake found 27 resolver-compatible lock updates. An isolated Python 3.14 environment installed their binary distributions, passed pip-audit and ran 218 focused tests with four opt-in skips. setup-uv 10.4.2 and codeql-action 4.39.6 are available. Keep ordinary pin changes in dedicated PRs under the development guide.
 
 The shared Git environment suppresses system attributes and inherited attribute-source overrides. The first aggregate review exposed a fallback because local reuse did not recognize the fixed GIT_ATTR_NOSYSTEM=1. The exact restriction now passes the existing environment gate. The 131-test native recovery, reuse and installed subset passed after correction. Keep the aggregate security review tied to fd393ed..02edaa1 and the subsequent restriction change tied to this focused verification.
@@ -85,7 +87,7 @@ The installed wheel with official OCR 1.14.11 and local GitLab and provider peer
 
 All twelve checksum-verified Darwin arm64 executables passed the model-free mixed preview matrix. OCR 1.14.0 through 1.14.5 omit tracked ignored files, so that case was checked separately and remains fail-closed. Patches 1.14.6 through 1.14.11 report gitignore. The active and archived manifest validators passed separately. The exclusive predecessor 1.13.13 remains comparison metadata for 1.14.0 only.
 
-Planning probes on 2026-12-11 verified that OCR 1.14.11 emits five preview statuses and Toolkit recognizes all nine nonempty exclusion reasons. Native preview reproduced the three binary reason combinations above, including binaries without extensions. Edited binary renames could be binary while a pure rename remained selected as renamed. In a separate synthetic repository Git reported a binary diff for a NUL-containing .gitlab-ci.yml, yet the production collector emitted its ci.image fact. This demonstrates admission to the evidence store; provider delivery remains an implementation-stage test.
+Planning probes on 2026-12-11 verified that OCR 1.14.11 emits five preview statuses and Toolkit recognizes all nine nonempty exclusion reasons. Native preview reproduced the three binary reason combinations above, including binaries without extensions. Edited binary renames could be binary while a pure rename remained selected as renamed. In a separate synthetic repository Git reported a binary diff for a NUL-containing .gitlab-ci.yml, yet the production collector emitted its ci.image fact. The installed acceptance above checks the repaired path through the provider.
 
 ### Risks And Recovery
 
@@ -93,7 +95,7 @@ Keep unknown preview states fail-closed. Qualify each side of a transition indep
 
 ### Resume Point
 
-Only #412 remains open with the original maintainer comment. Complete aggregate validation, review the final diff and reconcile protected checks for #413 before handoff.
+Only #412 remains open with the original maintainer comment. Verify the protected checks for #413 and stop for maintainer merge authorization. Keep milestone 35 open until publication.
 
 ### Plan Fidelity Check
 
