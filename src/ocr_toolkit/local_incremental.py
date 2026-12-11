@@ -966,7 +966,9 @@ class IncrementalSession:
                 return None
             if prior_range == self.review_range:
                 baseline_groups = self.prior.baseline_groups
-                if baseline_groups is None or "diagram" not in dict(baseline_groups.reasons):
+                if self.reuse is None and (
+                    baseline_groups is None or "diagram" not in dict(baseline_groups.reasons)
+                ):
                     self.reason = (
                         "The previous baseline does not qualify for reuse on the same head."
                     )
@@ -975,7 +977,7 @@ class IncrementalSession:
                     self.reason = "Prior file identities could not be verified."
                     return None
                 candidates = self._replay_candidates(reader, self.prior, selected, set())
-                if candidates and candidates < selected:
+                if candidates and (self.reuse is not None or candidates < selected):
                     return self._exclude(self.prior, candidates)
                 self.reason = "No partial selection qualified for reuse on the same head."
                 return None
@@ -1152,6 +1154,19 @@ class IncrementalSession:
                 expected_excluded.update(
                     dict.fromkeys(set(self.carried) | self.skipped, "user_exclude")
                 )
+                if self.reuse is not None:
+                    for record in coverage.get("excluded", []):
+                        path = record["path"]
+                        identity = self.reuse.manifest_items.get(path)
+                        if (
+                            not identity
+                            or record["item_id"] != identity[0]
+                            or (
+                                "old_path" in record
+                                and record["old_path"] != self.reuse.old_paths.get(path)
+                            )
+                        ):
+                            raise IncrementalError("native exclusion identity disagrees with Git")
                 if excluded != expected_excluded:
                     raise IncrementalError("native exclusions disagree with confirmed selection")
             comments = payload.get("comments")
@@ -1379,7 +1394,7 @@ class IncrementalSession:
                 if self.skipped
                 else "",
                 carry_reason=self.reason if self.skipped else "",
-                full_reason="" if self.skipped else incremental.full_reason,
+                full_reason="" if self.skipped or self.resumed else incremental.full_reason,
             )
         result = bounded_incremental_result(projected, incremental)
         return result, replace(report, comments=combined, incremental=incremental)

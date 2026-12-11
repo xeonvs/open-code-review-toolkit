@@ -1607,8 +1607,14 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             return lifecycle_exit
         if publication_lifecycle is not None and publication_lifecycle.state != "opened":
             approval_eligibility = terminal_approval_eligibility(publication_lifecycle.state)
+    located_comments = [locate_comment(comment, refs) for comment in comments]
     positions = (
-        DraftPositions(config, refs, receipt_identity.diff_version_id if receipt_identity else None)
+        DraftPositions(
+            config,
+            refs,
+            receipt_identity.diff_version_id if receipt_identity else None,
+            (clean_text(row.get("path")) for row in located_comments),
+        )
         if refs and post_mode() == "draft"
         else None
     )
@@ -1622,7 +1628,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     finding_digests = (
         {id(comment): repeat_digest(comment) for comment in comments} if receipt_identity else {}
     )
-    located_comments = [locate_comment(comment, refs) for comment in comments]
     suggestion_sources = SuggestionSourceReader(
         Path.cwd(), refs["head_sha"] if refs else "", located_comments
     )
@@ -1642,7 +1647,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             failed_comments.append((raw_comment, suggestion_decision))
             continue
 
-        if not current_publication_or_rollback(
+        if positions is None and not current_publication_or_rollback(
             config, receipt_identity, previous_bot_comment_refs, transaction
         ):
             return 1

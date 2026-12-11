@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -59,15 +60,25 @@ def patch_coordinate(
 class DraftPositions:
     """Load one version per publication and use its original paths for renamed files."""
 
-    def __init__(self, config: gitlab.GitLabConfig, refs: dict[str, str], version_id: int | None):
+    def __init__(
+        self,
+        config: gitlab.GitLabConfig,
+        refs: dict[str, str],
+        version_id: int | None,
+        paths: Iterable[str],
+    ):
         self.config = config
         self.refs = refs
         self.version_id = version_id
-        self.sources = (
-            SourceReadSession(Path.cwd(), refs["head_sha"], retain_syntax=False, local_only=True)
-            if re.fullmatch(r"[a-f0-9]{40}", refs["head_sha"])
-            else None
-        )
+        self.line_counts: dict[str, int] = {}
+        if re.fullmatch(r"[a-f0-9]{40}", refs["head_sha"]):
+            sources = SourceReadSession(
+                Path.cwd(), refs["head_sha"], retain_syntax=False, local_only=True
+            )
+            for path in dict.fromkeys(paths):
+                metadata = sources.read(path).metadata
+                if metadata is not None:
+                    self.line_counts[path] = metadata.line_count
 
     def _matches(self, version: Any) -> bool:
         return isinstance(version, dict) and all(
@@ -107,12 +118,11 @@ class DraftPositions:
         patch, old_path = entry.get("diff"), entry.get("old_path")
         if not isinstance(patch, str) or not isinstance(old_path, str) or not old_path:
             return None
-        metadata = self.sources.read(path).metadata if self.sources else None
         resolved, old_line = patch_coordinate(
             patch,
             line,
             new_file=entry.get("new_file") is True,
-            file_lines=metadata.line_count if metadata else None,
+            file_lines=self.line_counts.get(path),
         )
         if not resolved:
             return None

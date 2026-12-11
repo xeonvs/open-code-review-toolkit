@@ -155,9 +155,11 @@ class LocalReuse:
             _digest(path): _digest([row.insertions, row.deletions]) for path, row in preview.items()
         }
         for path, row in preview.items():
+            entry = by_path[path]
+            if entry.status == "R" and entry.old_path:
+                self.old_paths[path] = entry.old_path
             if not row.selected:
                 continue
-            entry = by_path[path]
             if (
                 entry.status not in {"A", "M", "D", "R"}
                 or entry.preview_status != row.status
@@ -168,8 +170,6 @@ class LocalReuse:
                 )
             ):
                 raise IncrementalError("unsupported local review file identity")
-            if entry.status == "R" and entry.old_path:
-                self.old_paths[path] = entry.old_path
             self.keys[path] = _digest(
                 [
                     entry.old_path,

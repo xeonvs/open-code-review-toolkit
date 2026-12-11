@@ -128,7 +128,9 @@ def posting_counts(
 def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
     """Read the producer's positive legacy count or explicit current observation."""
 
-    previous = re.findall(r"; ([0-9]{1,12}) matching previous findings? retained(?=;|\*\*)", header)
+    previous = re.findall(
+        r"; ([1-9][0-9]{0,11}) matching previous findings? retained(?=;|\*\*)", header
+    )
     details = [
         line
         for line in technical.splitlines()

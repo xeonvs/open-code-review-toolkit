@@ -489,3 +489,15 @@ def test_later_head_fact_fits_after_base_crowds_out_first_head():
     admit_typed_facts(store, [base, large_head, small_head])
     assert store.records == (base, small_head)
     assert not store.deltas
+
+
+def test_count_ceiling_keeps_both_endpoints_with_disjoint_fact_values():
+    store = EvidenceStore(EvidenceStoreLimits(max_records_per_kind=2))
+    records = [
+        fact(i, role=role)
+        for role, indices in ((RefRole.BASE, (0, 1)), (RefRole.HEAD, (2, 3)))
+        for i in indices
+    ]
+    admit_typed_facts(store, sorted(records, key=EvidenceRecord.semantic_order))
+    assert {record.ref for record in store.records} == {RefRole.BASE, RefRole.HEAD}
+    assert not store.deltas

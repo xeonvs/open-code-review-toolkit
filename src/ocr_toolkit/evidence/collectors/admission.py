@@ -126,6 +126,8 @@ def admit_typed_facts(store: EvidenceStore, records: list[EvidenceRecord]) -> No
                     store._optional_count -= 1
                 store.diagnostics = previous_diagnostics
                 complete = False
+                if not accepted and store.record_limit_state(kind, optional=True) is not None:
+                    break
                 continue
             size += cost
             if not accepted:

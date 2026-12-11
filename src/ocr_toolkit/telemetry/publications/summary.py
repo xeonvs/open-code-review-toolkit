@@ -180,7 +180,11 @@ def parse_publication(body: str) -> dict[str, Any] | None:
     review_mode, review_mode_invalid = parse_ocr_review_mode(body)
     repository_coverage, repository_coverage_invalid = parse_ocr_repository_coverage(body)
     retained, retained_invalid = (
-        retained_findings(status_text, technical or "") if canonical_status else (None, False)
+        (None, True)
+        if technical == ""
+        else retained_findings(status_text, technical or "")
+        if canonical_status
+        else (None, False)
     )
     if (
         isinstance(publication_filter, dict)

@@ -868,3 +868,12 @@ def test_dlp_signal_and_summary_must_agree_on_retained_findings():
     ).replace("Matching previous findings retained: 1", "Matching previous findings retained: 2")
     row = parse_publication(conflicting)
     assert row["retained_findings_invalid"] and row["retained_findings"] is None
+
+
+def test_zero_legacy_headline_never_proves_retention():
+    from ocr_toolkit.telemetry.publications.metrics import retained_findings
+
+    assert retained_findings("**Complete; 0 matching previous findings retained**", "") == (
+        None,
+        True,
+    )
