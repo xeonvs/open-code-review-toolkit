@@ -220,14 +220,14 @@ def collect_ref_facts(
     policy_blobs: dict[str, bytes] = {}
     if policy_candidates:
         try:
-            policy_read = reader.read_candidate_blobs(policy_candidates)
+            policy_read = reader.read_text_candidates(commit_sha, policy_candidates)
         except RepositoryEvidenceError as exc:
             diagnostics.append(f"policy batch read failed: {exc}")
         else:
             policy_blobs = policy_read.blobs
             diagnostics.extend(f"{ref.value}:{message}" for message in policy_read.diagnostics)
     try:
-        read = reader.read_candidate_blobs(candidates)
+        read = reader.read_text_candidates(commit_sha, candidates)
     except RepositoryEvidenceError as exc:
         diagnostics.append(f"collector batch read failed: {exc}")
         # Policy has an independent authenticated batch and remains usable when an
@@ -250,14 +250,14 @@ def collect_ref_facts(
         and entry.path in blobs
     )
     try:
-        graph = read_manifest_graph(reader, entries_by_path, galaxy_roots, blobs)
+        graph = read_manifest_graph(reader, commit_sha, entries_by_path, galaxy_roots, blobs)
     except RepositoryEvidenceError as exc:
         diagnostics.append(f"collector include batch read failed: {exc}")
         graph = ManifestBlobSet(blobs, galaxy_roots, ())
     python_roots = tuple(sorted(path for path in blobs if is_python_requirements(path)))
     try:
         python_graph = read_python_requirement_graph(
-            reader, entries_by_path, python_roots, graph.blobs
+            reader, commit_sha, entries_by_path, python_roots, graph.blobs
         )
     except RepositoryEvidenceError as exc:
         diagnostics.append(f"Python requirements include batch read failed: {exc}")
