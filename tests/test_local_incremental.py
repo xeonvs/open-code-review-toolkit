@@ -1565,27 +1565,29 @@ def test_native_incremental_checkpoint_after_provider_failure(
             tmp_path / f"{label}.{ext}" for ext in ("json", "stderr", "md")
         )
         Peer.seen.clear()
-        code = cli.main(
-            [
-                "review",
-                "--local",
-                "--incremental",
-                "--result",
-                str(result),
-                "--stderr",
-                str(diagnostic),
-                "--report",
-                str(report),
-                "--",
-                "--from",
-                base,
-                "--to",
-                head,
-                "--concurrency",
-                "2",
-                "--no-filter",
-            ]
-        )
+        args = ["--from", base, "--to", head, "--concurrency", "2", "--no-filter"]
+        if expected_exit == os.EX_TEMPFAIL:
+            code = cli.main(
+                [
+                    "review",
+                    "--local",
+                    "--reuse",
+                    "--result",
+                    str(result),
+                    "--stderr",
+                    str(diagnostic),
+                    "--report",
+                    str(report),
+                    "--",
+                    *args,
+                ]
+            )
+        else:
+            # Qualify the isolated strict-group checkpoint independently of native resume
+            # and intentional file skips, both of which also handle public --reuse retries.
+            code = cli.review_runner.run_evidence_review(
+                result, diagnostic, args, local=True, incremental=True, report_path=report
+            )
         output = capsys.readouterr()
         assert code == expected_exit, (
             output.err,
@@ -2087,7 +2089,7 @@ def _native_incremental_case(
                 tmp_path / f"{label}.{part}" for part in ("json", "stderr", "md")
             )
             seen.clear()
-            switches = ["--incremental"] if incremental else []
+            switches = ["--reuse"] if incremental else []
             native_flags = [] if bounded_tools else ["--no-filter"]
             if analysis:
                 switches += ["--analysis-max-tokens-budget", "2"]
@@ -2196,33 +2198,36 @@ def _native_incremental_case(
             broad_scope = cache.files[broad].scope
             assert broad_scope and {item.tool for item in broad_scope.replays} == {"code_search"}
             narrowed, markdown = run("same-head", first)
-            assert seen == Counter({diagram_owner: 1})
+            assert not seen
             assert narrowed["manifest"]["input"]["resolved_head"] == first
-            assert {item["path"] for item in narrowed["manifest"]["coverage"]["completed"]} == {
-                diagram_owner
-            }
+            assert narrowed["manifest"]["coverage"]["completed"] == []
             carry = narrowed["toolkit_incremental"]
             assert carry["reused_count"] == len(paths) - 1 and carry["dropped_findings"] == 0
             assert {item["path"] for item in carry["reused"]} == set(paths) - {diagram_owner}
+            assert carry["skipped_files"] == [
+                {
+                    "path": diagram_owner,
+                    "source_head": first,
+                    "source_run": baseline["manifest"]["run_id"],
+                }
+            ]
             assert all(
                 item["source_head"] == first
                 and item["source_run"] == baseline["manifest"]["run_id"]
                 and len(item["findings"]) == 1
                 for item in carry["reused"]
             )
-            assert "Native Coverage: selected 1; completed 1; reused 0" in markdown
+            assert "Native Coverage: selected 0; completed 0; reused 0" in markdown
             assert "toolkit_analysis" not in narrowed and "```mermaid" not in markdown
             assert len(observed_backgrounds[True]) == 1
-            assert observed_backgrounds[True] == observed_backgrounds[False]
+            assert not observed_backgrounds[False]
 
-            refreshed, _ = run("refreshed", first)
+            diagram_on = True
+            refreshed, refreshed_report = run("refreshed", first)
             assert seen == Counter(dict.fromkeys(paths, 1))
             assert refreshed["toolkit_incremental"]["reused_count"] == 0
-            assert refreshed["toolkit_incremental"]["baseline_groups"] == {
-                "total": len(paths),
-                "qualified": len(paths),
-                "reasons": {},
-            }
+            assert "```mermaid" in refreshed_report
+            assert refreshed["toolkit_incremental"]["not_reviewed_again"] == 0
             return
         if source_reads:
             assert confirmed_reads == set(direct_targets)
@@ -2263,10 +2268,6 @@ def _native_incremental_case(
             for path, replays in ((bounded_search, 2), (changed_search, 1)):
                 scope = cache.files[path].scope
                 assert scope is not None and len(scope.replays) == replays
-            prior_read, prior_search = (
-                bounded_responses[changed_read],
-                bounded_responses[changed_search],
-            )
             bounded_responses.clear()
         old_run = baseline["manifest"]["run_id"]
         changed_now.update(paths[1:3] if diagram else paths[:2])
@@ -2293,21 +2294,16 @@ def _native_incremental_case(
             override.setenv("GIT_DIR", str(alternate))
             with check_launches():
                 narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
-        expected_fresh = changed_now | (
-            {direct_affected, broad} if source_reads and not mixed else set()
-        )
+        expected_fresh = changed_now
+        expected_skips = {direct_affected, broad} if source_reads and not mixed else set()
         if diagram:
-            expected_fresh.add(diagram_owner)
+            expected_skips.add(diagram_owner)
         if bounded_tools:
-            expected_fresh.update({changed_read, changed_search})
+            expected_skips.update({changed_read, changed_search})
             assert compat.peer._StubHandler.request_stages.count("filter") == (
-                len(paths) + len(expected_fresh)
+                len(paths) + len(narrowed["groups"])
             )
-            assert set(bounded_responses) == {changed_read, changed_search}, narrowed[
-                "toolkit_incremental"
-            ]
-            assert bounded_responses[changed_read] == prior_read
-            assert bounded_responses[changed_search] != prior_search
+            assert not bounded_responses
         if (
             qualifying_candidate
             and narrowed["status"] == "complete"
@@ -2330,16 +2326,18 @@ def _native_incremental_case(
             updated_cache = read_cache(baseline_path)
             assert updated_cache is not None and updated_cache.files[corrupted_path].scope is None
             return
-        assert carry["reused_count"] == len(paths) - len(expected_fresh)
+        expected_carried = set(paths) - expected_fresh - expected_skips
+        assert {item["path"] for item in carry.get("skipped_files", ())} == expected_skips
+        assert carry["reused_count"] == len(expected_carried)
         assert carry["dropped_findings"] == 0
-        assert {item["path"] for item in carry["reused"]} == set(paths) - expected_fresh
+        assert {item["path"] for item in carry["reused"]} == expected_carried
         assert all(
             item["source_head"] == first
             and item["source_run"] == old_run
             and len(item["findings"]) == 1
             for item in carry["reused"]
         )
-        assert f"files reused {len(paths) - len(expected_fresh)}." in markdown
+        assert f"files reused {len(expected_carried)}." in markdown
         assert f"Reused from `{first}`" in markdown
         assert (
             f"Native Coverage: selected {len(expected_fresh)}; completed {len(expected_fresh)}; reused 0"
@@ -2367,7 +2365,12 @@ def _native_incremental_case(
             changed_now.add(paths[6])
             third = _edit(root, environment, {paths[6]: edited_texts[paths[6]]})
             followup, _ = run("linked", third)
-            assert seen == Counter(dict.fromkeys((*paths[:2], *paths[6:8], paths[9]), 1))
+            assert seen == Counter({paths[6]: 1})
+            assert {item["path"] for item in followup["toolkit_incremental"]["skipped_files"]} == {
+                *paths[:2],
+                paths[7],
+                paths[9],
+            }
             assert followup["toolkit_incremental"]["reused_count"] == 18
             return
         if advanced:

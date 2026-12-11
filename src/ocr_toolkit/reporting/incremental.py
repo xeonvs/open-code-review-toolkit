@@ -114,6 +114,24 @@ class IncrementalReport:
     baseline_members: tuple[tuple[str, ...], ...] = ()
     checkpoint: CheckpointReport | None = None
 
+    skipped_files: tuple[tuple[str, str, str], ...] = ()
+    resumed_files: tuple[tuple[str, str, str], ...] = ()
+    reviewed_now: int | None = None
+    unfinished: int | None = None
+    skip_reason: str = ""
+
+    def work_counts(self) -> dict[str, object]:
+        """Keep local work and unverified skips distinct from native coverage."""
+        if self.reviewed_now is None and not self.skipped_files:
+            return {}
+        return {
+            "reviewed_now": self.reviewed_now,
+            "carried_with_proof": len(self.files),
+            "not_reviewed_again": len(self.skipped_files),
+            "unfinished": self.unfinished,
+            **({"native_resumed": len(self.resumed_files)} if self.resumed_files else {}),
+        }
+
     @property
     def incomplete(self) -> bool:
         return self.dropped_findings > 0
@@ -121,6 +139,7 @@ class IncrementalReport:
     def compact_payload(self, *, native_findings_omitted: int = 0) -> dict[str, object]:
         return {
             "schema": "ocr.local-incremental-result/v1",
+            **self.work_counts(),
             "reused_count": len(self.files),
             "dropped_findings": self.dropped_findings,
             "details_in_report": True,
@@ -141,6 +160,7 @@ class IncrementalReport:
     def payload(self) -> dict[str, object]:
         return {
             "schema": "ocr.local-incremental-result/v1",
+            **self.work_counts(),
             "reused_count": len(self.files),
             "dropped_findings": self.dropped_findings,
             "full_reason": self.full_reason or None,
@@ -151,6 +171,27 @@ class IncrementalReport:
                 else {}
             ),
             "reused": [file.payload() for file in self.files],
+            **(
+                {
+                    "native_resumed_files": [
+                        {"path": path, "source_head": head, "source_run": run}
+                        for path, head, run in self.resumed_files
+                    ]
+                }
+                if self.resumed_files
+                else {}
+            ),
+            **(
+                {
+                    "skipped_files": [
+                        {"path": p, "source_head": h, "source_run": r}
+                        for p, h, r in self.skipped_files
+                    ],
+                    "skip_reason": self.skip_reason,
+                }
+                if self.skipped_files
+                else {}
+            ),
             **(
                 {
                     "status": "incomplete",

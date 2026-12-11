@@ -496,9 +496,10 @@ def _read_git_output(
                 process.stderr.close()
 
 
-def _raw_diff(
-    root: Path, plan: GitlinkInputPlan, environment: dict[str, str], *, reveal_gitlinks: bool
+def immutable_raw_diff(
+    root: Path, base_sha: str, head_sha: str, environment: dict[str, str], *, reveal_gitlinks: bool
 ) -> tuple[RawDiffEntry, ...]:
+    """Read both endpoints of a bounded rename-aware raw Git diff."""
     args = [
         "diff",
         "--raw",
@@ -510,7 +511,7 @@ def _raw_diff(
     ]
     if reveal_gitlinks:
         args.append("--ignore-submodules=none")
-    args.extend(["--end-of-options", plan.base_sha, plan.head_sha, "--"])
+    args.extend(["--end-of-options", base_sha, head_sha, "--"])
     raw = _git_output(root, args, environment)
     if not raw:
         return ()
@@ -1036,9 +1037,13 @@ def make_gitlink_projection(
     )
     if merge_base != plan.base_sha:
         raise RepositoryEvidenceError("OCR range merge-base differs from the planned base")
-    unfiltered = _raw_diff(root, plan, environment, reveal_gitlinks=True)
+    unfiltered = immutable_raw_diff(
+        root, plan.base_sha, plan.head_sha, environment, reveal_gitlinks=True
+    )
     _check_tree_identity(plan, unfiltered)
-    projected = _raw_diff(root, plan, environment, reveal_gitlinks=False)
+    projected = immutable_raw_diff(
+        root, plan.base_sha, plan.head_sha, environment, reveal_gitlinks=False
+    )
     ordinary = tuple(entry for entry in unfiltered if not entry.is_gitlink)
     if projected != ordinary:
         raise RepositoryEvidenceError("OCR Git config did not isolate the ordinary diff")
@@ -1090,12 +1095,24 @@ def verify_gitlink_projection(reader: GitRepositoryReader, projection: GitlinkPr
     ):
         raise GitProjectionConfigError("OCR isolated Git config changed during review")
     if (
-        _raw_diff(reader.root, projection.plan, environment, reveal_gitlinks=True)
+        immutable_raw_diff(
+            reader.root,
+            projection.plan.base_sha,
+            projection.plan.head_sha,
+            environment,
+            reveal_gitlinks=True,
+        )
         != projection.original_diff
     ):
         raise RepositoryEvidenceError("OCR original Git diff changed")
     if (
-        _raw_diff(reader.root, projection.plan, environment, reveal_gitlinks=False)
+        immutable_raw_diff(
+            reader.root,
+            projection.plan.base_sha,
+            projection.plan.head_sha,
+            environment,
+            reveal_gitlinks=False,
+        )
         != projection.ordinary_diff
     ):
         raise RepositoryEvidenceError("OCR projected Git diff changed")

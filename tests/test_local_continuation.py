@@ -264,9 +264,43 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
     change_rules,
     check_darwin_recovery_launches,
 ):
+    _native_partial_retry(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        qualified_native_ocr,
+        "rules" if change_rules else "same",
+        check_darwin_recovery_launches,
+    )
+
+
+def test_native_reuse_retries_unfinished_work_after_an_edit(
+    tmp_path, monkeypatch, capsys, qualified_native_ocr, check_darwin_recovery_launches
+):
+    _native_partial_retry(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        qualified_native_ocr,
+        "edited",
+        check_darwin_recovery_launches,
+    )
+
+
+def _native_partial_retry(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    qualified_native_ocr,
+    retry,
+    check_darwin_recovery_launches,
+):
     """The selected provider peer sees the actual native per-item requests."""
 
     qualifying_candidate = bool(os.environ.get("OCR_QUALIFY_CANDIDATE"))
+    change_rules = retry == "rules"
+    if qualifying_candidate and retry == "edited":
+        pytest.skip("combined changed-head recovery uses the promoted file-reuse asset")
     binary, _version = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_continuation"
     )
@@ -388,6 +422,17 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
 
     def run(label):
         result, stderr, report = (tmp_path / f"{label}.{ext}" for ext in ("json", "stderr", "md"))
+        if qualifying_candidate:
+            # Candidate promotion qualifies the native handoffs independently.
+            code = cli.review_runner.run_evidence_review(
+                result,
+                stderr,
+                ["--from", base, "--to", head, "--concurrency", "2", "--no-filter"],
+                local=True,
+                continue_local=True,
+                report_path=report,
+            )
+            return code, result, report
         code = cli.main(
             [
                 "review",
@@ -415,8 +460,9 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
         code, result, report = run("initial")
         initial = capsys.readouterr()
         assert code == 1, initial.err
+        initial_run = json.loads(result.read_text())["manifest"]["run_id"]
         assert "selected 17; completed 3; reused 0; failed 14" in report.read_text()
-        assert "--continue-local" in initial.err and "http-rate-limited" in initial.err
+        assert "--reuse" in initial.err and "http-rate-limited" in initial.err
         assert Peer.seen == paths
         [checkpoint] = list(
             (home / ".ocr-toolkit-state" / "continuation").glob("*/checkpoint.json")
@@ -429,6 +475,29 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
         assert not (home / ".opencodereview").exists()
         Peer.seen.clear()
         Peer.limited = False
+        if retry == "edited":
+            (repo / first).write_text(changed + "# follow-up\n")
+            compat.execution._run(
+                ["git", "commit", "-am", "edit completed file"], cwd=repo, env=environment
+            )
+            head = compat.execution._run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, env=environment
+            ).strip()
+            with check_darwin_recovery_launches():
+                code, result, report = run("changed-head")
+            assert code == 0
+            payload = json.loads(result.read_text())
+            expected_skips = succeeds - {first}
+            assert Peer.seen == paths - expected_skips
+            assert {
+                item["path"] for item in payload["manifest"]["coverage"]["completed"]
+            } == Peer.seen
+            assert {
+                item["path"]: item["source_run"]
+                for item in payload["toolkit_incremental"]["skipped_files"]
+            } == dict.fromkeys(expected_skips, initial_run)
+            assert all(item["path"] not in expected_skips for item in payload["comments"])
+            return
         if change_rules:
             rules = repo / ".opencodereview" / "rule.json"
             rules.parent.mkdir()
@@ -470,8 +539,14 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
             in report.read_text()
         )
         assert Peer.seen == paths - expected
-        if change_rules:
-            assert "Local continuation inputs changed. Starting a full review." in retried.err
+        if change_rules and not qualifying_candidate:
+            assert payload["toolkit_incremental"]["not_reviewed_again"] == 0
+            assert not payload["manifest"].get("parent_run_id")
+        elif not change_rules and not qualifying_candidate:
+            assert {
+                item["source_run"]
+                for item in payload["toolkit_incremental"]["native_resumed_files"]
+            } == {initial_run}
         assert {finding["path"] for finding in payload["comments"]} == paths
         assert actual_reused == expected
         if not change_rules and sys.platform == "darwin":

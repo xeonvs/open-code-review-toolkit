@@ -310,6 +310,7 @@ def test_incremental_model_executes_only_the_confirmed_selection(
         child_environment=dict(os.environ),
         select=select,
         confirm=confirm,
+        begin_review=lambda: None,
     )
     code, preview = review_runner._run_background_qualified_review(
         peer.result,
