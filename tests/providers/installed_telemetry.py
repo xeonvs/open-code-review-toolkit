@@ -154,6 +154,8 @@ def partial_note() -> str:
         0,
         comments=[safe],
         suppressed_count=2,
+        carried_forward_count=1,
+        coverage_outcome=parse_result_outcome(payload),
         outcome_status="partial",
         coverage_summary=parse_result_outcome(payload).coverage_summary,
         publication_dlp_details=format_publication_dlp_details(publication_dlp_signal(receipt)),
@@ -586,6 +588,7 @@ def check_aggregates(reports: list[dict[str, Any]]) -> None:
             "failed": 1,
         }
         assert technical["summary"]["reviewer_suppressed_findings"] == 2
+        assert technical["summary"]["retained_findings"] == 1
         dlp = technical["publication_dlp"]
         assert dlp["states"] == {"publication-filtered": 1}
         assert dlp["omitted"]["comments"] == 1

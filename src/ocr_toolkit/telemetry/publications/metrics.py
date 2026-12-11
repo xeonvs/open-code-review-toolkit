@@ -125,6 +125,27 @@ def posting_counts(
     return posting, coverage
 
 
+def retained_findings(header: str, technical: str) -> int | None:
+    """Read the producer's positive legacy count or explicit current observation."""
+
+    previous = re.findall(r"; ([0-9]{1,12}) matching previous findings? retained(?=;|\*\*)", header)
+    details = [
+        line for line in technical.splitlines() if line.startswith("- Retained previous findings:")
+    ]
+    if len(previous) > 1 or len(details) > 1:
+        return None
+    if details:
+        match = re.fullmatch(r"- Retained previous findings: ([0-9]{1,12})", details[0])
+        if match is None or (previous and previous[0] != match[1]):
+            return None
+        number = int(match[1])
+    elif previous:
+        number = int(previous[0])
+    else:
+        return None
+    return number if number <= OCR_PUBLICATION_DLP_MAX_COUNT else None
+
+
 def operational_signals(metrics_text: str, status_text: str) -> tuple[dict[str, Any], bool]:
     """Read closed lifecycle, suppression, migration and advisory facts."""
 

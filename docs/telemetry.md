@@ -46,6 +46,14 @@ For merged MRs, compare time to the first assigned reviewer's action with time f
 
 In **Technical details**, compare the job outcome, publication status and available usage. A successful CI job can publish a partial review. Look at the revision/output matrix to find checked MRs with no visible bot output. The calendar counts the bot account's visible GitLab actions across projects. Each square is one UTC day. Its shade shows activity relative to the busiest day.
 
+The technical summary counts findings retained in earlier discussions separately
+from new inline or fallback publications and reviewer suppression. Current
+summaries state the count, including zero. Older summaries with an explicit
+positive retained count contribute that observation; a snapshot without the
+field supplies no observation. Field coverage shows the denominator. The
+collector reads GitLab publications; local review skips and their original
+run identifiers appear in the private local review outputs.
+
 Select a table heading to sort. Hover over a chart or focus it and use the arrow keys to inspect observations. In the calendar, left and right move by week, up and down by day. On a time series, Home and End select the endpoints. Escape closes the readout.
 
 | Data in GitLab | What the report can observe |

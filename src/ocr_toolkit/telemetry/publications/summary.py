@@ -5,7 +5,13 @@ from typing import Any
 
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 
-from .metrics import finding_counts, operational_signals, posting_counts, presentation_signals
+from .metrics import (
+    finding_counts,
+    operational_signals,
+    posting_counts,
+    presentation_signals,
+    retained_findings,
+)
 from .signals import parse_ocr_federation, parse_ocr_publication_dlp_signal
 from .status import (
     empty_ocr_result,
@@ -180,6 +186,9 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "result_kind": "model",
         "findings": findings,
         "findings_reported": findings is not None,
+        "retained_findings": retained_findings(status_text, technical or "")
+        if canonical_status
+        else None,
         "model_started": False if outcome == "skipped" else None,
         "severity": {key: value for key, value in counts.items() if key in SEVERITIES},
         "categories": {key: value for key, value in counts.items() if key not in SEVERITIES},

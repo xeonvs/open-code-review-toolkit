@@ -809,3 +809,37 @@ def test_analysis_is_separate_from_public_telemetry(monkeypatch):
     assert section in visible
     parsed = parse_publication(visible)
     assert parsed and parsed == parse_publication(publication(""))
+
+
+def test_retained_findings_and_visible_coverage_follow_actual_summary():
+    """Retained findings, fresh posts and native file coverage survive parsing separately."""
+    outcome = parse_result_outcome(
+        manifest_result(
+            "partial", selected=["one", "two"], completed=["one"], failed=[("two", "timeout")]
+        )
+    )
+    body = build_marked_note_body(
+        summarize_result(
+            0,
+            0,
+            0,
+            0,
+            carried_forward_count=1,
+            outcome_status="partial",
+            coverage_outcome=outcome,
+            coverage_summary=outcome.coverage_summary,
+        )
+    )
+    assert "1 of 2 items covered" in body.split("<details>")[0]
+    for note in (body, body.replace("- Retained previous findings: 1\n", "")):
+        row = parse_publication(note)
+        assert row and row["retained_findings"] == 1 and row["findings"] == 0
+        assert row["coverage"]["failed"] == 1 and row["reviewer_suppressed_findings"] == 0
+    clean = build_marked_note_body(summarize_result(0, 0, 0, 0))
+    assert parse_publication(clean)["retained_findings"] == 0
+    assert (
+        parse_publication(clean.replace("- Retained previous findings: 0\n", ""))[
+            "retained_findings"
+        ]
+        is None
+    )

@@ -827,6 +827,17 @@ def summarize_result(
         )
     elif unprotected_target:
         lines.append(UNPROTECTED_TARGET_LIMITATION)
+    if outcome_status in {"partial", "completed_with_errors", "budget_exceeded", "failed"} or (
+        coverage_outcome is not None
+        and (coverage_outcome.failed_count or coverage_outcome.waived_count)
+    ):
+        if coverage_outcome is not None and coverage_outcome.manifest_present:
+            covered = coverage_outcome.completed_count + coverage_outcome.reused_count
+            lines.append(
+                f"Selected review coverage: {covered} of {coverage_outcome.selected_count} items covered."
+            )
+        else:
+            lines.append("Selected review coverage is unknown.")
     if outcome_status == "failed":
         lines.extend(
             [
@@ -861,6 +872,7 @@ def summarize_result(
     )
     if approval_result is not None:
         technical.append(approval_summary_line(approval_result))
+    technical.append(f"- Retained previous findings: {carried_forward_count}")
     if suppressed_count:
         technical.append(f"- Reviewer suppression: {suppressed_count}")
     if coverage_summary:
