@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
+from itertools import zip_longest
 
 from ocr_toolkit.evidence.collectors.projections import fact_deltas
 from ocr_toolkit.evidence.coverage import coverage_domains
-from ocr_toolkit.evidence.model import CoverageState, EvidenceRecord
+from ocr_toolkit.evidence.model import CoverageState, EvidenceRecord, RefRole
 from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError
 from ocr_toolkit.evidence.store.contracts import EvidenceStoreBudgetError
 from ocr_toolkit.evidence.store.serialization import encoded_size
@@ -99,7 +100,11 @@ def admit_typed_facts(store: EvidenceStore, records: list[EvidenceRecord]) -> No
 
     for kind, candidates in groups.items():
         complete = True
-        for record in candidates:
+        # Both endpoints share the same count and byte ceilings. Alternate the
+        # already ordered candidates so one revision cannot starve the other.
+        base = (record for record in candidates if record.ref == RefRole.BASE)
+        other = (record for record in candidates if record.ref != RefRole.BASE)
+        for record in (item for pair in zip_longest(base, other) for item in pair if item):
             previous_diagnostics = list(store.diagnostics)
             previous_count = len(store._records)
             accepted = store.add_optional(record)

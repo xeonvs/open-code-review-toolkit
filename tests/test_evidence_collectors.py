@@ -2117,6 +2117,8 @@ def test_bounded_dependency_selection_survives_unrelated_head_edits(
         )
 
     stores = []
+    packages = dict.fromkeys(packages, "2.0.0")
+    manifest.write_text(json.dumps({"dependencies": packages}))
     for value in ("second", "third"):
         readme.write_text(value + "\n")
         _git(tmp_path, "commit", "-qam", value)
@@ -2126,7 +2128,7 @@ def test_bounded_dependency_selection_survives_unrelated_head_edits(
         ref: sum(r.kind == "dependency.declared" and r.ref == ref for r in stores[0].records)
         for ref in (RefRole.BASE, RefRole.HEAD, RefRole.TARGET)
     }
-    assert counts[RefRole.BASE] + counts[RefRole.HEAD] == main_count
+    assert counts[RefRole.BASE] == counts[RefRole.HEAD] == main_count // 2
     assert counts[RefRole.TARGET] == target_count
     packages["dep-0000"] = "0.1.0"
     manifest.write_text(json.dumps({"dependencies": packages}))
