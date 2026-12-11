@@ -695,6 +695,10 @@ def test_native_handoff_at_limit_keeps_local_marker_when_narrowed(tmp_path, monk
         assert finalized[RESULT_KEY]["reused_count"] == 1
     else:
         assert finalized == native
+        expanded = {**native, "groups": ["expanded " * 400]}
+        compact = local_incremental.bounded_incremental_result(expanded, report)
+        assert len(encode_ocr_result(compact)) <= len(raw)
+        assert compact["status"] == native["status"] and compact["comments"] == native["comments"]
 
 
 def test_compact_native_handoff_cannot_claim_success_without_fresh_findings(tmp_path, monkeypatch):
@@ -1086,6 +1090,10 @@ def test_carried_group_admission_and_reporting_are_atomic(tmp_path, valid_findin
     )
     result, admitted = session.admit({"status": "complete", "comments": []}, report, forbidden=())
     session.skipped.add("private-fixture.ts")
+    assert local_incremental._path_admitted("feature!.py", ForbiddenMatcher.compile(()))
+    assert not local_incremental._path_admitted(
+        "feature!.py", ForbiddenMatcher.compile(("feature!.py",))
+    )
     with pytest.raises(IncrementalError, match="current DLP"):
         session.admit(
             {"status": "complete", "comments": []}, report, forbidden=("private-fixture.ts",)
@@ -1323,6 +1331,15 @@ def test_narrowed_preview_requires_exact_selection(tmp_path):
     coverage["excluded"] = [
         {"item_id": "f" * 64, "path": "same.py", "exclude_reason": "user_exclude"}
     ]
+    assert session.verify_native(payload)
+    session.full["tests/ignored.py"] = local_incremental.PreviewFile(
+        "modified", 1, 1, False, "default_path"
+    )
+    with pytest.raises(IncrementalError, match="narrowed"):
+        session.verify_native(payload)
+    coverage["excluded"].append(
+        {"item_id": "b" * 64, "path": "tests/ignored.py", "exclude_reason": "default_path"}
+    )
     assert session.verify_native(payload)
 
 

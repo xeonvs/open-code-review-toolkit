@@ -462,7 +462,9 @@ def _native_partial_retry(
         assert code == 1, initial.err
         initial_run = json.loads(result.read_text())["manifest"]["run_id"]
         assert "selected 17; completed 3; reused 0; failed 14" in report.read_text()
-        assert "--reuse" in initial.err and "http-rate-limited" in initial.err
+        assert "http-rate-limited" in initial.err
+        if not qualifying_candidate:
+            assert "rerun `ocr-ci review --local --reuse" in initial.err
         assert Peer.seen == paths
         [checkpoint] = list(
             (home / ".ocr-toolkit-state" / "continuation").glob("*/checkpoint.json")

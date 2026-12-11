@@ -314,7 +314,10 @@ def bounded_incremental_result(
     candidate = {**native, **report_only}
     if len(encode_ocr_result(candidate)) <= limit:
         return candidate
-    if not (incremental.files or incremental.incomplete or incremental.skipped_files):
+    if (
+        not (incremental.files or incremental.incomplete or incremental.skipped_files)
+        and len(encode_ocr_result(native)) <= limit
+    ):
         # A full native review can carry optional local metadata in Markdown.
         return native
     # A native success shape is valid only with all its admitted findings.
@@ -381,7 +384,12 @@ def _shared_evidence(store: EvidenceStore | None) -> str:
 
 def _path_admitted(path: str, matcher: ForbiddenMatcher) -> bool:
     checked = check_text(
-        path, budgets=_PATH_BUDGETS, publication=True, forbidden_matcher=matcher, enabled=True
+        path,
+        budgets=_PATH_BUDGETS,
+        publication=True,
+        forbidden_matcher=matcher,
+        enabled=True,
+        sink=TextSink.LITERAL_CODE,
     )
     return checked.admitted and checked.text == path
 
@@ -1076,7 +1084,13 @@ class IncrementalSession:
                 diagram=self.diagram_observed,
             )
 
-    def verify_native(self, payload: dict[str, object], *, evidence_actions: object = None) -> bool:
+    def verify_native(
+        self,
+        payload: dict[str, object],
+        *,
+        evidence_actions: object = None,
+        verify_gitignore_separately: bool = False,
+    ) -> bool:
         """Bind fresh native work to the actual preview without writing native state."""
 
         if self.full is None:
@@ -1113,17 +1127,19 @@ class IncrementalSession:
                 else {path for path, item in self.full.items() if item.selected}
             )
             if self.carried is not None:
-                excluded = {
-                    item.path for item in outcome.excluded_items if item.reason == "user_exclude"
+                excluded = {item.path: item.reason for item in outcome.excluded_items}
+                expected_excluded = {
+                    path: row.reason
+                    for path, row in self.full.items()
+                    if not row.selected
+                    and not (
+                        verify_gitignore_separately
+                        and row.reason == "gitignore"
+                        and path not in excluded
+                    )
                 }
-                expected_excluded = (
-                    set(self.carried)
-                    | self.skipped
-                    | {
-                        path
-                        for path, row in self.full.items()
-                        if not row.selected and row.reason == "user_exclude"
-                    }
+                expected_excluded.update(
+                    dict.fromkeys(set(self.carried) | self.skipped, "user_exclude")
                 )
                 if excluded != expected_excluded:
                     raise IncrementalError("native exclusions disagree with confirmed selection")
