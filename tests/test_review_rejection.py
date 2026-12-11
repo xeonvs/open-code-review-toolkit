@@ -292,3 +292,63 @@ def test_atomic_finalization_failure_cannot_leave_adoptable_raw_output(
             result, composition(), DEFAULT_IDENTITY, None, forbidden=()
         )
     assert not result.exists()
+
+
+@pytest.mark.parametrize(
+    ("stderr", "listed", "cause"),
+    [
+        (
+            b'[ocr] WARNING: failed to start MCP server "ocr_toolkit_evidence": private detail',
+            False,
+            "evidence server not available to OCR",
+        ),
+        (
+            b'[ocr] WARNING: MCP server "ocr_toolkit_evidence" tool "ocr_toolkit_evidence" conflicts with built-in tool, skipping',
+            True,
+            "tools listed but not registered or not confirmed by OCR",
+        ),
+        (
+            b'[ocr] WARNING: MCP server "ocr_toolkit_evidence" allowed tool "ocr_toolkit_evidence_search" not found in server\'s tool list',
+            True,
+            "tools listed but not registered or not confirmed by OCR",
+        ),
+        (
+            b'[ocr] WARNING: failed to start MCP server "unrelated": private detail',
+            True,
+            "tools listed but not called",
+        ),
+        (b"", False, "unknown"),
+    ],
+)
+def test_closed_registration_and_handshake_diagnosis(stderr, listed, cause):
+    from ocr_toolkit.result_diagnostics import evidence_rejection_cause, evidence_warnings
+
+    warnings = evidence_warnings(stderr)
+    assert "private" not in repr(warnings)
+    protocol = {"initialize": 1, "tools/list": 1} if listed else None
+    assert evidence_rejection_cause(warnings, protocol, {"attempted": {"summary": 0}}) == cause
+    assert evidence_rejection_cause(None, protocol, {"attempted": {"summary": 0}}) == "unknown"
+
+
+def test_rejection_selective_retry_through_review_and_post(tmp_path, monkeypatch, capsys):
+    from ocr_toolkit import cli
+
+    result = tmp_path / "result"
+    stderr = tmp_path / "stderr"
+
+    def finalize(*args, **kwargs):
+        return review_runner._finalize_ocr_result(
+            result, composition(), DEFAULT_IDENTITY, None, forbidden=()
+        )
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", finalize)
+    args = ["--result", str(result), "--stderr", str(stderr)]
+    result.write_text(json.dumps({"status": "success", "tool_calls": {"total": 12, "by_tool": {}}}))
+    code = cli.main(["review", *args])
+    assert code == 76
+    assert not result.exists()
+    monkeypatch.setenv("OCR_EXIT_CODE", str(code))
+    assert cli.main(["post", *args]) == 76
+    assert "unknown" in capsys.readouterr().err
+    result.write_text(json.dumps({"status": "success"}))
+    assert cli.main(["review", *args]) == 2

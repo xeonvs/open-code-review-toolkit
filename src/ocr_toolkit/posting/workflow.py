@@ -180,6 +180,7 @@ from ocr_toolkit.repository_coverage import (
     repository_coverage_summary,
 )
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
+from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
 from ocr_toolkit.review_coverage import (
     ReviewCoverage,
     ReviewCoverageError,
@@ -2621,6 +2622,9 @@ def main(argv: list[str] | None = None, *, include_analysis: bool = False) -> in
     stderr_path = Path(args[1]) if len(args) >= 2 else Path("/tmp/ocr-stderr.log")  # nosec B108
 
     exit_code = ocr_exit_code()
+    if exit_code == EVIDENCE_UNCONFIRMED_EXIT:
+        print("Evidence use unconfirmed; previous review preserved.", file=sys.stderr)
+        return EVIDENCE_UNCONFIRMED_EXIT
     if exit_code == os.EX_TEMPFAIL:
         # No-handoff exit is decided before config/provider reads so a losing
         # review cannot adopt the running review's authenticated status.

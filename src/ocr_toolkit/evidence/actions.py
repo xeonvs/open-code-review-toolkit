@@ -13,6 +13,8 @@ from typing import Any
 
 from ocr_toolkit.evidence.store.atomic import atomic_write
 
+PROTOCOL_SCHEMA = "ocr.evidence-action-receipt/v4"
+PROTOCOL_EVENTS = ("initialize", "tools/list")
 ACTION_RECEIPT_SCHEMA = "ocr.evidence-action-receipt/v3"
 EVIDENCE_ACTIONS = ("summary", "list", "get", "search", "coverage")
 UNATTRIBUTED_ACTION = "unattributed"
@@ -43,18 +45,34 @@ def _serialized_receipt_update(path: Path) -> Iterator[None]:
             raise OSError("evidence action receipt lock is unsafe")
         os.fchmod(descriptor, 0o600)
         flock(descriptor, LOCK_EX)
-        yield
+        try:
+            yield
+        except OSError:
+            # A prior snapshot can no longer establish absence of calls.
+            os.ftruncate(descriptor, 1)
+            raise
     finally:
         os.close(descriptor)
 
 
-def _validated_counts(value: Any) -> dict[str, dict[str, int]] | None:
-    if not isinstance(value, dict) or set(value) != {"schema_version", "actions"}:
+def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
+    if not isinstance(value, dict):
         return None
-    actions = value.get("actions")
-    if value.get("schema_version") != ACTION_RECEIPT_SCHEMA or not isinstance(actions, dict):
+    schema = value.get("schema_version")
+    protocol = value.get("protocol")
+    if schema == PROTOCOL_SCHEMA:
+        if set(value) != {"schema_version", "actions", "protocol"}:
+            return None
+        if not isinstance(protocol, dict) or set(protocol) != set(PROTOCOL_EVENTS):
+            return None
+        if any(type(n) is not int or not 0 <= n <= MAX_ACTION_CALLS for n in protocol.values()):
+            return None
+    elif schema != ACTION_RECEIPT_SCHEMA or set(value) != {"schema_version", "actions"}:
         return None
-    return validate_action_counts(actions)
+    counts = validate_action_counts(value.get("actions"))
+    if counts is not None and protocol is not None:
+        counts["protocol"] = protocol
+    return counts
 
 
 def validate_action_counts(actions: object) -> dict[str, dict[str, int]] | None:
@@ -84,7 +102,7 @@ def validate_action_counts(actions: object) -> dict[str, dict[str, int]] | None:
     }
 
 
-def read_action_receipt(path: Path) -> dict[str, dict[str, int]] | None:
+def read_receipt_snapshot(path: Path) -> dict[str, dict[str, int]] | None:
     """Read one bounded receipt or return unavailable for any unsafe shape."""
 
     flags = os.O_RDONLY
@@ -114,16 +132,44 @@ def read_action_receipt(path: Path) -> dict[str, dict[str, int]] | None:
         value = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         return None
-    return _validated_counts(value)
+    return _validated_receipt(value)
+
+
+def read_execution_receipt(
+    path: Path,
+) -> tuple[dict[str, dict[str, int]] | None, dict[str, int] | None]:
+    """Separate action authority from diagnostic handshake observations."""
+    snapshot = read_receipt_snapshot(path)
+    if snapshot is None:
+        return None, None
+    protocol = snapshot.pop("protocol", None)
+    if protocol is not None:
+        try:
+            lock = _locked_receipt_path(path).lstat()
+        except OSError:
+            protocol = None
+        else:
+            if not stat.S_ISREG(lock.st_mode) or lock.st_nlink != 1 or lock.st_size:
+                protocol = None
+    return snapshot, protocol
+
+
+def read_action_receipt(path: Path) -> dict[str, dict[str, int]] | None:
+    snapshot = read_receipt_snapshot(path)
+    if snapshot is not None:
+        snapshot.pop("protocol", None)
+    return snapshot
 
 
 def record_action(path: Path, action: object, *, completed: bool = False) -> None:
     """Atomically increment one attempted or completed action without retaining arguments."""
 
-    if action not in ACTION_RECEIPT_BUCKETS or (completed and action not in EVIDENCE_ACTIONS):
+    if not isinstance(action, str) or action not in (*ACTION_RECEIPT_BUCKETS, *PROTOCOL_EVENTS):
+        raise ValueError("evidence action is outside the closed receipt enum")
+    if completed and action not in EVIDENCE_ACTIONS:
         raise ValueError("evidence action is outside the closed receipt enum")
     with _serialized_receipt_update(path):
-        counts = read_action_receipt(path)
+        counts = read_receipt_snapshot(path)
         try:
             path.lstat()
         except FileNotFoundError:
@@ -138,13 +184,17 @@ def record_action(path: Path, action: object, *, completed: bool = False) -> Non
                 "completed": dict.fromkeys(EVIDENCE_ACTIONS, 0),
             }
         state = "completed" if completed else "attempted"
+        if action in PROTOCOL_EVENTS:
+            state = "protocol"
+            counts.setdefault(state, dict.fromkeys(PROTOCOL_EVENTS, 0))
         if counts[state][action] >= MAX_ACTION_CALLS:
             raise ValueError("evidence action receipt exceeds the count bound")
         if completed and counts["completed"][action] >= counts["attempted"][action]:
             raise ValueError("completed evidence action has no authenticated attempt")
         counts[state][action] += 1
         payload = {
-            "schema_version": ACTION_RECEIPT_SCHEMA,
+            "schema_version": PROTOCOL_SCHEMA if "protocol" in counts else ACTION_RECEIPT_SCHEMA,
+            **({"protocol": counts["protocol"]} if "protocol" in counts else {}),
             "actions": {
                 "attempted": {name: counts["attempted"][name] for name in ACTION_RECEIPT_BUCKETS},
                 "completed": {name: counts["completed"][name] for name in EVIDENCE_ACTIONS},

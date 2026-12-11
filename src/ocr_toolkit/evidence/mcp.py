@@ -795,6 +795,11 @@ def handle_request(
     if method == "initialize":
         if not isinstance(params, dict):
             return _error(request_id, -32602, "Invalid params")
+        if action_receipt_path is not None:
+            try:
+                record_action(action_receipt_path, "initialize")
+            except (OSError, ValueError):
+                pass
         version = params.get("protocolVersion")
         negotiated_version = (
             version
@@ -812,6 +817,11 @@ def handle_request(
     if method == "ping":
         return _success(request_id, {})
     if method == "tools/list":
+        if action_receipt_path is not None:
+            try:
+                record_action(action_receipt_path, "tools/list")
+            except (OSError, ValueError):
+                pass
         tools = evidence_tool_definitions()
         if context_store is not None:
             tools.extend(tool_definitions())

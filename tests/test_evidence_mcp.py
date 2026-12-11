@@ -1232,3 +1232,32 @@ def test_summary_preserves_legacy_policy_provenance_instead_of_claiming_target_o
         "target_only": False,
         "authoritative_for_actions": False,
     }
+
+
+def test_handshake_records_no_arguments_and_no_model_use(tmp_path):
+    from ocr_toolkit.evidence.actions import read_execution_receipt
+
+    path = tmp_path / "receipt"
+    for method in ("initialize", "tools/list", "tools/list"):
+        request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": {"private": "fixture"}}
+        assert "result" in handle_request(_store(), request, action_receipt_path=path)
+    actions, protocol = read_execution_receipt(path)
+    assert protocol == {"initialize": 1, "tools/list": 2}
+    assert not any(actions["attempted"].values())
+    assert "fixture" not in path.read_text()
+
+
+def test_failed_receipt_write_invalidates_zero_call_inference(tmp_path, monkeypatch):
+    from ocr_toolkit.evidence import actions
+
+    path = tmp_path / "receipt"
+    record_action(path, "initialize")
+    record_action(path, "tools/list")
+
+    def fail(*_args):
+        raise OSError("private failure")
+
+    monkeypatch.setattr(actions, "atomic_write", fail)
+    with pytest.raises(OSError):
+        record_action(path, "summary")
+    assert actions.read_execution_receipt(path)[1] is None

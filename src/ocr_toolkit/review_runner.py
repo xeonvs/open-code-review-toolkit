@@ -82,7 +82,7 @@ from ocr_toolkit.diagrams.lifecycle import DiagramExecution, diagram_warning
 from ocr_toolkit.diagrams.mcp import DIAGRAM_TOOL_NAME
 from ocr_toolkit.diagrams.persistence import diagram_payload
 from ocr_toolkit.diagrams.sources import DiagramSourceReader
-from ocr_toolkit.evidence.actions import read_action_receipt
+from ocr_toolkit.evidence.actions import read_execution_receipt
 from ocr_toolkit.evidence.artifacts import (
     LEGACY_ARTIFACT_DIRECTORY,
     EvidenceArtifacts,
@@ -238,7 +238,12 @@ from ocr_toolkit.reporting.model import (
 )
 from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_projection
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
-from ocr_toolkit.result_diagnostics import ResultDiagnostic, result_diagnostic
+from ocr_toolkit.result_diagnostics import (
+    ResultDiagnostic,
+    evidence_rejection_cause,
+    evidence_warnings,
+    result_diagnostic,
+)
 from ocr_toolkit.result_usage import normalize_token_usage, token_usage_mapping
 from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
@@ -1902,6 +1907,7 @@ def _finalize_ocr_result(
     omission_asset: tuple[int, str] | None = None,
     expected_range: ReviewRange | None = None,
     diagram_execution: DiagramExecution | None = None,
+    evidence_cause: str = "unknown",
     ocr_exit_code: int | None = None,
     analysis_requested: bool = False,
     configured_model: str | None = None,
@@ -2219,6 +2225,8 @@ def _finalize_ocr_result(
         try:
             if isinstance(exc, ReviewRejected):
                 print(exc.diagnostic(), file=sys.stderr)
+                if exc.reason == "evidence-use-unconfirmed":
+                    print(f"OCR evidence diagnosis: {evidence_cause}", file=sys.stderr)
             if diagnostic is not None:
                 print(diagnostic.render(), file=sys.stderr)
         except Exception:
@@ -4549,10 +4557,24 @@ def _run_evidence_review(
                     analysis_requested=state.analysis.enabled,
                     state=state,
                 )
+                try:
+                    native_stderr = _read_bounded_artifact(
+                        stderr_path, limit=1024 * 1024, label="evidence diagnostics"
+                    )
+                    warnings = evidence_warnings(native_stderr)
+                except ReviewRunnerError:
+                    warnings = None
+                for warning in sorted(warnings or ()):
+                    print(f"OCR evidence MCP warning: {warning}", file=sys.stderr)
                 if exit_code == 0 or partial:
                     if state.incremental_session is not None:
                         state.incremental_session.observe_native_dependencies(session_home)
-                    evidence_action_counts = read_action_receipt(artifacts.action_receipt)
+                    evidence_action_counts, protocol = read_execution_receipt(
+                        artifacts.action_receipt
+                    )
+                    evidence_cause = evidence_rejection_cause(
+                        warnings, protocol, evidence_action_counts
+                    )
                     if diagram_execution is not None:
                         diagram_execution.capture()
                 if state.debug is not None:
@@ -4612,6 +4634,7 @@ def _run_evidence_review(
                     toolkit_advisory=background_qualification.advisory,
                     expected_range=effective_range,
                     diagram_execution=diagram_execution,
+                    evidence_cause=evidence_cause,
                     ocr_exit_code=exit_code,
                     **({"configured_model": configured_model} if configured_model else {}),
                     **({"analysis_requested": True} if state.analysis.enabled else {}),
@@ -4712,6 +4735,8 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
     except OSError:
         return ""
 
+    if evidence_warnings(chunk):
+        return ""
     text = chunk.decode("utf-8", errors="replace").strip()
     if not text:
         return ""

@@ -245,6 +245,19 @@ diff version and compatible fingerprints across revisions. Within the same diff 
 
 When required evidence use is not confirmed, the review is rejected before publication or automatic approval. Valid aggregate telemetry with no `ocr_toolkit_evidence` entry or an explicit zero emits `Review rejected:` with reason `evidence-use-unconfirmed`, zero reported primary evidence calls, and validated outcome/manifest coverage counts where present. The total can still be positive because native or other tools ran. A missing `tool_calls` field in an evidence-required result is an `unexpected-result-contract` error with detail `missing-tool-calls`; explicit null or malformed telemetry remains a separate integrity error. A positive primary count with unconfirmed completed summary attribution uses `evidence-action-attribution-invalid`. These facts do not establish whether the model omitted a call or OCR omitted attribution; successful MCP preflight establishes readiness and never supplies model-use evidence.
 
+For `evidence-use-unconfirmed`, inspect `OCR evidence diagnosis` in the job log.
+A native startup warning for the built-in server gives **evidence server not available to OCR**.
+A native conflict or missing-tool warning for its evidence tools gives **tools listed but not registered or not confirmed by OCR**.
+With a complete stderr observation, successful initialize and tools/list observations and zero attempted evidence actions, the diagnosis is **tools listed but not called**.
+Otherwise the diagnosis is **unknown**. Protocol counters describe requests received by the server.
+They do not count as evidence use. Warning output uses fixed labels and keeps native error details private.
+
+An enriched policy can list optional test and static-analysis jobs which path-based CI rules omit.
+An unrelated job running in their place supplies no evidence about MCP registration or model calls.
+For historical jobs with missing receipts and stderr, the cause remains unknown.
+Rejected reviews produce job diagnostics and no new publication for offline GitLab telemetry.
+
+
 Rejected object results also emit `OCR result diagnostics:` from the exact document inspected by atomic finalization, including when manifest validation fails first. This bounded line contains a recognized status or `unknown`, sorted known top-level field names, the count of unknown field names, manifest presence, telemetry state, actual OCR exit code when available, and validated total/primary evidence counters. A closed `telemetry_detail` distinguishes a missing field, explicit null, non-object telemetry, invalid total, non-object per-tool map, invalid/excessive evidence count, absent evidence entry, explicit zero and positive evidence. It also reports whether the independent count-only action receipt is available and its attempted/completed summary counters. Unavailable counters are not zero. Receipt observations diagnose disagreements without authorizing acceptance. Unknown names and all result values, source paths and raw diagnostics remain private. Failure to write this diagnostic does not replace the original error or skip result disposal.
 
 Earlier `reported calls: unavailable` wording was ambiguous: both absent telemetry and positive native-only calls without a primary evidence entry produced that same message, including with complete coverage. The log alone therefore cannot establish that OCR lost a field. Ordinary qualified OCR JSON retains `tool_calls` even without findings or calls. Diagnosis of an older run requires its original private result or equivalent execution evidence.

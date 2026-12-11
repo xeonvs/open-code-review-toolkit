@@ -270,3 +270,17 @@ The returned record contains a stable `id`. OCR retrieves that exact record with
 The rationale is evidence to compare with current code, tests, and applicability, not a suppression or authorization rule. A decision added or changed by the current source branch is excluded. The full format, scope grammar, staleness, and authority limits are in [Accepted project decisions](configuration.md#accepted-project-decisions).
 
 Use the authenticated current MR diff base and source SHAs, never a synthetic merge-result commit, for the reviewed range. Keep the self-test job manual. See [GitLab review operations](operations.md#current-mr-freshness) for publication and approval revalidation, [Security and trust model](security.md), [Environment configuration](configuration.md), and [Bounded review context](review-context.md) for the exact contracts.
+
+## Retry an unconfirmed evidence review
+
+The CI template carries the review exit status in `OCR_EXIT_CODE` to `ocr-ci post`.
+Both commands return **76** for `evidence-use-unconfirmed`. Posting preserves the previous review and approval.
+To retry this outcome once, put the following on the review job:
+
+```yaml
+retry:
+  max: 1
+  exit_codes: [76]
+```
+
+Other review failures retain their usual handling. The retry runs a new review on the same pipeline inputs.

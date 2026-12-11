@@ -12,6 +12,7 @@ from ocr_toolkit import __version__, configure, mcp_config, preflight, review_ru
 from ocr_toolkit.dlp_audit import cli as dlp_cli
 from ocr_toolkit.dlp_audit.state import AuditError
 from ocr_toolkit.posting.workflow import main as posting_main
+from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
 from ocr_toolkit.telemetry import cli as telemetry_cli
 
 
@@ -156,7 +157,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
         try:
-            return review_runner.run_evidence_review(
+            code = review_runner.run_evidence_review(
                 Path(args.result),
                 Path(args.stderr),
                 ocr_args,
@@ -167,10 +168,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                     {"reuse": True} if args.reuse or args.continue_local or args.incremental else {}
                 ),
             )
+            # Only toolkit admission can select the dedicated rejection code.
+            return 2 if code == EVIDENCE_UNCONFIRMED_EXIT else code
         except review_runner.ReviewRunnerNoHandoff as exc:
             print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)
             return os.EX_TEMPFAIL
         except review_runner.ReviewRunnerError as exc:
+            if (
+                isinstance(exc, review_runner.ReviewRejected)
+                and exc.reason == "evidence-use-unconfirmed"
+            ):
+                return EVIDENCE_UNCONFIRMED_EXIT
             if not isinstance(exc, review_runner.ReviewRejected):
                 print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)
             return 2
