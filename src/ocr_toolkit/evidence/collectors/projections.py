@@ -95,7 +95,7 @@ def fact_deltas(
         ):
             value = values[0].value
             return value.get("fact") if isinstance(value, Mapping) else None
-        ordered = sorted(values, key=lambda record: (record.source_path, record.id))
+        ordered = sorted(values, key=EvidenceRecord.semantic_order)
         projected = [
             {
                 "source_path": record.source_path,

@@ -2077,3 +2077,50 @@ def test_collector_package_keeps_explicit_dependency_owners() -> None:
                 for imported in imports
                 for forbidden in forbidden_modules
             )
+
+
+@pytest.mark.parametrize(
+    ("package_count", "main_count", "target_count"), [(650, 512, 0), (100, 200, 64)]
+)
+def test_bounded_dependency_selection_survives_unrelated_head_edits(
+    tmp_path: Path, package_count, main_count, target_count
+) -> None:
+    """Compare actual truncated manifests, target records and the shared proof input."""
+
+    from ocr_toolkit.local_incremental import _shared_evidence
+
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "fixture@example.invalid")
+    _git(tmp_path, "config", "user.name", "Fixture")
+    _git(tmp_path, "config", "commit.gpgSign", "false")
+    packages = {f"dep-{i:04}": "1.0.0" for i in range(package_count)}
+    manifest = tmp_path / "package.json"
+    manifest.write_text(json.dumps({"dependencies": packages}))
+    readme = tmp_path / "README.md"
+    readme.write_text("first\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+
+    def snapshot():
+        """Use real immutable base/head and target collectors at their standard ceilings."""
+        return collect_repository_evidence(
+            tmp_path, base_ref=base, head_ref="HEAD", target_ref="HEAD", policy_ref=base
+        )
+
+    stores = []
+    for value in ("second", "third"):
+        readme.write_text(value + "\n")
+        _git(tmp_path, "commit", "-qam", value)
+        stores.append(snapshot())
+    assert _shared_evidence(stores[0]) == _shared_evidence(stores[1])
+    counts = {
+        ref: sum(r.kind == "dependency.declared" and r.ref == ref for r in stores[0].records)
+        for ref in (RefRole.BASE, RefRole.HEAD, RefRole.TARGET)
+    }
+    assert counts[RefRole.BASE] + counts[RefRole.HEAD] == main_count
+    assert counts[RefRole.TARGET] == target_count
+    packages["dep-0000"] = "0.1.0"
+    manifest.write_text(json.dumps({"dependencies": packages}))
+    _git(tmp_path, "commit", "-qam", "manifest edit")
+    assert _shared_evidence(snapshot()) != _shared_evidence(stores[0])

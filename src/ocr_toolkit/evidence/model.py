@@ -175,6 +175,23 @@ class EvidenceRecord:
         digest = hashlib.sha256(_canonical_json(identity).encode("utf-8")).hexdigest()
         object.__setattr__(self, "id", f"ev1_{digest}")
 
+    def semantic_order(self) -> tuple[str, ...]:
+        """Order bounded fact selection by content across unrelated Git revisions."""
+
+        return (
+            self.kind,
+            self.source_path,
+            _canonical_json(_thaw_value(self.value)),
+            self.ref.value,
+            self.component,
+            self.provenance,
+            self.confidence.value,
+            self.trust.value,
+            self.sensitivity.value,
+            _canonical_json(self.staleness),
+            self.id,
+        )
+
     def to_dict(self) -> dict[str, EvidenceValue]:
         """Return the schema-versioned JSON representation of this record."""
 
