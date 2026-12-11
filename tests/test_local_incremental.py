@@ -715,7 +715,8 @@ def test_compact_native_handoff_cannot_claim_success_without_fresh_findings(tmp_
     result = transform_ocr_result(
         path, lambda value: local_incremental.bounded_incremental_result(value, incremental)
     )
-    assert set(result) == {RESULT_KEY}
+    assert set(result) == {RESULT_KEY, "status"}
+    assert result["status"] == "failed"
     assert result[RESULT_KEY]["native_findings_omitted"] == 1
     assert result[RESULT_KEY]["status"] == "incomplete"
     assert json.loads(path.read_text()) == result

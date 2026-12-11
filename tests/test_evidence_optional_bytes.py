@@ -479,3 +479,13 @@ def test_real_git_collection_preserves_atomic_snapshots_and_unknown_mcp_coverage
     result = json.loads(response["content"][0]["text"])
     assert result["state"] == "unknown"
     assert not result["absence_authoritative"]
+
+
+def test_later_head_fact_fits_after_base_crowds_out_first_head():
+    store = EvidenceStore(EvidenceStoreLimits(max_bytes=1600))
+    base = fact(1, role=RefRole.BASE, size=175)
+    large_head = fact(2, size=220)
+    small_head = fact(3, size=1)
+    admit_typed_facts(store, [base, large_head, small_head])
+    assert store.records == (base, small_head)
+    assert not store.deltas

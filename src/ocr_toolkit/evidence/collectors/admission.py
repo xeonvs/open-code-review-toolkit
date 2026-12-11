@@ -104,10 +104,7 @@ def admit_typed_facts(store: EvidenceStore, records: list[EvidenceRecord]) -> No
         # already ordered candidates so one revision cannot starve the other.
         base = (record for record in candidates if record.ref == RefRole.BASE)
         other = (record for record in candidates if record.ref != RefRole.BASE)
-        exhausted_refs: set[RefRole] = set()
         for record in (item for pair in zip_longest(base, other) for item in pair if item):
-            if record.ref in exhausted_refs:
-                continue
             previous_diagnostics = list(store.diagnostics)
             previous_count = len(store._records)
             accepted = store.add_optional(record)
@@ -129,7 +126,6 @@ def admit_typed_facts(store: EvidenceStore, records: list[EvidenceRecord]) -> No
                     store._optional_count -= 1
                 store.diagnostics = previous_diagnostics
                 complete = False
-                exhausted_refs.add(record.ref)
                 continue
             size += cost
             if not accepted:

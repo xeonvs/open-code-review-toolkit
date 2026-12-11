@@ -9,7 +9,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from ocr_toolkit.evidence.gitlink_projection import immutable_raw_diff
+from ocr_toolkit.evidence.gitlink_projection import (
+    immutable_raw_diff,
+    manifest_item_id,
+    patch_fingerprints,
+)
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_state import (
     MAX_FILES,
@@ -63,6 +67,7 @@ class LocalReuse:
     scope: str
     known: dict[str, tuple[str, str]] = field(default_factory=dict)
     keys: dict[str, str] = field(default_factory=dict)
+    manifest_items: dict[str, tuple[str, str]] = field(default_factory=dict)
     old_paths: dict[str, str] = field(default_factory=dict)
     matching: dict[str, tuple[str, str]] = field(default_factory=dict)
     retained: dict[str, tuple[str, str]] = field(default_factory=dict)
@@ -132,11 +137,12 @@ class LocalReuse:
             revisions.base, revisions.head
         ):
             raise IncrementalError("native merge-base does not match the supplied comparison base")
+        environment = {**environment, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
         entries = immutable_raw_diff(
             root,
             revisions.base,
             revisions.head,
-            {**environment, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""},
+            environment,
             reveal_gitlinks=True,
         )
         by_path = {entry.path: entry for entry in entries}
@@ -174,6 +180,13 @@ class LocalReuse:
                     entry.new_oid,
                 ]
             )
+        hashes, _ = patch_fingerprints(root, revisions.base, revisions.head, environment, entries)
+        fingerprints = dict(hashes)
+        self.manifest_items = {
+            entry.path: (identity, fingerprints[identity])
+            for entry in entries
+            if (identity := manifest_item_id(entry)) in fingerprints
+        }
         self.matching = {
             path: self.known[key] for path, key in self.keys.items() if key in self.known
         }
@@ -187,10 +200,10 @@ class LocalReuse:
             and changed <= {_digest(path) for path in self.keys.keys() - self.matching.keys()}
         )
 
-    def begin(self, excluded: set[str]) -> None:
+    def begin(self, excluded: set[str], *, resuming: bool = False) -> None:
         """Mark assigned work unfinished before dispatch, including on abrupt interruption."""
         self.retained = {path: self.matching[path] for path in excluded}
-        self.persist({})
+        self.persist({}, checkpoint_digest=self.checkpoint_digest if resuming else "")
 
     def persist(self, fresh: Mapping[str, tuple[str, str]], *, checkpoint_digest: str = "") -> None:
         """Persist only confirmed completions, retaining unreviewed files' original runs."""

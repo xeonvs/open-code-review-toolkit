@@ -4400,7 +4400,7 @@ def _run_evidence_review(
             ):
                 reuse_binary = state.darwin_ocr.path
         file_asset = None
-        if state.reuse and reuse_binary is not None:
+        if state.incremental and reuse_binary is not None:
             file_asset = (
                 state.darwin_ocr.asset
                 if state.darwin_ocr is not None

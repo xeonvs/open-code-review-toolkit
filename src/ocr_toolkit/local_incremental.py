@@ -26,6 +26,7 @@ from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
 from ocr_toolkit.context.dlp.markup import RepresentationLimit, interpret_markdown
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
+from ocr_toolkit.evidence.gitlink_projection import selected_artifact_digest
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceRecord
 from ocr_toolkit.evidence.opaque_code import code_source_request, prove_opaque_code
 from ocr_toolkit.evidence.project import equivalent_file_review_bootstrap
@@ -336,15 +337,15 @@ def bounded_incremental_result(
             with_warnings = {**report_only, "warnings": native["warnings"]}
             if len(encode_ocr_result(with_warnings)) <= limit:
                 report_only = with_warnings
-    elif isinstance(comments := native.get("comments"), list) and comments:
-        report_only[RESULT_KEY] = incremental.compact_payload(native_findings_omitted=len(comments))
+    else:
+        report_only["status"] = "failed"
+        if isinstance(comments := native.get("comments"), list) and comments:
+            report_only[RESULT_KEY] = incremental.compact_payload(
+                native_findings_omitted=len(comments)
+            )
     if len(encode_ocr_result(report_only)) <= limit:
         return report_only
-    return (
-        {RESULT_KEY: "incomplete"}
-        if incremental.incomplete or native.get("comments")
-        else {RESULT_KEY: True}
-    )
+    return {RESULT_KEY: "incomplete", "status": "failed"}
 
 
 def _preview_digest(preview: dict[str, PreviewFile]) -> str:
@@ -892,8 +893,15 @@ class IncrementalSession:
         """Invalidate assigned files before the native process can be interrupted."""
         if self.reuse is not None:
             try:
-                self.reuse.begin(set(self.carried or {}) | self.skipped | self.resumed)
+                self.reuse.begin(
+                    set(self.carried or {}) | self.skipped | self.resumed,
+                    resuming=bool(self.resumed),
+                )
             except (OSError, ValueError) as exc:
+                if not self.reuse.known and not (self.carried or self.skipped or self.resumed):
+                    self.reuse = None
+                    self.reason = "Local file history is unavailable; reviewing the full selection."
+                    return
                 raise IncrementalError(
                     "Could not mark assigned local files unfinished before review."
                 ) from exc
@@ -1164,6 +1172,19 @@ class IncrementalSession:
                     "incremental native result disagrees with qualified selection"
                 )
             if self.reuse is not None:
+                native_input = manifest.get("input")
+                if (
+                    any(
+                        self.reuse.manifest_items.get(path) != item
+                        for path, item in selected.items()
+                    )
+                    or not isinstance(native_input, dict)
+                    or native_input.get("source_artifact_sha256")
+                    != selected_artifact_digest(dict(selected.values()))
+                ):
+                    raise IncrementalError(
+                        "native file identities differ from the immutable selection"
+                    )
                 self.reuse.completed = set(completed)
             self.native_run, self.native_rules = run, rules
             # Resumed work has already passed the native continuation identity check.
@@ -1269,6 +1290,8 @@ class IncrementalSession:
         if self.reuse is not None:
             for path in unconfirmed:
                 self.reuse.retained.pop(path, None)
+            if unconfirmed:
+                self.reuse.persist({})
         incremental = IncrementalReport(
             confirmed,
             dropped,

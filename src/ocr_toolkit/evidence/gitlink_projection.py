@@ -592,7 +592,7 @@ def _check_tree_identity(plan: GitlinkInputPlan, entries: tuple[RawDiffEntry, ..
         raise RepositoryEvidenceError("OCR Git raw diff omitted an immutable tree change")
 
 
-def _manifest_id(entry: RawDiffEntry) -> str:
+def manifest_item_id(entry: RawDiffEntry) -> str:
     old_path = entry.old_path or entry.new_path or ""
     identity = "\0".join(("review", "range", old_path, entry.new_path or ""))
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
@@ -604,29 +604,36 @@ def gitlink_selection_proof(
     """Carry only closed, path-free selected identities across DLP projection."""
 
     fingerprints = dict(projection.fingerprints)
-    item_ids = sorted(_manifest_id(entry) for entry in selected)
+    item_ids = sorted(manifest_item_id(entry) for entry in selected)
     if len(item_ids) != len(set(item_ids)) or any(
         item_id not in fingerprints for item_id in item_ids
     ):
         raise RepositoryEvidenceError("OCR gitlink selected identities are ambiguous")
-    source_hash = hashlib.sha256()
-    for item_id in item_ids:
-        for field in (item_id, fingerprints[item_id]):
-            raw = field.encode("utf-8")
-            source_hash.update(len(raw).to_bytes(8, "big"))
-            source_hash.update(raw)
     return {
         "schema_version": _GITLINK_SELECTION_SCHEMA,
         "selected_item_ids": item_ids,
-        "source_artifact_sha256": source_hash.hexdigest(),
+        "source_artifact_sha256": selected_artifact_digest(
+            {key: fingerprints[key] for key in item_ids}
+        ),
     }
+
+
+def selected_artifact_digest(fingerprints: dict[str, str]) -> str:
+    """Hash the ordered native item IDs and qualified patch fingerprints."""
+    source_hash = hashlib.sha256()
+    for item_id, fingerprint in sorted(fingerprints.items()):
+        for field in (item_id, fingerprint):
+            raw = field.encode("utf-8")
+            source_hash.update(len(raw).to_bytes(8, "big"))
+            source_hash.update(raw)
+    return source_hash.hexdigest()
 
 
 def review_selection_digest(projection: GitlinkProjection, selection: ReviewSelection) -> str:
     """Digest immutable item identities, fingerprints and every selection decision."""
 
-    selected = [_manifest_id(entry) for entry in selection.selected]
-    excluded = [_manifest_id(exclusion.entry) for exclusion in selection.excluded]
+    selected = [manifest_item_id(entry) for entry in selection.selected]
+    excluded = [manifest_item_id(exclusion.entry) for exclusion in selection.excluded]
     if (
         len(selected) != len(set(selected))
         or len(excluded) != len(set(excluded))
@@ -663,11 +670,11 @@ def review_selection_proof(
     digest = review_selection_digest(projection, selection)
     proof: dict[str, object] = {
         "schema_version": _REVIEW_SELECTION_SCHEMA,
-        "selected_item_ids": sorted(_manifest_id(entry) for entry in selection.selected),
+        "selected_item_ids": sorted(manifest_item_id(entry) for entry in selection.selected),
         "excluded": sorted(
             (
                 {
-                    "item_id": _manifest_id(exclusion.entry),
+                    "item_id": manifest_item_id(exclusion.entry),
                     "exclude_reason": exclusion.reason,
                 }
                 for exclusion in selection.excluded
@@ -737,7 +744,7 @@ def selection_from_review_proof(
         or not isinstance(proof.get("excluded"), list)
     ):
         raise RepositoryEvidenceError("OCR review selection proof is invalid")
-    expected = {_manifest_id(entry): entry for entry in projection.ordinary_diff}
+    expected = {manifest_item_id(entry): entry for entry in projection.ordinary_diff}
     selected_ids = proof["selected_item_ids"]
     excluded_records = proof["excluded"]
     if len(selected_ids) + len(excluded_records) != len(expected):
@@ -771,7 +778,7 @@ def selection_from_review_proof(
     omissions = None
     if schema == _FILTERED_OMISSION_SELECTION_SCHEMA:
         raw = proof["omissions"]
-        allowed = {_manifest_id(item.entry) for item in excluded if item.reason == "gitignore"}
+        allowed = {manifest_item_id(item.entry) for item in excluded if item.reason == "gitignore"}
         if (
             not isinstance(raw, dict)
             or raw.keys() != {"version", "item_ids"}
@@ -888,7 +895,7 @@ def _selected_gitlink_subset(
         or item_ids != sorted(set(item_ids))
     ):
         raise RepositoryEvidenceError("OCR gitlink filtered selection identities are invalid")
-    expected = {_manifest_id(entry): entry for entry in projection.ordinary_diff}
+    expected = {manifest_item_id(entry): entry for entry in projection.ordinary_diff}
     if len(expected) != len(projection.ordinary_diff) or any(
         item_id not in expected for item_id in item_ids
     ):
@@ -906,9 +913,10 @@ def _patch_header_path(prefix: str, path: str) -> str:
     return json.dumps(value, ensure_ascii=False) if '"' in path else value
 
 
-def _patch_fingerprints(
+def patch_fingerprints(
     root: Path,
-    plan: GitlinkInputPlan,
+    base_sha: str,
+    head_sha: str,
     environment: dict[str, str],
     entries: tuple[RawDiffEntry, ...],
 ) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, int, int], ...]]:
@@ -925,7 +933,7 @@ def _patch_fingerprints(
 
     def finish_section() -> None:
         entry = entries[entry_index]
-        fingerprints.append((_manifest_id(entry), final_digest.hexdigest()))
+        fingerprints.append((manifest_item_id(entry), final_digest.hexdigest()))
         line_counts.append((entry.path, insertions, deletions))
 
     def line_received(raw: bytes) -> None:
@@ -992,8 +1000,8 @@ def _patch_fingerprints(
             "--no-color",
             "-U3",
             "--end-of-options",
-            plan.base_sha,
-            plan.head_sha,
+            base_sha,
+            head_sha,
             "--",
         ],
         environment,
@@ -1058,7 +1066,9 @@ def make_gitlink_projection(
         for entry in ordinary
     ):
         raise RepositoryEvidenceError("OCR non-regular ordinary change is unsupported")
-    fingerprints, line_counts = _patch_fingerprints(root, plan, environment, projected)
+    fingerprints, line_counts = patch_fingerprints(
+        root, plan.base_sha, plan.head_sha, environment, projected
+    )
     if (
         initial_inputs.digest
         != _input_snapshot(root, plan, allow_ordinary_include=allow_ordinary_include).digest
@@ -1116,7 +1126,13 @@ def verify_gitlink_projection(reader: GitRepositoryReader, projection: GitlinkPr
         != projection.ordinary_diff
     ):
         raise RepositoryEvidenceError("OCR projected Git diff changed")
-    if _patch_fingerprints(reader.root, projection.plan, environment, projection.ordinary_diff) != (
+    if patch_fingerprints(
+        reader.root,
+        projection.plan.base_sha,
+        projection.plan.head_sha,
+        environment,
+        projection.ordinary_diff,
+    ) != (
         projection.fingerprints,
         projection.line_counts,
     ):
@@ -1227,7 +1243,7 @@ def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[
 def _selected_record_matches(
     record: dict[str, object], entry: RawDiffEntry, fingerprints: dict[str, str]
 ) -> bool:
-    item_id = _manifest_id(entry)
+    item_id = manifest_item_id(entry)
     return bool(
         record.get("item_id") == item_id
         and record.get("path") == entry.path
@@ -1254,7 +1270,7 @@ def selection_from_manifest(
     excluded_records = coverage.get("excluded") if isinstance(coverage, dict) else None
     if not isinstance(selected_records, list) or not isinstance(excluded_records, list):
         raise RepositoryEvidenceError("OCR review manifest selection is unavailable")
-    expected = {_manifest_id(entry): entry for entry in projection.ordinary_diff}
+    expected = {manifest_item_id(entry): entry for entry in projection.ordinary_diff}
     if len(expected) != len(projection.ordinary_diff):
         raise RepositoryEvidenceError("OCR review identities are ambiguous")
     selected: list[RawDiffEntry] = []
@@ -1332,16 +1348,16 @@ def review_manifest_omissions(
     coverage = manifest.get("coverage")
     if not isinstance(coverage, dict):
         raise RepositoryEvidenceError("OCR review manifest coverage is invalid")
-    expected_selected = {_manifest_id(entry): entry for entry in selection.selected}
+    expected_selected = {manifest_item_id(entry): entry for entry in selection.selected}
     expected_excluded = {
-        _manifest_id(exclusion.entry): exclusion for exclusion in selection.excluded
+        manifest_item_id(exclusion.entry): exclusion for exclusion in selection.excluded
     }
     if (
         len(expected_selected) != len(selection.selected)
         or len(expected_excluded) != len(selection.excluded)
         or set(expected_selected).intersection(expected_excluded)
         or set(expected_selected) | set(expected_excluded)
-        != {_manifest_id(entry) for entry in projection.ordinary_diff}
+        != {manifest_item_id(entry) for entry in projection.ordinary_diff}
     ):
         raise RepositoryEvidenceError("OCR review selection is not a full disjoint partition")
     fingerprints = dict(projection.fingerprints)
