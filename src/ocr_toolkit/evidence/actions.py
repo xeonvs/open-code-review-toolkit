@@ -149,7 +149,12 @@ def read_execution_receipt(
         except OSError:
             protocol = None
         else:
-            if not stat.S_ISREG(lock.st_mode) or lock.st_nlink != 1 or lock.st_size:
+            if (
+                not stat.S_ISREG(lock.st_mode)
+                or stat.S_IMODE(lock.st_mode) != 0o600
+                or lock.st_nlink != 1
+                or lock.st_size
+            ):
                 protocol = None
     return snapshot, protocol
 

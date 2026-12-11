@@ -149,12 +149,17 @@ def filter_previously_published_comments(
     dropped = 0
     for comment in comments:
         base = comment_fingerprint(comment)
+        severity, _ = finding_metadata(comment)
+        exact = fallback_digest(comment)
+        if exact and available[exact, severity] > 0:
+            available[exact, severity] -= 1
+            dropped += 1
+            continue
         if occurrences[base] > 1:
             kept.append(comment)
             continue
-        severity, _ = finding_metadata(comment)
         current = comment.get("_ocr_fingerprint") or base
-        ordered_candidates = [fallback_digest(comment), current]
+        ordered_candidates = [current]
         if line_number(comment.get("start_line") or comment.get("line")) > 0:
             ordered_candidates.extend(
                 (line_based_comment_fingerprint(comment), legacy_comment_fingerprint(comment))

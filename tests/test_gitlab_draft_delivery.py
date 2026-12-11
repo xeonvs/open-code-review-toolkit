@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import count as sequence
 from threading import Thread
 from urllib.parse import urlsplit
 
@@ -48,6 +49,7 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
     entry = {"new_path": "module.py", "old_path": "previous.py", "diff": patch}
     drafts, visible, positions = {}, [], []
     cleanup = []
+    draft_ids = sequence(100)
     monkeypatch.setenv("OCR_POST_MODE", "draft")
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
     monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
@@ -98,7 +100,7 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
             if not self.path.endswith("/draft_notes"):
                 return self.respond({}, 404)
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            note_id = 100 + len(visible) + len(drafts)
+            note_id = next(draft_ids)
             drafts[note_id] = payload
             if "position" in payload:
                 positions.append(payload["position"])

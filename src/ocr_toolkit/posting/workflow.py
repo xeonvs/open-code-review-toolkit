@@ -107,6 +107,7 @@ from ocr_toolkit.posting.markers import (
     annotate_comment_fingerprints,
     build_summary_run_marker,
     build_write_marker,
+    fallback_digest,
     fallback_manifest,
     has_summary_run_marker,
     is_own_bot_note,
@@ -1617,13 +1618,21 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             return lifecycle_exit
         if publication_lifecycle is not None and publication_lifecycle.state != "opened":
             approval_eligibility = terminal_approval_eligibility(publication_lifecycle.state)
+    finding_digests = (
+        {id(comment): repeat_digest(comment) for comment in comments} if receipt_identity else {}
+    )
+    for comment in comments:
+        comment["_ocr_fallback_digest"] = fallback_digest(comment)
     located_comments = [locate_comment(comment, refs) for comment in comments]
+    suggestion_sources = SuggestionSourceReader(
+        Path.cwd(), refs["head_sha"] if refs else "", located_comments
+    )
     positions = (
         DraftPositions(
             config,
             refs,
             receipt_identity.diff_version_id if receipt_identity else None,
-            (clean_text(row.get("path")) for row in located_comments),
+            suggestion_sources.line_counts(located_comments),
         )
         if refs and post_mode() == "draft"
         else None
@@ -1635,12 +1644,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     inline_count = 0
     failed_comments: list[tuple[dict[str, Any], SuggestionDecision]] = []
     fallback_reasons: Counter[str] = Counter()
-    finding_digests = (
-        {id(comment): repeat_digest(comment) for comment in comments} if receipt_identity else {}
-    )
-    suggestion_sources = SuggestionSourceReader(
-        Path.cwd(), refs["head_sha"] if refs else "", located_comments
-    )
     for raw_comment in located_comments:
         path = clean_text(raw_comment.get("path"))
         old_path = clean_text(raw_comment.get("old_path")) or None
@@ -1739,7 +1742,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 fallback_reasons["missing_published_note"] += 1
         # The consumed draft IDs no longer denote pending notes. Later failure
         # cleanup must only touch notes from the remaining publication phase.
-        transaction = PostingTransaction()
+        transaction = transaction.next_draft_batch()
 
     if failed_comments:
         fallback_chunks = fallback_comment_batches(
@@ -1791,7 +1794,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         ):
             print("Fallback delivery unconfirmed; previous review preserved.", file=sys.stderr)
             return 1
-        transaction = PostingTransaction()
+        transaction = transaction.next_draft_batch()
 
     if omitted_count:
         if not current_publication_or_rollback(

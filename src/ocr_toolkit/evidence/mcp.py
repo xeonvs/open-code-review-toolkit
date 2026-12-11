@@ -964,11 +964,13 @@ def serve(
         protocol_event = ""
         has_request_id = True
         if not line or len(line.encode("utf-8")) > MAX_REQUEST_BYTES:
+            observed_no_calls = False
             response = _error(None, -32700, "Request exceeds the byte limit")
         else:
             try:
                 request = json.loads(line)
             except (json.JSONDecodeError, RecursionError):
+                observed_no_calls = False
                 response = _error(None, -32700, "Parse error")
             else:
                 has_request_id = isinstance(request, dict) and "id" in request

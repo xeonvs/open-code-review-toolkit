@@ -29,9 +29,19 @@ class SuggestionSourceReader:
                 head,
                 {path: tuple(sorted(spans)) for path, spans in requests.items()},
                 retain_syntax=False,
+                local_only=True,
             )
         except (ValueError, OSError):
             self._session = None
+
+    def line_counts(self, comments: list[dict[str, Any]]) -> dict[str, int]:
+        """Resolve line bounds before publication, sharing the planned excerpt reads."""
+        counts: dict[str, int] = {}
+        if self._session is not None:
+            for path in dict.fromkeys(clean_text(row.get("path")) for row in comments):
+                if metadata := self._session.read(path).metadata:
+                    counts[path] = metadata.line_count
+        return counts
 
     def evaluate(self, comment: dict[str, Any], path: str) -> SuggestionDecision:
         """Unavailable acquisition omits only the replacement, preserving its finding."""

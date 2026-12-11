@@ -1761,7 +1761,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
             assert again["status"] == "partial"
             assert "Native Coverage: selected 11; completed 1; reused 0; failed 10" in again_report
             assert "Checkpoint eligibility from this run: groups 0, files 0." in again_report
-            assert "Narrowed review inputs require fresh review" in again_report
+            assert "Narrowed review inputs require fresh group evidence" in again_report
             assert checkpoint_path.read_bytes() == saved_checkpoint
             assert baseline_path.read_bytes() == baseline_bytes
 

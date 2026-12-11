@@ -188,9 +188,11 @@ def parse_publication(body: str) -> dict[str, Any] | None:
     )
     if (
         isinstance(publication_filter, dict)
-        and retained is not None
         and "carried_forward_comments" in publication_filter
-        and retained != publication_filter["carried_forward_comments"]
+        and (
+            retained_invalid
+            or (retained is not None and retained != publication_filter["carried_forward_comments"])
+        )
     ):
         retained, retained_invalid = None, True
         publication_filter = dict(publication_filter)

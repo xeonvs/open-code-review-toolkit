@@ -32,7 +32,6 @@ from ocr_toolkit.posting.comments import (
     compact_escaped_text,
     line_number,
 )
-from ocr_toolkit.posting.markers import fallback_digest
 from ocr_toolkit.posting.payloads import truncate_code_text, truncate_note_body
 from ocr_toolkit.posting.result import CoverageDiagnostics
 from ocr_toolkit.posting.settings import (
@@ -314,12 +313,17 @@ def fallback_comment_batches(
         item = truncate_note_body(original, max_chars=FALLBACK_NOTE_CHUNK_BUDGET)
         separator = "\n\n---\n\n" if current else ""
 
-        fingerprint = fallback_digest(comment)
+        fingerprint = comment.get("_ocr_fallback_digest")
         severity, _ = finding_metadata(comment)
         identity = (
             f"{fingerprint}:{severity}"
             if item == original
-            and fingerprint is not None
+            and isinstance(fingerprint, str)
+            and re.fullmatch(r"[a-f0-9]{64}", fingerprint)
+            and all(
+                len(code_text(comment.get(key)).encode()) <= MAX_FALLBACK_CODE_DETAILS_CHARS
+                for key in ("existing_code", "suggestion_code")
+            )
             and suggestion_decision.state in {SuggestionState.ABSENT, SuggestionState.ACTIONABLE}
             else ""
         )

@@ -144,6 +144,11 @@ def published_writes(
                 or not notes
             ):
                 return None
+            for reply in notes[1:]:
+                if not isinstance(reply, dict) or not isinstance(text := reply.get("body"), str):
+                    return None
+                if write_id_from_body(text) in expected:
+                    return None
             note = notes[0]
         else:
             note = item

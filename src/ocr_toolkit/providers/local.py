@@ -170,7 +170,7 @@ def local_summary(report: ReviewReport) -> str:
                 lines.append(reason)
             elif completed_ineligible and checkpoint.narrowed:
                 lines.append(
-                    "Narrowed review inputs require fresh review for newly completed groups."
+                    "Narrowed review inputs require fresh group evidence to carry findings. Verified file completions may still be skipped with --reuse."
                 )
             elif completed_ineligible:
                 lines.append("Group refusal reasons: unavailable.")

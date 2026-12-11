@@ -1259,6 +1259,23 @@ def test_handshake_records_no_arguments_and_no_model_use(tmp_path):
     assert "fixture" not in path.read_text()
 
 
+def test_truncated_protocol_frame_cannot_prove_zero_calls(tmp_path):
+    import io
+
+    from ocr_toolkit.evidence.actions import read_execution_receipt
+
+    path = tmp_path / "receipt"
+    source = tmp_path / "store"
+    _store().write(source)
+    request = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+    assert (
+        serve(source, io.StringIO(request + '{"jsonrpc":'), io.StringIO(), action_receipt_path=path)
+        == 0
+    )
+    _, protocol = read_execution_receipt(path)
+    assert protocol["tools/list"] == 1 and protocol["closed_without_calls"] == 0
+
+
 def test_failed_receipt_write_invalidates_zero_call_inference(tmp_path, monkeypatch):
     from ocr_toolkit.evidence import actions
 

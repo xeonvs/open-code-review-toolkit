@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
 from functools import cached_property
-from pathlib import Path
 from typing import Any
 
-from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.posting import gitlab
 
 _HEADER = re.compile(r"@@ -(\d{1,10})(?:,(\d{1,10}))? \+(\d{1,10})(?:,(\d{1,10}))? @@.*")
@@ -65,20 +62,12 @@ class DraftPositions:
         config: gitlab.GitLabConfig,
         refs: dict[str, str],
         version_id: int | None,
-        paths: Iterable[str],
+        line_counts: dict[str, int],
     ):
         self.config = config
         self.refs = refs
         self.version_id = version_id
-        self.line_counts: dict[str, int] = {}
-        if re.fullmatch(r"[a-f0-9]{40}", refs["head_sha"]):
-            sources = SourceReadSession(
-                Path.cwd(), refs["head_sha"], retain_syntax=False, local_only=True
-            )
-            for path in dict.fromkeys(paths):
-                metadata = sources.read(path).metadata
-                if metadata is not None:
-                    self.line_counts[path] = metadata.line_count
+        self.line_counts = line_counts
 
     def _matches(self, version: Any) -> bool:
         return isinstance(version, dict) and all(

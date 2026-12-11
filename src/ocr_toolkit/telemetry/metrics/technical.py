@@ -279,7 +279,7 @@ def technical_summary(
             and count(row.get("findings")) == 0
             and row.get("findings_reported", True) is True
             and not data(row.get("posting")).get("omitted")
-            and not row.get("retained_findings")
+            and count(row.get("retained_findings")) == 0
             and not row.get("retained_findings_invalid")
             and not row.get("reviewer_suppressed_findings")
             and not row.get("repository_coverage")

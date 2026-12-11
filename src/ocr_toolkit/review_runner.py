@@ -447,6 +447,7 @@ class ReviewRunState:
     provider_failure: ProviderFailureReason | None = None
     rate_limited: bool = False
     continue_local: bool = False
+    obsolete_checkpoint: local_continuation.Continuation | None = None
     continuation: local_continuation.Continuation | None = None
     incremental: bool = False
     reuse: bool = False
@@ -2720,6 +2721,7 @@ def _run_background_qualified_review(
                         qualification = narrowed
                         if state is not None:
                             # A checkpoint from a narrowed batch cannot resume the full preview.
+                            state.obsolete_checkpoint = state.continuation
                             state.continuation = None
         if projection is not None and (not projection.gitlink_diff or qualification.selected_diff):
             qualification, ocr_binary = _bind_gitignore_preview_executable(
@@ -2833,6 +2835,7 @@ def _run_background_qualified_review(
             continuation.prior = None
             if incremental is not None:
                 incremental.resumed.clear()
+                incremental.reason = "Native continuation input could not be prepared."
             print(
                 "Local continuation could not prepare native input. Starting a full review.",
                 file=sys.stderr,
@@ -2867,6 +2870,7 @@ def _run_background_qualified_review(
                 continuation.prior = None
                 if incremental is not None:
                     incremental.resumed.clear()
+                    incremental.reason = "Native continuation inputs changed."
                     incremental.begin_review()
                 print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
                 session_id = None
@@ -3919,6 +3923,9 @@ def run_evidence_review(
             except (OSError, ValueError) as exc:
                 raise ReviewRunnerError("local report output failed") from exc
             state.observe("reporting", "passed", facts={"report_artifact": True, "console": True})
+            if state.obsolete_checkpoint is not None and code == 0 and state.result_admitted:
+                state.obsolete_checkpoint.settled = True
+                state.obsolete_checkpoint.save()
             saved = state.continuation.save() if state.continuation is not None else False
             if saved and state.continuation is not None:
                 print(
@@ -4564,8 +4571,11 @@ def _run_evidence_review(
                     warnings = evidence_warnings(native_stderr)
                 except ReviewRunnerError:
                     warnings = None
-                for warning in sorted(warnings or ()):
-                    print(f"OCR evidence MCP warning: {warning}", file=sys.stderr)
+                try:
+                    for warning in sorted(warnings or ()):
+                        print(f"OCR evidence MCP warning: {warning}", file=sys.stderr)
+                except (OSError, ValueError):
+                    pass
                 if exit_code == 0 or partial:
                     if state.incremental_session is not None:
                         state.incremental_session.observe_native_dependencies(session_home)
