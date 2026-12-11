@@ -1,0 +1,222 @@
+"""Worktree-local file completion history for explicit, non-equivalent skips."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from ocr_toolkit.evidence.gitlink_projection import (
+    immutable_raw_diff,
+    manifest_item_id,
+    patch_fingerprints,
+)
+from ocr_toolkit.evidence.repository import GitRepositoryReader
+from ocr_toolkit.local_incremental_state import (
+    MAX_FILES,
+    RUN_ID,
+    SHA_1,
+    SHA_256,
+    IncrementalError,
+    canonical_json,
+    read_reuse_record,
+    write_reuse_record,
+)
+from ocr_toolkit.review_range import ReviewRange
+
+EXCLUSION_ARGUMENT_BYTES = 32_000
+
+
+class PreviewRow(Protocol):
+    """Native preview fields that determine the selection and comparison inventory."""
+
+    status: str
+    selected: bool
+    reason: str
+    insertions: int
+    deletions: int
+
+
+def _digest(value: object) -> str:
+    """Keep local paths and Git endpoint tuples out of the completion record."""
+    return hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+def exclusion_patterns(preview: Collection[str], matches: set[str], previous: str | None) -> str:
+    """Encode literal candidate paths for the subsequent exact native preview."""
+    if any("," in path for path in preview) or len({path.casefold() for path in preview}) != len(
+        preview
+    ):
+        raise IncrementalError("The native exclusion list cannot uniquely represent these paths.")
+    escaped = [re.sub(r"([][*?{}])", r"\\\1", path) for path in sorted(matches)]
+    patterns = ",".join(([previous] if previous else []) + escaped)
+    if len(patterns.encode()) > EXCLUSION_ARGUMENT_BYTES:
+        raise IncrementalError("The native exclusion argument exceeded its limit.")
+    return patterns
+
+
+@dataclass(slots=True)
+class LocalReuse:
+    """Match completed native file tasks and preserve their last actual run."""
+
+    path: Path
+    key: bytes = field(repr=False)
+    scope: str
+    known: dict[str, tuple[str, str]] = field(default_factory=dict)
+    keys: dict[str, str] = field(default_factory=dict)
+    manifest_items: dict[str, tuple[str, str]] = field(default_factory=dict)
+    old_paths: dict[str, str] = field(default_factory=dict)
+    matching: dict[str, tuple[str, str]] = field(default_factory=dict)
+    retained: dict[str, tuple[str, str]] = field(default_factory=dict)
+    completed: set[str] = field(default_factory=set)
+    previous_shape: str = ""
+    shape: str = ""
+    prior_counts: dict[str, str] = field(default_factory=dict)
+    counts: dict[str, str] = field(default_factory=dict)
+    checkpoint_digest: str = ""
+    settings_changed: bool = False
+
+    @classmethod
+    def load(cls, slot: Path, key: bytes, scope: str) -> LocalReuse:
+        """Start cold when the slot is absent, belongs to other inputs or cannot be verified."""
+        state = cls(slot.with_suffix(".reuse.json"), key, scope)
+        try:
+            record = read_reuse_record(state.path, key)
+            if record.get("schema") != "ocr.local-reuse/v1":
+                return state
+            if record.get("scope") != scope:
+                state.settings_changed = True
+                return state
+            files = record["files"]
+            counts = record["counts"]
+            if (
+                not isinstance(files, dict)
+                or len(files) > MAX_FILES
+                or not isinstance(counts, dict)
+                or len(counts) > MAX_FILES
+                or not SHA_256.fullmatch(record["shape"])
+                or any(
+                    not SHA_256.fullmatch(k) or not SHA_256.fullmatch(v) for k, v in counts.items()
+                )
+            ):
+                return state
+            known = {}
+            for identity, origin in files.items():
+                if (
+                    not SHA_256.fullmatch(identity)
+                    or not isinstance(origin, list)
+                    or len(origin) != 2
+                ):
+                    return state
+                head, run = origin
+                if not SHA_1.fullmatch(head) or not RUN_ID.fullmatch(run):
+                    return state
+                known[identity] = (head, run)
+            state.known = known
+            state.previous_shape = record["shape"]
+            state.prior_counts = counts
+            digest = record.get("checkpoint_digest")
+            if isinstance(digest, str) and SHA_256.fullmatch(digest):
+                state.checkpoint_digest = digest
+        except (ValueError, KeyError, TypeError, OSError, RecursionError):
+            pass
+        return state
+
+    def inspect(
+        self,
+        root: Path,
+        revisions: ReviewRange,
+        environment: dict[str, str],
+        preview: Mapping[str, PreviewRow],
+    ) -> None:
+        """Bind file keys to both raw Git endpoints and the actual full preview."""
+        if not GitRepositoryReader(root, local_only=True).is_ancestor(
+            revisions.base, revisions.head
+        ):
+            raise IncrementalError("native merge-base does not match the supplied comparison base")
+        environment = {**environment, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+        entries = immutable_raw_diff(
+            root,
+            revisions.base,
+            revisions.head,
+            environment,
+            reveal_gitlinks=True,
+        )
+        by_path = {entry.path: entry for entry in entries}
+        if set(by_path) != set(preview) or len(by_path) != len(entries):
+            raise IncrementalError("native preview differs from the immutable range")
+        self.shape = _digest(
+            [(path, row.status, row.selected, row.reason) for path, row in preview.items()]
+        )
+        self.counts = {
+            _digest(path): _digest([row.insertions, row.deletions]) for path, row in preview.items()
+        }
+        for path, row in preview.items():
+            entry = by_path[path]
+            if entry.status == "R" and entry.old_path:
+                self.old_paths[path] = entry.old_path
+            if not row.selected:
+                continue
+            if (
+                entry.status not in {"A", "M", "D", "R"}
+                or entry.preview_status != row.status
+                or entry.is_gitlink
+                or any(
+                    mode not in {"000000", "100644", "100755"}
+                    for mode in (entry.old_mode, entry.new_mode)
+                )
+            ):
+                raise IncrementalError("unsupported local review file identity")
+            self.keys[path] = _digest(
+                [
+                    entry.old_path,
+                    entry.old_mode,
+                    entry.old_oid,
+                    entry.new_path,
+                    entry.new_mode,
+                    entry.new_oid,
+                ]
+            )
+        hashes, _ = patch_fingerprints(root, revisions.base, revisions.head, environment, entries)
+        fingerprints = dict(hashes)
+        self.manifest_items = {
+            entry.path: (identity, fingerprints[identity])
+            for entry in entries
+            if (identity := manifest_item_id(entry)) in fingerprints
+        }
+        self.matching = {
+            path: self.known[key] for path, key in self.keys.items() if key in self.known
+        }
+
+    def counts_only(self) -> bool:
+        """Identify count changes restricted to newly assigned selected files."""
+        changed = {path for path, v in self.counts.items() if self.prior_counts.get(path) != v}
+        return bool(
+            self.shape == self.previous_shape
+            and changed
+            and changed <= {_digest(path) for path in self.keys.keys() - self.matching.keys()}
+        )
+
+    def begin(self, excluded: set[str], *, resuming: bool = False) -> None:
+        """Mark assigned work unfinished before dispatch, including on abrupt interruption."""
+        self.retained = {path: self.matching[path] for path in excluded}
+        self.persist({}, checkpoint_digest=self.checkpoint_digest if resuming else "")
+
+    def persist(self, fresh: Mapping[str, tuple[str, str]], *, checkpoint_digest: str = "") -> None:
+        """Persist only confirmed completions, retaining unreviewed files' original runs."""
+        files = {self.keys[path]: origin for path, origin in (self.retained | dict(fresh)).items()}
+        write_reuse_record(
+            self.path,
+            self.key,
+            {
+                "schema": "ocr.local-reuse/v1",
+                "scope": self.scope,
+                "files": files,
+                "shape": self.shape or _digest([]),
+                "counts": self.counts,
+                "checkpoint_digest": checkpoint_digest,
+            },
+        )

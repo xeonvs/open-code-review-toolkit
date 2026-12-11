@@ -809,3 +809,71 @@ def test_analysis_is_separate_from_public_telemetry(monkeypatch):
     assert section in visible
     parsed = parse_publication(visible)
     assert parsed and parsed == parse_publication(publication(""))
+
+
+def test_retained_findings_and_visible_coverage_follow_actual_summary():
+    """Retained findings, fresh posts and native file coverage survive parsing separately."""
+    outcome = parse_result_outcome(
+        manifest_result(
+            "partial", selected=["one", "two"], completed=["one"], failed=[("two", "timeout")]
+        )
+    )
+    body = build_marked_note_body(
+        summarize_result(
+            0,
+            0,
+            0,
+            0,
+            carried_forward_count=1,
+            outcome_status="partial",
+            coverage_outcome=outcome,
+            coverage_summary=outcome.coverage_summary,
+        )
+    )
+    assert "1 of 2 items covered" in body.split("<details>")[0]
+    for note in (body, body.replace("- Matching previous findings retained: 1\n", "")):
+        row = parse_publication(note)
+        assert row and row["retained_findings"] == 1 and row["findings"] == 0
+        assert row["coverage"]["failed"] == 1 and row["reviewer_suppressed_findings"] == 0
+    clean = build_marked_note_body(summarize_result(0, 0, 0, 0))
+    contradictory = parse_publication(
+        body.replace(
+            "- Matching previous findings retained: 1", "- Matching previous findings retained: 0"
+        )
+    )
+    assert contradictory and contradictory["retained_findings"] is None
+    assert contradictory["retained_findings_invalid"]
+    assert parse_publication(clean)["retained_findings"] == 0
+    assert (
+        parse_publication(
+            clean.replace("Matching previous findings retained:", "Retained previous findings:")
+        )["retained_findings"]
+        == 0
+    )
+    assert (
+        parse_publication(clean.replace("- Matching previous findings retained: 0\n", ""))[
+            "retained_findings"
+        ]
+        is None
+    )
+
+
+def test_dlp_signal_and_summary_must_agree_on_retained_findings():
+    from tests.providers.installed_telemetry import partial_note
+
+    body = partial_note()
+    assert parse_publication(body)["retained_findings"] == 1
+    conflicting = body.replace(
+        "1 matching previous finding retained", "2 matching previous findings retained"
+    ).replace("Matching previous findings retained: 1", "Matching previous findings retained: 2")
+    row = parse_publication(conflicting)
+    assert row["retained_findings_invalid"] and row["retained_findings"] is None
+
+
+def test_zero_legacy_headline_never_proves_retention():
+    from ocr_toolkit.telemetry.publications.metrics import retained_findings
+
+    assert retained_findings("**Complete; 0 matching previous findings retained**", "") == (
+        None,
+        True,
+    )

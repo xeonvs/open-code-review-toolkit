@@ -82,7 +82,7 @@ from ocr_toolkit.diagrams.lifecycle import DiagramExecution, diagram_warning
 from ocr_toolkit.diagrams.mcp import DIAGRAM_TOOL_NAME
 from ocr_toolkit.diagrams.persistence import diagram_payload
 from ocr_toolkit.diagrams.sources import DiagramSourceReader
-from ocr_toolkit.evidence.actions import read_action_receipt
+from ocr_toolkit.evidence.actions import read_execution_receipt
 from ocr_toolkit.evidence.artifacts import (
     LEGACY_ARTIFACT_DIRECTORY,
     EvidenceArtifacts,
@@ -238,7 +238,12 @@ from ocr_toolkit.reporting.model import (
 )
 from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_projection
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
-from ocr_toolkit.result_diagnostics import ResultDiagnostic, result_diagnostic
+from ocr_toolkit.result_diagnostics import (
+    ResultDiagnostic,
+    evidence_rejection_cause,
+    evidence_warnings,
+    result_diagnostic,
+)
 from ocr_toolkit.result_usage import normalize_token_usage, token_usage_mapping
 from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
@@ -442,8 +447,10 @@ class ReviewRunState:
     provider_failure: ProviderFailureReason | None = None
     rate_limited: bool = False
     continue_local: bool = False
+    obsolete_checkpoint: local_continuation.Continuation | None = None
     continuation: local_continuation.Continuation | None = None
     incremental: bool = False
+    reuse: bool = False
     incremental_session: local_incremental.IncrementalSession | None = None
     darwin_ocr: DarwinOCR | None = None
 
@@ -1901,6 +1908,7 @@ def _finalize_ocr_result(
     omission_asset: tuple[int, str] | None = None,
     expected_range: ReviewRange | None = None,
     diagram_execution: DiagramExecution | None = None,
+    evidence_cause: str = "unknown",
     ocr_exit_code: int | None = None,
     analysis_requested: bool = False,
     configured_model: str | None = None,
@@ -2218,6 +2226,8 @@ def _finalize_ocr_result(
         try:
             if isinstance(exc, ReviewRejected):
                 print(exc.diagnostic(), file=sys.stderr)
+                if exc.reason == "evidence-use-unconfirmed":
+                    print(f"OCR evidence diagnosis: {evidence_cause}", file=sys.stderr)
             if diagnostic is not None:
                 print(diagnostic.render(), file=sys.stderr)
         except Exception:
@@ -2671,6 +2681,27 @@ def _run_background_qualified_review(
         )
         if incremental is not None:
             narrowed_args = incremental.select(qualification.preview_stdout)
+            continuation = state.continuation if state is not None else None
+            if continuation is not None and continuation.prior is not None:
+                snapshot = continuation.prior
+                completed = {item.path for item in snapshot.reusable.values()}
+                selected = {item.path for item in snapshot.selected.values()}
+                if (
+                    incremental.reuse is not None
+                    and incremental.full is not None
+                    and selected == incremental.reuse.keys.keys()
+                    and completed == incremental.reuse.matching.keys()
+                    and incremental.reuse.checkpoint_digest == snapshot.digest(continuation.scope)
+                    and all(
+                        origin[0] == incremental.review_range.head
+                        for origin in incremental.reuse.matching.values()
+                    )
+                ):
+                    incremental.resumed = completed
+                    incremental.reason = "Native continuation of the interrupted review."
+                    narrowed_args = None
+                else:
+                    continuation.prior = None
             if narrowed_args is not None:
                 try:
                     narrowed = _qualify_review_background(
@@ -2688,6 +2719,10 @@ def _run_background_qualified_review(
                     if incremental.confirm(narrowed.preview_stdout):
                         production_args = narrowed_args
                         qualification = narrowed
+                        if state is not None:
+                            # A checkpoint from a narrowed batch cannot resume the full preview.
+                            state.obsolete_checkpoint = state.continuation
+                            state.continuation = None
         if projection is not None and (not projection.gitlink_diff or qualification.selected_diff):
             qualification, ocr_binary = _bind_gitignore_preview_executable(
                 qualification, production_args, ocr_binary, session_home, projection, state
@@ -2798,6 +2833,9 @@ def _run_background_qualified_review(
             session_id = continuation.native_session(session_home)
         except (OSError, ValueError):
             continuation.prior = None
+            if incremental is not None:
+                incremental.resumed.clear()
+                incremental.reason = "Native continuation input could not be prepared."
             print(
                 "Local continuation could not prepare native input. Starting a full review.",
                 file=sys.stderr,
@@ -2817,6 +2855,8 @@ def _run_background_qualified_review(
             child_options["child_environment"] = projection.child_environment()
         elif incremental is not None:
             child_options["child_environment"] = incremental.child_environment
+        if incremental is not None:
+            incremental.begin_review()
         if session_id is not None and continuation is not None:
             code = run_review(
                 result_path,
@@ -2828,12 +2868,18 @@ def _run_background_qualified_review(
             # Empty stdout and the closed native refusal prove no model work began.
             if code != 0 and _native_resume_refused(result_path, stderr_path):
                 continuation.prior = None
+                if incremental is not None:
+                    incremental.resumed.clear()
+                    incremental.reason = "Native continuation inputs changed."
+                    incremental.begin_review()
                 print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
                 session_id = None
         if session_id is None:
             code = run_review(
                 result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
             )
+    except IncrementalError as exc:
+        raise ReviewRunnerError(str(exc)) from exc
     finally:
         if state is not None and state.debug is not None and not state.analysis.enabled:
             state.debug.capture("raw-result.json", result_path)
@@ -3637,16 +3683,21 @@ def run_evidence_review(
     debug_dir: Path | None = None,
     continue_local: bool = False,
     incremental: bool = False,
+    reuse: bool = False,
 ) -> int:
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
+    if reuse and not local:
+        raise ReviewRunnerError("--reuse requires --local")
     if continue_local and not local:
         raise ReviewRunnerError("--continue-local requires --local")
     if incremental and not local:
         raise ReviewRunnerError("--incremental requires --local")
     if continue_local and incremental:
         raise ReviewRunnerError("local continuation and incremental review are separate modes")
-    state = ReviewRunState(local=local, continue_local=continue_local, incremental=incremental)
+    state = ReviewRunState(
+        local=local, continue_local=continue_local, incremental=incremental or reuse, reuse=reuse
+    )
     report_destination: Path | None = None
     local_input_error: ReviewRunnerError | None = None
     review_lock = ExitStack()
@@ -3779,7 +3830,7 @@ def run_evidence_review(
             raise ReviewRunnerError(str(exc)) from exc
         if state.analysis.enabled and continue_local:
             raise ReviewRunnerError("--continue-local is unavailable with --analysis")
-        if state.analysis.enabled and incremental:
+        if state.analysis.enabled and state.incremental:
             print(
                 "Behavior/Impact Analysis uses a full review. Eligible primary review work "
                 "can seed a later incremental review.",
@@ -3872,6 +3923,9 @@ def run_evidence_review(
             except (OSError, ValueError) as exc:
                 raise ReviewRunnerError("local report output failed") from exc
             state.observe("reporting", "passed", facts={"report_artifact": True, "console": True})
+            if state.obsolete_checkpoint is not None and code == 0 and state.result_admitted:
+                state.obsolete_checkpoint.settled = True
+                state.obsolete_checkpoint.save()
             saved = state.continuation.save() if state.continuation is not None else False
             if saved and state.continuation is not None:
                 print(
@@ -3879,14 +3933,19 @@ def run_evidence_review(
                     file=sys.stderr,
                 )
             if state.incremental_session is not None:
-                state.incremental_session.save()
+                checkpoint = state.continuation
+                state.incremental_session.save(
+                    checkpoint_digest=checkpoint.pending.digest(checkpoint.scope)
+                    if saved and checkpoint is not None and checkpoint.pending is not None
+                    else ""
+                )
             if code == 0 and report.incremental is not None and report.incremental.incomplete:
                 code = 1
             if state.rate_limited:
-                if saved:
+                if saved and state.reuse:
                     print(
                         "After the provider limit clears, rerun `ocr-ci review --local "
-                        "--continue-local ...` with the same inputs and a fresh report path.",
+                        "--reuse ...` with the same inputs and a fresh report path.",
                         file=sys.stderr,
                     )
                 elif (
@@ -3895,7 +3954,7 @@ def run_evidence_review(
                     and not state.incremental
                 ):
                     print(
-                        "Use `ocr-ci review --local --continue-local ...` to enable "
+                        "Use `ocr-ci review --local --reuse ...` to enable "
                         "checkpoints for an eligible local review.",
                         file=sys.stderr,
                     )
@@ -4355,7 +4414,24 @@ def _run_evidence_review(
                 native_version, capability
             ):
                 reuse_binary = state.darwin_ocr.path
-        if state.continue_local:
+        file_asset = None
+        if state.incremental and reuse_binary is not None:
+            file_asset = (
+                state.darwin_ocr.asset
+                if state.darwin_ocr is not None
+                else preflight.qualified_local_executable_identity(
+                    reuse_binary, native_version, "local_review_incremental"
+                )
+            )
+        continuation_qualified = (
+            state.reuse
+            and not state.analysis.enabled
+            and not local_diagram
+            and reuse_binary is not None
+            and file_asset
+            in qualified_local_review_assets(native_version, "local_review_continuation")
+        )
+        if state.continue_local or continuation_qualified:
             if reuse_binary is None or native_version is None:
                 print(
                     "Local continuation is unavailable for these inputs. Starting a full review.",
@@ -4436,6 +4512,8 @@ def _run_evidence_review(
                     store=store,
                     auth_scope=auth_scope,
                     allow_reuse=not state.analysis.enabled,
+                    track_files=state.reuse and file_asset is not None,
+                    native_asset=file_asset,
                     diagram_run_id=diagram_run_id,
                     file_only_bootstrap=file_only_bootstrap,
                     file_summary=summary,
@@ -4443,6 +4521,8 @@ def _run_evidence_review(
                         ForbiddenValue(v, "operator_secret") for v in composition.secret_values
                     ),
                 )
+        if state.reuse and state.incremental_session is None:
+            state.continuation = None
         if state.continuation is not None or state.incremental_session is not None:
             assert reuse_binary is not None
             ocr_binary = reuse_binary
@@ -4484,10 +4564,27 @@ def _run_evidence_review(
                     analysis_requested=state.analysis.enabled,
                     state=state,
                 )
+                try:
+                    native_stderr = _read_bounded_artifact(
+                        stderr_path, limit=1024 * 1024, label="evidence diagnostics"
+                    )
+                    warnings = evidence_warnings(native_stderr)
+                except ReviewRunnerError:
+                    warnings = None
+                try:
+                    for warning in sorted(warnings or ()):
+                        print(f"OCR evidence MCP warning: {warning}", file=sys.stderr)
+                except (OSError, ValueError):
+                    pass
                 if exit_code == 0 or partial:
                     if state.incremental_session is not None:
                         state.incremental_session.observe_native_dependencies(session_home)
-                    evidence_action_counts = read_action_receipt(artifacts.action_receipt)
+                    evidence_action_counts, protocol = read_execution_receipt(
+                        artifacts.action_receipt
+                    )
+                    evidence_cause = evidence_rejection_cause(
+                        warnings, protocol, evidence_action_counts
+                    )
                     if diagram_execution is not None:
                         diagram_execution.capture()
                 if state.debug is not None:
@@ -4547,6 +4644,7 @@ def _run_evidence_review(
                     toolkit_advisory=background_qualification.advisory,
                     expected_range=effective_range,
                     diagram_execution=diagram_execution,
+                    evidence_cause=evidence_cause,
                     ocr_exit_code=exit_code,
                     **({"configured_model": configured_model} if configured_model else {}),
                     **({"analysis_requested": True} if state.analysis.enabled else {}),
@@ -4647,6 +4745,7 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
     except OSError:
         return ""
 
+    chunk = b"\n".join(line for line in chunk.split(b"\n") if not evidence_warnings(line))
     text = chunk.decode("utf-8", errors="replace").strip()
     if not text:
         return ""

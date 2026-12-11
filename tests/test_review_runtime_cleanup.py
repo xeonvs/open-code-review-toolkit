@@ -285,7 +285,7 @@ def test_continuation_only_retries_after_proved_predispatch_refusal(
         assert bool(peer.result.read_bytes()) is (scenario == "partial")
 
 
-@pytest.mark.parametrize("selection", ["confirmed", "mismatch", "refused"])
+@pytest.mark.parametrize("selection", ["confirmed", "mismatch", "refused", "history-failed"])
 def test_incremental_model_executes_only_the_confirmed_selection(
     review_peer, tmp_path, monkeypatch, selection
 ):
@@ -305,22 +305,35 @@ def test_incremental_model_executes_only_the_confirmed_selection(
         confirmed.append(json.loads(stdout))
         return selection == "confirmed"
 
+    def begin():
+        assert len(peer.invocations()) == 2  # Both previews precede the durable write.
+        if selection == "history-failed":
+            raise review_runner.IncrementalError("could not mark assigned files unfinished")
+
     incremental = SimpleNamespace(
         reason="",
         child_environment=dict(os.environ),
         select=select,
         confirm=confirm,
+        begin_review=begin,
     )
-    code, preview = review_runner._run_background_qualified_review(
-        peer.result,
-        peer.stderr,
-        peer.args,
+    options = dict(
         ocr_binary=str(peer.binary),
         session_home=session_home,
         artifacts=repository_artifacts(peer.root),
         refs=review_runner.ReviewRefs(peer.base, peer.head),
         identity=replace(LOCAL_IDENTITY, source_sha=peer.head, policy_sha=peer.base),
         state=review_runner.ReviewRunState(local=True, incremental_session=incremental),
+    )
+    if selection == "history-failed":
+        with pytest.raises(review_runner.ReviewRunnerError, match="could not mark assigned"):
+            review_runner._run_background_qualified_review(
+                peer.result, peer.stderr, peer.args, **options
+            )
+        assert len(peer.invocations()) == 2
+        return
+    code, preview = review_runner._run_background_qualified_review(
+        peer.result, peer.stderr, peer.args, **options
     )
     assert code == 0
     model_args = narrowed if selection == "confirmed" else peer.args

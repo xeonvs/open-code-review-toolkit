@@ -271,6 +271,8 @@ def test_qualified_native_diagram_handoff_preserves_review_and_checkout(
     )
     assert f"Change diagram: `{expected}`" in markdown
     assert ("```mermaid" in markdown) == (expected == "generated")
+    if case in {"sequence", "repair-sequence"}:
+        assert "```mermaid\nsequenceDiagram\n" in markdown
     assert DiagramPeer.output_visible == (case not in ("off", "startup-failure", "probe-failure"))
     if case == "probe-failure":
         assert resolutions >= 2

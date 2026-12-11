@@ -709,3 +709,31 @@ def _write_state(
                 os.unlink(temporary, dir_fd=directory)
         finally:
             os.close(directory)
+
+
+def read_reuse_record(path: Path, key: bytes) -> dict[str, Any]:
+    """Read an authenticated, slot-bound local file-completion record."""
+
+    directory, name = _private_cache_parent(path)
+    try:
+        raw = _read_regular(directory, name, private=True)
+    finally:
+        os.close(directory)
+    if raw is None:
+        return {}
+    envelope = unique_json(raw)
+    if (
+        not isinstance(envelope, dict)
+        or set(envelope) != {"record", "mac"}
+        or not isinstance(record := envelope["record"], dict)
+        or not _sha256(envelope["mac"])
+        or not hmac.compare_digest(_checkpoint_mac(path, key, record), envelope["mac"])
+    ):
+        raise IncrementalError("invalid local reuse record")
+    return record
+
+
+def write_reuse_record(path: Path, key: bytes, record: dict[str, object]) -> None:
+    """Atomically replace the last known completions under the existing worktree lock."""
+
+    _write_state(path, {"record": record, "mac": _checkpoint_mac(path, key, record)})

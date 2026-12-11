@@ -412,6 +412,7 @@
   "reviewed_revisions": "Проверенные ревизии",
   "reviewer": "Ревьюер",
   "reviewer_intensity": "Интенсивность участия ревьюеров",
+  "retained_findings": "Совпавшие находки, сохранённые в прежних обсуждениях",
   "reviewer_suppressed_findings": "Находки, скрытые ревьюером",
   "revision_depth": "Число интервалов в MR с наблюдаемыми проверками",
   "revision_flow": "Изменения после ревью",

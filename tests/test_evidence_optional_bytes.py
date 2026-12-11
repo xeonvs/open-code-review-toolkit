@@ -60,6 +60,42 @@ def test_delta_bytes_can_exhaust_capacity_even_when_all_records_fit():
     assert store.to_json()
 
 
+def test_byte_limited_facts_and_multivalue_delta_are_stable_across_heads():
+    def collect_at(head):
+        store = EvidenceStore(EvidenceStoreLimits(max_bytes=6000))
+        records = [
+            replace(fact(i, role=role), commit_sha=head if role == RefRole.HEAD else "a" * 40)
+            for role in (RefRole.BASE, RefRole.HEAD)
+            for i in range(10)
+        ]
+        records.extend(
+            replace(
+                fact(kind="container.image", size=size, role=role),
+                commit_sha=head if role == RefRole.HEAD else "a" * 40,
+            )
+            for role, sizes in ((RefRole.BASE, (1, 2)), (RefRole.HEAD, (2, 3)))
+            for size in sizes
+        )
+        admit_typed_facts(store, sorted(records, key=EvidenceRecord.semantic_order))
+        admitted = [(r.ref, r.value) for r in store.records if r.kind == "dependency.declared"]
+        assert 0 < len(admitted) < 20
+        assert len(store.deltas) == 1 and store.deltas[0].change == "changed"
+        assert store.deltas[0].before != store.deltas[0].after
+        return admitted, store.deltas
+
+    assert collect_at("b" * 40) == collect_at("c" * 40)
+
+
+def test_oversized_base_prefix_leaves_space_for_a_head_fact():
+    store = EvidenceStore(EvidenceStoreLimits(max_bytes=1600))
+    head = fact(size=3)
+    admit_typed_facts(store, [fact(size=1200, role=RefRole.BASE), head])
+    assert store.records == (head,)
+    assert not store.deltas
+    assert any("comparison incomplete" in message for message in store.diagnostics)
+    assert store.to_json()
+
+
 def test_independent_later_kind_survives_an_oversized_optional_kind():
     """Do not stop independent small domains when a preceding value cannot fit."""
     store = EvidenceStore(EvidenceStoreLimits(max_bytes=2400))
@@ -443,3 +479,25 @@ def test_real_git_collection_preserves_atomic_snapshots_and_unknown_mcp_coverage
     result = json.loads(response["content"][0]["text"])
     assert result["state"] == "unknown"
     assert not result["absence_authoritative"]
+
+
+def test_later_head_fact_fits_after_base_crowds_out_first_head():
+    store = EvidenceStore(EvidenceStoreLimits(max_bytes=1600))
+    base = fact(1, role=RefRole.BASE, size=175)
+    large_head = fact(2, size=220)
+    small_head = fact(3, size=1)
+    admit_typed_facts(store, [base, large_head, small_head])
+    assert store.records == (base, small_head)
+    assert not store.deltas
+
+
+def test_count_ceiling_keeps_both_endpoints_with_disjoint_fact_values():
+    store = EvidenceStore(EvidenceStoreLimits(max_records_per_kind=2))
+    records = [
+        fact(i, role=role)
+        for role, indices in ((RefRole.BASE, (0, 1)), (RefRole.HEAD, (2, 3)))
+        for i in indices
+    ]
+    admit_typed_facts(store, sorted(records, key=EvidenceRecord.semantic_order))
+    assert {record.ref for record in store.records} == {RefRole.BASE, RefRole.HEAD}
+    assert not store.deltas

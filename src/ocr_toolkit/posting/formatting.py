@@ -12,6 +12,7 @@ from ocr_toolkit.common.markdown import (
     markdown_code_block,
     neutralize_quick_actions,
     neutralize_suggestion_fences,
+    open_markdown_fence,
 )
 from ocr_toolkit.common.markdown import (
     inline_code as _inline_code,
@@ -253,10 +254,13 @@ def format_fallback_comment(
         location = f" L{start_line}"
 
     safe_path = _inline_code(path, escape_controls=True)
-    body = (
-        f"### {safe_path}{location}\n\n"
-        f"{format_inline_comment(comment, include_suggestion=False, emoji=emoji, badge_mode=badge_mode)}"
+    prose = format_inline_comment(
+        comment, include_suggestion=False, emoji=emoji, badge_mode=badge_mode
     )
+    prose = prose.replace("<!--", "&lt;!--")
+    if open_markdown_fence(prose):
+        prose = markdown_code_block("markdown", prose)
+    body = f"### {safe_path}{location}\n\n{prose}"
 
     decision = suggestion_decision or SuggestionDecision(SuggestionState.ABSENT)
     body += format_suggestion_omission(decision)
@@ -286,39 +290,71 @@ def format_fallback_comment(
     return body
 
 
+def fallback_comment_batches(
+    comments: Sequence[tuple[dict[str, Any], SuggestionDecision]],
+    *,
+    emoji: bool | None = None,
+    badge_mode: str | None = None,
+) -> list[tuple[str, tuple[str, ...]]]:
+    """Split fallback comments into safe chunks before publishing MR notes."""
+
+    chunks: list[tuple[str, tuple[str, ...]]] = []
+    identities: list[str] = []
+    current = ""
+    current_bytes = 0
+
+    for comment, suggestion_decision in comments:
+        original = format_fallback_comment(
+            comment,
+            suggestion_decision=suggestion_decision,
+            emoji=emoji,
+            badge_mode=badge_mode,
+        )
+        item = truncate_note_body(original, max_chars=FALLBACK_NOTE_CHUNK_BUDGET)
+        separator = "\n\n---\n\n" if current else ""
+
+        fingerprint = comment.get("_ocr_fallback_digest")
+        severity, _ = finding_metadata(comment)
+        identity = (
+            f"{fingerprint}:{severity}"
+            if item == original
+            and isinstance(fingerprint, str)
+            and re.fullmatch(r"[a-f0-9]{64}", fingerprint)
+            and all(
+                len(code_text(comment.get(key)).encode()) <= MAX_FALLBACK_CODE_DETAILS_CHARS
+                for key in ("existing_code", "suggestion_code")
+            )
+            and suggestion_decision.state in {SuggestionState.ABSENT, SuggestionState.ACTIONABLE}
+            else ""
+        )
+        item_bytes = len(item.encode("utf-8")) + len(identity) + 1
+        if current and current_bytes + len(separator) + item_bytes > FALLBACK_NOTE_CHUNK_BUDGET:
+            chunks.append((current, tuple(identities)))
+            identities = []
+            current = item
+            current_bytes = item_bytes
+        else:
+            current += separator + item
+            current_bytes += len(separator) + item_bytes
+
+        if identity:
+            identities.append(identity)
+
+    if current:
+        chunks.append((current, tuple(identities)))
+
+    return chunks
+
+
 def format_fallback_comment_chunks(
     comments: Sequence[tuple[dict[str, Any], SuggestionDecision]],
     *,
     emoji: bool | None = None,
     badge_mode: str | None = None,
 ) -> list[str]:
-    """Split fallback comments into safe chunks before publishing MR notes."""
-
-    chunks: list[str] = []
-    current = ""
-
-    for comment, suggestion_decision in comments:
-        item = truncate_note_body(
-            format_fallback_comment(
-                comment,
-                suggestion_decision=suggestion_decision,
-                emoji=emoji,
-                badge_mode=badge_mode,
-            ),
-            max_chars=FALLBACK_NOTE_CHUNK_BUDGET,
-        )
-        separator = "\n\n---\n\n" if current else ""
-
-        if current and len(current) + len(separator) + len(item) > FALLBACK_NOTE_CHUNK_BUDGET:
-            chunks.append(current)
-            current = item
-        else:
-            current += separator + item
-
-    if current:
-        chunks.append(current)
-
-    return chunks
+    return [
+        text for text, _ in fallback_comment_batches(comments, emoji=emoji, badge_mode=badge_mode)
+    ]
 
 
 def format_omitted_comments_summary(
@@ -827,6 +863,17 @@ def summarize_result(
         )
     elif unprotected_target:
         lines.append(UNPROTECTED_TARGET_LIMITATION)
+    if outcome_status in {"partial", "completed_with_errors", "budget_exceeded", "failed"} or (
+        coverage_outcome is not None
+        and (coverage_outcome.failed_count or coverage_outcome.waived_count)
+    ):
+        if coverage_outcome is not None and coverage_outcome.manifest_present:
+            covered = coverage_outcome.completed_count + coverage_outcome.reused_count
+            lines.append(
+                f"Selected review coverage: {covered} of {coverage_outcome.selected_count} items covered."
+            )
+        else:
+            lines.append("Selected review coverage is unknown.")
     if outcome_status == "failed":
         lines.extend(
             [
@@ -861,6 +908,7 @@ def summarize_result(
     )
     if approval_result is not None:
         technical.append(approval_summary_line(approval_result))
+    technical.append(f"- Matching previous findings retained: {carried_forward_count}")
     if suppressed_count:
         technical.append(f"- Reviewer suppression: {suppressed_count}")
     if coverage_summary:

@@ -207,7 +207,7 @@ if __name__ == "__main__":
 
 
 @pytest.mark.parametrize("analysis_args", [("--analysis",), ()])
-@pytest.mark.parametrize("mode", ["--continue-local", "--incremental"])
+@pytest.mark.parametrize("mode", ["--reuse", "--continue-local", "--incremental"])
 def test_analysis_reuse_mode_dispatch(
     tmp_path, monkeypatch, capsys, isolated_review_workspace, analysis_args, mode
 ):
@@ -250,9 +250,6 @@ def test_analysis_reuse_mode_dispatch(
         == 2
     )
     diagnostic = capsys.readouterr().err
-    if mode == "--incremental":
-        assert calls == 1
-        assert "Behavior/Impact Analysis uses a full review" in diagnostic
-    else:
-        assert calls == 0
-        assert "--continue-local is unavailable with --analysis" in diagnostic
+    assert calls == 1
+    assert "Behavior/Impact Analysis uses a full review" in diagnostic
+    assert ("deprecated" in diagnostic) == (mode != "--reuse")

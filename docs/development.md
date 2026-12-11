@@ -157,6 +157,8 @@ exchanges, including exact tool-call identities for context-read evidence.
 Tests patch the actual owning modules rather than a compatibility re-export.
 These tools and their controlled peer are excluded from installed distributions.
 
+During release intake, follow the tag-to-tag integration review in [the compatibility policy](compatibility.md). Trace changes in upstream wrappers to the toolkit consumer even when the native asset passes its probes.
+
 Current operator guidance describes the qualified OCR contract without repeating
 release numbers or asset hashes; link to `compatibility/ocr-support.json` for the
 exact recommendation of the same toolkit revision. Keep exact versions in
@@ -553,6 +555,13 @@ Select checks from the changed boundary rather than from an ever-growing generic
   diagnostic, normalization, ownership, and effective-value facts; help text
   alone is not compatibility evidence.
 
+For forge posting changes, follow one finding through draft creation, publication,
+and a separate read as the configured bot. Compare the visible finding and its
+location with the summary, job output and telemetry. Exercise an accepted draft
+that produces no discussion and an incomplete readback. Test the current forge
+release when earlier versions and account types differ in delivery behavior.
+Apply this check to the existing publication path when changing its counters.
+
 Keep a completed security or local OCR review tied to its exact reviewed range.
 Run one aggregate Codex Security diff scan before own-tool acceptance when the
 change affects runtime behavior or a security boundary. State that reason and
@@ -573,7 +582,13 @@ acceptance; a safe report with no findings does not establish a clean native
 review. Keep that raw material private and verify the correction through the
 production DLP boundary as well as the finding's own regression test.
 
-For the normal own-tool development review, set `OCR_REVIEW_DIAGRAM_MODE=local`
+During implementation, use the [fixed-base local review commands](local.md#review-a-fix-after-an-earlier-review) across logical commits. Set distinct private result, stderr and report paths on each run. Leave the diagram mode unset (or set it to `off`
+for the command when the shell exports `local`). Remove any explicit `--analysis` flag
+and set `OCR_ANALYSIS=false` to override an exported setting. To qualify
+Rules changes absent from the immutable base, use an absolute Rules copy
+outside the checkout and omit `--reuse` for that full review. Check the reviewed, carried
+and skipped counts after each edit. For final pre-push acceptance, review the
+complete feature range, set `OCR_REVIEW_DIAGRAM_MODE=local` for that command,
 and require an actual model-generated, admitted diagram before accepting that
 check. Inspect the production output-tool call and the private Mermaid diagram.
 At the final feature push, include that exact admitted Mermaid in the PR body
@@ -641,6 +656,8 @@ integrations outside the public contract.
 Apply the [cohesive-module invariant](engineering/project_principles.md#product-and-architecture) during self-review. Prefer an extract-and-delegate refactor that moves already characterized functions or classes intact, preserves the intentional package facade, and reruns the same contract suite before and after each move. Split on distinct responsibility and dependency direction, not an arbitrary line count; do not rewrite a working algorithm merely to make a file shorter. Architecture tests should protect required owners and forbidden upward dependencies without freezing every future helper-module name.
 
 ## Review reporting and provider adapters
+
+For a changed reporting signal, generate the normal producer output and follow it to its readers. Check the private Markdown, JSON and console for local-only facts. For a GitLab summary, feed the actual note to the collector and inspect the offline report; for example, retained findings and newly posted findings have separate counts. Keep unknown measurements distinguishable from measured zero.
 
 `ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION` owns the current ordinary receipt format;
 `PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION` owns the qualified gitlink partial

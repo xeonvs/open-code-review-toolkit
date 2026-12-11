@@ -1,0 +1,226 @@
+"""Public local reuse across real immutable comparisons and file types."""
+
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from ocr_toolkit import cli, provider_config
+from tests.test_local_incremental import _edit, load_script
+
+
+def test_native_mixed_files_preserve_last_actual_review(
+    tmp_path, monkeypatch, qualified_native_ocr
+):
+    binary, _ = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    for key in tuple(os.environ):
+        if key.startswith(("OCR_", "GIT_", "CI_")):
+            monkeypatch.delenv(key)
+    for key, value in environment.items():
+        monkeypatch.setenv(key, value)
+    bin_dir = Path(binary).parent
+    if Path(binary).name != "ocr":
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ocr").symlink_to(binary)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + environment["PATH"])
+    root, base, _ = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="App.cs",
+        baseline="class App { int x = 1; }\n",
+        changed="class App { int x = 2; }\n",
+        context_files={"app.ts": "export const x = 1;\n", "app.sh": "#!/bin/sh\nset -eu\necho 1\n"},
+    )
+    first = _edit(
+        root,
+        environment,
+        {"app.ts": "export const x = 2;\n", "app.sh": "#!/bin/sh\nset -eu\necho 2\n"},
+    )
+    monkeypatch.chdir(root)
+    seen = set()
+
+    def reply(request):
+        messages = request["messages"]
+        if any(message.get("tool_calls") for message in messages):
+            return {"name": "task_done", "arguments": "{}"}, "done"
+        for message in messages:
+            for block in re.findall(
+                r"<review_files>(.*?)</review_files>", message.get("content") or "", re.S
+            ):
+                seen.update(re.findall(r'<file path="([^"]+)">', block))
+        return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
+
+    with compat.peer._stub_gateway(tool_script=reply) as url:
+        parse = provider_config._parse_https_url
+        monkeypatch.setattr(
+            provider_config,
+            "_parse_https_url",
+            lambda value, name: urlsplit(value) if value == url else parse(value, name),
+        )
+        for key, value in {
+            "OCR_LLM_URL": url,
+            "OCR_LLM_TOKEN": "synthetic-token",
+            "OCR_LLM_MODEL": "synthetic-model",
+            "OCR_LLM_PROTOCOL": "openai",
+        }.items():
+            monkeypatch.setenv(key, value)
+
+        def review(head, expected, *, start=base):
+            seen.clear()
+            result, stderr, report = (
+                tmp_path / name for name in ("review.json", "review.stderr", "review.md")
+            )
+            assert (
+                cli.main(
+                    [
+                        "review",
+                        "--local",
+                        "--reuse",
+                        "--result",
+                        str(result),
+                        "--stderr",
+                        str(stderr),
+                        "--report",
+                        str(report),
+                        "--",
+                        "--from",
+                        start,
+                        "--to",
+                        head,
+                        "--no-filter",
+                    ]
+                )
+                == 0
+            )
+            payload = json.loads(result.read_text())
+            assert seen == expected
+            assert {
+                item["path"] for item in payload["manifest"]["coverage"]["completed"]
+            } == expected
+            assert payload["toolkit_incremental"]["reviewed_now"] == len(expected)
+            for artifact in (result, stderr, report):
+                artifact.unlink()
+            return payload
+
+        original = review(first, {"app.ts", "app.sh", "App.cs"})
+        second = _edit(root, environment, {"app.ts": "export const x = 3;\nexport const y = 4;\n"})
+        changed = review(second, {"app.ts"})
+        assert (
+            "An edited file changed its line counts"
+            in changed["toolkit_incremental"]["carry_reason"]
+        )
+        skipped = changed["toolkit_incremental"]["skipped_files"]
+        assert {file["path"] for file in skipped} == {"App.cs", "app.sh"}
+        assert {file["source_run"] for file in skipped} == {original["manifest"]["run_id"]}
+        third = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\n"})
+        again = review(third, {"app.sh"})
+        assert {
+            file["path"]: file["source_run"]
+            for file in again["toolkit_incremental"]["skipped_files"]
+        } == {"App.cs": original["manifest"]["run_id"], "app.ts": changed["manifest"]["run_id"]}
+        review(third, set())
+        git = compat.execution._run
+        git(["git", "switch", "-c", "upstream", base], cwd=root, env=environment)
+        upstream = _edit(root, environment, {"target.ts": "export const upstream = true;\n"})
+        git(["git", "switch", "main"], cwd=root, env=environment)
+        git(["git", "merge", "--no-edit", "upstream"], cwd=root, env=environment)
+        merged = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
+        review(merged, {"target.ts"})
+        review(merged, set(), start=upstream)
+        # Revising the base changes the TypeScript and shell before-images.
+        review(merged, {"app.ts", "app.sh", "target.ts"}, start=first)
+        git(["git", "mv", "app.sh", "runner.sh"], cwd=root, env=environment)
+        git(["git", "commit", "-m", "rename shell entry point"], cwd=root, env=environment)
+        renamed = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
+        review(renamed, {"runner.sh"}, start=first)
+        # OCR 1.14.11 cannot represent this literal brace pattern. Its second
+        # preview must reject the narrowing before the model sees the batch.
+        brace_head = _edit(root, environment, {"pick{a}.ts": "export const pick = 1;\n"})
+        review(brace_head, {"pick{a}.ts"}, start=first)
+        all_paths = {"runner.sh", "app.ts", "target.ts", "pick{a}.ts"}
+        repeated = review(brace_head, all_paths, start=first)
+        assert not repeated["toolkit_incremental"].get("skipped_files")
+
+
+def test_authenticated_history_rejects_modified_and_cross_slot_records(tmp_path):
+    from ocr_toolkit.local_incremental_state import identity_key
+    from ocr_toolkit.local_reuse import LocalReuse
+
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o700)
+    slot = directory / "first.json"
+    key = identity_key(slot)
+    state = LocalReuse.load(slot, key, "a" * 64)
+    origin = ("b" * 40, "12345678-0000-0000-0000-123456789abc")
+    state.keys = {"app.cs": "f" * 64}
+    state.persist({"app.cs": origin})
+    assert LocalReuse.load(slot, key, state.scope).known == {"f" * 64: origin}
+    assert not LocalReuse.load(slot, key, "c" * 64).known
+    second = directory / "second.json"
+    copied = second.with_suffix(".reuse.json")
+    copied.write_bytes(state.path.read_bytes())
+    copied.chmod(0o600)
+    assert not LocalReuse.load(second, key, state.scope).known
+    document = json.loads(state.path.read_bytes())
+    document["record"]["files"]["e" * 64] = list(origin)
+    state.path.write_text(json.dumps(document))
+    assert not LocalReuse.load(slot, key, state.scope).known
+
+
+def test_exclusion_patterns_are_literal_and_bounded_in_utf8():
+    import pytest
+
+    from ocr_toolkit.local_incremental_state import IncrementalError
+    from ocr_toolkit.local_reuse import exclusion_patterns
+
+    paths = {"src/[hot]*?.{js,ts}"}
+    with pytest.raises(IncrementalError, match="uniquely"):
+        exclusion_patterns(paths, paths, None)
+    for paths in ({"src/A.ts", "src/a.ts"}, {"a,b.ts"}):
+        with pytest.raises(IncrementalError, match="uniquely"):
+            exclusion_patterns(paths, paths, None)
+    paths = {"src/[hot]*?.{ts}"}
+    assert exclusion_patterns(paths, paths, "vendor/**") == r"vendor/**,src/\[hot\]\*\?.\{ts\}"
+    paths = {f"{i:03d}/" + "界" * 100 for i in range(110)}
+    with pytest.raises(IncrementalError, match="limit"):
+        exclusion_patterns(paths, paths, None)
+
+
+def test_type_change_uses_only_local_git_and_declines_file_reuse(tmp_path, monkeypatch):
+    import pytest
+
+    from ocr_toolkit import local_reuse
+    from ocr_toolkit.local_incremental import PreviewFile
+    from ocr_toolkit.local_incremental_state import IncrementalError
+    from ocr_toolkit.review_range import ReviewRange
+
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, first = compat.execution._synthetic_repo(tmp_path, environment, source_path="app.ts")
+    source = root / "app.ts"
+    source.unlink()
+    source.symlink_to("target.ts")
+    git = compat.execution._run
+    git(["git", "commit", "-am", "change file type"], cwd=root, env=environment)
+    head = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
+    read_diff = local_reuse.immutable_raw_diff
+
+    def offline_diff(root, base, head, env, **options):
+        assert env["GIT_ALLOW_PROTOCOL"] == "" and env["GIT_NO_LAZY_FETCH"] == "1"
+        return read_diff(root, base, head, env, **options)
+
+    monkeypatch.setattr(local_reuse, "immutable_raw_diff", offline_diff)
+    tracker = local_reuse.LocalReuse(tmp_path / "slot", b"key", "scope")
+    with pytest.raises(IncrementalError, match="unsupported local review file identity"):
+        tracker.inspect(
+            root,
+            ReviewRange(first, head),
+            environment,
+            {"app.ts": PreviewFile("modified", 1, 1, True, "")},
+        )

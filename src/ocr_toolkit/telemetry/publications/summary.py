@@ -5,7 +5,13 @@ from typing import Any
 
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 
-from .metrics import finding_counts, operational_signals, posting_counts, presentation_signals
+from .metrics import (
+    finding_counts,
+    operational_signals,
+    posting_counts,
+    presentation_signals,
+    retained_findings,
+)
 from .signals import parse_ocr_federation, parse_ocr_publication_dlp_signal
 from .status import (
     empty_ocr_result,
@@ -173,6 +179,24 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         findings = posting["inline"] + posting["fallback"]
     review_mode, review_mode_invalid = parse_ocr_review_mode(body)
     repository_coverage, repository_coverage_invalid = parse_ocr_repository_coverage(body)
+    retained, retained_invalid = (
+        (None, True)
+        if technical == ""
+        else retained_findings(status_text, technical or "")
+        if canonical_status
+        else (None, False)
+    )
+    if (
+        isinstance(publication_filter, dict)
+        and "carried_forward_comments" in publication_filter
+        and (
+            retained_invalid
+            or (retained is not None and retained != publication_filter["carried_forward_comments"])
+        )
+    ):
+        retained, retained_invalid = None, True
+        publication_filter = dict(publication_filter)
+        publication_filter.pop("carried_forward_comments")
     return {
         "outcome": outcome,
         "recognized": layout != "unknown",
@@ -180,6 +204,8 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "result_kind": "model",
         "findings": findings,
         "findings_reported": findings is not None,
+        "retained_findings": retained,
+        **({"retained_findings_invalid": True} if retained_invalid else {}),
         "model_started": False if outcome == "skipped" else None,
         "severity": {key: value for key, value in counts.items() if key in SEVERITIES},
         "categories": {key: value for key, value in counts.items() if key not in SEVERITIES},

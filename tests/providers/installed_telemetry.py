@@ -149,16 +149,22 @@ def partial_note() -> str:
     assert filtered and projected["comments"] == [safe]
     summary = summarize_result(
         1,
+        0,
         1,
         0,
-        0,
+        fallback_reasons={"missing_published_note": 1},
         comments=[safe],
         suppressed_count=2,
+        carried_forward_count=1,
+        coverage_outcome=parse_result_outcome(payload),
         outcome_status="partial",
         coverage_summary=parse_result_outcome(payload).coverage_summary,
-        publication_dlp_details=format_publication_dlp_details(publication_dlp_signal(receipt)),
+        publication_dlp_details=format_publication_dlp_details(
+            publication_dlp_signal(receipt, carried_forward_comments=1)
+        ),
         emoji=False,
     )
+    assert "Selected review coverage: 1 of 2 items covered." in summary.split("<details>")[0]
     assert PRIVATE_TEXT not in summary
     return build_marked_note_body(summary)
 
@@ -167,7 +173,11 @@ def fixture_responses(updated: bool) -> dict[str, Any]:
     from ocr_toolkit.posting.formatting import summarize_result
     from ocr_toolkit.posting.payloads import build_marked_note_body
 
-    failed_note = build_marked_note_body(summarize_result(0, 0, 0, 0, outcome_status="failed"))
+    failed = summarize_result(0, 0, 0, 0, outcome_status="failed")
+    assert "Selected review coverage is unknown." in failed.split("<details>")[0]
+    failed_note = build_marked_note_body(
+        failed.replace("- Matching previous findings retained: 0\n", "")
+    )
     canonical = publisher_note()
     publications = (canonical, partial_note(), failed_note, None)
     project_api = f"projects/{PROJECT}"
@@ -485,15 +495,18 @@ def main(cli: Path) -> None:
                 (
                     "MR с успешной задачей и последним ошибочным результатом",  # noqa: RUF001
                     "Находки, скрытые ревьюером",
+                    "Совпавшие находки, сохранённые в прежних обсуждениях",
                 )
                 if lang == "ru"
                 else (
                     "Mrs with successful job and latest failed result",
                     "Reviewer suppressed findings",
+                    "Matching findings retained in earlier discussions",
                 )
             )
             assert (labels[0], "1") in links.rows
             assert (labels[1], "2") in links.rows
+            assert (labels[2], "1") in links.rows
             assert links.title.strip() and bool(re.search(r"[\u0400-\u04ff]", links.title)) == (
                 lang == "ru"
             )
@@ -586,8 +599,13 @@ def check_aggregates(reports: list[dict[str, Any]]) -> None:
             "failed": 1,
         }
         assert technical["summary"]["reviewer_suppressed_findings"] == 2
+        assert technical["counts"]["fallback_reasons"]["missing_published_note"] == 1
+        assert technical["summary"]["retained_findings"] == 1
+        assert technical["field_coverage"]["retained_findings"]["numerator"] == 2
+        assert technical["field_coverage"]["retained_findings"]["denominator"] == 3
         dlp = technical["publication_dlp"]
         assert dlp["states"] == {"publication-filtered": 1}
+        assert dlp["retained"]["carried_forward_comments"] == 1
         assert dlp["omitted"]["comments"] == 1
         assert dlp["reasons"]["forbidden"] == 1
         assert dlp["private_sanitization"]["forbidden"] == 1

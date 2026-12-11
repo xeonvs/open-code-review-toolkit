@@ -137,6 +137,8 @@ GitLab Code Owners and code-owner approval rules are separate project merge poli
 
 The review summary can display the selected model in Technical details. Posting uses the recorded review result and applies publication DLP before emitting the name. Local telemetry uses this field when estimating the cost of a run. [Local telemetry guide](telemetry.md)
 
+In draft mode, inline and fallback counts reflect findings confirmed in the MR after publication. If the readback is incomplete, the job reports unconfirmed delivery and preserves the previous review. See [reruns and fallback notes](operations.md#reruns-failures-and-fallback-notes).
+
 Use a dedicated bot account that is not the merge-request author. Give its project access token `api` scope and the minimum project role needed for the selected reads, notes, drafts, discussion management, and optional approval. GitLab approval rules, Code Owners, protected branches, and reset/invalidation policy remain authoritative.
 
 Begin with a manual advisory job and `OCR_AUTO_APPROVE=false`. Enable strict posting or approval only after the project has reviewed published results, bot permissions, exact receipt gates, and all source-data boundaries. Keep result, stderr, evidence, generated OCR configuration, context stores, gateway state, and OCR sessions private to the runner and out of public artifacts. For local diagnosis use `ocr-ci review --local --debug-dir PATH` with a private physical directory; do not publish its bundle as a CI artifact.
@@ -268,3 +270,17 @@ The returned record contains a stable `id`. OCR retrieves that exact record with
 The rationale is evidence to compare with current code, tests, and applicability, not a suppression or authorization rule. A decision added or changed by the current source branch is excluded. The full format, scope grammar, staleness, and authority limits are in [Accepted project decisions](configuration.md#accepted-project-decisions).
 
 Use the authenticated current MR diff base and source SHAs, never a synthetic merge-result commit, for the reviewed range. Keep the self-test job manual. See [GitLab review operations](operations.md#current-mr-freshness) for publication and approval revalidation, [Security and trust model](security.md), [Environment configuration](configuration.md), and [Bounded review context](review-context.md) for the exact contracts.
+
+## Retry an unconfirmed evidence review
+
+The CI template carries the review exit status in `OCR_EXIT_CODE` to `ocr-ci post`.
+Starting in release 0.17.0, both commands return **76** for `evidence-use-unconfirmed`. Posting preserves the previous review and approval.
+To retry this outcome once, put the following on the review job:
+
+```yaml
+retry:
+  max: 1
+  exit_codes: [76]
+```
+
+Other review failures retain their usual handling. The retry runs a new review on the same pipeline inputs.

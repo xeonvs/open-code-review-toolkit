@@ -1224,7 +1224,7 @@ class PostingIdentityTests(unittest.TestCase):
             calls.append("note")
             return {"id": 1}
 
-        with redirect_stderr(io.StringIO()):
+        with patched_attr(workflow, "post_mode", lambda: "direct"), redirect_stderr(io.StringIO()):
             with redirect_stdout(io.StringIO()):
                 with patched_attr(
                     workflow,

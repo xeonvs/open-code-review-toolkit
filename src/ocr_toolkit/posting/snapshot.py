@@ -27,6 +27,7 @@ from ocr_toolkit.posting.markers import (
     author_id_from_note,
     comment_fingerprint,
     comment_fingerprint_candidates,
+    fallback_digest,
     fingerprint_from_marker,
     has_setup_pending_marker,
     has_summary_run_marker,
@@ -36,6 +37,7 @@ from ocr_toolkit.posting.markers import (
     legacy_comment_fingerprint,
     line_based_comment_fingerprint,
     note_review_revision,
+    published_fallback_identities,
     published_repeat_digest,
     reviewer_command_from_body,
     write_id_from_body,
@@ -147,10 +149,15 @@ def filter_previously_published_comments(
     dropped = 0
     for comment in comments:
         base = comment_fingerprint(comment)
+        severity, _ = finding_metadata(comment)
+        exact = fallback_digest(comment)
+        if exact and available[exact, severity] > 0:
+            available[exact, severity] -= 1
+            dropped += 1
+            continue
         if occurrences[base] > 1:
             kept.append(comment)
             continue
-        severity, _ = finding_metadata(comment)
         current = comment.get("_ocr_fingerprint") or base
         ordered_candidates = [current]
         if line_number(comment.get("start_line") or comment.get("line")) > 0:
@@ -468,6 +475,15 @@ def collect_previous_bot_comment_refs(
             if not replaceable(note, "body"):
                 continue
             body = str(note.get("body") or "")
+            if (
+                _unedited_root(note)
+                and not note.get("last_edited_at")
+                and not note.get("last_edited_by")
+            ):
+                for identity in published_fallback_identities(body):
+                    refs.published_finding_counts[identity] = (
+                        refs.published_finding_counts.get(identity, 0) + 1
+                    )
             if fingerprint := fingerprint_from_marker(body):
                 _record_published_finding(refs, fingerprint, body)
 

@@ -52,6 +52,7 @@ _GROUPS = {
         "missing_line",
         "unknown",
         "invalid_position",
+        "missing_published_note",
         "other",
     ),
 }
@@ -153,7 +154,13 @@ def technical_summary(
             value = data(row.get(group))
             fields[group] += any(count(value.get(key)) is not None for key in keys)
             sum_fields(groups[group], value, keys)
-        for field in ("findings", "tool_calls", "reviewer_suppressed_findings", "warning_count"):
+        for field in (
+            "findings",
+            "tool_calls",
+            "reviewer_suppressed_findings",
+            "retained_findings",
+            "warning_count",
+        ):
             if (value_count := count(row.get(field))) is not None:
                 fields[field] += 1
                 observed[field] += value_count
@@ -272,6 +279,8 @@ def technical_summary(
             and count(row.get("findings")) == 0
             and row.get("findings_reported", True) is True
             and not data(row.get("posting")).get("omitted")
+            and count(row.get("retained_findings")) == 0
+            and not row.get("retained_findings_invalid")
             and not row.get("reviewer_suppressed_findings")
             and not row.get("repository_coverage")
             and not row.get("repository_coverage_invalid")
@@ -287,6 +296,7 @@ def technical_summary(
                 "tool_calls",
                 "publication_filter",
                 "reviewer_suppressed_findings",
+                "retained_findings",
                 "warning_count",
                 *_MODEL_BUCKETS,
             )
