@@ -57,7 +57,7 @@ def local_summary(report: ReviewReport) -> str:
             outcome_status=(
                 effective.kind
                 if effective.kind == "failed"
-                or (effective.kind == "skipped" and not reused_exclusions)
+                or (effective.kind == "skipped" and not reused_exclusions and not incomplete)
                 else "budget_exceeded"
                 if effective.budget_exceeded
                 else "partial"
@@ -73,6 +73,18 @@ def local_summary(report: ReviewReport) -> str:
             unreviewed_file_count=unreviewed,
         ),
     ]
+    if (
+        report.incremental is not None
+        and report.incremental.skipped_files
+        and effective.kind == "skipped"
+        and not incomplete
+        and not report.warnings
+        and admission_dlp_state(report.publication) in {"passed", "private-sanitized"}
+    ):
+        lines[-1] = (
+            f"**No fresh file review — {len(report.incremental.skipped_files)} unchanged "
+            f"file(s) skipped, {len(reused_paths)} carried with proof**"
+        )
     if report.failure_stage is not None:
         lines.extend(
             ["", f"Stopped at: {inline_code(report.failure_stage, escape_controls=True)}."]
@@ -102,8 +114,33 @@ def local_summary(report: ReviewReport) -> str:
                 f"files reused {len(reuse.files)}."
             )
         lines.extend(["", "### Incremental review", "", coverage])
+        if counts := reuse.work_counts():
+            reviewed = counts["reviewed_now"] if counts["reviewed_now"] is not None else "unknown"
+            unfinished = counts["unfinished"] if counts["unfinished"] is not None else "unknown"
+            lines.append(
+                f"Reviewed now: {reviewed}; carried with proof: {len(reuse.files)}; "
+                f"not reviewed again: {len(reuse.skipped_files)}; unfinished: {unfinished}."
+            )
+        for path, head, run in reuse.resumed_files:
+            lines.append(
+                f"- Native continuation: {inline_code(path, escape_controls=True)} from OCR run "
+                f"{inline_code(run)} at {inline_code(head)}."
+            )
+        if reuse.skipped_files:
+            lines.append(
+                "These files were not re-reviewed. Their previous findings are not current."
+            )
+            if reuse.skip_reason:
+                lines.append(reuse.skip_reason)
+            if reuse.carry_reason:
+                lines.append(f"Finding carry: {reuse.carry_reason}")
+            for path, head, run in reuse.skipped_files:
+                lines.append(
+                    f"- {inline_code(path, escape_controls=True)}: last reviewed in OCR run "
+                    f"{inline_code(run)} at {inline_code(head)}."
+                )
         lines.append("Model requests avoided: unknown without a matching cold review.")
-        if reuse.full_reason:
+        if reuse.full_reason and not reuse.resumed_files:
             lines.append(f"Full review selected. {reuse.full_reason}")
         if reuse.baseline_qualified_files is not None:
             lines.append(
@@ -133,7 +170,7 @@ def local_summary(report: ReviewReport) -> str:
                 lines.append(reason)
             elif completed_ineligible and checkpoint.narrowed:
                 lines.append(
-                    "Narrowed review inputs require fresh review for newly completed groups."
+                    "Narrowed review inputs require fresh group evidence to carry findings. Verified file completions may still be skipped with --reuse."
                 )
             elif completed_ineligible:
                 lines.append("Group refusal reasons: unavailable.")

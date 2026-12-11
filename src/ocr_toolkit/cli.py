@@ -12,6 +12,7 @@ from ocr_toolkit import __version__, configure, mcp_config, preflight, review_ru
 from ocr_toolkit.dlp_audit import cli as dlp_cli
 from ocr_toolkit.dlp_audit.state import AuditError
 from ocr_toolkit.posting.workflow import main as posting_main
+from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
 from ocr_toolkit.telemetry import cli as telemetry_cli
 
 
@@ -77,14 +78,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     local_reuse = review_parser.add_mutually_exclusive_group()
     local_reuse.add_argument(
+        "--reuse",
+        action="store_true",
+        help="Review changed or unfinished files and report the last review of each skipped file.",
+    )
+    local_reuse.add_argument(
         "--continue-local",
         action="store_true",
-        help="Reuse completed work from the last matching partial local review.",
+        help="Deprecated alias for --reuse.",
     )
     local_reuse.add_argument(
         "--incremental",
         action="store_true",
-        help="Opt in to reusing qualified work from an earlier local review.",
+        help="Deprecated alias for --reuse.",
     )
     review_parser.add_argument(
         "ocr_args", nargs=argparse.REMAINDER, help="OCR review arguments after --."
@@ -144,21 +150,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             ocr_args = [*ocr_args, "--analysis"]
         for budget in args.analysis_max_tokens_budget or ():
             ocr_args = [*ocr_args, "--analysis-max-tokens-budget", budget]
+        if args.continue_local or args.incremental:
+            alias = "--continue-local" if args.continue_local else "--incremental"
+            print(
+                f"{alias} is deprecated; use --reuse. It will be removed in the next release.",
+                file=sys.stderr,
+            )
         try:
-            return review_runner.run_evidence_review(
+            code = review_runner.run_evidence_review(
                 Path(args.result),
                 Path(args.stderr),
                 ocr_args,
                 **({"local": True} if args.local else {}),
                 **({"report_path": Path(args.report)} if args.report is not None else {}),
                 **({"debug_dir": Path(args.debug_dir)} if args.debug_dir is not None else {}),
-                **({"continue_local": True} if args.continue_local else {}),
-                **({"incremental": True} if args.incremental else {}),
+                **(
+                    {"reuse": True} if args.reuse or args.continue_local or args.incremental else {}
+                ),
             )
+            # Only toolkit admission can select the dedicated rejection code.
+            return 2 if code == EVIDENCE_UNCONFIRMED_EXIT else code
         except review_runner.ReviewRunnerNoHandoff as exc:
             print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)
             return os.EX_TEMPFAIL
         except review_runner.ReviewRunnerError as exc:
+            if (
+                isinstance(exc, review_runner.ReviewRejected)
+                and exc.reason == "evidence-use-unconfirmed"
+            ):
+                return EVIDENCE_UNCONFIRMED_EXIT
             if not isinstance(exc, review_runner.ReviewRejected):
                 print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)
             return 2

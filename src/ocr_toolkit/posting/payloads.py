@@ -30,6 +30,7 @@ def truncate_note_body(body: str, max_chars: int = MAX_NOTE_CHARS) -> str:
 
     notice = f"{TRUNCATION_NOTICE}\n\nRaw Markdown excerpt follows."
     budget = max(0, max_chars - len(notice.encode("utf-8")) - 2)
+    # Leave room for a closing fence even if the input is one long delimiter.
     excerpt = _utf8_prefix(body, budget).rstrip()
 
     while excerpt:
@@ -38,9 +39,8 @@ def truncate_note_body(body: str, max_chars: int = MAX_NOTE_CHARS) -> str:
             return result
 
         overflow = max(len(result) - max_chars, len(result.encode("utf-8")) - max_chars)
-        excerpt = _utf8_prefix(
-            excerpt, max(0, len(excerpt.encode("utf-8")) - overflow - 1)
-        ).rstrip()
+        size = len(excerpt.encode("utf-8"))
+        excerpt = _utf8_prefix(excerpt, max(size // 2, size - overflow - 1)).rstrip()
 
     return notice[:max_chars]
 

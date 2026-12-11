@@ -240,9 +240,7 @@ def collect_repository_evidence(
         typed_facts,
         key=lambda record: (
             0 if record.component == "ansible" and record.kind.startswith("ansible.") else 1,
-            record.kind,
-            record.source_path,
-            record.id,
+            record.semantic_order(),
         ),
     )
     store.deltas = tuple(
@@ -355,9 +353,7 @@ def collect_repository_evidence(
             if record.kind in TARGET_CONTEXT_KINDS - {"repository.file"}
             and _relevant_target_dependency(record.source_path, changed)
         )
-        dependencies = tuple(
-            sorted(dependencies, key=lambda item: (item.kind, item.source_path, item.id))
-        )
+        dependencies = tuple(sorted(dependencies, key=EvidenceRecord.semantic_order))
         selected_dependencies = dependencies[:MAX_TARGET_DEPENDENCY_RECORDS]
         omitted = (
             len(target_files.records) > MAX_TARGET_FILE_RECORDS

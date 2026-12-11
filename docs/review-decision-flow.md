@@ -102,7 +102,11 @@ flowchart TD
     native_auth --> input
     input -- No --> preflight_error
     input -- Yes --> profile{Local or GitLab MR?}
-    profile -- Local --> acquire
+    profile -- Local --> recovery_host{macOS reuse requested?}
+    recovery_host -- No --> acquire
+    recovery_host -- Yes --> protected_launch{Registered image and host launch enforcement verified?}
+    protected_launch -- No --> preflight_error
+    protected_launch -- Yes --> acquire
     profile -- GitLab MR --> detached{Detached pipeline and<br/>checked-out source H?}
     detached -- No --> preflight_error
     detached -- Yes --> initial_state{Same-project MR identity<br/>and lifecycle valid?}
@@ -145,16 +149,17 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> continuation{Opted-in local continuation<br/>with a matching checkpoint?}
-    continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
-    reconstruct -- Accepted --> review[Run OCR against exact from/to refs<br/>with internal MCP plus fixed relay;<br/>guide summary and direct MR intent read,<br/>then relevant allowlisted tools when useful]
-    continuation -- No --> federated_incremental{Opted-in local incremental review<br/>with a governed external MCP registry?}
-    federated_incremental -- Yes --> incremental_federation_fallback[Use the full native review and real gateway;<br/>record why incremental reuse is unavailable]
+    selected -- No --> federated_incremental{Local reuse requested with governed external MCP?}
+    federated_incremental -- Yes --> incremental_federation_fallback[Use full native selection and record the reason]
     incremental_federation_fallback --> review
-    federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with a matching checkpoint or prior baseline<br/>and no full-range diagram or Analysis?}
-    incremental -- Yes --> incremental_preview[Verify completed group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
-    incremental_preview -- Verified exclusions --> review
-    incremental_preview -- No eligible groups or preview mismatch --> incremental_federation_free[Keep full native selection]
+    federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
+    incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
+    continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
+    continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
+    incremental_preview -- Confirmed --> review[Run OCR against immutable from/to refs<br/>with the admitted tools and review guidance]
+    reconstruct -- Accepted --> review
+    incremental_preview -- Execution or artifact failure --> preview_error
+    incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
     incremental -- No --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
@@ -304,6 +309,10 @@ hostile readback input and cannot authorize even receipt-less posting; current
 execution does not produce those envelopes. By contrast, OCR's additive failed-tool envelope is diagnostic: it
 cannot replace an otherwise valid manifest, findings, summary, or posting transaction.
 
+For a rejected review with valid zero primary evidence usage, review and post return 76.
+The job log distinguishes startup or registration warnings and observed listing without calls.
+An unavailable observation leaves the cause unknown. This exit preserves the previous MR state.
+
 ## Additive failed-tool diagnostic states
 
 ```mermaid
@@ -441,6 +450,37 @@ to GitLab. Pre-write checks leave a provider-side race; neither the diagram nor 
 outcome implies that an earlier bot approval was revoked.
 
 Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set.
+
+The draft publication sequence below applies to findings on the reviewed MR version.
+
+```mermaid
+sequenceDiagram
+    participant T as Toolkit
+    participant G as GitLab
+    T->>G: Fetch reviewed diff version
+    T->>G: Create and publish resolved inline drafts
+    T->>G: Read published discussions
+    alt Complete read with missing findings or unresolved positions
+        T->>G: Publish fallback chunks once
+        T->>G: Verify published fallback notes
+        opt Missing or edited fallback note
+            T->>T: Stop and preserve previous review
+        end
+    else All inline findings confirmed
+        T->>T: Count published inline discussions
+    else Unconfirmed read or ambiguous delivery
+        T->>T: Stop and preserve previous review
+    end
+    opt Delivery confirmed and review still current
+        T->>G: Publish summary with verified counts
+        T->>G: Read back exact summary body
+        alt Exactly one owned summary matches
+            T->>G: Apply eligible approval and cleanup
+        else Missing or changed summary
+            T->>T: Stop and preserve previous review
+        end
+    end
+```
 
 Pending drafts are not counted as published findings on a later partial retry.
 After a draft publish attempt fails or freshness changes, the transaction retains

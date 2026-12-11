@@ -11,7 +11,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ocr_toolkit.common.provider_http import (
@@ -80,6 +81,8 @@ class GitLabWriteResult:
     discussion_id: str | None = None
     discussion_note_id: int | None = None
     create_kind: str | None = None
+    expected_position: dict[str, Any] | None = None
+    expected_body: str | None = None
 
     def __post_init__(self) -> None:
         """Reject accidental expansion of the write outcome vocabulary."""
@@ -826,6 +829,7 @@ def post_inline_draft_note_detailed(
     old_path: str | None = None,
     write_id: str | None = None,
     repeat: str | None = None,
+    position: dict[str, Any] | None = None,
 ) -> GitLabWriteResult:
     """Create one inline draft note with an independent write identity."""
 
@@ -838,18 +842,19 @@ def post_inline_draft_note_detailed(
         inline=True,
         repeat=repeat,
     )
-    return api_write_url_detailed(
+    result = api_write_url_detailed(
         url=f"{config.api_base}/draft_notes",
         api_token=config.api_token,
         auth_header=config.auth_header,
         data={
             "note": marked_body,
-            "position": build_text_position(path, line, refs, old_path=old_path),
+            "position": position or build_text_position(path, line, refs, old_path=old_path),
         },
         create_kind="draft",
         write_id=write_id,
         user_agent=config.forge_api_user_agent,
     )
+    return replace(result, expected_body=marked_body)
 
 
 def publish_draft_note(config: GitLabConfig, draft_note_id_value: int) -> bool:
@@ -901,6 +906,23 @@ def post_review_note(
     return response
 
 
+def bounded_note_text(title: str, body: str, fingerprint: str | None = None) -> str:
+    """Bound the submitted regular-note body, preserving the title budget."""
+    body_budget = note_body_budget(MAX_NOTE_CHARS, fingerprint)
+    full_body = f"{title}\n\n{body}" if title else body
+    if len(full_body) <= body_budget and len(full_body.encode("utf-8")) <= body_budget:
+        return full_body
+
+    title_overhead = len(title.encode("utf-8")) + 2 if title else 0
+    content_budget = max(0, body_budget - title_overhead)
+    bounded_body = truncate_note_body(body, max_chars=content_budget)
+    final_body = f"{title}\n\n{bounded_body}" if title else bounded_body
+    if len(final_body) > body_budget or len(final_body.encode("utf-8")) > body_budget:
+        final_body = truncate_note_body(final_body, max_chars=body_budget)
+
+    return final_body
+
+
 def post_review_note_bounded(
     config: GitLabConfig,
     title: str,
@@ -910,23 +932,8 @@ def post_review_note_bounded(
 ) -> Any | None:
     """Post a bounded regular MR note using the configured posting mode."""
 
-    body_budget = note_body_budget(MAX_NOTE_CHARS, fingerprint)
-    full_body = f"{title}\n\n{body}" if title else body
-    if len(full_body) <= body_budget and len(full_body.encode("utf-8")) <= body_budget:
-        return post_review_note(config, full_body, transaction, fingerprint=fingerprint)
-
-    title_overhead = len(title.encode("utf-8")) + 2 if title else 0
-    content_budget = max(0, body_budget - title_overhead)
-    bounded_body = truncate_note_body(body, max_chars=content_budget)
-    final_body = f"{title}\n\n{bounded_body}" if title else bounded_body
-    if len(final_body) > body_budget or len(final_body.encode("utf-8")) > body_budget:
-        final_body = truncate_note_body(final_body, max_chars=body_budget)
-
     return post_review_note(
-        config,
-        final_body,
-        transaction,
-        fingerprint=fingerprint,
+        config, bounded_note_text(title, body, fingerprint), transaction, fingerprint=fingerprint
     )
 
 
@@ -1062,11 +1069,18 @@ def post_review_discussion(
     fingerprint: str | None = None,
     old_path: str | None = None,
     repeat: str | None = None,
+    draft_position: Callable[[str, int], dict[str, Any] | None] | None = None,
+    before_draft_create: Callable[[], bool] | None = None,
 ) -> GitLabWriteResult:
     """Post an inline discussion using the configured posting mode."""
 
     write_id = secrets.token_hex(16)
     if post_mode() == "draft":
+        position = draft_position(path, line) if draft_position else None
+        if draft_position and position is None:
+            return GitLabWriteResult("invalid_position", create_kind="draft")
+        if before_draft_create is not None and not before_draft_create():
+            return GitLabWriteResult("write_failed")
         result = post_inline_draft_note_detailed(
             config,
             path,
@@ -1077,16 +1091,20 @@ def post_review_discussion(
             old_path=old_path,
             write_id=write_id,
             repeat=repeat,
+            position=position,
         )
         if result.ambiguous_create:
             from ocr_toolkit.posting.reconciliation import reconcile_ambiguous_inline_create
 
-            result = reconcile_ambiguous_inline_create(config, result)
+            result = replace(
+                reconcile_ambiguous_inline_create(config, result),
+                expected_body=result.expected_body,
+            )
         if not result.posted:
             return result
         if result.draft_note_id is None or not transaction.record_draft(result.draft_note_id):
             return GitLabWriteResult("ambiguous_create", write_id=write_id, create_kind="draft")
-        return result
+        return replace(result, expected_position=position)
 
     result = post_inline_note_detailed(
         config,

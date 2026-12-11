@@ -135,7 +135,7 @@ GitHub Actions storage is repository-owned infrastructure. The repository's Acti
 
 The weekly **Actions storage maintenance** workflow grants `actions: write` to its cleanup job on `main`. It deletes all CodeQL caches, non-main or superseded setup-uv caches, superseded Gitleaks caches, artifacts older than two days, and completed runs after two days. Deleting a run removes its metadata, logs, artifacts and check metadata. Active and newer runs remain untouched. The scheduled collector reads a closed 16-day UTC window in daily shards, retaining a fail-closed ten-page limit per day. Manual dispatch on `main` is a dry run until the operator selects `execute`. The local `python scripts/actions_cleanup.py` plan requires `--execute` for deletion and accepts `--include-all-old-logs` for a deliberate one-time historical cleanup.
 
-For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Ready pull requests still run secrets, dependency review, and CodeQL for documentation-only changes. The pinned pre-push secret gate remains required. Any code, workflow, marker, artifact, or unknown path takes the full route once ready.
+For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Ready pull requests still run secrets, dependency review, and CodeQL for documentation-only changes. The pinned pre-push secret gate remains required. Ready feature PRs run the source matrix for code, workflow, marker and unknown changes. Protected promotions and release preparation can reuse prior full Linux test results under the [release CI policy](release.md#reuse-of-source-tests).
 
 During an authorized implementation task, run the scoped local tests that use synthetic fixtures and temporary resources, fix failures caused by the change, and rerun affected tests without asking for approval at each step. This does not authorize live provider calls, OCR execution, production access, or publication; follow the user's current constraints for those actions.
 
@@ -156,6 +156,8 @@ and unchanged-project-context probes, and `peer.py` binds their bounded syntheti
 exchanges, including exact tool-call identities for context-read evidence.
 Tests patch the actual owning modules rather than a compatibility re-export.
 These tools and their controlled peer are excluded from installed distributions.
+
+During release intake, follow the tag-to-tag integration review in [the compatibility policy](compatibility.md). Trace changes in upstream wrappers to the toolkit consumer even when the native asset passes its probes.
 
 Current operator guidance describes the qualified OCR contract without repeating
 release numbers or asset hashes; link to `compatibility/ocr-support.json` for the
@@ -321,7 +323,7 @@ Before a search or diagnostic call, identify the decision it will inform and sel
 
 For potentially large audit, export, build, and test output, preserve the complete result in an ignored private artifact and return a bounded summary with exit status, errors, truncation state, and the artifact location. Reduce known JSON schemas before sending them to the model; do not print a full report and then wrap or serialize that same output again. If a result is truncated, narrow the next query or inspect a relevant range of the preserved artifact instead of repeating the broad call with a larger output limit. Inventory tracked and non-ignored source files; keep ignored logs, caches, virtual environments, and generated dependency trees out of ordinary source discovery. Explicitly scoped incident diagnosis may inspect an ignored artifact.
 
-Reuse evidence only while its relevant inputs remain unchanged. Repeat a successful check after an affected code, dependency, environment, or contract change, a prior incomplete result, or a required release/publication boundary; state that reason. Full quality checks remain required for implementation/release scope, while documentation-only checks follow the scoped rule above. Avoid adding bookkeeping files, wrapper scripts, or prose-presence tests merely to enforce an agent habit that bounded semantic review can assess.
+Reuse evidence only while its relevant inputs remain unchanged. Repeat a successful check after an affected code, dependency, environment, or contract change, a prior incomplete result, or a required release/publication boundary; state that reason. Before pushing, run the tests and static checks that cover the changed inputs and their consumers. For CI changes, exercise the affected workflow conditions and both routing outcomes. For release preparation, run the focused release contracts after updating the markers, notes and archive. Use the full local suite when the affected scope cannot be bounded. The protected ready checks own the cross-version matrix. Avoid adding bookkeeping files, wrapper scripts, or prose-presence tests merely to enforce an agent habit that bounded semantic review can assess.
 
 Inventory open dependency PRs, consumed upstream changes and compatible updates
 at the start of a release; freeze that composition before expensive reviews.
@@ -553,6 +555,13 @@ Select checks from the changed boundary rather than from an ever-growing generic
   diagnostic, normalization, ownership, and effective-value facts; help text
   alone is not compatibility evidence.
 
+For forge posting changes, follow one finding through draft creation, publication,
+and a separate read as the configured bot. Compare the visible finding and its
+location with the summary, job output and telemetry. Exercise an accepted draft
+that produces no discussion and an incomplete readback. Test the current forge
+release when earlier versions and account types differ in delivery behavior.
+Apply this check to the existing publication path when changing its counters.
+
 Keep a completed security or local OCR review tied to its exact reviewed range.
 Run one aggregate Codex Security diff scan before own-tool acceptance when the
 change affects runtime behavior or a security boundary. State that reason and
@@ -573,7 +582,13 @@ acceptance; a safe report with no findings does not establish a clean native
 review. Keep that raw material private and verify the correction through the
 production DLP boundary as well as the finding's own regression test.
 
-For the normal own-tool development review, set `OCR_REVIEW_DIAGRAM_MODE=local`
+During implementation, use the [fixed-base local review commands](local.md#review-a-fix-after-an-earlier-review) across logical commits. Set distinct private result, stderr and report paths on each run. Leave the diagram mode unset (or set it to `off`
+for the command when the shell exports `local`). Remove any explicit `--analysis` flag
+and set `OCR_ANALYSIS=false` to override an exported setting. To qualify
+Rules changes absent from the immutable base, use an absolute Rules copy
+outside the checkout and omit `--reuse` for that full review. Check the reviewed, carried
+and skipped counts after each edit. For final pre-push acceptance, review the
+complete feature range, set `OCR_REVIEW_DIAGRAM_MODE=local` for that command,
 and require an actual model-generated, admitted diagram before accepting that
 check. Inspect the production output-tool call and the private Mermaid diagram.
 At the final feature push, include that exact admitted Mermaid in the PR body
@@ -641,6 +656,8 @@ integrations outside the public contract.
 Apply the [cohesive-module invariant](engineering/project_principles.md#product-and-architecture) during self-review. Prefer an extract-and-delegate refactor that moves already characterized functions or classes intact, preserves the intentional package facade, and reruns the same contract suite before and after each move. Split on distinct responsibility and dependency direction, not an arbitrary line count; do not rewrite a working algorithm merely to make a file shorter. Architecture tests should protect required owners and forbidden upward dependencies without freezing every future helper-module name.
 
 ## Review reporting and provider adapters
+
+For a changed reporting signal, generate the normal producer output and follow it to its readers. Check the private Markdown, JSON and console for local-only facts. For a GitLab summary, feed the actual note to the collector and inspect the offline report; for example, retained findings and newly posted findings have separate counts. Keep unknown measurements distinguishable from measured zero.
 
 `ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION` owns the current ordinary receipt format;
 `PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION` owns the qualified gitlink partial

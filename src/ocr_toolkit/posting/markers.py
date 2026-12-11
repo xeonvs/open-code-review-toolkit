@@ -84,6 +84,49 @@ def write_id_from_body(body: str) -> str | None:
     return match.group(1) if match is not None else None
 
 
+def fallback_manifest(identities: tuple[str, ...], content: str) -> str:
+    """Bind the generated per-finding retry identities to this exact fallback body."""
+    digest = hashlib.sha256(content.encode()).hexdigest()
+    return f"<!-- open-code-review-fallback sha256={digest} findings={' '.join(identities)} -->"
+
+
+def published_fallback_identities(body: str) -> list[tuple[str, str]]:
+    """Read only the owned fallback preamble; edits invalidate the whole chunk."""
+    if not write_id_from_body(body):
+        return []
+    parts = body.replace("\r\n", "\n").split("\n", 3)
+    if len(parts) != 4 or not parts[3].startswith("**Open Code Review fallback comments ("):
+        return []
+    match = re.fullmatch(
+        r"<!-- open-code-review-fallback sha256=([0-9a-f]{64}) findings=([a-z0-9: ]*) -->",
+        parts[2],
+    )
+    if not match or hashlib.sha256(parts[3].encode()).hexdigest() != match[1]:
+        return []
+    pairs = []
+    for item in match[2].split():
+        key, _, severity = item.partition(":")
+        if not re.fullmatch(r"[a-f0-9]{64}", key) or severity not in {
+            "",
+            "low",
+            "medium",
+            "high",
+            "critical",
+        }:
+            return []
+        pairs.append((key, severity))
+    return pairs
+
+
+def fallback_digest(comment: dict[str, Any]) -> str | None:
+    """Identify an exact fallback finding including absolute coordinates and code whitespace."""
+    fields = {key: value for key, value in comment.items() if key in PUBLIC_FINDING_FIELDS}
+    if not fields or any(type(value) not in (str, int) for value in fields.values()):
+        return None
+    payload = json.dumps(fields, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
 def repeat_digest(comment: dict[str, Any]) -> str | None:
     """Bind public finding fields exactly, expressing line coordinates relative to the anchor."""
     anchor = comment_line(comment)

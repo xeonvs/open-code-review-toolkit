@@ -28,6 +28,60 @@ RESULT_KEYS = frozenset(
 RESULT_STATUSES = frozenset((*LEGACY_OUTCOMES, *MANIFEST_OUTCOMES))
 
 
+EVIDENCE_UNCONFIRMED_EXIT = 76
+_WARNING = b'[ocr] WARNING: MCP server "ocr_toolkit_evidence" '
+_START = b'[ocr] WARNING: failed to start MCP server "ocr_toolkit_evidence":'
+_EVIDENCE_NAMES = (
+    b"ocr_toolkit_evidence",
+    b"ocr_toolkit_evidence_search",
+    b"ocr_toolkit_evidence_coverage",
+)
+_REGISTRATION = frozenset(
+    _WARNING + prefix + b'"' + name + b'" ' + suffix
+    for name in _EVIDENCE_NAMES
+    for prefix, suffix in (
+        (b"tool ", b"conflicts with built-in tool, skipping"),
+        (b"tool ", b"conflicts with already-registered tool, skipping"),
+        (b"allowed tool ", b"not found in server's tool list"),
+    )
+)
+
+
+def evidence_warnings(stderr: bytes) -> frozenset[str]:
+    """Project exact upstream warnings; discard names, arguments and error detail."""
+    facts = set()
+    for line in stderr.split(b"\n"):
+        line = line.removesuffix(b"\r")
+        if line.startswith(_START):
+            facts.add("server-start-failed")
+        elif line in _REGISTRATION:
+            facts.add("tool-registration-warning")
+    return frozenset(facts)
+
+
+def evidence_rejection_cause(
+    warnings: frozenset[str] | None,
+    protocol: dict[str, int] | None,
+    actions: dict[str, dict[str, int]] | None,
+) -> str:
+    if warnings is None:
+        return "unknown"
+    if "server-start-failed" in warnings:
+        return "evidence server not available to OCR"
+    if "tool-registration-warning" in warnings:
+        return "tools listed but not registered or not confirmed by OCR"
+    if (
+        protocol
+        and protocol["initialize"]
+        and protocol["sessions_started"] == protocol["closed_without_calls"] > 0
+        and protocol["tools/list"] >= protocol["sessions_started"]
+        and actions
+        and not any(actions["attempted"].values())
+    ):
+        return "tools listed but not called"
+    return "unknown"
+
+
 def _count(value: object) -> int | None:
     """Accept only bounded counters, never booleans or numeric text."""
 

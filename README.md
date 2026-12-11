@@ -76,8 +76,10 @@ Local execution uses the same OCR, mandatory evidence MCP, validation and DLP
 pipeline as CI. It publishes every admitted finding to a fresh private Markdown
 file and the console, without GitLab acquisition, suppression, approval or a
 fabricated publication receipt. See [local review](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md) for ranges,
-failure behavior and optional private `--debug-dir` bundles. If a provider interrupts a review, [retry on the same commit](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit). After committing a fix, [run an incremental follow-up](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
+failure behavior and optional private `--debug-dir` bundles. If a provider interrupts a review started with `--reuse`, [retry on the same commit](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit). After committing a fix, [run an incremental follow-up](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
 
+
+For repeated fix rounds on releases starting with 0.17.0, use the fixed-base commands in the local guide and include `--reuse` from the first review. On eligible reuse runs, the report identifies fresh reviews, proven findings carried forward, skipped files and unfinished work. See the [local review guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
 
 ## GitLab CI quick start
 

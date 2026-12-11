@@ -323,3 +323,28 @@ def test_gitlab_ci_twice_read_mutation_returns_no_records(
     )
 
     assert result == CIOutcomeSnapshot(state="mutated", records=(), omitted=0, invalid=1)
+
+
+def test_preview_pipeline_without_optional_checks(monkeypatch):
+    policy_value = ci_policy_value()
+    policy_value["ci_outcomes"] = {
+        "required": False,
+        "max_age_seconds": 86400,
+        "checks": [
+            {"name": name, "path_prefixes": ["src/", "tests/"]}
+            for name in ("static-analysis", "test")
+        ],
+    }
+    policy = parse_policy(encoded_policy(policy_value)).ci_outcomes
+    jobs = {10: [_job("extra-checks", pipeline_id=10), _job("ai-review", pipeline_id=10)]}
+    monkeypatch.setattr(gitlab_ci, "_read_page", _reader([{"id": 10, "sha": HEAD}], jobs))
+    snapshot, _digest = gitlab_ci._raw_snapshot(
+        ENVIRONMENT,
+        project_id="7",
+        source_sha=HEAD,
+        policy=policy,
+        now=NOW,
+        deadline=NOW,
+    )
+    assert snapshot.records == ()
+    assert not policy.required

@@ -1232,3 +1232,73 @@ def test_summary_preserves_legacy_policy_provenance_instead_of_claiming_target_o
         "target_only": False,
         "authoritative_for_actions": False,
     }
+
+
+def test_handshake_records_no_arguments_and_no_model_use(tmp_path):
+    import io
+
+    from ocr_toolkit.evidence.actions import read_execution_receipt
+
+    path = tmp_path / "receipt"
+    source = tmp_path / "store"
+    _store().write(source)
+    requests = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": {"private": "fixture"}})
+        for method in ("initialize", "tools/list", "tools/list")
+    ]
+    requests.append(json.dumps({"jsonrpc": "2.0", "method": "tools/list"}))
+    assert (
+        serve(
+            source, io.StringIO("\n".join(requests) + "\n"), io.StringIO(), action_receipt_path=path
+        )
+        == 0
+    )
+    actions, protocol = read_execution_receipt(path)
+    assert protocol == {
+        "sessions_started": 1,
+        "initialize": 1,
+        "tools/list": 2,
+        "closed_without_calls": 1,
+    }
+    assert not any(actions["attempted"].values())
+    assert "fixture" not in path.read_text()
+    assert (
+        serve(source, io.StringIO('{"incomplete":'), io.StringIO(), action_receipt_path=path) == 0
+    )
+    actions, protocol = read_execution_receipt(path)
+    from ocr_toolkit.result_diagnostics import evidence_rejection_cause
+
+    assert evidence_rejection_cause(frozenset(), protocol, actions) == "unknown"
+
+
+def test_truncated_protocol_frame_cannot_prove_zero_calls(tmp_path):
+    import io
+
+    from ocr_toolkit.evidence.actions import read_execution_receipt
+
+    path = tmp_path / "receipt"
+    source = tmp_path / "store"
+    _store().write(source)
+    request = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+    assert (
+        serve(source, io.StringIO(request + '{"jsonrpc":'), io.StringIO(), action_receipt_path=path)
+        == 0
+    )
+    _, protocol = read_execution_receipt(path)
+    assert protocol["tools/list"] == 1 and protocol["closed_without_calls"] == 0
+
+
+def test_failed_receipt_write_invalidates_zero_call_inference(tmp_path, monkeypatch):
+    from ocr_toolkit.evidence import actions
+
+    path = tmp_path / "receipt"
+    record_action(path, "initialize")
+    record_action(path, "tools/list")
+
+    def fail(*_args):
+        raise OSError("private failure")
+
+    monkeypatch.setattr(actions, "atomic_write", fail)
+    with pytest.raises(OSError):
+        record_action(path, "summary")
+    assert actions.read_execution_receipt(path)[1] is None

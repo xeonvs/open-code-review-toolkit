@@ -42,8 +42,8 @@ The continuation, incremental review and Git-ignore omission handoffs for
 OCR 1.14.7 through 1.14.9 are qualified on the official Linux amd64
 executables. Other official binaries may pass version preflight. If their
 manifest omits a Git-ignored row when the toolkit verifies projected coverage,
-the handoff fails. On Apple Silicon, the official OCR 1.14.6, 1.14.10 and 1.14.11 Darwin
-arm64 executables support `--continue-local` and `--incremental`. Newer Darwin
+the handoff fails. The registered Linux amd64 and Darwin arm64 executables listed in the [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json) under both local recovery capabilities support the local recovery handoffs used by `--reuse`
+and its deprecated aliases `--continue-local` and `--incremental`. Newer Darwin
 Apple Silicon executables with a registered launch requirement start a full review
 for these options until recovery is qualified. Protected recovery requires macOS
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
@@ -120,6 +120,28 @@ Built-in MCP qualification follows the protocol revisions supported by the recom
 The built-in stdio entry uses the toolkit's current absolute Python executable in isolated mode. OCR therefore does not depend on `PATH` lookup, and untrusted repository modules cannot shadow the installed toolkit when the MCP subprocess starts.
 
 Compatible candidates enter one of two promotion lanes.
+
+For each new OCR release, use the previously assessed and candidate tag commits
+to inventory the changed paths as well as reading the complete release notes.
+For a release series, inspect adjacent tags so an intermediate addition or
+revert stays visible. Include GitLab CI examples, shared publishing code,
+Actions, CLI/config defaults, docs and tests when they changed. Follow renamed
+paths and the merged PRs behind them. A release title or keyword search can
+miss a change in a wrapper the toolkit implements independently.
+
+For each relevant integration change, identify the operator-visible outcome,
+the toolkit entry point and the downstream reader. Compare the actual upstream
+diff and tests with toolkit behavior. Record the disposition in the existing
+candidate issue comments or release plan (workflow reruns replace the issue body): already covered (name the check), adopt (name
+the missing behavior and its acceptance case), defer (give the activation
+condition), or outside the supported integration (explain why). For example,
+upstream [#2107](https://github.com/alibaba/open-code-review/pull/2107) changed
+visible coverage in a shared PR/MR summary; examining the GitLab posting path
+exposes the opportunity even when the binary contract is unchanged. For a
+summary change, inspect its rendered note, the telemetry parser and the offline
+report. Binary qualification and product adoption have separate outcomes.
+If the compare response is capped or incomplete, inspect a local upstream
+tag-to-tag diff before declaring the inventory complete.
 
 Before selecting a lane, classify every upstream changelog item as a toolkit-consumed contract change, a demonstrated future-backlog impact, or release-note-only context. For each added capability, record whether the toolkit consumes it, which runtime or CI boundary it can affect, whether adaptation is required, and which source/probe supports that conclusion. Only consumed contracts justify toolkit code or release scope; a new upstream capability does not create roadmap work unless the toolkit has a demonstrated need for it. If qualification requires a CI behavior change beyond version and checksum pins, record that impact in its own Towncrier fragment rather than hiding it inside the compatibility-version entry.
 
@@ -652,6 +674,8 @@ and non-regular destinations are rejected before checkout changes. New generated
 files are created exclusively before mutable pins are updated. This protects
 existing work without claiming a transaction across files or isolation from
 another process controlled by the same operator.
+
+Before applying a promotion patch, the maintainer records the adjacent-tag integration inventory, including for `automatic-safe` candidates. Reclassify material wrapper changes before promotion.
 
 Promotion changes `recommended_version`, advances `monitoring_floor`, adds the tested release and evidence, and updates runtime qualification pins together. The GitLab example retains its compatible published toolkit/OCR pair until the release PR advances the toolkit version, OCR version and asset checksum together; qualification alone cannot make an older installed wheel accept the new OCR binary. Human-qualified candidates must record the compatibility conclusion and release-note impact; an automatic-safe candidate may also record a reviewed conclusion when it is delivered with a human-reviewed chain instead of using the generic machine conclusion. Conclusions may name only versions present in that promotion. A reviewed promotion may cross only one adjacent semantic-version boundary at a time: the next patch, the next minor at `.0`, or the next major at `.0.0`; minor and major transitions always require an explicit human conclusion. Automatic-safe preparation remains limited to adjacent patches in the already-tested major/minor line and retains the same protected review boundary even though the patch itself is mechanical.
 

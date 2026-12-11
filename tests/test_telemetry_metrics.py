@@ -297,9 +297,18 @@ def test_future_scope_has_no_observed_calendar_days():
 
 def test_optional_signals_require_observations_and_hidden_findings_are_not_clean():
     base = {"outcome": "complete", "recognized": True, "result_kind": "model"}
+    for retained, clean in ((1, 0), (0, 1), (None, 0)):
+        row = {**base, "findings": 0, "retained_findings": retained}
+        assert technical_summary([row], {}, prices={}, costs=False)["clean_model_results"] == clean
     technical = technical_summary(
         [
-            {**base, "findings": 0, "findings_reported": True, "tool_calls": 0},
+            {
+                **base,
+                "findings": 0,
+                "findings_reported": True,
+                "tool_calls": 0,
+                "retained_findings": 0,
+            },
             {**base, "findings": 0, "findings_reported": False, "warning_count": 0},
             {**base, "findings": 0, "reviewer_suppressed_findings": 2},
             {**base, "findings": 0, "posting": {"omitted": 1}},

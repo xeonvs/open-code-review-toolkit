@@ -304,6 +304,10 @@ class Snapshot:
             "findings": self.findings,
         }
 
+    def digest(self, scope: str) -> str:
+        """Bind the file history to this exact private native checkpoint."""
+        return _hash(self.document(scope))
+
 
 def _native(
     payload: Mapping[str, object], native_version: str
