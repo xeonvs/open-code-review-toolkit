@@ -2710,8 +2710,9 @@ def _run_background_qualified_review(
                     if incremental.confirm(narrowed.preview_stdout):
                         production_args = narrowed_args
                         qualification = narrowed
-        if incremental is not None:
-            incremental.begin_review()
+                        if state is not None:
+                            # A checkpoint from a narrowed batch cannot resume the full preview.
+                            state.continuation = None
         if projection is not None and (not projection.gitlink_diff or qualification.selected_diff):
             qualification, ocr_binary = _bind_gitignore_preview_executable(
                 qualification, production_args, ocr_binary, session_home, projection, state
@@ -2824,7 +2825,6 @@ def _run_background_qualified_review(
             continuation.prior = None
             if incremental is not None:
                 incremental.resumed.clear()
-                incremental.begin_review()
             print(
                 "Local continuation could not prepare native input. Starting a full review.",
                 file=sys.stderr,
@@ -2844,6 +2844,8 @@ def _run_background_qualified_review(
             child_options["child_environment"] = projection.child_environment()
         elif incremental is not None:
             child_options["child_environment"] = incremental.child_environment
+        if incremental is not None:
+            incremental.begin_review()
         if session_id is not None and continuation is not None:
             code = run_review(
                 result_path,
@@ -2864,6 +2866,8 @@ def _run_background_qualified_review(
             code = run_review(
                 result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
             )
+    except IncrementalError as exc:
+        raise ReviewRunnerError(str(exc)) from exc
     finally:
         if state is not None and state.debug is not None and not state.analysis.enabled:
             state.debug.capture("raw-result.json", result_path)
@@ -3923,7 +3927,7 @@ def run_evidence_review(
             if code == 0 and report.incremental is not None and report.incremental.incomplete:
                 code = 1
             if state.rate_limited:
-                if saved:
+                if saved and state.reuse:
                     print(
                         "After the provider limit clears, rerun `ocr-ci review --local "
                         "--reuse ...` with the same inputs and a fresh report path.",

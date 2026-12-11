@@ -683,7 +683,7 @@ def test_native_handoff_at_limit_keeps_local_marker_when_narrowed(tmp_path, monk
     monkeypatch.setenv("OCR_MAX_RESULT_BYTES", str(len(raw)))
     result.write_bytes(raw)
     files = (ReusedFile("module.py", "b" * 40, _RUN, ()),) if narrowed else ()
-    report = IncrementalReport(files, 0, "Full review" if not narrowed else "")
+    report = IncrementalReport(files, 0, "Full review" if not narrowed else "", reviewed_now=1)
     finalized = transform_ocr_result(
         result, lambda value: local_incremental.bounded_incremental_result(value, report)
     )
@@ -1296,6 +1296,34 @@ def test_narrowed_preview_requires_exact_selection(tmp_path):
     assert session.fresh == {"new.py"}
     with pytest.raises(IncrementalError, match="narrowed"):
         session.verify_native({"manifest": {}})
+    from tests.test_result_contract import manifest_result
+
+    session.rule_inputs_stable = True
+    session.native_version = "1.14.11"
+    item = {"item_id": "d" * 64, "path": "new.py", "fingerprint": "c" * 64}
+    payload = manifest_result("complete", selected=[], completed=[])
+    payload["comments"] = []
+    manifest = payload["manifest"]
+    manifest.update(
+        run_id=_RUN,
+        execution={"ocr_version": "v1.14.11", "rule_config_sha256": "e" * 64},
+        input={
+            "mode": "range",
+            "requested_from": session.review_range.base,
+            "resolved_base": session.review_range.base,
+            "requested_head": session.review_range.head,
+            "resolved_head": session.review_range.head,
+            "exact_range": session.review_range.exact_range,
+        },
+    )
+    coverage = manifest["coverage"]
+    coverage["selected"] = coverage["completed"] = [item]
+    with pytest.raises(IncrementalError, match="narrowed"):
+        session.verify_native(payload)
+    coverage["excluded"] = [
+        {"item_id": "f" * 64, "path": "same.py", "exclude_reason": "user_exclude"}
+    ]
+    assert session.verify_native(payload)
 
 
 @pytest.mark.parametrize(

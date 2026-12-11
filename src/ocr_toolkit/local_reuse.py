@@ -133,7 +133,11 @@ class LocalReuse:
         ):
             raise IncrementalError("native merge-base does not match the supplied comparison base")
         entries = immutable_raw_diff(
-            root, revisions.base, revisions.head, environment, reveal_gitlinks=True
+            root,
+            revisions.base,
+            revisions.head,
+            {**environment, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""},
+            reveal_gitlinks=True,
         )
         by_path = {entry.path: entry for entry in entries}
         if set(by_path) != set(preview) or len(by_path) != len(entries):
@@ -149,7 +153,8 @@ class LocalReuse:
                 continue
             entry = by_path[path]
             if (
-                entry.preview_status != row.status
+                entry.status not in {"A", "M", "D", "R"}
+                or entry.preview_status != row.status
                 or entry.is_gitlink
                 or any(
                     mode not in {"000000", "100644", "100755"}

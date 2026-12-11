@@ -113,7 +113,7 @@ def test_native_mixed_files_preserve_last_actual_review(
         changed = review(second, {"app.ts"})
         assert (
             "An edited file changed its line counts"
-            in changed["toolkit_incremental"]["skip_reason"]
+            in changed["toolkit_incremental"]["carry_reason"]
         )
         skipped = changed["toolkit_incremental"]["skipped_files"]
         assert {file["path"] for file in skipped} == {"App.cs", "app.sh"}
@@ -139,6 +139,13 @@ def test_native_mixed_files_preserve_last_actual_review(
         git(["git", "commit", "-m", "rename shell entry point"], cwd=root, env=environment)
         renamed = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
         review(renamed, {"runner.sh"}, start=first)
+        # OCR 1.14.11 cannot represent this literal brace pattern. Its second
+        # preview must reject the narrowing before the model sees the batch.
+        brace_head = _edit(root, environment, {"pick{a}.ts": "export const pick = 1;\n"})
+        review(brace_head, {"pick{a}.ts"}, start=first)
+        all_paths = {"runner.sh", "app.ts", "target.ts", "pick{a}.ts"}
+        repeated = review(brace_head, all_paths, start=first)
+        assert not repeated["toolkit_incremental"].get("skipped_files")
 
 
 def test_authenticated_history_rejects_modified_and_cross_slot_records(tmp_path):
@@ -183,3 +190,37 @@ def test_exclusion_patterns_are_literal_and_bounded_in_utf8():
     paths = {f"{i:03d}/" + "界" * 100 for i in range(110)}
     with pytest.raises(IncrementalError, match="limit"):
         exclusion_patterns(paths, paths, None)
+
+
+def test_type_change_uses_only_local_git_and_declines_file_reuse(tmp_path, monkeypatch):
+    import pytest
+
+    from ocr_toolkit import local_reuse
+    from ocr_toolkit.local_incremental import PreviewFile
+    from ocr_toolkit.local_incremental_state import IncrementalError
+    from ocr_toolkit.review_range import ReviewRange
+
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, first = compat.execution._synthetic_repo(tmp_path, environment, source_path="app.ts")
+    source = root / "app.ts"
+    source.unlink()
+    source.symlink_to("target.ts")
+    git = compat.execution._run
+    git(["git", "commit", "-am", "change file type"], cwd=root, env=environment)
+    head = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
+    read_diff = local_reuse.immutable_raw_diff
+
+    def offline_diff(root, base, head, env, **options):
+        assert env["GIT_ALLOW_PROTOCOL"] == "" and env["GIT_NO_LAZY_FETCH"] == "1"
+        return read_diff(root, base, head, env, **options)
+
+    monkeypatch.setattr(local_reuse, "immutable_raw_diff", offline_diff)
+    tracker = local_reuse.LocalReuse(tmp_path / "slot", b"key", "scope")
+    with pytest.raises(IncrementalError, match="unsupported local review file identity"):
+        tracker.inspect(
+            root,
+            ReviewRange(first, head),
+            environment,
+            {"app.ts": PreviewFile("modified", 1, 1, True, "")},
+        )

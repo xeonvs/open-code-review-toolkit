@@ -119,6 +119,7 @@ class IncrementalReport:
     reviewed_now: int | None = None
     unfinished: int | None = None
     skip_reason: str = ""
+    carry_reason: str = ""
 
     def work_counts(self) -> dict[str, object]:
         """Keep local work and unverified skips distinct from native coverage."""
@@ -188,6 +189,7 @@ class IncrementalReport:
                         for p, h, r in self.skipped_files
                     ],
                     "skip_reason": self.skip_reason,
+                    **({"carry_reason": self.carry_reason} if self.carry_reason else {}),
                 }
                 if self.skipped_files
                 else {}

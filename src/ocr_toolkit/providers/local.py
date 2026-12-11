@@ -57,7 +57,7 @@ def local_summary(report: ReviewReport) -> str:
             outcome_status=(
                 effective.kind
                 if effective.kind == "failed"
-                or (effective.kind == "skipped" and not reused_exclusions)
+                or (effective.kind == "skipped" and not reused_exclusions and not incomplete)
                 else "budget_exceeded"
                 if effective.budget_exceeded
                 else "partial"
@@ -132,6 +132,8 @@ def local_summary(report: ReviewReport) -> str:
             )
             if reuse.skip_reason:
                 lines.append(reuse.skip_reason)
+            if reuse.carry_reason:
+                lines.append(f"Finding carry: {reuse.carry_reason}")
             for path, head, run in reuse.skipped_files:
                 lines.append(
                     f"- {inline_code(path, escape_controls=True)}: last reviewed in OCR run "

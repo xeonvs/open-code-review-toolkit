@@ -314,7 +314,7 @@ def bounded_incremental_result(
     candidate = {**native, **report_only}
     if len(encode_ocr_result(candidate)) <= limit:
         return candidate
-    if not incremental.files and not incremental.incomplete and not incremental.work_counts():
+    if not (incremental.files or incremental.incomplete or incremental.skipped_files):
         # A full native review can carry optional local metadata in Markdown.
         return native
     # A native success shape is valid only with all its admitted findings.
@@ -1112,6 +1112,21 @@ class IncrementalSession:
                 if self.fresh is not None
                 else {path for path, item in self.full.items() if item.selected}
             )
+            if self.carried is not None:
+                excluded = {
+                    item.path for item in outcome.excluded_items if item.reason == "user_exclude"
+                }
+                expected_excluded = (
+                    set(self.carried)
+                    | self.skipped
+                    | {
+                        path
+                        for path, row in self.full.items()
+                        if not row.selected and row.reason == "user_exclude"
+                    }
+                )
+                if excluded != expected_excluded:
+                    raise IncrementalError("native exclusions disagree with confirmed selection")
             comments = payload.get("comments")
             if (
                 selected.keys() != expected
@@ -1318,7 +1333,10 @@ class IncrementalSession:
                 unfinished=report.outcome.failed_count + report.outcome.waived_count
                 if report.outcome.manifest_present
                 else None,
-                skip_reason=self.reason if self.skipped else "",
+                skip_reason="Completed file identities match the saved local review."
+                if self.skipped
+                else "",
+                carry_reason=self.reason if self.skipped else "",
                 full_reason="" if self.skipped else incremental.full_reason,
             )
         result = bounded_incremental_result(projected, incremental)
