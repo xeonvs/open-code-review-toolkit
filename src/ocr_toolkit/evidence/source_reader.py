@@ -95,6 +95,9 @@ class SourceReadSession:
         try:
             assert self._reader is not None
             entry = self._reader.object_at(self.head, path)
+            if entry is not None and self._reader.binary_attributes(self.head, (path,)):
+                self._paths[path] = SourceReadResult(reason="invalid-source")
+                return self._paths[path]
             result: RepositoryObject | SourceReadResult = (
                 entry
                 if entry is not None

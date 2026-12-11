@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
+from ocr_toolkit.telemetry.publications import parse_publication
 from tests.support import PROJECT_ROOT, native_range_input
 from tests.test_context_policy import policy_value
 from tests.test_gitlab_discussions import note
@@ -29,7 +30,13 @@ ARTIFACT_VERSION = "0.0.dev0"
 
 
 def _check_installed_ci_selector_dlp(
-    root: Path, python: Path, cli: Path, monkeypatch: pytest.MonkeyPatch
+    root: Path,
+    python: Path,
+    cli: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    native: tuple[str, str] | None = None,
+    only_binary: bool = False,
 ) -> None:
     """Compare the delivered GitLab review on one range with and without CI context."""
 
@@ -58,7 +65,11 @@ def _check_installed_ci_selector_dlp(
     git("add", ".")
     git("-c", "commit.gpgsign=false", "commit", "-qm", "protected policy")
     base = git("rev-parse", "HEAD")
-    source.write_text("VALUE = 2\n", encoding="utf-8")
+    asset = ".gitlab-ci.yml"
+    (repository / asset).write_bytes(b"image: example.invalid/binary-sentinel:1\n#\0tail")
+    git("add", asset)
+    if not only_binary:
+        source.write_text("VALUE = 2\n", encoding="utf-8")
     git("-c", "commit.gpgsign=false", "commit", "-qam", "source change")
     head = git("rev-parse", "HEAD")
 
@@ -98,13 +109,21 @@ def _check_installed_ci_selector_dlp(
                 "insertions": 1,
                 "deletions": 1,
                 "will_review": True,
-            }
+            },
+            {
+                "path": asset,
+                "status": "binary",
+                "will_review": False,
+                "exclude_reason": "binary",
+                "insertions": 0,
+                "deletions": 0,
+            },
         ],
         "total_insertions": 1,
         "total_deletions": 1,
-        "total_files": 1,
+        "total_files": 2,
         "reviewable_count": 1,
-        "excluded_count": 0,
+        "excluded_count": 1,
     }
     model_result = root / "model-result.json"
     payload = {
@@ -124,7 +143,15 @@ def _check_installed_ci_selector_dlp(
             "coverage": {
                 "selected": [item],
                 "completed": [item],
-                "excluded": [],
+                "excluded": [
+                    {
+                        "path": asset,
+                        "item_id": sha256(
+                            "\0".join(("review", "range", asset, asset)).encode()
+                        ).hexdigest(),
+                        "exclude_reason": "binary",
+                    }
+                ],
                 "reused": [],
                 "failed": [],
                 "waived": [],
@@ -166,6 +193,7 @@ def exchange(calls):
         input="".join(json.dumps({"jsonrpc":"2.0", **request}) + "\\n" for request in requests),
         capture_output=True, text=True, check=True, timeout=15,
     )
+    assert "binary-sentinel" not in completed.stdout
     outputs = [json.loads(line)["result"] for line in completed.stdout.splitlines()][1:]
     assert len(outputs) == len(calls) and all(not item.get("isError") for item in outputs)
     return [json.loads(item["content"][0]["text"]) for item in outputs]
@@ -300,6 +328,69 @@ PY
                 "OCR_REVIEW_DIAGRAM_MODE": "off",
                 "OCR_STRICT_POSTING": "true",
             }
+            if native:
+                binary, gateway = native
+                ocr.unlink()
+                ocr.symlink_to(binary)
+                environment["OCR_LLM_URL"] = gateway
+                # Allow just the loopback fixture in the installed URL parser,
+                # as in the local reuse probe. Native execution is unchanged.
+                entry = """
+import os
+from urllib.parse import urlsplit
+from ocr_toolkit import cli, provider_config
+original = provider_config._parse_https_url
+provider_config._parse_https_url = lambda value, name: (
+    urlsplit(value) if value == os.environ["OCR_LLM_URL"] else original(value, name)
+)
+raise SystemExit(cli.main())
+"""
+                environment["OCR_TELEMETRY_ENABLED"] = "false"
+                environment["OCR_STRICT_POSTING"] = "false"
+                result = root / "native.json"
+                outputs = ["--result", str(result), "--stderr", str(root / "native.stderr")]
+                _run(
+                    [
+                        str(python),
+                        "-I",
+                        "-c",
+                        entry,
+                        "review",
+                        *outputs,
+                        "--",
+                        "--from",
+                        base,
+                        "--to",
+                        head,
+                        "--format",
+                        "json",
+                        "--audience",
+                        "agent",
+                    ],
+                    cwd=repository,
+                    env=environment,
+                )
+                artifact = json.loads(result.read_text())
+                coverage = artifact["_ocr_toolkit"]["review_coverage"]
+                assert coverage["changed"] == (1 if only_binary else 2)
+                assert coverage["exclusion_reasons"]["binary"] == 1
+                assert artifact["status"] == ("skipped" if only_binary else "complete")
+                assert "binary-sentinel" not in result.read_text()
+                _run([str(cli), "post", *outputs], cwd=repository, env=environment)
+                assert "binary-sentinel" not in str(delivered)
+                if not only_binary:
+                    (summary,) = [
+                        item["body"] for route, item in delivered if route == f"{mr}/notes"
+                    ]
+                    parsed = parse_publication(summary)
+                    assert parsed and parsed["coverage"]["excluded"] == 1
+                    assert parsed["coverage"]["completed"] == 1
+                    assert any(
+                        "Check the updated value." in item["body"]
+                        for route, item in delivered
+                        if route == f"{mr}/discussions"
+                    )
+                return
             for scenario in ("without-ci", "with-ci", "with-protected-discussion"):
                 with_ci = scenario != "without-ci"
                 with_discussion = scenario == "with-protected-discussion"
@@ -345,10 +436,12 @@ PY
                 assert metadata["schema_version"] == 15
                 coverage = metadata["review_coverage"]
                 assert (coverage["state"], coverage["changed"], coverage["excluded"]) == (
-                    "complete",
+                    "partial",
+                    2,
                     1,
-                    0,
                 )
+                assert coverage["exclusion_reasons"]["binary"] == 1
+                assert "binary-sentinel" not in raw
                 assert metadata["context"]["per_source"]["forge:ci_outcomes"] == (
                     "complete" if with_ci else "partial"
                 )
@@ -359,6 +452,9 @@ PY
                 ]
                 summary_bodies = [item["body"] for path, item in delivered if path == f"{mr}/notes"]
                 assert len(summary_bodies) == 1
+                parsed = parse_publication(summary_bodies[0])
+                assert parsed and parsed["coverage"]["excluded"] == 1
+                assert parsed["coverage"]["selected"] == parsed["coverage"]["completed"] == 1
                 assert (
                     "- Review model v1: `openai/synthetic-model`" in summary_bodies[0]
                 ) == model_matches
@@ -821,3 +917,54 @@ def test_installed_runtime_smoke_fails_without_runtime_dependencies(
     assert completed.returncode != 0
     assert "No module named 'mcp'" in completed.stderr
     assert "installed_runtime_smoke" not in completed.stdout
+
+
+@pytest.mark.parametrize("only_binary", [True, False])
+def test_installed_native_binary_gitlab(
+    tmp_path, installed_wheel, monkeypatch, qualified_native_ocr, only_binary
+):
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
+    from ocr_qualification import peer
+
+    requests = []
+
+    def reply(request):
+        requests.append(json.dumps(request))
+        if len(requests) == 1:
+            return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
+        if len(requests) == 2:
+            return {
+                "name": "ocr_toolkit_evidence",
+                "arguments": '{"action":"list","kind":"ci.image","ref":"head"}',
+            }, "images"
+        if len(requests) == 3:
+            response = next(
+                item for item in request["messages"] if item.get("tool_call_id") == "images"
+            )
+            assert json.loads(response["content"])["records"] == []
+            finding = {
+                "path": "src/sample.py",
+                "content": "Check the updated value.",
+                "existing_code": "VALUE = 2",
+                "category": "maintainability",
+                "severity": "low",
+            }
+            return {
+                "name": "code_comment",
+                "arguments": json.dumps({"comments": [finding]}),
+            }, "comment"
+        return {"name": "task_done", "arguments": "{}"}, "done"
+
+    with peer._stub_gateway(tool_script=reply) as gateway:
+        _check_installed_ci_selector_dlp(
+            tmp_path / "binary",
+            *installed_wheel,
+            monkeypatch,
+            native=(binary, gateway),
+            only_binary=only_binary,
+        )
+        assert (peer._StubHandler.request_count == 0) == only_binary
+    assert "binary-sentinel" not in str(requests)
+    if not only_binary:
+        assert "VALUE = 2" in str(requests)

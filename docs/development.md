@@ -159,6 +159,20 @@ These tools and their controlled peer are excluded from installed distributions.
 
 During release intake, follow the tag-to-tag integration review in [the compatibility policy](compatibility.md). Trace changes in upstream wrappers to the toolkit consumer even when the native asset passes its probes.
 
+For every adjacent OCR tag pair inspect the producer and consumers of preview
+even when the release notes omit selection changes. Enumerate `diffStatus`,
+provider filters, `whyExcluded`, size and deletion gates and the model reason
+constants. Compare reachable status, selection, reason and count combinations
+in order of precedence with Git projection, local reuse, manifest readback,
+posting and telemetry. Record the observed delta or unchanged inventory.
+The blocking `range-preview` check runs `exclusions.mixed_preview` on a real
+Git range with the candidate binary and no model. An unknown value, omission,
+priority change or changed rename identity requires investigation before promotion.
+Add a distinguishing fixture for every new branch. Use
+`OCR_GITLINK_QUALIFY_BINARY=/absolute/path/to/ocr uv run --frozen pytest -q tests/test_ocr_qualification_selection.py -k mixed_preview`
+for a checksum-verified supported patch. See the [archive index](../compatibility/archive/README.md)
+for offline historical validation and the exclusive comparison boundary.
+
 Current operator guidance describes the qualified OCR contract without repeating
 release numbers or asset hashes; link to `compatibility/ocr-support.json` for the
 exact recommendation of the same toolkit revision. Keep exact versions in

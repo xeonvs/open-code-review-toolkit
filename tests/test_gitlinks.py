@@ -1824,3 +1824,137 @@ def test_streamed_patch_matches_native_bytes_across_previous_limit(tmp_path, pat
     projection = make_gitlink_projection(reader, plan)
     assert [digest for _, digest in projection.fingerprints] == [expected]
     assert projection.line_counts == ((relative, 2, 0),)
+
+
+def test_binary_preview_requires_a_git_marker_and_closed_exclusion(tmp_path: Path) -> None:
+    _, base = _ordinary_exclusion_fixture(tmp_path)
+    (tmp_path / "asset").write_bytes(b"binary\0payload")
+    (tmp_path / "empty").touch()
+    (tmp_path / "selected.py").chmod(0o755)
+    (tmp_path / "marker.py").write_text("Binary files a/marker.py and b/marker.py differ\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "binary and zero-count controls")
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(
+        reader, plan_review_input(reader, base, _git(tmp_path, "rev-parse", "HEAD"))
+    )
+    assert projection.binary_paths == {"asset"}
+    counts = {path: (added, removed) for path, added, removed in projection.line_counts}
+    files = [
+        {
+            "path": entry.path,
+            "status": entry.preview_status,
+            "insertions": counts[entry.path][0],
+            "deletions": counts[entry.path][1],
+            "will_review": True,
+        }
+        for entry in projection.ordinary_diff
+    ]
+    preview = {
+        "files": files,
+        "total_insertions": 1,
+        "total_deletions": 0,
+        "total_files": 4,
+        "reviewable_count": 3,
+        "excluded_count": 1,
+    }
+    asset = next(item for item in files if item["path"] == "asset")
+    asset.update(status="binary", will_review=False, exclude_reason="binary")
+    for reason in ("binary", "gitignore", "provider_directory"):
+        asset["exclude_reason"] = reason
+        selection = qualify_review_preview(projection, json.dumps(preview).encode())
+        assert selection.excluded[0].reason == reason
+    for changes in (
+        {"will_review": True},
+        {"insertions": 1},
+        {"deletions": False},
+        {"status": "added"},
+        {"exclude_reason": "user_exclude"},
+    ):
+        with pytest.raises(RepositoryEvidenceError):
+            qualify_review_preview(
+                projection,
+                json.dumps(
+                    {
+                        **preview,
+                        "files": [{**item, **changes} if item is asset else item for item in files],
+                    }
+                ).encode(),
+            )
+    for item in files:
+        if item is not asset:
+            with pytest.raises(RepositoryEvidenceError, match="Git status"):
+                qualify_review_preview(
+                    projection,
+                    json.dumps(
+                        {
+                            **preview,
+                            "files": [
+                                {**other, "status": "binary"} if other is item else other
+                                for other in files
+                            ],
+                        }
+                    ).encode(),
+                )
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_native_binary_manifest_and_provider_calls(
+    tmp_path, monkeypatch, qualified_native_ocr, mixed
+):
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from ocr_qualification import peer
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _, base = _ordinary_exclusion_fixture(repo)
+    (repo / "asset").write_bytes(b"binary-sentinel\0tail")
+    if mixed:
+        (repo / "selected.py").write_text("value = 42\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "binary selection")
+    head = _git(repo, "rev-parse", "HEAD")
+    reader = GitRepositoryReader(repo)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    env = projection.child_environment()
+    env["HOME"] = str(tmp_path)
+    args = [
+        binary,
+        "review",
+        "--from",
+        base,
+        "--to",
+        head,
+        "--format",
+        "json",
+        "--audience",
+        "agent",
+    ]
+    raw = subprocess.run(
+        [*args, "--preview"], cwd=repo, env=env, capture_output=True, check=True, timeout=30
+    )
+    selection = qualify_review_preview(projection, raw.stdout)
+    assert [(row.entry.path, row.reason) for row in selection.excluded] == [("asset", "binary")]
+    requests = []
+
+    def reply(request):
+        requests.append(json.dumps(request))
+        return {"name": "task_done", "arguments": "{}"}, "done"
+
+    with peer._stub_gateway(tool_script=reply) as gateway:
+        env.update(
+            OCR_LLM_URL=gateway,
+            OCR_LLM_MODEL="synthetic",
+            OCR_LLM_TOKEN="synthetic",
+            OCR_LLM_PROTOCOL="openai",
+            OCR_TELEMETRY_ENABLED="false",
+        )
+        run = subprocess.run(args, cwd=repo, env=env, capture_output=True, check=True, timeout=60)
+        assert (peer._StubHandler.request_count > 0) == mixed
+    result = json.loads(run.stdout)
+    assert result["status"] == ("complete" if mixed else "skipped")
+    assert not qualify_review_manifest(projection, selection, result)
+    assert "binary-sentinel" not in str(requests)
+    if mixed:
+        assert "value = 42" in str(requests)
