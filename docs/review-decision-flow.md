@@ -463,6 +463,9 @@ sequenceDiagram
     alt Complete read with missing findings or unresolved positions
         T->>G: Publish fallback chunks once
         T->>G: Verify published fallback notes
+        opt Missing or edited fallback note
+            T->>T: Stop and preserve previous review
+        end
     else All inline findings confirmed
         T->>T: Count published inline discussions
     else Unconfirmed read or ambiguous delivery
@@ -470,7 +473,12 @@ sequenceDiagram
     end
     opt Delivery confirmed and review still current
         T->>G: Publish summary with verified counts
-        T->>G: Apply eligible approval and cleanup
+        T->>G: Read back exact summary body
+        alt Exactly one owned summary matches
+            T->>G: Apply eligible approval and cleanup
+        else Missing or changed summary
+            T->>T: Stop and preserve previous review
+        end
     end
 ```
 
