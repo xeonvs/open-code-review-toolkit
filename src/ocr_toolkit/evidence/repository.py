@@ -55,8 +55,6 @@ def _git_environment(*, local_only: bool = False) -> dict[str, str]:
     """Return a Git environment without caller-injected configuration entries."""
 
     environment = isolated_git_environment()
-    environment.pop("GIT_ATTR_SOURCE", None)
-    environment["GIT_ATTR_NOSYSTEM"] = "1"
     if local_only:
         environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
     return environment
