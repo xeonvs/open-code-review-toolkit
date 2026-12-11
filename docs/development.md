@@ -575,7 +575,11 @@ acceptance; a safe report with no findings does not establish a clean native
 review. Keep that raw material private and verify the correction through the
 production DLP boundary as well as the finding's own regression test.
 
-For the normal own-tool development review, set `OCR_REVIEW_DIAGRAM_MODE=local`
+During implementation, run `ocr-ci review --local --reuse` across logical
+commits with the same base. Leave the diagram mode unset (or set it to `off`
+for the command when the shell exports `local`). Check the reviewed, carried
+and skipped counts after each edit. For final pre-push acceptance, review the
+complete feature range, set `OCR_REVIEW_DIAGRAM_MODE=local` for that command,
 and require an actual model-generated, admitted diagram before accepting that
 check. Inspect the production output-tool call and the private Mermaid diagram.
 At the final feature push, include that exact admitted Mermaid in the PR body

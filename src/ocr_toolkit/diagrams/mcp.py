@@ -108,7 +108,8 @@ def diagram_tool_definition() -> dict[str, object]:
         "name": DIAGRAM_TOOL_NAME,
         "description": (
             "Submit state=generated with a typed diagram for the exact full review range. "
-            "diagram.kind chooses flowchart (nodes/edges) or sequence (participants/steps). Omit fields of the other variant. "
+            "Choose diagram.kind=sequence (participants/steps) when call and reply order explains the change, "
+            "or flowchart (nodes/edges) when decisions and paths explain it. Omit fields of the other variant. "
             "Use not-applicable without diagram for changes with no useful behavioral summary. "
             "Do not send prose reasons, raw Mermaid, HTML, styles or output paths. "
             "Labels/conditions: one line, 80 code points/320 UTF-8 bytes. Candidate: 16 KiB. "

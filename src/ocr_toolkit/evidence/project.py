@@ -46,9 +46,9 @@ _DIAGRAM_GUIDANCE = (
     "non-deleted full path in <review_files> + <other_changed_files> owns output "
     "(include dotfiles). Read needed cross-group file_read_diff; cover the whole change. "
     "If summary.diagram_output.state is pending/retryable-invalid, submit before task_done to "
-    f"`{DIAGRAM_TOOL_NAME}`: state=generated, base_sha/head_sha from refs above, diagram like "
-    '`{"kind":"flowchart","nodes":[{"id":"n","kind":"step","label":"Change",'
-    '"references":[{"path":"reviewed/file","start_line":1,"end_line":1}]}],"edges":[]}`. '
+    f"`{DIAGRAM_TOOL_NAME}`: state=generated, base_sha/head_sha from refs above. "
+    "Choose kind=sequence (participants/steps) for ordered calls, replies or retries across "
+    "components; kind=flowchart (nodes/edges) for decisions and alternate paths. "
     "Use verified head references. not-applicable omits diagram. "
     "Retry invalid while allowed. Other groups/received output skip; "
     "unavailable context/tool permits omission.\n"
