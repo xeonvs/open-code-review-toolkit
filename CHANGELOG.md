@@ -1,3 +1,25 @@
+## 0.17.0 - 2026-12-11
+
+### 🚀 Features
+
+- Use `ocr-ci review --local --reuse` to review changed or unfinished files, carry proven groups and see the original review run for unchanged files skipped using verified file identity. Both previous local flags now select this behavior. Both `--continue-local` and `--incremental` can skip unchanged files on a later commit and omit earlier findings lacking carry proof. Omit the flag for a full review. ([#405](https://github.com/xeonvs/open-code-review-toolkit/issues/405))
+- Show selected coverage beside an incomplete GitLab review outcome. Offline GitLab reports count findings retained in prior discussions or verified fallback notes separately from newly posted findings and reviewer suppression. ([#406](https://github.com/xeonvs/open-code-review-toolkit/issues/406))
+- Diagnose unconfirmed evidence use with closed MCP startup, registration and handshake facts. GitLab CI can opt into selective retry for exit code 76 using the nested retry configuration in the GitLab guide. ([#408](https://github.com/xeonvs/open-code-review-toolkit/issues/408))
+
+### 🐛 Bug Fixes
+
+- Use fact content before commit-derived IDs when selecting bounded repository and target dependency evidence. Alternate candidates from base and head within their existing shared limits. ([#404](https://github.com/xeonvs/open-code-review-toolkit/issues/404))
+- Resolve draft inline positions against the reviewed GitLab diff version. In draft mode, confirm published findings in the merge request before counting them or replacing the previous review. Confirmed absence of an inline finding triggers fallback once. A missing fallback note stops posting. Inconclusive readback preserves the previous review. ([#407](https://github.com/xeonvs/open-code-review-toolkit/issues/407))
+
+### 📖 Documentation
+
+- Explain how native preview line counts and merging the target affect proven finding carry, local file skips and review of only the latest commits. ([#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403))
+
+### Deprecations
+
+- Migrate scripts from `--continue-local` and `--incremental` to `--reuse`. Both aliases are scheduled for removal in the next release. ([#405](https://github.com/xeonvs/open-code-review-toolkit/issues/405))
+
+
 ## 0.16.5 - 2026-12-10
 
 ### 🐛 Bug Fixes
