@@ -71,6 +71,10 @@ def _request_json(url: str) -> dict[str, Any] | list[Any]:
     return value
 
 
+# Exclusive cursor only. Never enqueue the predecessor as a candidate.
+ARCHIVE_CURSOR = "1.13.13"
+
+
 def retained_window(
     manifest: dict[str, Any], *, after_tag: str, through_tag: str
 ) -> list[dict[str, str]]:
@@ -79,6 +83,8 @@ def retained_window(
     if not start < end <= core._version(manifest["monitoring_floor"]):
         core._fail("invalid retained qualification window")
     known = {core._version(entry["version"]): entry for entry in manifest["releases"]}
+    if start == core._version(ARCHIVE_CURSOR) and min(known, default=None) == (1, 14, 0):
+        known[start] = {"version": ARCHIVE_CURSOR}
     if start not in known or end not in known:
         core._fail("retained qualification endpoints must be known releases")
     return [

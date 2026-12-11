@@ -27,6 +27,7 @@ from tests.support import PROJECT_ROOT, patched_attr, patched_env
 
 SCRIPT = PROJECT_ROOT / "scripts" / "ocr_compat.py"
 MANIFEST = PROJECT_ROOT / "compatibility" / "ocr-support.json"
+ARCHIVE = MANIFEST.parent / "ocr-archive.json"
 FROZEN_113_VERSION = "1.13.10"
 
 
@@ -161,7 +162,7 @@ def release(version: str, *, body: str = "fix: correct parser bug") -> dict[str,
 def manifest_before_1_11_3(module: ModuleType) -> dict[str, Any]:
     """Return the committed support chain as it stood before 1.11.3 promotion."""
 
-    manifest = module.core.load_json(MANIFEST)
+    manifest = module.core.load_json(ARCHIVE)
     set_manifest_recommendation(module, manifest, "1.11.2")
     manifest["releases"] = [
         item for item in manifest["releases"] if module.core._version(item["version"]) < (1, 11, 3)
@@ -172,7 +173,7 @@ def manifest_before_1_11_3(module: ModuleType) -> dict[str, Any]:
 def manifest_before_1_11_7(module: ModuleType) -> dict[str, Any]:
     """Return the committed support chain immediately before this promotion."""
 
-    manifest = module.core.load_json(MANIFEST)
+    manifest = module.core.load_json(ARCHIVE)
     set_manifest_recommendation(module, manifest, "1.11.6")
     manifest["releases"] = [
         item for item in manifest["releases"] if module.core._version(item["version"]) <= (1, 11, 6)
@@ -190,6 +191,19 @@ def test_committed_manifest_is_valid_and_has_recommended_tested_baseline() -> No
     assert manifest["schema_version"] == 2
     assert manifest["recommended_version"] == preflight.RECOMMENDED_OCR_VERSION
     assert manifest["monitoring_floor"] == preflight.RECOMMENDED_OCR_VERSION
+    assert [row["version"] for row in manifest["releases"]] == list(
+        preflight.SUPPORTED_OCR_VERSIONS
+    )
+    assert module.contracts.qualified_runtime_versions(manifest) == (
+        list(preflight.SUPPORTED_OCR_VERSIONS),
+        list(preflight.DEPRECATED_OCR_VERSIONS),
+    )
+
+
+def test_archived_catalog_keeps_frozen_evidence_and_asset_digests() -> None:
+    module = load_script()
+    manifest = module.core.load_json(ARCHIVE)
+    module.contracts.validate_manifest(manifest, PROJECT_ROOT)
     historical_releases = [
         ("1.7.17", "tested"),
         ("1.8.0", "tested"),
@@ -252,14 +266,13 @@ def test_committed_manifest_is_valid_and_has_recommended_tested_baseline() -> No
         ("1.13.8", "tested"),
         ("1.13.9", "tested"),
         ("1.13.10", "tested"),
+        ("1.13.11", "tested"),
+        ("1.13.12", "tested"),
+        ("1.13.13", "tested"),
     ]
 
     releases = [(item["version"], item["status"]) for item in manifest["releases"]]
-    assert releases[: len(historical_releases)] == historical_releases
-    assert module.contracts.qualified_runtime_versions(manifest) == (
-        list(preflight.SUPPORTED_OCR_VERSIONS),
-        list(preflight.DEPRECATED_OCR_VERSIONS),
-    )
+    assert releases == historical_releases
 
 
 def test_language_probe_generation_and_validation_share_canonical_order() -> None:
@@ -406,7 +419,7 @@ def test_manifest_rejects_missing_required_review_budget_evidence(tmp_path: Path
     evidence_path = evidence_dir / "ocr-1.9.5.json"
     evidence_path.write_bytes(module.core.canonical_json(evidence))
 
-    manifest = module.core.load_json(MANIFEST)
+    manifest = module.core.load_json(ARCHIVE)
     manifest["releases"] = [item for item in manifest["releases"] if item["version"] == "1.9.5"]
     manifest["releases"][0]["evidence_sha256"] = hashlib.sha256(
         evidence_path.read_bytes()
@@ -2381,7 +2394,7 @@ def test_prepare_update_promotes_one_reviewed_release_chain(tmp_path: Path, coll
             baseline_evidence.read_bytes()
         )
     manifest_path = root / "compatibility" / "ocr-support.json"
-    synthetic_manifest = module.core.load_json(MANIFEST)
+    synthetic_manifest = module.core.load_json(ARCHIVE)
     set_manifest_recommendation(module, synthetic_manifest, "1.8.6")
     synthetic_manifest["releases"] = [
         item
@@ -2539,7 +2552,7 @@ def promotion_manifest(tmp_path: Path) -> Path:
     """Freeze the promotion-policy baseline independently of the current runtime pin."""
 
     module = load_script()
-    manifest = module.core.load_json(MANIFEST)
+    manifest = module.core.load_json(ARCHIVE)
     set_manifest_recommendation(module, manifest, "1.11.3")
     manifest["releases"] = [
         item for item in manifest["releases"] if module.core._version(item["version"]) <= (1, 11, 3)
@@ -2597,7 +2610,7 @@ def test_current_promotion_rejects_missing_contract_before_writing(
 
     module = load_script()
     promotion_manifest = tmp_path / "ocr-support.json"
-    previous_manifest = module.core.load_json(MANIFEST)
+    previous_manifest = module.core.load_json(ARCHIVE)
     set_manifest_recommendation(module, previous_manifest, "1.12.13")
     previous_manifest["releases"] = [
         item
@@ -2629,7 +2642,7 @@ def test_recent_historical_evidence_is_independent_of_live_inventory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = load_script()
-    manifest = module.core.load_json(MANIFEST)
+    manifest = module.core.load_json(ARCHIVE)
     set_manifest_recommendation(module, manifest, "1.11.5")
     manifest["releases"] = [
         item for item in manifest["releases"] if module.core._version(item["version"]) <= (1, 11, 5)
