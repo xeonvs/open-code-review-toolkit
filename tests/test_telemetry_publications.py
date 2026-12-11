@@ -845,6 +845,12 @@ def test_retained_findings_and_visible_coverage_follow_actual_summary():
     assert contradictory["retained_findings_invalid"]
     assert parse_publication(clean)["retained_findings"] == 0
     assert (
+        parse_publication(
+            clean.replace("Matching previous findings retained:", "Retained previous findings:")
+        )["retained_findings"]
+        == 0
+    )
+    assert (
         parse_publication(clean.replace("- Matching previous findings retained: 0\n", ""))[
             "retained_findings"
         ]

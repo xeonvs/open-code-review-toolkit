@@ -132,7 +132,9 @@ def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
     details = [
         line
         for line in technical.splitlines()
-        if line.startswith("- Matching previous findings retained:")
+        if line.startswith(
+            ("- Matching previous findings retained:", "- Retained previous findings:")
+        )
     ]
     if (
         header.count(" matching previous finding") != len(previous)
@@ -141,7 +143,10 @@ def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
     ):
         return None, True
     if details:
-        match = re.fullmatch(r"- Matching previous findings retained: ([0-9]{1,12})", details[0])
+        match = re.fullmatch(
+            r"- (?:Matching previous findings retained|Retained previous findings): ([0-9]{1,12})",
+            details[0],
+        )
         if match is None or (previous and previous[0] != match[1]):
             return None, True
         number = int(match[1])
