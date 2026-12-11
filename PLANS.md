@@ -121,7 +121,7 @@ Keep the last delivered state until replacement is verified. For missing input i
 
 ### Resume Point
 
-All six milestone issues have local implementation. The #408 tests trace the protected preview pipeline shape and selective retry through both CLI commands. The #407 HTTP tests include missing and edited inline, fallback and summary bodies. Complete final range review and gates, then publish the feature draft to dev. The owner authorized push when the complete change is ready. Merge and stable publication are separate steps.
+All six milestone issues have local implementation. The #408 regression tests cover the protected preview pipeline shape and rejection handoff. A separate four-scenario CLI probe on the c2b9583 implementation used the production MCP and installed CLI with a controlled native peer. It observed exit 76 from review and post for each cause. An end-to-end collector probe also used the actual HTTP-published #407 summary: collect, update and offline English/Russian reports each showed three inline and two fallback findings. The #407 HTTP tests include missing and edited inline, fallback and summary bodies. Complete final range review and gates, then publish the feature draft to dev. The owner authorized push when the complete change is ready. Merge and stable publication are separate steps.
 
 ### Plan Fidelity Check
 
@@ -129,7 +129,7 @@ Compare every issue acceptance row and the approved additional instruction reque
 
 ### Reconciliation Check
 
-The first promotion has the old classifier on main and is expected to require the full matrix. Measure actual runner minutes and time to last required status against 0.16.5 (promotion 29m58s, release 30m34s Linux runner time); if promotion reuse is still ineligible, preserve its next observation separately.
+The first promotion has the old classifier on main and is expected to require the full matrix. Measure actual runner minutes and time to last required status against 0.16.5 (promotion 29m58s, release 30m34s Linux runner time); if promotion reuse is still ineligible, record the fallback on #402 and repeat the observation at the next eligible protected dev-to-main promotion.
 
 ### Closure Gate
 

@@ -42,8 +42,7 @@ The continuation, incremental review and Git-ignore omission handoffs for
 OCR 1.14.7 through 1.14.9 are qualified on the official Linux amd64
 executables. Other official binaries may pass version preflight. If their
 manifest omits a Git-ignored row when the toolkit verifies projected coverage,
-the handoff fails. The official Linux amd64 1.14.11 and OCR 1.14.5, 1.14.6, 1.14.10 and 1.14.11 Darwin
-arm64 executables support the local recovery handoffs used by `--reuse`
+the handoff fails. The registered Linux amd64 and Darwin arm64 executables listed in the [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json) under both local recovery capabilities support the local recovery handoffs used by `--reuse`
 and its deprecated aliases `--continue-local` and `--incremental`. Newer Darwin
 Apple Silicon executables with a registered launch requirement start a full review
 for these options until recovery is qualified. Protected recovery requires macOS
