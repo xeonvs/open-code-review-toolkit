@@ -148,13 +148,13 @@ flowchart TD
     selected -- No --> federated_incremental{Local reuse requested with governed external MCP?}
     federated_incremental -- Yes --> incremental_federation_fallback[Use full native selection and record the reason]
     incremental_federation_fallback --> review
-    federated_incremental -- No --> incremental{Local reuse and matching completed file keys<br/>without full-range Analysis or diagram?}
+    federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
     continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
     continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
     incremental_preview -- Confirmed --> review[Run OCR against immutable from/to refs<br/>with the admitted tools and review guidance]
     reconstruct -- Accepted --> review
-    incremental_preview -- Preview mismatch --> incremental_federation_free[Keep full native selection]
+    incremental_preview -- Exclusions unrepresentable or unconfirmed --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
     incremental -- No --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]

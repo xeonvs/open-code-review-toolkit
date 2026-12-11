@@ -60,7 +60,7 @@ Milestone 34 created and issues #403–406 assigned. The synthetic #404 reproduc
 4. Implement #406 with separate posted/retained/suppressed counts, missing vs zero, historical data and current/legacy summaries; validate repeated update, anonymization and offline HTML/JSON.
 5. Update current docs and qualification instructions. Trace upstream tag-to-tag integration paths and behavior to toolkit owners; assess full release notes and merged PRs even if titles lack GitLab/posting keywords. Correct stale BL-025 dependencies; leave conditional products inactive.
 6. Reconcile this plan, live milestone, scope, complete range and observations before pushing. Run final security and own-tool checks. Push then open the draft against dev with the admitted diagram. Review draft and ready CI before promotion.
-7. Promote dev to main, verify TestPyPI dev wheel/sdist, prepare signed release/v0.17.0 PR, next version 0.18.0, epoch, notes, pins, archived plan. Reference all four issues without closure keywords. Run focused release contracts and protected release workflow at the reviewed identities.
+7. Promote dev to main, verify TestPyPI dev wheel/sdist, prepare signed release/v0.17.0 PR, next version 0.18.0, .release-metadata.json version 0.17.0 and issue IDs [403, 404, 405, 406], epoch, notes, pins, archived plan. Reference all four issues without closure keywords. Run focused release contracts and protected release workflow at the reviewed identities.
 
 ### Locked Decisions
 
@@ -76,11 +76,28 @@ The intake instruction and upstream checklist at 28802d2 passed instruction-cont
 
 Real self-reviews used the worktree implementation of the new CLI, with committed Git input and the same base (28802d2), worktree, Rules, gpt-6.2-sol and unlimited budget. The first review of 34c7aec completed four selected files and surfaced two findings. The next review of b8c8667 ran all five selected files. On 45f400d native OCR again ran a full review. Repeating from the completed 45f400d baseline at d9e890c reviewed two files and intentionally skipped fourteen with the original native run ID (7ff0e00a-e122-4676-8906-971c4023e94c). No skipped file contributed a finding. Review feedback exposed unequal base/head byte admission and missing telemetry assertions.
 
-For iterative reviews, keep diagrams disabled. Use one explicit full diagram run when the complete change is ready for human review. The controlled native checks in `tests/test_local_incremental.py -k 'test_native_diagram_and_analysis_seed or test_native_diagram_baseline_reuses'` exercised 17→0 and 17→2 fresh file reviews after disabling the diagram, and 0→17 on re-enabling it. Native sequence and repair-sequence delivery in `tests/diagrams/test_native.py -k sequence` passed with OCR 1.14.11.
+For iterative reviews, keep diagrams disabled. Use one explicit full diagram run when the complete change is ready for human review. The controlled native checks in `tests/test_local_incremental.py -k 'test_native_diagram_and_analysis_seed or test_native_diagram_baseline_reuses'` exercised 17→0 and 17→2 fresh file reviews after disabling the diagram, and 0→17 on re-enabling it. Set OCR_FEDERATION_QUALIFY_BINARY for the file tests and OCR_GITLINK_QUALIFY_BINARY for diagram tests to the checksum-qualified native asset. Native sequence and repair-sequence delivery in `tests/diagrams/test_native.py -k sequence` passed with OCR 1.14.11.
 
 The maintained native proof fixture includes an unchanged 650-dependency manifest and verifies strict carry across an unrelated head edit. The mixed C#/TypeScript/shell series covers changed line counts, original run IDs across three rounds, deleted reports, merge-base choices and rename. An edited-head retry after a real native partial checks the two prior completed files that can be skipped. Installed wheel and sdist-derived telemetry checks cover retained, missing and explicit zero counts in both languages.
 
 ### Risks And Recovery
+
+The full own-tool review of 83b0cba..4ede425 completed all 39 selected files.
+The nine default test exclusions remain visible in the report. DLP passed.
+The model submitted one admitted flowchart covering file reuse, evidence
+admission and GitLab reporting. One auxiliary read named a nonexistent
+collector module; the admission and projection implementations were checked
+directly. The review produced 30 comments, including duplicate observations.
+Follow-up commits test byte-bounded deltas and both installed report locales,
+keep Git inventory offline, verify final native exclusions, protect local
+history before dispatch and preserve native results at the JSON byte limit.
+The reporting and installed-package suites passed 134 checks after correction.
+
+The first full quality run passed 7,004 tests, then missed the runtime coverage
+floor with only one native test binary variable set. Repeat the gate with both
+qualified binary variables as in CI. The Codex Security setup resolves the
+worktree and revisions, but scan startup refuses the same Git worktree before
+assigning an ID. The feature push awaits a successful scan or owner decision.
 
 Keep the last delivered state until replacement is verified. For missing input identities or unsupported paths use a full run. For an unresolved strict finding keep incomplete status. Preserve existing source/test proof gates and signed release authorization. Use exact external state to resume publication. No prior release authorization substitutes for permission to force-update refs.
 

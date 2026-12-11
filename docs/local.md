@@ -118,7 +118,12 @@ Local mode has no discussion, command, suppression or approval channel.
 ## Review a fix after an earlier review
 
 Use `ocr-ci review --local --reuse` from the same physical worktree across
-fix rounds. The first run reviews the full selection and saves its state.
+fix rounds. The first run reviews the full selection. Saving file history
+requires enabled DLP and a recovery-qualified OCR executable. Look for
+`Private local file history` after delivery. On macOS, every invocation
+with `--reuse` requires the qualified Apple Silicon executable, macOS 14.4+
+and the launch-verification dependencies. If that check stops execution,
+omit the flag to request an ordinary full review.
 A run without the flag reviews the full selection without saving reuse state.
 The deprecated aliases `--continue-local` and `--incremental` select the
 same behavior in 0.17.0; switch scripts to `--reuse` before the next release.
@@ -137,11 +142,12 @@ ocr-ci review --local --reuse --report "$review_dir/after.md" \
 ```
 
 Read the terminal or Markdown alongside the private JSON section
-`toolkit_incremental`. **Reviewed now** counts completed fresh tasks.
+`toolkit_incremental`. If it contains `details_in_report`, use the private
+Markdown for the complete admitted findings and file origins. **Reviewed now** counts completed fresh tasks.
 **Carried with proof** means the whole group passed input and dependency
 checks, and the toolkit revalidated its findings against current source and
 disclosure rules. **Not reviewed again** identifies unchanged files with their
-last actual head and OCR run. Their earlier findings are absent from this
+last head and OCR run recorded by an eligible reuse review. Their earlier findings are absent from this
 result. **Unfinished** identifies outstanding native work. A cross-file edit
 can introduce a defect in a skipped file; opt for a full review to inspect it.
 
@@ -181,7 +187,8 @@ confirmed completed files. Failed or unconfirmed files need fresh review on
 the same or a later head. If an assigned review is interrupted before delivery,
 those files stay unfinished. The command exits zero when all assigned work
 succeeded, including a repeat with nothing to review. Inspect coverage even
-after a zero exit. An operational failure or an unconfirmed carried finding
+after a zero exit. A token-budget stop can exit zero with unfinished work.
+An operational failure or an unconfirmed carried finding
 retains a nonzero outcome. Token and tool counts describe actual work in this
 run; avoided model calls require a comparable cold run to measure.
 
@@ -195,9 +202,7 @@ to finish before removing its printed state files.
 
 An eligible same-input retry can use OCR's native continuation checkpoint in
 `~/.ocr-toolkit-state/continuation/`. Native coverage identifies the resumed
-items. Recovery on macOS requires the [qualified Apple Silicon
-executable](compatibility.md) and host enforcement of its launch requirement.
-The host verifies the installed image before protected launches. Each worktree
+items. See the [qualified platforms and executables](compatibility.md). Each worktree
 has its own checkpoint directory, printed after a successful save.
 
 ### Merging the target between local reviews
@@ -354,7 +359,8 @@ also describe Mermaid output and retained private candidate data. Diagram errors
 leave the review and findings usable.
 
 During editing, keep the same base and run `--reuse` with diagram mode unset
-or `off`. Request a diagram for a full review when you want to check how
+or `off` and Analysis disabled (`OCR_ANALYSIS=false` overrides an exported
+setting). Request a diagram for a full review when you want to check how
 several components interact, typically once before sharing the draft. Scope
 `OCR_REVIEW_DIAGRAM_MODE=local` to that command. If you also pass `--reuse`,
 the full review can seed the next file-only run. A later report can reuse file
