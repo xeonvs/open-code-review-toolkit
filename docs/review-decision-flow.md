@@ -159,7 +159,7 @@ flowchart TD
     incremental_preview -- Confirmed --> review[Run OCR against immutable from/to refs<br/>with the admitted tools and review guidance]
     reconstruct -- Accepted --> review
     incremental_preview -- Execution or artifact failure --> preview_error
-    incremental_preview -- Unrepresentable, refused or mismatched exclusions --> incremental_federation_free[Keep full native selection]
+    incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
     incremental -- No --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
@@ -459,6 +459,8 @@ sequenceDiagram
     alt Complete read with missing findings or unresolved positions
         T->>G: Publish fallback chunks once
         T->>G: Verify published fallback notes
+    else All inline findings confirmed
+        T->>T: Count published inline discussions
     else Unconfirmed read or ambiguous delivery
         T->>T: Stop and preserve previous review
     end

@@ -18,7 +18,7 @@ Set `OCR_REVIEW_DIAGRAM_MODE` for both review and posting:
 For local fix rounds, leave the mode unset and use `--reuse`. Set `local`
 for a single full-range review when a reader needs to follow the change
 across components, typically before opening the draft. A later file-only
-round can use the completed work saved by that run. [Local reuse and report
+round can use its completed work if that full run also used `--reuse`. [Local reuse and report
 provenance](local.md#review-a-fix-after-an-earlier-review)
 
 Blank, differently cased and unknown values are configuration errors. Private

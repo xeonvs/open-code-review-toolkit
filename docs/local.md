@@ -124,7 +124,7 @@ requires enabled DLP and a recovery-qualified OCR executable. Look for
 with `--reuse` requires a launch-recognized Apple Silicon executable, macOS 14.4+
 and the launch-verification dependencies. If that check stops execution,
 omit the flag to request an ordinary full review. A launch-recognized
-image without the recovery qualification runs the full selection.
+image without recovery qualification runs the full selection only after host launch enforcement passes. Failed or inconclusive enforcement stops before OCR receives the review.
 A run without the flag reviews the full selection without saving reuse state.
 The deprecated aliases `--continue-local` and `--incremental` select the
 same behavior in 0.17.0; switch scripts to `--reuse` before the next release.
@@ -142,8 +142,7 @@ ocr-ci review --local --reuse --report "$review_dir/after.md" \
   -- --from "$base" --to HEAD
 ```
 
-Read the terminal or Markdown alongside the private JSON section
-`toolkit_incremental`. If it contains `details_in_report`, use the private
+Read the terminal or Markdown for coverage. When space and review qualification permit, private JSON also includes `toolkit_incremental`. If it contains `details_in_report`, use the private
 Markdown for the complete admitted findings and file origins. **Reviewed now** counts completed fresh tasks.
 **Carried with proof** means the whole group passed input and dependency
 checks, and the toolkit revalidated its findings against current source and
@@ -197,7 +196,7 @@ The private slot is under `~/.ocr-toolkit-state/incremental/`. Run from a
 local branch or detached worktree whose HEAD equals `--to`; for another
 commit use `git worktree add --detach <new-directory> <reviewed-commit>`.
 A different checkout, incompatible old state or an unverified state record
-requires a full run. Each worktree has its own slot. Removing generated
+requires a full run. Each worktree has one slot bound to its branch ref or detached state. Saving on another branch replaces the prior history. Use separate worktrees to retain both. Removing generated
 report files leaves the saved file identities intact. Wait for the process
 to finish before removing its printed state files.
 
@@ -215,7 +214,7 @@ has its own checkpoint directory, printed after a successful save.
 | Review only the latest commits | Without reuse, pass `--from <previous-reviewed-head> --to HEAD`. Earlier findings are neither carried nor rechecked. A merge inside that range brings target changes into it. Starting at the merge commit excludes its conflict resolutions. |
 
 For a fresh review matching the MR range, finish the current fix rounds,
-merge the target, recompute the merge-base and review the full selection.
+merge the target, recompute the merge-base and omit `--reuse` to review the full selection.
 A merge commit by itself does not change a file key.
 
 For toolkit pre-push acceptance, run a full local review with the diagram
