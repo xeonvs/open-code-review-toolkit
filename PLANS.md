@@ -18,7 +18,7 @@ Approved 0.17.0 release plan, clarification on OCR release intake, and the 0.16 
 
 ### Requested Scope
 
-Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#404](https://github.com/xeonvs/open-code-review-toolkit/issues/404), [#405](https://github.com/xeonvs/open-code-review-toolkit/issues/405), [#406](https://github.com/xeonvs/open-code-review-toolkit/issues/406) and [#407](https://github.com/xeonvs/open-code-review-toolkit/issues/407). Maintain continuity for the CI observation from #402. Include the documentation, agent instructions and backlog corrections in the product draft.
+Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#404](https://github.com/xeonvs/open-code-review-toolkit/issues/404), [#405](https://github.com/xeonvs/open-code-review-toolkit/issues/405), [#406](https://github.com/xeonvs/open-code-review-toolkit/issues/406), [#407](https://github.com/xeonvs/open-code-review-toolkit/issues/407) and [#408](https://github.com/xeonvs/open-code-review-toolkit/issues/408). Maintain continuity for the CI observation from #402. Include the documentation, agent instructions and backlog corrections in the product draft.
 
 ### Requirement Traceability
 
@@ -31,6 +31,7 @@ Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#4
 | R5 / #406 | Show validated partial GitLab coverage next to the outcome. Count retained findings separately across collect/update/offline report in English/Russian HTML and stable aggregate JSON. | verified with installed distributions |
 | R6 / maintenance | Reconcile current guides, CLI, flow, evidence matrix, backlog BL-025 and agent routes. Improve OCR release intake to catch integration changes outside keyword-matched release notes. | reviewed and updated |
 | R8 / #407 | Verify draft coordinates and delivery counts for the configured GitLab bot, including missing inline and fallback readback. | current GitLab and controlled publication checked |
+| R9 / #408 | Distinguish evidence server availability, tool registration and skipped calls with closed diagnostics. Preserve the evidence admission rule and propagate a selective CI retry outcome. | implementation and acceptance checks in progress |
 | R7 / delivery | Pre-push plan fidelity, protected dev/main PRs, verified development and stable publication, issue/milestone receipts and dev alignment. Observe #402 across promotion and release. | local gates in progress |
 
 ### Explicit Non-Goals
@@ -61,7 +62,15 @@ Milestone 34 created and issues #403–406 assigned. The synthetic #404 reproduc
 4. Implement #406 with separate posted/retained/suppressed counts, missing vs zero, historical data and current/legacy summaries; validate repeated update, anonymization and offline HTML/JSON.
 5. Update current docs and qualification instructions. Trace upstream tag-to-tag integration paths and behavior to toolkit owners; assess full release notes and merged PRs even if titles lack GitLab/posting keywords. Correct stale BL-025 dependencies; leave conditional products inactive.
 6. Reconcile this plan, live milestone, scope, complete range and observations before pushing. Run final security and own-tool checks. Push then open the draft against dev with the admitted diagram. Review draft and ready CI before promotion.
-7. Promote dev to main, verify TestPyPI dev wheel/sdist, prepare signed release/v0.17.0 PR, next version 0.18.0, .release-metadata.json version 0.17.0 and issue IDs [403, 404, 405, 406, 407], epoch, notes, pins, archived plan. Reference all five issues without closure keywords. Run focused release contracts and protected release workflow at the reviewed identities.
+7. Promote dev to main, verify TestPyPI dev wheel/sdist, prepare signed release/v0.17.0 PR, next version 0.18.0, .release-metadata.json version 0.17.0 and issue IDs [403, 404, 405, 406, 407, 408], epoch, notes, pins, archived plan. Reference all six issues without closure keywords. Run focused release contracts and protected release workflow at the reviewed identities.
+
+### Additional intake — evidence diagnostics and selective retry (#408)
+
+1. Trace the upstream 1.14.11 startup and registration warnings and distinguish the builtin server and its evidence tools from unrelated integrations. Export only closed facts; incomplete stderr or unavailable receipt must preserve uncertainty.
+2. Count initialize and tools/list separately from attempted/completed actions under the private receipt lock. Preserve the existing admission and publication rules for every outcome.
+3. Carry the specific rejection through review, post and the GitLab job with a dedicated retry code. Check other rejection reasons, provider failures, no-handoff and successful runs.
+4. Exercise the reported enriched-policy shape with optional test/static-analysis absent and an unrelated extra job. Their correlation with the rejection does not establish a cause. Document diagnostics, selective retry and the limits of historical telemetry.
+5. Verify the four diagnostic outcomes, privacy, CLI exit handoff and release checks before opening the draft.
 
 ### Additional intake — GitLab draft delivery (#407)
 
@@ -85,7 +94,7 @@ Run the qualified native 17-file proof and a three-round mixed C#/TypeScript/she
 
 The intake instruction and upstream checklist at 28802d2 passed instruction-contract and the qualification suites. The collector regression `pytest -q tests/test_evidence_collectors.py -k bounded_dependency_selection_survives` passed both the 512-kind and 64-target cases at d9e890c.
 
-Real self-reviews used the worktree implementation of the new CLI, with committed Git input and the same base (28802d2), worktree, Rules, gpt-6.2-sol and unlimited budget. The first review of 34c7aec completed four selected files and surfaced two findings. The next review of b8c8667 ran all five selected files. On 45f400d native OCR again ran a full review. Repeating from the completed 45f400d baseline at d9e890c reviewed two files and intentionally skipped fourteen with the original native run ID (7ff0e00a-e122-4676-8906-971c4023e94c). No skipped file contributed a finding. Review feedback exposed unequal base/head byte admission and missing telemetry assertions.
+Real self-reviews used the worktree implementation of the new CLI, with committed Git input and the same base (28802d2), worktree, Rules, gpt-6.2-sol and unlimited budget. The first review of 34c7aec completed four selected files and surfaced two findings. The next review of b8c8667 ran all five selected files. On 45f400d native OCR again ran a full review. Repeating from the completed 45f400d baseline at d9e890c reviewed two files and intentionally skipped fourteen with the original native run ID. No skipped file contributed a finding. Review feedback exposed unequal base/head byte admission and missing telemetry assertions.
 
 For iterative reviews, keep diagrams disabled. Use one explicit full diagram run when the complete change is ready for human review. The controlled native checks in `tests/test_local_incremental.py -k 'test_native_diagram_and_analysis_seed or test_native_diagram_baseline_reuses'` exercised 17→0 and 17→2 fresh file reviews after disabling the diagram, and 0→17 on re-enabling it. Set OCR_FEDERATION_QUALIFY_BINARY for both diagram/reuse tests in test_local_incremental.py and OCR_GITLINK_QUALIFY_BINARY for the separate diagram tests in tests/diagrams/test_native.py to the checksum-qualified native asset. Native sequence and repair-sequence delivery in `tests/diagrams/test_native.py -k sequence` passed with OCR 1.14.11.
 
@@ -112,11 +121,11 @@ Keep the last delivered state until replacement is verified. For missing input i
 
 ### Resume Point
 
-The five milestone issues have local implementation. Complete final range review and gates, then publish the feature draft to dev. The owner authorized push when the complete change is ready. Merge and stable publication are separate steps.
+Issues #403–407 have local implementation. Complete #408 and validate the final CI handoff before publishing. Complete final range review and gates, then publish the feature draft to dev. The owner authorized push when the complete change is ready. Merge and stable publication are separate steps.
 
 ### Plan Fidelity Check
 
-Compare every issue acceptance row and the approved additional instruction request with this file, final diff, user-visible artifacts and tests before pushing. Verify the five-item milestone again. Reconcile any material new scope before the draft.
+Compare every issue acceptance row and the approved additional instruction request with this file, final diff, user-visible artifacts and tests before pushing. Verify the six-item milestone again. Reconcile any material new scope before the draft.
 
 ### Reconciliation Check
 
