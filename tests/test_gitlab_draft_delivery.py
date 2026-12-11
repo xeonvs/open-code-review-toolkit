@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ocr_toolkit.posting import workflow
+from ocr_toolkit.posting import snapshot, workflow
 from ocr_toolkit.posting.draft_positions import patch_coordinate
 from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.telemetry.publications.summary import parse_publication
@@ -17,7 +17,19 @@ from tests.test_posting_freshness import _commit, _git
 from tests.test_posting_v11_flow import _result
 
 
-@pytest.mark.parametrize("failure", ["", "unreadable", "duplicate", "foreign", "fallback_missing"])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "",
+        "unreadable",
+        "duplicate",
+        "foreign",
+        "wrong_position",
+        "fallback_missing",
+        "summary_missing",
+        "paginated",
+    ],
+)
 def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q")
@@ -62,11 +74,19 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
                     for note in visible
                     if note["type"] == "DiffNote"
                 ]
+                if failure == "paginated":
+                    if "page=2" in self.path:
+                        return self.respond([])
+                    threads.extend(
+                        {"notes": [{"body": "other note"}]} for _ in range(100 - len(threads))
+                    )
                 if failure == "unreadable":
                     return self.respond({"unexpected": "page"})
                 if failure == "duplicate":
                     threads += threads[:1]
                 return self.respond(threads)
+            if endpoint.endswith("/draft_notes"):
+                return self.respond(list(drafts.values()))
             if endpoint.endswith("/notes"):
                 return self.respond(visible)
             return self.respond({}, 404)
@@ -87,12 +107,17 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
                 return self.respond({})
             if failure == "fallback_missing" and "fallback comments (" in draft["note"]:
                 return self.respond({})
+            if failure == "summary_missing" and "- Posting:" in draft["note"]:
+                return self.respond({})
+            if failure == "wrong_position" and "position" in draft:
+                draft["position"] = {**draft["position"], "new_line": 99}
             visible.append(
                 {
                     "body": draft["note"],
                     "author": {"id": 8 if failure == "foreign" else 7},
                     "id": len(visible) + 1,
                     "type": "DiffNote" if "position" in draft else None,
+                    "position": draft.get("position"),
                 }
             )
             return self.respond({})
@@ -124,10 +149,12 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
             diff_start_sha=base,
             diff_version_id=5,
         )
-        status = workflow.post_results(
-            replace(gitlab_config(), server_url=f"http://127.0.0.1:{server.server_port}"),
-            result,
-        )
+        config = replace(gitlab_config(), server_url=f"http://127.0.0.1:{server.server_port}")
+        status = workflow.post_results(config, result)
+        if failure in ("", "summary_missing"):
+            refs = snapshot.collect_previous_bot_comment_refs(config)
+            _, count = snapshot.filter_previously_published_comments(comments[-2:], refs)
+            assert count == 2
     finally:
         server.shutdown()
         thread.join()
@@ -148,8 +175,13 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
     assert "inline=3, fallback=2, omitted=0, total=5" in output
     fallback, summary = [note["body"] for note in visible if note["type"] is None]
     assert fallback.count("drop this draft") == fallback.count("past EOF") == 1
+    from ocr_toolkit.posting.markers import published_fallback_identities
+
+    assert len(published_fallback_identities(fallback)) == 2
+    assert not published_fallback_identities(fallback.replace("past EOF", "edited finding"))
     assert "- Posting: 3 inline, 2 fallback" in summary
     metrics = parse_publication(summary)
+    assert metrics["posting"]["inline"] == 3 and metrics["posting"]["fallback"] == 2
     assert metrics["fallback_reasons"] == {"invalid_position": 1, "missing_published_note": 1}
 
 

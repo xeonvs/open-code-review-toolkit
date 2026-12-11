@@ -36,6 +36,7 @@ from ocr_toolkit.posting.markers import (
     legacy_comment_fingerprint,
     line_based_comment_fingerprint,
     note_review_revision,
+    published_fallback_identities,
     published_repeat_digest,
     reviewer_command_from_body,
     write_id_from_body,
@@ -468,6 +469,10 @@ def collect_previous_bot_comment_refs(
             if not replaceable(note, "body"):
                 continue
             body = str(note.get("body") or "")
+            for identity in published_fallback_identities(body):
+                refs.published_finding_counts[identity] = (
+                    refs.published_finding_counts.get(identity, 0) + 1
+                )
             if fingerprint := fingerprint_from_marker(body):
                 _record_published_finding(refs, fingerprint, body)
 

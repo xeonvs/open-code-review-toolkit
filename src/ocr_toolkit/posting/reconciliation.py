@@ -121,7 +121,11 @@ def reconcile_ambiguous_inline_create(
 
 
 def published_writes(
-    config: gitlab.GitLabConfig, expected: set[str], *, inline: bool
+    config: gitlab.GitLabConfig,
+    expected: set[str],
+    *,
+    inline: bool,
+    positions: dict[str, dict[str, Any]] | None = None,
 ) -> set[str] | None:
     """Return markers observed once in a complete snapshot of published MR notes."""
 
@@ -154,5 +158,18 @@ def published_writes(
             or (note.get("type") == "DiffNote") != inline
         ):
             return None
+        if positions is not None:
+            position = note.get("original_position") or note.get("position")
+            wanted = positions.get(marker)
+            if (
+                not isinstance(position, dict)
+                or wanted is None
+                or any(position.get(key) != wanted.get(key) for key in (*wanted, "old_line"))
+            ):
+                return None
         seen.add(marker)
+    # Offset pages are not a snapshot. Concurrent deletions can skip a live
+    # marker between pages. Positive sightings remain usable, absence does not.
+    if len(items) >= 100 and seen != expected:
+        return None
     return seen

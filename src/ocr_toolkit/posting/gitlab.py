@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ocr_toolkit.common.provider_http import (
@@ -81,6 +81,7 @@ class GitLabWriteResult:
     discussion_id: str | None = None
     discussion_note_id: int | None = None
     create_kind: str | None = None
+    expected_position: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         """Reject accidental expansion of the write outcome vocabulary."""
@@ -1065,6 +1066,7 @@ def post_review_discussion(
     old_path: str | None = None,
     repeat: str | None = None,
     draft_position: Callable[[str, int], dict[str, Any] | None] | None = None,
+    before_draft_create: Callable[[], bool] | None = None,
 ) -> GitLabWriteResult:
     """Post an inline discussion using the configured posting mode."""
 
@@ -1073,6 +1075,8 @@ def post_review_discussion(
         position = draft_position(path, line) if draft_position else None
         if draft_position and position is None:
             return GitLabWriteResult("invalid_position", create_kind="draft")
+        if before_draft_create is not None and not before_draft_create():
+            return GitLabWriteResult("write_failed")
         result = post_inline_draft_note_detailed(
             config,
             path,
@@ -1093,7 +1097,7 @@ def post_review_discussion(
             return result
         if result.draft_note_id is None or not transaction.record_draft(result.draft_note_id):
             return GitLabWriteResult("ambiguous_create", write_id=write_id, create_kind="draft")
-        return result
+        return replace(result, expected_position=position)
 
     result = post_inline_note_detailed(
         config,

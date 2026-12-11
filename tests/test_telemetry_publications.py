@@ -856,3 +856,15 @@ def test_retained_findings_and_visible_coverage_follow_actual_summary():
         ]
         is None
     )
+
+
+def test_dlp_signal_and_summary_must_agree_on_retained_findings():
+    from tests.providers.installed_telemetry import partial_note
+
+    body = partial_note()
+    assert parse_publication(body)["retained_findings"] == 1
+    conflicting = body.replace(
+        "1 matching previous finding retained", "2 matching previous findings retained"
+    ).replace("Matching previous findings retained: 1", "Matching previous findings retained: 2")
+    row = parse_publication(conflicting)
+    assert row["retained_findings_invalid"] and row["retained_findings"] is None

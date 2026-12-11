@@ -286,15 +286,16 @@ def format_fallback_comment(
     return body
 
 
-def format_fallback_comment_chunks(
+def fallback_comment_batches(
     comments: Sequence[tuple[dict[str, Any], SuggestionDecision]],
     *,
     emoji: bool | None = None,
     badge_mode: str | None = None,
-) -> list[str]:
+) -> list[tuple[str, tuple[str, ...]]]:
     """Split fallback comments into safe chunks before publishing MR notes."""
 
-    chunks: list[str] = []
+    chunks: list[tuple[str, tuple[str, ...]]] = []
+    identities: list[str] = []
     current = ""
     current_bytes = 0
 
@@ -310,19 +311,41 @@ def format_fallback_comment_chunks(
         )
         separator = "\n\n---\n\n" if current else ""
 
-        item_bytes = len(item.encode("utf-8"))
+        fingerprint = comment.get("_ocr_fingerprint")
+        severity, _ = finding_metadata(comment)
+        identity = (
+            f"{fingerprint}:{severity}"
+            if isinstance(fingerprint, str) and re.fullmatch(r"[a-f0-9]{32}", fingerprint)
+            else ""
+        )
+        item_bytes = len(item.encode("utf-8")) + len(identity) + 1
         if current and current_bytes + len(separator) + item_bytes > FALLBACK_NOTE_CHUNK_BUDGET:
-            chunks.append(current)
+            chunks.append((current, tuple(identities)))
+            identities = []
             current = item
             current_bytes = item_bytes
         else:
             current += separator + item
             current_bytes += len(separator) + item_bytes
 
+        if identity:
+            identities.append(identity)
+
     if current:
-        chunks.append(current)
+        chunks.append((current, tuple(identities)))
 
     return chunks
+
+
+def format_fallback_comment_chunks(
+    comments: Sequence[tuple[dict[str, Any], SuggestionDecision]],
+    *,
+    emoji: bool | None = None,
+    badge_mode: str | None = None,
+) -> list[str]:
+    return [
+        text for text, _ in fallback_comment_batches(comments, emoji=emoji, badge_mode=badge_mode)
+    ]
 
 
 def format_omitted_comments_summary(

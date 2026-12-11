@@ -71,7 +71,7 @@ from ocr_toolkit.posting.comments import (
 )
 from ocr_toolkit.posting.draft_positions import DraftPositions
 from ocr_toolkit.posting.formatting import (
-    format_fallback_comment_chunks,
+    fallback_comment_batches,
     format_inline_comment,
     format_mcp_usage_summary,
     format_ocr_core_advisory,
@@ -107,6 +107,8 @@ from ocr_toolkit.posting.markers import (
     annotate_comment_fingerprints,
     build_summary_run_marker,
     build_write_marker,
+    fallback_manifest,
+    has_summary_run_marker,
     is_own_bot_note,
     repeat_digest,
     unique_publication_comments,
@@ -503,7 +505,8 @@ def find_current_summary_note(config: GitLabConfig, run_id: str) -> int | None:
         note_id = note.get("id")
         if (
             isinstance(body, str)
-            and marker in body
+            and has_summary_run_marker(body)
+            and marker in body.splitlines()[:3]
             and isinstance(note_id, int)
             and not isinstance(note_id, bool)
             and note_id > 0
@@ -589,6 +592,7 @@ def finalize_review_approval(
     publication: object = None,
     *,
     review_identity: ReceiptReviewIdentity | None = None,
+    verify_summary: bool = False,
 ) -> int:
     """Publish notes, manage exact-SHA approval, update summary, then clean old state."""
 
@@ -644,6 +648,9 @@ def finalize_review_approval(
     ):
         return stop_current_review()
 
+    if verify_summary and find_current_summary_note(config, run_id) is None:
+        print("Draft summary delivery unconfirmed; previous review preserved.", file=sys.stderr)
+        return 1
     freshness_options = (
         {
             "review_identity": review_identity,
@@ -1570,6 +1577,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             render_no_comments_summary,
             publication=publication,
             review_identity=receipt_identity,
+            verify_summary=bool(transaction.draft_note_ids),
         )
 
     if receipt_identity is not None:
@@ -1591,6 +1599,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         if refs and post_mode() == "draft"
         else None
     )
+    expected_positions: dict[str, dict[str, Any]] = {}
     pending_inline: dict[str, tuple[dict[str, Any], SuggestionDecision]] = {}
     fallback_markers: set[str] = set()
     inline_count = 0
@@ -1642,12 +1651,19 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             fingerprint=clean_text(raw_comment.get("_ocr_fingerprint")) or None,
             old_path=old_path,
             draft_position=positions.resolve if positions else None,
+            before_draft_create=(
+                lambda: publication_freshness_or_exit(config, receipt_identity) is None
+            )
+            if receipt_identity and positions
+            else None,
         )
 
         if inline_result.posted:
             if inline_result.create_kind == "draft":
                 if not inline_result.write_id or inline_result.write_id in pending_inline:
                     return posting_failure_exit(config, previous_bot_comment_refs, transaction)
+                if inline_result.expected_position is not None:
+                    expected_positions[inline_result.write_id] = inline_result.expected_position
                 pending_inline[inline_result.write_id] = (raw_comment, suggestion_decision)
             else:
                 inline_count += 1
@@ -1675,7 +1691,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             config, transaction, previous_bot_comment_refs, receipt_identity, len(pending_inline)
         ):
             return 1
-        visible = published_writes(config, set(pending_inline), inline=True)
+        visible = published_writes(
+            config, set(pending_inline), inline=True, positions=expected_positions
+        )
         if visible is None:
             print("Inline draft readback unconfirmed; previous review preserved.", file=sys.stderr)
             return 1
@@ -1689,13 +1707,13 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         transaction = PostingTransaction()
 
     if failed_comments:
-        fallback_chunks = format_fallback_comment_chunks(
+        fallback_chunks = fallback_comment_batches(
             failed_comments,
             emoji=emoji,
             badge_mode=badge_mode,
         )
 
-        for index, fallback_chunk in enumerate(fallback_chunks, start=1):
+        for index, (fallback_chunk, identities) in enumerate(fallback_chunks, start=1):
             fallback_title = (
                 f"**Open Code Review fallback comments ({index}/{len(fallback_chunks)})**"
             )
@@ -1711,7 +1729,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             if post_mode() == "draft":
                 marker = secrets.token_hex(16)
                 fallback_markers.add(marker)
-                fallback_title = f"{build_write_marker(marker)}\n{fallback_title}"
+                content = f"{fallback_title}\n\n{fallback_body}"
+                fallback_title = f"{build_write_marker(marker)}\n{fallback_manifest(identities, content)}\n{fallback_title}"
             fallback_response = post_review_note_bounded(
                 config,
                 fallback_title,
@@ -1751,7 +1770,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         )
         if omitted_response is None:
             print("Failed to create OCR omitted-comments note.", file=sys.stderr)
-            return posting_failure_exit(config, previous_bot_comment_refs, transaction)
+            failure_exit = posting_failure_exit(config, previous_bot_comment_refs, transaction)
+            return 1 if pending_inline or fallback_markers else failure_exit
 
     def render_findings_summary(approval_result: ApprovalResult) -> str:
         """Render the findings summary with one approval state."""
@@ -1817,7 +1837,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
     if summary_response is None:
         print("Failed to create OCR summary note.", file=sys.stderr)
-        return posting_failure_exit(config, previous_bot_comment_refs, transaction)
+        failure_exit = posting_failure_exit(config, previous_bot_comment_refs, transaction)
+        return 1 if pending_inline or fallback_markers else failure_exit
 
     approval_exit = finalize_review_approval(
         config,
@@ -1831,6 +1852,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         render_findings_summary,
         publication=publication,
         review_identity=receipt_identity,
+        verify_summary=bool(transaction.draft_note_ids),
     )
     if approval_exit:
         return approval_exit

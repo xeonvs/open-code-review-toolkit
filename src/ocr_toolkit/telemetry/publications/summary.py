@@ -182,6 +182,13 @@ def parse_publication(body: str) -> dict[str, Any] | None:
     retained, retained_invalid = (
         retained_findings(status_text, technical or "") if canonical_status else (None, False)
     )
+    if (
+        isinstance(publication_filter, dict)
+        and retained is not None
+        and "carried_forward_comments" in publication_filter
+        and retained != publication_filter["carried_forward_comments"]
+    ):
+        retained, retained_invalid = None, True
     return {
         "outcome": outcome,
         "recognized": layout != "unknown",

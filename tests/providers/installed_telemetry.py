@@ -149,9 +149,10 @@ def partial_note() -> str:
     assert filtered and projected["comments"] == [safe]
     summary = summarize_result(
         1,
+        0,
         1,
         0,
-        0,
+        fallback_reasons={"missing_published_note": 1},
         comments=[safe],
         suppressed_count=2,
         carried_forward_count=1,
@@ -598,6 +599,7 @@ def check_aggregates(reports: list[dict[str, Any]]) -> None:
             "failed": 1,
         }
         assert technical["summary"]["reviewer_suppressed_findings"] == 2
+        assert technical["counts"]["fallback_reasons"]["missing_published_note"] == 1
         assert technical["summary"]["retained_findings"] == 1
         assert technical["field_coverage"]["retained_findings"]["numerator"] == 2
         assert technical["field_coverage"]["retained_findings"]["denominator"] == 3
