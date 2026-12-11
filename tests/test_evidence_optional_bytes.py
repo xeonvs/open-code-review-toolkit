@@ -60,6 +60,16 @@ def test_delta_bytes_can_exhaust_capacity_even_when_all_records_fit():
     assert store.to_json()
 
 
+def test_oversized_base_prefix_leaves_space_for_a_head_fact():
+    store = EvidenceStore(EvidenceStoreLimits(max_bytes=1600))
+    head = fact(size=3)
+    admit_typed_facts(store, [fact(size=1200, role=RefRole.BASE), head])
+    assert store.records == (head,)
+    assert not store.deltas
+    assert any("comparison incomplete" in message for message in store.diagnostics)
+    assert store.to_json()
+
+
 def test_independent_later_kind_survives_an_oversized_optional_kind():
     """Do not stop independent small domains when a preceding value cannot fit."""
     store = EvidenceStore(EvidenceStoreLimits(max_bytes=2400))
