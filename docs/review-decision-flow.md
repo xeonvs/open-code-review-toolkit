@@ -145,16 +145,16 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> continuation{Opted-in local continuation<br/>with a matching checkpoint?}
-    continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
-    reconstruct -- Accepted --> review[Run OCR against exact from/to refs<br/>with internal MCP plus fixed relay;<br/>guide summary and direct MR intent read,<br/>then relevant allowlisted tools when useful]
-    continuation -- No --> federated_incremental{Opted-in local incremental review<br/>with a governed external MCP registry?}
-    federated_incremental -- Yes --> incremental_federation_fallback[Use the full native review and real gateway;<br/>record why incremental reuse is unavailable]
+    selected -- No --> federated_incremental{Local reuse requested with governed external MCP?}
+    federated_incremental -- Yes --> incremental_federation_fallback[Use full native selection and record the reason]
     incremental_federation_fallback --> review
-    federated_incremental -- No --> incremental{Opted-in local incremental review<br/>with a matching checkpoint or prior baseline<br/>and no full-range diagram or Analysis?}
-    incremental -- Yes --> incremental_preview[Verify completed group files and replay dependencies;<br/>qualify a second preview with exact exclusions]
-    incremental_preview -- Verified exclusions --> review
-    incremental_preview -- No eligible groups or preview mismatch --> incremental_federation_free[Keep full native selection]
+    federated_incremental -- No --> incremental{Local reuse and matching completed file keys<br/>without full-range Analysis or diagram?}
+    incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
+    continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
+    continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
+    incremental_preview -- Confirmed --> review[Run OCR against immutable from/to refs<br/>with the admitted tools and review guidance]
+    reconstruct -- Accepted --> review
+    incremental_preview -- Preview mismatch --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
     incremental -- No --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]

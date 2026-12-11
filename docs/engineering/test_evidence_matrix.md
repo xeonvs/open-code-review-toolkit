@@ -6,7 +6,7 @@ This matrix records what the repository test suite proves and, equally important
 
 The private JSONL fixtures in `test_review_trace.py` cross the same descriptor,
 session binding, streaming parser and group dependency assessment used by
-`ocr-ci review --local --incremental`. Sessions at 32,000,000 and 32,000,001 bytes
+`ocr-ci review --local --reuse`. Sessions at 32,000,000 and 32,000,001 bytes
 produce the same expected group-reason counts while the diagnostic projection
 stays capped. Temporarily setting the observation limit to 32,000,000 bytes
 accepts the first session and rejects the second as truncated. Reduced-limit
@@ -19,6 +19,14 @@ per-executable incremental qualification. With `OCR_QUALIFY_CANDIDATE`, the
 fixture grants the handoff within the test after verifying the candidate's identity.
 With a synthetic model peer, it verifies aggregate group counts by reason in the
 delivered report and saved baseline.
+
+The qualified 17-file diagram tests also inspect the native model peer's file
+requests, result coverage, original run IDs and delivered Markdown. A full
+diagram review followed by a file-only run on the same head requires zero
+fresh file reviews. Editing two files requires two. Explicitly requesting
+the diagram again selects the full range. The native sequence/repair cases in
+`tests/diagrams/test_native.py` require a delivered `sequenceDiagram` fence.
+The peer chooses the diagram kind in these tests.
 
 ## Immutable ordinary-review coverage
 

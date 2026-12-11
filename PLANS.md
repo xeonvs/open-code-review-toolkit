@@ -24,13 +24,13 @@ Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#4
 
 | Requirement | Acceptance | Status |
 | --- | --- | --- |
-| R1 / #404 | Unrelated head edits preserve bounded base/head and target fact selection, multi-value projections and strict qualification. Real dependency changes remain detectable. | pending |
-| R2 / #405 | First --reuse runs full; per-file decisions and origin survive head changes, merge, rename, interrupted attempts and removed reports. Successful intentional skips return zero. | pending |
-| R3 / #405 | Existing strict group proof governs carry. Exact verified preview governs all new exclusions. Safe full fallback for unmatched patterns, commas, case collisions and byte overflow. | pending |
-| R4 / #403 | Document count-only preview changes, merge-base choices and new-commit review. Explain them separately from intentional skips and preserve exact native coverage. | pending |
-| R5 / #406 | Show validated partial GitLab coverage next to the outcome. Count retained findings separately across collect/update/offline report in English/Russian HTML and stable aggregate JSON. | pending |
-| R6 / maintenance | Reconcile current guides, CLI, flow, evidence matrix, backlog BL-025 and agent routes. Improve OCR release intake to catch integration changes outside keyword-matched release notes. | pending |
-| R7 / delivery | Pre-push plan fidelity, protected dev/main PRs, verified development and stable publication, issue/milestone receipts and dev alignment. Observe #402 across promotion and release. | pending |
+| R1 / #404 | Unrelated head edits preserve bounded base/head and target fact selection, multi-value projections and strict qualification. Real dependency changes remain detectable. | verified with real Git and qualified OCR |
+| R2 / #405 | First --reuse runs full; per-file decisions and origin survive head changes, merge, rename, interrupted attempts and removed reports. Successful intentional skips return zero. | verified with qualified OCR |
+| R3 / #405 | Existing strict group proof governs carry. Exact verified preview governs all new exclusions. Safe full fallback for unmatched patterns, commas, case collisions and byte overflow. | verified |
+| R4 / #403 | Document count-only preview changes, merge-base choices and new-commit review. Explain them separately from intentional skips and preserve exact native coverage. | documented and tested |
+| R5 / #406 | Show validated partial GitLab coverage next to the outcome. Count retained findings separately across collect/update/offline report in English/Russian HTML and stable aggregate JSON. | verified with installed distributions |
+| R6 / maintenance | Reconcile current guides, CLI, flow, evidence matrix, backlog BL-025 and agent routes. Improve OCR release intake to catch integration changes outside keyword-matched release notes. | reviewed and updated |
+| R7 / delivery | Pre-push plan fidelity, protected dev/main PRs, verified development and stable publication, issue/milestone receipts and dev alignment. Observe #402 across promotion and release. | local gates in progress |
 
 ### Explicit Non-Goals
 
@@ -72,7 +72,13 @@ Run the qualified native 17-file proof and a three-round mixed C#/TypeScript/she
 
 ### Latest Validation Results
 
-Intake instructions, upstream checklist and BL-025 correction passed instruction-contract plus 321 qualification tests (3 optional skips). The bounded collector regression exercised the 512-kind and 64-target limits. The first real local --reuse review used base 28802d2 and head 34c7aec: native OCR completed all four selected files, excluded one, made 59 tool calls with zero failures, and qualified no strict group due to a search tool. Its two findings led to a same-source projection regression and more precise release wording. The next run uses the same base and worktree.
+The intake instruction and upstream checklist at 28802d2 passed instruction-contract and the qualification suites. The collector regression `pytest -q tests/test_evidence_collectors.py -k bounded_dependency_selection_survives` passed both the 512-kind and 64-target cases at d9e890c.
+
+Real self-reviews used the worktree implementation of the new CLI, with committed Git input and the same base (28802d2), worktree, Rules, gpt-6.2-sol and unlimited budget. The first review of 34c7aec completed four selected files and surfaced two findings. The next review of b8c8667 ran all five selected files. On 45f400d native OCR again ran a full review. Repeating from the completed 45f400d baseline at d9e890c reviewed two files and intentionally skipped fourteen with the original native run ID (7ff0e00a-e122-4676-8906-971c4023e94c). No skipped file contributed a finding. Review feedback exposed unequal base/head byte admission and missing telemetry assertions.
+
+For iterative reviews, keep diagrams disabled. Use one explicit full diagram run when the complete change is ready for human review. The controlled native checks in `tests/test_local_incremental.py -k 'test_native_diagram_and_analysis_seed or test_native_diagram_baseline_reuses'` exercised 17→0 and 17→2 fresh file reviews after disabling the diagram, and 0→17 on re-enabling it. Native sequence and repair-sequence delivery in `tests/diagrams/test_native.py -k sequence` passed with OCR 1.14.11.
+
+The maintained native proof fixture includes an unchanged 650-dependency manifest and verifies strict carry across an unrelated head edit. The mixed C#/TypeScript/shell series covers changed line counts, original run IDs across three rounds, deleted reports, merge-base choices and rename. An edited-head retry after a real native partial checks the two prior completed files that can be skipped. Installed wheel and sdist-derived telemetry checks cover retained, missing and explicit zero counts in both languages.
 
 ### Risks And Recovery
 
@@ -80,7 +86,7 @@ Keep the last delivered state until replacement is verified. For missing input i
 
 ### Resume Point
 
-Verify the next --reuse review after the R1 follow-up. Complete R2–R6 and reconcile the handoff before the first push.
+Local implementation, documentation and scoped functional checks are complete. Finish release gates and reconcile the four open milestone issues before the feature push and draft.
 
 ### Plan Fidelity Check
 

@@ -43,7 +43,8 @@ OCR 1.14.7 through 1.14.9 are qualified on the official Linux amd64
 executables. Other official binaries may pass version preflight. If their
 manifest omits a Git-ignored row when the toolkit verifies projected coverage,
 the handoff fails. On Apple Silicon, the official OCR 1.14.6, 1.14.10 and 1.14.11 Darwin
-arm64 executables support `--continue-local` and `--incremental`. Newer Darwin
+arm64 executables support the local recovery handoffs used by `--reuse`
+and its deprecated aliases `--continue-local` and `--incremental`. Newer Darwin
 Apple Silicon executables with a registered launch requirement start a full review
 for these options until recovery is qualified. Protected recovery requires macOS
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
