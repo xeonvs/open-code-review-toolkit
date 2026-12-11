@@ -274,7 +274,7 @@ Use the authenticated current MR diff base and source SHAs, never a synthetic me
 ## Retry an unconfirmed evidence review
 
 The CI template carries the review exit status in `OCR_EXIT_CODE` to `ocr-ci post`.
-Both commands return **76** for `evidence-use-unconfirmed`. Posting preserves the previous review and approval.
+Starting in release 0.17.0, both commands return **76** for `evidence-use-unconfirmed`. Posting preserves the previous review and approval.
 To retry this outcome once, put the following on the review job:
 
 ```yaml

@@ -117,6 +117,8 @@ The changes committed in a2fef8c and 2c754d3 passed 134 checks with
 The first full quality run passed 7,004 tests, then missed the runtime coverage
 floor with only one native test binary variable set. With both qualified assets the subsequent run passed 7,076 tests and all coverage floors before #407. Run final gates including #407 and #408. The Codex Security diff scan for 83b0cba..e73bde4 covered all 60 changed paths with zero reportable findings. The release 0.16 workaround also succeeded here: run the installed workbench CLI with an explicit Git executable and owning thread ID against a fresh local clone when the recorded target history conflicts. Read the resulting sealed report through the native scan interface.
 
+The complete native review at 20a9b0d covered all 54 selected files with an admitted diagram and no native tool failures. A later review at f0d6867 completed 33 of 56 selected files before provider streaming failures. The release owner accepted the verified reuse evidence and ended additional model runs. Use the complete review's diagram with its revision identified, and verify subsequent repairs through focused tests, source review, the security scan and protected CI.
+
 Keep the last delivered state until replacement is verified. For missing input identities or unsupported paths use a full run. For an unresolved strict finding keep incomplete status. Preserve existing source/test proof gates and signed release authorization. Use exact external state to resume publication. No prior release authorization substitutes for permission to force-update refs.
 
 ### Resume Point

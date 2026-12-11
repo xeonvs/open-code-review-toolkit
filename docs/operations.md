@@ -248,8 +248,8 @@ When required evidence use is not confirmed, the review is rejected before publi
 For `evidence-use-unconfirmed`, inspect `OCR evidence diagnosis` in the job log. A complete stderr observation requires a readable private artifact of at most 1 MiB.
 A native startup warning for the built-in server gives **evidence server not available to OCR**.
 A native conflict or missing-tool warning for its evidence tools gives **tools listed but not registered or not confirmed by OCR**.
-With a complete stderr observation, verified initialize and tools/list responses followed by a clean server shutdown with zero evidence calls, the diagnosis is **tools listed but not called**.
-Otherwise the diagnosis is **unknown**. The server records each handshake response after flushing stdout. An incomplete session cannot prove the absence of calls.
+With a complete stderr observation, a flushed initialize and tools/list response in every observed session followed by EOF with zero observed evidence calls, the diagnosis is **tools listed but not called**.
+Otherwise the diagnosis is **unknown**. The server records each handshake response after flushing stdout. Discarded frames, unsuccessful receipt writes and incomplete sessions leave the observation uncertain.
 They do not count as evidence use. Warning output uses fixed labels and keeps native error details private.
 
 An enriched policy can list optional test and static-analysis jobs which path-based CI rules omit.
