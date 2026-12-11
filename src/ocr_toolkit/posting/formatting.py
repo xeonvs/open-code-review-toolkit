@@ -296,6 +296,7 @@ def format_fallback_comment_chunks(
 
     chunks: list[str] = []
     current = ""
+    current_bytes = 0
 
     for comment, suggestion_decision in comments:
         item = truncate_note_body(
@@ -309,11 +310,14 @@ def format_fallback_comment_chunks(
         )
         separator = "\n\n---\n\n" if current else ""
 
-        if current and len(current) + len(separator) + len(item) > FALLBACK_NOTE_CHUNK_BUDGET:
+        item_bytes = len(item.encode("utf-8"))
+        if current and current_bytes + len(separator) + item_bytes > FALLBACK_NOTE_CHUNK_BUDGET:
             chunks.append(current)
             current = item
+            current_bytes = item_bytes
         else:
             current += separator + item
+            current_bytes += len(separator) + item_bytes
 
     if current:
         chunks.append(current)

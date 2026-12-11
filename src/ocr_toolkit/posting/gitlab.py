@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -826,6 +827,7 @@ def post_inline_draft_note_detailed(
     old_path: str | None = None,
     write_id: str | None = None,
     repeat: str | None = None,
+    position: dict[str, Any] | None = None,
 ) -> GitLabWriteResult:
     """Create one inline draft note with an independent write identity."""
 
@@ -844,7 +846,7 @@ def post_inline_draft_note_detailed(
         auth_header=config.auth_header,
         data={
             "note": marked_body,
-            "position": build_text_position(path, line, refs, old_path=old_path),
+            "position": position or build_text_position(path, line, refs, old_path=old_path),
         },
         create_kind="draft",
         write_id=write_id,
@@ -1062,11 +1064,15 @@ def post_review_discussion(
     fingerprint: str | None = None,
     old_path: str | None = None,
     repeat: str | None = None,
+    draft_position: Callable[[str, int], dict[str, Any] | None] | None = None,
 ) -> GitLabWriteResult:
     """Post an inline discussion using the configured posting mode."""
 
     write_id = secrets.token_hex(16)
     if post_mode() == "draft":
+        position = draft_position(path, line) if draft_position else None
+        if draft_position and position is None:
+            return GitLabWriteResult("invalid_position", create_kind="draft")
         result = post_inline_draft_note_detailed(
             config,
             path,
@@ -1077,6 +1083,7 @@ def post_review_discussion(
             old_path=old_path,
             write_id=write_id,
             repeat=repeat,
+            position=position,
         )
         if result.ambiguous_create:
             from ocr_toolkit.posting.reconciliation import reconcile_ambiguous_inline_create

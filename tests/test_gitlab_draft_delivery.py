@@ -1,0 +1,167 @@
+"""Publish real HTTP requests to a peer that silently discards an accepted draft."""
+
+import json
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from urllib.parse import urlsplit
+
+import pytest
+
+from ocr_toolkit.posting import workflow
+from ocr_toolkit.posting.draft_positions import patch_coordinate
+from ocr_toolkit.posting.snapshot import BotCommentRefs
+from ocr_toolkit.telemetry.publications.summary import parse_publication
+from tests.support import gitlab_config, native_range_input
+from tests.test_posting_freshness import _commit, _git
+from tests.test_posting_v11_flow import _result
+
+
+@pytest.mark.parametrize("failure", ["", "unreadable", "duplicate", "foreign", "fallback_missing"])
+def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
+    monkeypatch.chdir(tmp_path)
+    _git(tmp_path, "init", "-q")
+    source = tmp_path / "module.py"
+    source.write_text("before\nafter\ntail\nend\n")
+    _git(tmp_path, "add", "module.py")
+    base = _commit(tmp_path, "base")
+    source.write_text("before\nadded\nafter\ntail\nend\n")
+    _git(tmp_path, "add", "module.py")
+    head = _commit(tmp_path, "change")
+    version = {"id": 5, "head_commit_sha": head, "base_commit_sha": base, "start_commit_sha": base}
+    patch = "@@ -1,2 +1,3 @@\n before\n+added\n after\n"
+    entry = {"new_path": "module.py", "old_path": "previous.py", "diff": patch}
+    drafts, visible, positions = {}, [], []
+    cleanup = []
+    monkeypatch.setenv("OCR_POST_MODE", "draft")
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
+    monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+    monkeypatch.setattr(
+        workflow, "finalize_previous_review_state", lambda *a, **kw: cleanup.append(1) or True
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def respond(self, obj, code=200):
+            self.send_response(code)
+            self.end_headers()
+            self.wfile.write(json.dumps(obj).encode())
+
+        def do_GET(self):
+            endpoint = urlsplit(self.path).path
+            if endpoint.endswith("/versions"):
+                return self.respond([version])
+            if endpoint.endswith("/versions/5"):
+                return self.respond({**version, "diffs": [entry]})
+            if endpoint.endswith("/discussions"):
+                threads = [
+                    {"id": f"{note['id']:040x}", "notes": [note]}
+                    for note in visible
+                    if note["type"] == "DiffNote"
+                ]
+                if failure == "unreadable":
+                    return self.respond({"unexpected": "page"})
+                if failure == "duplicate":
+                    threads += threads[:1]
+                return self.respond(threads)
+            if endpoint.endswith("/notes"):
+                return self.respond(visible)
+            return self.respond({}, 404)
+
+        def do_POST(self):
+            if not self.path.endswith("/draft_notes"):
+                return self.respond({}, 404)
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            note_id = 100 + len(visible) + len(drafts)
+            drafts[note_id] = payload
+            if "position" in payload:
+                positions.append(payload["position"])
+            self.respond({"id": note_id}, 201)
+
+        def do_PUT(self):
+            draft = drafts.pop(int(self.path.split("/")[-2]))
+            if "drop this draft" in draft["note"] and "position" in draft:
+                return self.respond({})
+            if failure == "fallback_missing" and "fallback comments (" in draft["note"]:
+                return self.respond({})
+            visible.append(
+                {
+                    "body": draft["note"],
+                    "author": {"id": 8 if failure == "foreign" else 7},
+                    "id": len(visible) + 1,
+                    "type": "DiffNote" if "position" in draft else None,
+                }
+            )
+            return self.respond({})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        comments = [
+            {"path": "module.py", "line": line, "content": body}
+            for line, body in (
+                (2, "added line"),
+                (3, "context line"),
+                (5, "outside line"),
+                (4, "drop this draft"),
+                (20, "past EOF"),
+            )
+        ]
+        result = _result("clean")
+        result["comments"] = comments
+        result["manifest"]["input"] = native_range_input(base, head)
+        result["_ocr_toolkit"]["range"].update(
+            base_sha=base, head_sha=head, exact_range=f"{base}..{head}"
+        )
+        result["_ocr_toolkit"]["review"].update(
+            source_sha=head,
+            diff_head_sha=head,
+            diff_base_sha=base,
+            diff_start_sha=base,
+            diff_version_id=5,
+        )
+        status = workflow.post_results(
+            replace(gitlab_config(), server_url=f"http://127.0.0.1:{server.server_port}"),
+            result,
+        )
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+    output = capsys.readouterr().out
+    assert [(p["new_line"], p.get("old_line")) for p in positions] == [
+        (2, None),
+        (3, 2),
+        (5, 4),
+        (4, 3),
+    ]
+    assert all(p["old_path"] == "previous.py" and p["head_sha"] == head for p in positions)
+    if failure:
+        assert status == 1 and not cleanup and "Posted OCR comments" not in output
+        assert not any("- Posting:" in note["body"] for note in visible)
+        return
+    assert status == 0 and cleanup and not drafts
+    assert "inline=3, fallback=2, omitted=0, total=5" in output
+    fallback, summary = [note["body"] for note in visible if note["type"] is None]
+    assert fallback.count("drop this draft") == fallback.count("past EOF") == 1
+    assert "- Posting: 3 inline, 2 fallback" in summary
+    metrics = parse_publication(summary)
+    assert metrics["fallback_reasons"] == {"invalid_position": 1, "missing_published_note": 1}
+
+
+@pytest.mark.parametrize(
+    ("patch", "line", "expected"),
+    [
+        ("@@ -1,2 +1,0 @@\n-a\n-b\n", 1, (False, None)),
+        ("@@ -1,2 +0,0 @@\n-a\n-b\n", 1, (True, 3)),
+        ("@@ -2,0 +3 @@\n+x\n@@ -4 +5,0 @@\n-y\n", 4, (False, None)),
+        ("@@ -2,0 +3 @@\n+x\n@@ -4 +4,0 @@\n-y\n", 4, (True, 3)),
+        ("@@ -1 +1 @@\n", 1, (False, None)),
+    ],
+)
+def test_patch_gaps_and_malformed_hunks(patch, line, expected):
+    assert patch_coordinate(patch, line, new_file=False, file_lines=10) == expected

@@ -255,7 +255,14 @@ def presentation_signals(metrics_text: str, visible: str) -> dict[str, Any]:
     fallback_matches = re.findall(r"(?m)^- Fallback reasons: ([^\n]+)$", metrics_text)
     _, fallback_reasons = named_counts(
         fallback_matches[0] if len(fallback_matches) == 1 else None,
-        {"missing_diff_refs", "missing_path", "missing_line", "unknown", "invalid_position"},
+        {
+            "missing_diff_refs",
+            "missing_path",
+            "missing_line",
+            "unknown",
+            "invalid_position",
+            "missing_published_note",
+        },
     )
     return {
         "fallback_reasons": fallback_reasons,

@@ -118,3 +118,41 @@ def reconcile_ambiguous_inline_create(
         file=sys.stderr,
     )
     return result
+
+
+def published_writes(
+    config: gitlab.GitLabConfig, expected: set[str], *, inline: bool
+) -> set[str] | None:
+    """Return markers observed once in a complete snapshot of published MR notes."""
+
+    items = gitlab.api_get_paginated(
+        config, "/discussions" if inline else "/notes", max_pages=MAX_RECONCILIATION_PAGES
+    )
+    if items is None or config.current_user_id is None:
+        return None
+    seen: set[str] = set()
+    for item in items:
+        if inline:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(notes := item.get("notes"), list)
+                or not notes
+            ):
+                return None
+            note = notes[0]
+        else:
+            note = item
+        if not isinstance(note, dict) or not isinstance(body := note.get("body"), str):
+            return None
+        marker = write_id_from_body(body)
+        if marker is None or marker not in expected:
+            continue
+        if (
+            marker in seen
+            or author_id_from_note(note) != config.current_user_id
+            or gitlab.plain_note_id(note) is None
+            or (note.get("type") == "DiffNote") != inline
+        ):
+            return None
+        seen.add(marker)
+    return seen

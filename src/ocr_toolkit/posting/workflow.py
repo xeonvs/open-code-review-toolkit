@@ -69,6 +69,7 @@ from ocr_toolkit.posting.comments import (
     code_text,
     comment_line,
 )
+from ocr_toolkit.posting.draft_positions import DraftPositions
 from ocr_toolkit.posting.formatting import (
     format_fallback_comment_chunks,
     format_inline_comment,
@@ -105,11 +106,13 @@ from ocr_toolkit.posting.markers import (
     TERMINAL_MR_MARKER,
     annotate_comment_fingerprints,
     build_summary_run_marker,
+    build_write_marker,
     is_own_bot_note,
     repeat_digest,
     unique_publication_comments,
 )
 from ocr_toolkit.posting.payloads import build_marked_note_body
+from ocr_toolkit.posting.reconciliation import published_writes
 from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
 from ocr_toolkit.posting.result import (
     llm_billing_failure_reason,
@@ -540,6 +543,37 @@ def replace_current_summary(
         and is_own_bot_note(config, readback, "body")
         and readback.get("body") == build_marked_note_body(body)
     )
+
+
+def publish_finding_drafts(
+    config: GitLabConfig,
+    transaction: PostingTransaction,
+    previous: BotCommentRefs,
+    identity: ReceiptReviewIdentity | None,
+    expected_count: int,
+) -> bool:
+    """Publish a finding batch, keeping an ambiguous attempt and cleaning only its pending tail."""
+
+    ids = transaction.consume_drafts_for_publication()
+    baseline = previous.all_draft_note_ids or previous.draft_note_ids
+    if len(ids) != expected_count or set(ids).intersection(baseline):
+        print(
+            "Draft identities could not be confirmed; previous review preserved.", file=sys.stderr
+        )
+        return False
+    for index, draft_id in enumerate(ids):
+        if identity and publication_freshness_or_exit(config, identity) is not None:
+            unattempted = ids[index:]
+        elif not gitlab_api.publish_draft_note(config, draft_id):
+            unattempted = ids[index + 1 :]
+        else:
+            continue
+        for pending in unattempted:
+            if not gitlab_api.delete_draft_note(config, pending):
+                print("Unattempted draft cleanup could not be confirmed.", file=sys.stderr)
+        print("Draft publication unconfirmed; previous review preserved.", file=sys.stderr)
+        return False
+    return True
 
 
 def finalize_review_approval(
@@ -1552,6 +1586,13 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             return lifecycle_exit
         if publication_lifecycle is not None and publication_lifecycle.state != "opened":
             approval_eligibility = terminal_approval_eligibility(publication_lifecycle.state)
+    positions = (
+        DraftPositions(config, refs, receipt_identity.diff_version_id if receipt_identity else None)
+        if refs and post_mode() == "draft"
+        else None
+    )
+    pending_inline: dict[str, tuple[dict[str, Any], SuggestionDecision]] = {}
+    fallback_markers: set[str] = set()
     inline_count = 0
     failed_comments: list[tuple[dict[str, Any], SuggestionDecision]] = []
     fallback_reasons: Counter[str] = Counter()
@@ -1600,10 +1641,16 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             else None,
             fingerprint=clean_text(raw_comment.get("_ocr_fingerprint")) or None,
             old_path=old_path,
+            draft_position=positions.resolve if positions else None,
         )
 
         if inline_result.posted:
-            inline_count += 1
+            if inline_result.create_kind == "draft":
+                if not inline_result.write_id or inline_result.write_id in pending_inline:
+                    return posting_failure_exit(config, previous_bot_comment_refs, transaction)
+                pending_inline[inline_result.write_id] = (raw_comment, suggestion_decision)
+            else:
+                inline_count += 1
         elif inline_result.invalid_position:
             print(
                 f"Inline posting skipped reason=invalid_position, path={path!r}, line={line!r}; "
@@ -1622,6 +1669,24 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             rollback_current_run_comments(config, previous_bot_comment_refs, transaction)
             print_posting_failure_banner()
             return 1
+
+    if pending_inline:
+        if not publish_finding_drafts(
+            config, transaction, previous_bot_comment_refs, receipt_identity, len(pending_inline)
+        ):
+            return 1
+        visible = published_writes(config, set(pending_inline), inline=True)
+        if visible is None:
+            print("Inline draft readback unconfirmed; previous review preserved.", file=sys.stderr)
+            return 1
+        inline_count += len(visible)
+        for marker, finding in pending_inline.items():
+            if marker not in visible:
+                failed_comments.append(finding)
+                fallback_reasons["missing_published_note"] += 1
+        # The consumed draft IDs no longer denote pending notes. Later failure
+        # cleanup must only touch notes from the remaining publication phase.
+        transaction = PostingTransaction()
 
     if failed_comments:
         fallback_chunks = format_fallback_comment_chunks(
@@ -1643,6 +1708,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 config, receipt_identity, previous_bot_comment_refs, transaction
             ):
                 return 1
+            if post_mode() == "draft":
+                marker = secrets.token_hex(16)
+                fallback_markers.add(marker)
+                fallback_title = f"{build_write_marker(marker)}\n{fallback_title}"
             fallback_response = post_review_note_bounded(
                 config,
                 fallback_title,
@@ -1652,7 +1721,18 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
             if fallback_response is None:
                 print("Failed to create OCR fallback note.", file=sys.stderr)
-                return posting_failure_exit(config, previous_bot_comment_refs, transaction)
+                failure_exit = posting_failure_exit(config, previous_bot_comment_refs, transaction)
+                return 1 if fallback_markers else failure_exit
+
+    if fallback_markers:
+        if not publish_finding_drafts(
+            config, transaction, previous_bot_comment_refs, receipt_identity, len(fallback_markers)
+        ):
+            return 1
+        if published_writes(config, fallback_markers, inline=False) != fallback_markers:
+            print("Fallback delivery unconfirmed; previous review preserved.", file=sys.stderr)
+            return 1
+        transaction = PostingTransaction()
 
     if omitted_count:
         if not current_publication_or_rollback(
@@ -1752,6 +1832,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         publication=publication,
         review_identity=receipt_identity,
     )
+    if approval_exit:
+        return approval_exit
 
     print(
         f"Posted OCR comments: mode={post_mode()}, inline={inline_count}, "

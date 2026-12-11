@@ -93,7 +93,9 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         assert request["url"].endswith("/draft_notes")
         draft_id = 101 + len(discussions)
         drafts[draft_id] = request["data"]
-        return gitlab.GitLabWriteResult("posted", draft_note_id=draft_id)
+        return gitlab.GitLabWriteResult(
+            "posted", draft_note_id=draft_id, write_id=request["write_id"], create_kind="draft"
+        )
 
     def publish(_config, draft_id):
         draft = drafts.pop(draft_id)
@@ -112,6 +114,13 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         discussions.append({"id": f"{draft_id:040x}", "notes": [note]})
         return True
 
+    monkeypatch.setattr(
+        gitlab,
+        "api_get_paginated",
+        lambda _config, endpoint, **_kw: (
+            deepcopy(discussions) if endpoint == "/discussions" else history(_config, endpoint)
+        ),
+    )
     monkeypatch.setattr(snapshot, "api_get_paginated", history)
     monkeypatch.setattr(gitlab, "api_write_url_detailed", create)
     monkeypatch.setattr(gitlab, "publish_draft_note", publish)
@@ -148,7 +157,28 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
                 result["comments"][0].pop(field, None)
         if scenario == "limit" and version == 8:
             result["comments"].insert(0, finding.copy())
+        rows = (tmp_path / "module.py").read_bytes().decode("utf-8", errors="replace").splitlines()
+        patch = f"@@ -0,0 +1,{len(rows)} @@\n" + "".join(f"+{row}\n" for row in rows)
+
+        def version_detail(_config, endpoint, *, method):
+            assert endpoint == f"/versions/{version}" and method == "GET"
+            return {
+                "id": version,
+                "base_commit_sha": base,
+                "head_commit_sha": head,
+                "start_commit_sha": base,
+                "diffs": [
+                    {
+                        "old_path": "module.py",
+                        "new_path": "module.py",
+                        "new_file": True,
+                        "diff": patch,
+                    }
+                ],
+            }
+
         with monkeypatch.context() as invocation:
+            invocation.setattr(gitlab, "api_request", version_detail)
             if scenario == "omitted" and version == 7:
                 invocation.chdir(tmp_path.parent)  # Simulate unavailable suggestion source.
             assert workflow.post_results(gitlab_config(), result) == expected_exit

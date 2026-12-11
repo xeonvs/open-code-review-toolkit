@@ -52,6 +52,7 @@ _GROUPS = {
         "missing_line",
         "unknown",
         "invalid_position",
+        "missing_published_note",
         "other",
     ),
 }
