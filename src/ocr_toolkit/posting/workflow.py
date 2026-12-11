@@ -113,7 +113,11 @@ from ocr_toolkit.posting.markers import (
     repeat_digest,
     unique_publication_comments,
 )
-from ocr_toolkit.posting.payloads import build_marked_note_body
+from ocr_toolkit.posting.payloads import (
+    build_marked_note_body,
+    note_body_budget,
+    truncate_note_body,
+)
 from ocr_toolkit.posting.reconciliation import published_writes
 from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
 from ocr_toolkit.posting.result import (
@@ -202,6 +206,7 @@ CURRENT_POSTING_RECEIPT_VERSIONS = frozenset(
     {TOOLKIT_RESULT_SCHEMA_VERSION, PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION}
 )
 from ocr_toolkit.posting.settings import (
+    MAX_NOTE_CHARS,
     auto_approve,
     max_post_comments,
     ocr_exit_code,
@@ -485,8 +490,8 @@ def summary_with_run_marker(body: str, run_id: str) -> str:
     """Attach one bounded hidden transaction identity to the summary."""
 
     marker = build_summary_run_marker(run_id)
-    budget = gitlab_api.note_body_budget(gitlab_api.MAX_NOTE_CHARS, None) - len(marker) - 1
-    return marker + "\n" + gitlab_api.truncate_note_body(body, max_chars=budget)
+    budget = note_body_budget(MAX_NOTE_CHARS, None) - len(marker) - 1
+    return marker + "\n" + truncate_note_body(body, max_chars=budget)
 
 
 def find_current_summary_note(
