@@ -380,9 +380,10 @@ def _shared_evidence(store: EvidenceStore | None) -> str:
 
 
 def _path_admitted(path: str, matcher: ForbiddenMatcher) -> bool:
-    return check_text(
+    checked = check_text(
         path, budgets=_PATH_BUDGETS, publication=True, forbidden_matcher=matcher, enabled=True
-    ).admitted
+    )
+    return checked.admitted and checked.text == path
 
 
 def _replay_text_admitted(value: str, matcher: ForbiddenMatcher) -> bool:
@@ -1222,6 +1223,8 @@ class IncrementalSession:
 
         carried = self.carried or {}
         matcher = ForbiddenMatcher.compile(forbidden)
+        if any(not _path_admitted(path, matcher) for path in self.skipped | self.resumed):
+            raise IncrementalError("a local reuse path failed current DLP admission")
         files, dropped = _revalidate(self.root, self.review_range.head, carried, matcher)
         unconfirmed: set[str] = set()
         for file in files:

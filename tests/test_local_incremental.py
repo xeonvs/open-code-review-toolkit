@@ -1085,6 +1085,12 @@ def test_carried_group_admission_and_reporting_are_atomic(tmp_path, valid_findin
         publication={"state": "passed"},
     )
     result, admitted = session.admit({"status": "complete", "comments": []}, report, forbidden=())
+    session.skipped.add("private-fixture.ts")
+    with pytest.raises(IncrementalError, match="current DLP"):
+        session.admit(
+            {"status": "complete", "comments": []}, report, forbidden=("private-fixture.ts",)
+        )
+    session.skipped.clear()
     assert result[RESULT_KEY]["dropped_findings"] == (0 if valid_finding else 1)
     summary = local_summary(admitted)
     assert (
