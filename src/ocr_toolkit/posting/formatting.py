@@ -872,7 +872,7 @@ def summarize_result(
     )
     if approval_result is not None:
         technical.append(approval_summary_line(approval_result))
-    technical.append(f"- Retained previous findings: {carried_forward_count}")
+    technical.append(f"- Matching previous findings retained: {carried_forward_count}")
     if suppressed_count:
         technical.append(f"- Reviewer suppression: {suppressed_count}")
     if coverage_summary:

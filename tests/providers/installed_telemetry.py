@@ -174,7 +174,9 @@ def fixture_responses(updated: bool) -> dict[str, Any]:
 
     failed = summarize_result(0, 0, 0, 0, outcome_status="failed")
     assert "Selected review coverage is unknown." in failed.split("<details>")[0]
-    failed_note = build_marked_note_body(failed.replace("- Retained previous findings: 0\n", ""))
+    failed_note = build_marked_note_body(
+        failed.replace("- Matching previous findings retained: 0\n", "")
+    )
     canonical = publisher_note()
     publications = (canonical, partial_note(), failed_note, None)
     project_api = f"projects/{PROJECT}"
@@ -492,15 +494,18 @@ def main(cli: Path) -> None:
                 (
                     "MR с успешной задачей и последним ошибочным результатом",  # noqa: RUF001
                     "Находки, скрытые ревьюером",
+                    "Совпавшие находки, сохранённые в прежних обсуждениях",
                 )
                 if lang == "ru"
                 else (
                     "Mrs with successful job and latest failed result",
                     "Reviewer suppressed findings",
+                    "Matching findings retained in earlier discussions",
                 )
             )
             assert (labels[0], "1") in links.rows
             assert (labels[1], "2") in links.rows
+            assert (labels[2], "1") in links.rows
             assert links.title.strip() and bool(re.search(r"[\u0400-\u04ff]", links.title)) == (
                 lang == "ru"
             )

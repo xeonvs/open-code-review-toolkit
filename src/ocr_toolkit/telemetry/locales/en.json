@@ -412,7 +412,7 @@
   "reviewed_revisions": "Reviewed revisions",
   "reviewer": "Reviewer",
   "reviewer_intensity": "Reviewer intensity",
-  "retained_findings": "Findings retained in earlier discussions",
+  "retained_findings": "Matching findings retained in earlier discussions",
   "reviewer_suppressed_findings": "Reviewer suppressed findings",
   "revision_depth": "Revision intervals in MRs with observed review intervals",
   "revision_flow": "Revision flow",
