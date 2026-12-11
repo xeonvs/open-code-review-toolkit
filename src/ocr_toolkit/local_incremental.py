@@ -128,7 +128,11 @@ _ISOLATED_GIT_SETTINGS = frozenset(
         "GIT_COMMITTER_DATE",
     }
 )
-_SAFE_GIT_RESTRICTIONS = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+_SAFE_GIT_RESTRICTIONS = {
+    "GIT_ALLOW_PROTOCOL": "",
+    "GIT_NO_LAZY_FETCH": "1",
+    "GIT_ATTR_NOSYSTEM": "1",
+}
 _EDITOR_SELECTION_SETTINGS = frozenset({"GIT_EDITOR", "GIT_SEQUENCE_EDITOR"})
 # Names that may be echoed in the fallback diagnostic. Any other inherited key is
 # reported generically, because environment keys can hold arbitrary text.
