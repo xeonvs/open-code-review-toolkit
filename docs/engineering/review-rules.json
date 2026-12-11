@@ -12,7 +12,7 @@
     },
     {
       "path": "src/ocr_toolkit/{reporting,providers,posting,diagrams}/**",
-      "rule": "Review shared local/forge outcome consistency and pure reporting boundaries. Check immutable identity and freshness at provider writes, exact receipt admission, escaped rendering and whole-unit DLP. Optional diagram absence or failure must preserve findings and native coverage. Diagrams summarize changes in the reviewed range. Keep provider-specific behavior in its adapter and preserve distinct publication, suppression and approval gates.",
+      "rule": "Review shared local/forge outcome consistency and pure reporting boundaries. For forge delivery trace an accepted write through publication to the visible MR, including missing notes, bot identity and the counters used by cleanup, summaries and telemetry. Check immutable identity and freshness at provider writes, exact receipt admission, escaped rendering and whole-unit DLP. Optional diagram absence or failure must preserve findings and native coverage. Diagrams summarize changes in the reviewed range. Keep provider-specific behavior in its adapter and preserve distinct publication, suppression and approval gates.",
       "merge_system_rule": true
     },
     {

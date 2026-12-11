@@ -447,6 +447,27 @@ outcome implies that an earlier bot approval was revoked.
 
 Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set.
 
+The draft publication sequence below applies to findings on the reviewed MR version.
+
+```mermaid
+sequenceDiagram
+    participant T as Toolkit
+    participant G as GitLab
+    T->>G: Fetch reviewed diff version
+    T->>G: Create and publish resolved inline drafts
+    T->>G: Read published discussions
+    alt Complete read with missing findings or unresolved positions
+        T->>G: Publish fallback chunks once
+        T->>G: Verify published fallback notes
+    else Unconfirmed read or ambiguous delivery
+        T->>T: Stop and preserve previous review
+    end
+    opt Delivery confirmed and review still current
+        T->>G: Publish summary with verified counts
+        T->>G: Apply eligible approval and cleanup
+    end
+```
+
 Pending drafts are not counted as published findings on a later partial retry.
 After a draft publish attempt fails or freshness changes, the transaction retains
 every attempted note whose visibility is uncertain and attempts to delete only drafts whose

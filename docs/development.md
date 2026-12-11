@@ -555,6 +555,13 @@ Select checks from the changed boundary rather than from an ever-growing generic
   diagnostic, normalization, ownership, and effective-value facts; help text
   alone is not compatibility evidence.
 
+For forge posting changes, follow one finding through draft creation, publication,
+and a separate read as the configured bot. Compare the visible finding and its
+location with the summary, job output and telemetry. Exercise an accepted draft
+that produces no discussion and an incomplete readback. Test the current forge
+release when earlier versions and account types differ in delivery behavior.
+Apply this check to the existing publication path when changing its counters.
+
 Keep a completed security or local OCR review tied to its exact reviewed range.
 Run one aggregate Codex Security diff scan before own-tool acceptance when the
 change affects runtime behavior or a security boundary. State that reason and

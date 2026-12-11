@@ -18,7 +18,7 @@ Approved 0.17.0 release plan, clarification on OCR release intake, and the 0.16 
 
 ### Requested Scope
 
-Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#404](https://github.com/xeonvs/open-code-review-toolkit/issues/404), [#405](https://github.com/xeonvs/open-code-review-toolkit/issues/405) and [#406](https://github.com/xeonvs/open-code-review-toolkit/issues/406). Maintain continuity for the CI observation from #402. Include the documentation, agent instructions and backlog corrections in the product draft.
+Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#404](https://github.com/xeonvs/open-code-review-toolkit/issues/404), [#405](https://github.com/xeonvs/open-code-review-toolkit/issues/405), [#406](https://github.com/xeonvs/open-code-review-toolkit/issues/406) and [#407](https://github.com/xeonvs/open-code-review-toolkit/issues/407). Maintain continuity for the CI observation from #402. Include the documentation, agent instructions and backlog corrections in the product draft.
 
 ### Requirement Traceability
 
@@ -30,6 +30,7 @@ Track [#403](https://github.com/xeonvs/open-code-review-toolkit/issues/403), [#4
 | R4 / #403 | Document count-only preview changes, merge-base choices and new-commit review. Explain them separately from intentional skips and preserve exact native coverage. | documented and tested |
 | R5 / #406 | Show validated partial GitLab coverage next to the outcome. Count retained findings separately across collect/update/offline report in English/Russian HTML and stable aggregate JSON. | verified with installed distributions |
 | R6 / maintenance | Reconcile current guides, CLI, flow, evidence matrix, backlog BL-025 and agent routes. Improve OCR release intake to catch integration changes outside keyword-matched release notes. | reviewed and updated |
+| R8 / #407 | Verify draft coordinates and delivery counts for the configured GitLab bot, including missing inline and fallback readback. | current GitLab and controlled publication checked |
 | R7 / delivery | Pre-push plan fidelity, protected dev/main PRs, verified development and stable publication, issue/milestone receipts and dev alignment. Observe #402 across promotion and release. | local gates in progress |
 
 ### Explicit Non-Goals
@@ -60,7 +61,17 @@ Milestone 34 created and issues #403–406 assigned. The synthetic #404 reproduc
 4. Implement #406 with separate posted/retained/suppressed counts, missing vs zero, historical data and current/legacy summaries; validate repeated update, anonymization and offline HTML/JSON.
 5. Update current docs and qualification instructions. Trace upstream tag-to-tag integration paths and behavior to toolkit owners; assess full release notes and merged PRs even if titles lack GitLab/posting keywords. Correct stale BL-025 dependencies; leave conditional products inactive.
 6. Reconcile this plan, live milestone, scope, complete range and observations before pushing. Run final security and own-tool checks. Push then open the draft against dev with the admitted diagram. Review draft and ready CI before promotion.
-7. Promote dev to main, verify TestPyPI dev wheel/sdist, prepare signed release/v0.17.0 PR, next version 0.18.0, .release-metadata.json version 0.17.0 and issue IDs [403, 404, 405, 406], epoch, notes, pins, archived plan. Reference all four issues without closure keywords. Run focused release contracts and protected release workflow at the reviewed identities.
+7. Promote dev to main, verify TestPyPI dev wheel/sdist, prepare signed release/v0.17.0 PR, next version 0.18.0, .release-metadata.json version 0.17.0 and issue IDs [403, 404, 405, 406, 407], epoch, notes, pins, archived plan. Reference all five issues without closure keywords. Run focused release contracts and protected release workflow at the reviewed identities.
+
+### Additional intake — GitLab draft delivery (#407)
+
+The initial import (9fdc8fa, present in v0.1.0) already sent only new_line, counted a created inline draft immediately and accepted a successful publish response. In GitLab 17.11.7-ee a validation failure can return an unsaved note that the publish service discards with the draft. The incident reports 29 counted versus 25 visible. The four original positions and the specific reason for their disappearance are unknown.
+
+On 2026-12-11 a disposable GitLab EE 19.6.3 project access token (confirmed bot account) reproduced the silent loss. A draft with only the new coordinate on an unchanged line was created and its individual publish succeeded, but its write marker was absent from the MR discussions. In the same MR three corrected drafts appeared on an added line, context inside a hunk and context outside it. The HTTP peer integration exercises fallback recovery and compares the MR, log, summary and telemetry. The 17.11 instance is outside routine patch maintenance and was not run. The temporary current instance, its volumes, image and credential were removed.
+
+1. Resolve each proposed draft position against the reviewed MR diff version and original paths. Added lines use the new coordinate. Unchanged lines inside and outside hunks require the old and new coordinates, accounting for preceding insertions and deletions. Route unresolved positions to fallback.
+2. Before reporting counts, approving or retiring earlier discussions, reconcile this run's published inline markers against the authenticated author and reviewed MR. On confirmed absence deliver fallback once. An incomplete read or ambiguous write must leave delivery unconfirmed and preserve the previous review.
+3. Exercise added, context, outside-hunk, unresolvable and silently discarded cases through posting. Check actual visible discussions and fallback contents against the summary, job output and offline telemetry. Include readback failure and duplicate prevention.
 
 ### Locked Decisions
 
@@ -91,11 +102,11 @@ directly. The review produced 30 comments, including duplicate observations.
 Follow-up commits test byte-bounded deltas and both installed report locales,
 keep Git inventory offline, verify final native exclusions, protect local
 history before dispatch and preserve native results at the JSON byte limit.
-The reporting and installed-package suites passed 134 checks after correction.
+The changes committed in a2fef8c and 2c754d3 passed 134 checks with
+`pytest -q tests/test_evidence_optional_bytes.py tests/test_telemetry_metrics.py tests/test_telemetry_publications.py tests/test_installed_policy_e2e.py -k 'not test_installed_policy or installed_telemetry_cli'`.
 
 The first full quality run passed 7,004 tests, then missed the runtime coverage
-floor with only one native test binary variable set. Repeat the gate with both
-qualified binary variables as in CI. The Codex Security setup resolves the
+floor with only one native test binary variable set. With both qualified assets the subsequent run passed 7,076 tests and all coverage floors before #407. Repeat on the #407 range. The Codex Security setup resolves the
 worktree and revisions, but scan startup refuses the same Git worktree before
 assigning an ID. The feature push awaits a successful scan or owner decision.
 
@@ -103,11 +114,11 @@ Keep the last delivered state until replacement is verified. For missing input i
 
 ### Resume Point
 
-Local implementation, documentation and scoped functional checks are complete. Finish release gates and reconcile the four open milestone issues before the feature push and draft.
+The five milestone issues have local implementation. Complete final range review and gates, then publish the feature draft to dev. The owner authorized push when the complete change is ready. Merge and stable publication are separate steps.
 
 ### Plan Fidelity Check
 
-Compare every issue acceptance row and the approved additional instruction request with this file, final diff, user-visible artifacts and tests before pushing. Verify the four-item milestone again. Reconcile any material new scope before the draft.
+Compare every issue acceptance row and the approved additional instruction request with this file, final diff, user-visible artifacts and tests before pushing. Verify the five-item milestone again. Reconcile any material new scope before the draft.
 
 ### Reconciliation Check
 
