@@ -12,6 +12,7 @@ from ocr_toolkit.common.markdown import (
     markdown_code_block,
     neutralize_quick_actions,
     neutralize_suggestion_fences,
+    open_markdown_fence,
 )
 from ocr_toolkit.common.markdown import (
     inline_code as _inline_code,
@@ -31,6 +32,7 @@ from ocr_toolkit.posting.comments import (
     compact_escaped_text,
     line_number,
 )
+from ocr_toolkit.posting.markers import fallback_digest
 from ocr_toolkit.posting.payloads import truncate_code_text, truncate_note_body
 from ocr_toolkit.posting.result import CoverageDiagnostics
 from ocr_toolkit.posting.settings import (
@@ -253,10 +255,13 @@ def format_fallback_comment(
         location = f" L{start_line}"
 
     safe_path = _inline_code(path, escape_controls=True)
-    body = (
-        f"### {safe_path}{location}\n\n"
-        f"{format_inline_comment(comment, include_suggestion=False, emoji=emoji, badge_mode=badge_mode)}"
+    prose = format_inline_comment(
+        comment, include_suggestion=False, emoji=emoji, badge_mode=badge_mode
     )
+    prose = prose.replace("<!--", "&lt;!--")
+    if fence := open_markdown_fence(prose):
+        prose += "\n" + fence
+    body = f"### {safe_path}{location}\n\n{prose}"
 
     decision = suggestion_decision or SuggestionDecision(SuggestionState.ABSENT)
     body += format_suggestion_omission(decision)
@@ -309,13 +314,13 @@ def fallback_comment_batches(
         item = truncate_note_body(original, max_chars=FALLBACK_NOTE_CHUNK_BUDGET)
         separator = "\n\n---\n\n" if current else ""
 
-        fingerprint = comment.get("_ocr_fingerprint")
+        fingerprint = fallback_digest(comment)
         severity, _ = finding_metadata(comment)
         identity = (
             f"{fingerprint}:{severity}"
             if item == original
-            and isinstance(fingerprint, str)
-            and re.fullmatch(r"[a-f0-9]{32}", fingerprint)
+            and fingerprint is not None
+            and suggestion_decision.state in {SuggestionState.ABSENT, SuggestionState.ACTIONABLE}
             else ""
         )
         item_bytes = len(item.encode("utf-8")) + len(identity) + 1

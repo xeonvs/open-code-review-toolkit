@@ -27,6 +27,7 @@ from ocr_toolkit.posting.markers import (
     author_id_from_note,
     comment_fingerprint,
     comment_fingerprint_candidates,
+    fallback_digest,
     fingerprint_from_marker,
     has_setup_pending_marker,
     has_summary_run_marker,
@@ -153,7 +154,7 @@ def filter_previously_published_comments(
             continue
         severity, _ = finding_metadata(comment)
         current = comment.get("_ocr_fingerprint") or base
-        ordered_candidates = [current]
+        ordered_candidates = [fallback_digest(comment), current]
         if line_number(comment.get("start_line") or comment.get("line")) > 0:
             ordered_candidates.extend(
                 (line_based_comment_fingerprint(comment), legacy_comment_fingerprint(comment))

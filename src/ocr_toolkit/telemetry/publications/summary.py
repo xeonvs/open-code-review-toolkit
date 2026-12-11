@@ -193,6 +193,8 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         and retained != publication_filter["carried_forward_comments"]
     ):
         retained, retained_invalid = None, True
+        publication_filter = dict(publication_filter)
+        publication_filter.pop("carried_forward_comments")
     return {
         "outcome": outcome,
         "recognized": layout != "unknown",

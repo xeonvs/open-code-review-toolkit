@@ -106,7 +106,7 @@ def published_fallback_identities(body: str) -> list[tuple[str, str]]:
     pairs = []
     for item in match[2].split():
         key, _, severity = item.partition(":")
-        if not re.fullmatch(r"[a-f0-9]{32}", key) or severity not in {
+        if not re.fullmatch(r"[a-f0-9]{64}", key) or severity not in {
             "",
             "low",
             "medium",
@@ -116,6 +116,15 @@ def published_fallback_identities(body: str) -> list[tuple[str, str]]:
             return []
         pairs.append((key, severity))
     return pairs
+
+
+def fallback_digest(comment: dict[str, Any]) -> str | None:
+    """Identify an exact fallback finding including absolute coordinates and code whitespace."""
+    fields = {key: value for key, value in comment.items() if key in PUBLIC_FINDING_FIELDS}
+    if not fields or any(type(value) not in (str, int) for value in fields.values()):
+        return None
+    payload = json.dumps(fields, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
 
 
 def repeat_digest(comment: dict[str, Any]) -> str | None:

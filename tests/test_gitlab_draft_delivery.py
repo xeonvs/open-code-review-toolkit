@@ -166,6 +166,8 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
             refs = snapshot.collect_previous_bot_comment_refs(config)
             _, count = snapshot.filter_previously_published_comments(comments[-2:], refs)
             assert count == 2
+            changed = [{**comments[-1], "content": comments[-1]["content"].upper()}]
+            assert snapshot.filter_previously_published_comments(changed, refs)[1] == 0
             next(note for note in visible if "fallback comments (" in note["body"])[
                 "last_edited_by"
             ] = {"id": 8}

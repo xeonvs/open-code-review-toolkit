@@ -484,7 +484,9 @@ def gitlab_ci_profile_present() -> bool:
 def summary_with_run_marker(body: str, run_id: str) -> str:
     """Attach one bounded hidden transaction identity to the summary."""
 
-    return "\n".join((build_summary_run_marker(run_id), body))
+    marker = build_summary_run_marker(run_id)
+    budget = gitlab_api.note_body_budget(gitlab_api.MAX_NOTE_CHARS, None) - len(marker) - 1
+    return marker + "\n" + gitlab_api.truncate_note_body(body, max_chars=budget)
 
 
 def find_current_summary_note(
@@ -565,6 +567,9 @@ def publish_finding_drafts(
     ids = transaction.consume_drafts_for_publication()
     baseline = previous.all_draft_note_ids or previous.draft_note_ids
     if len(ids) != expected_count or set(ids).intersection(baseline):
+        for pending in ids:
+            if pending not in baseline and not gitlab_api.delete_draft_note(config, pending):
+                print("Unattempted draft cleanup could not be confirmed.", file=sys.stderr)
         print(
             "Draft identities could not be confirmed; previous review preserved.", file=sys.stderr
         )
