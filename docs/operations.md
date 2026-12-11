@@ -248,8 +248,8 @@ When required evidence use is not confirmed, the review is rejected before publi
 For `evidence-use-unconfirmed`, inspect `OCR evidence diagnosis` in the job log.
 A native startup warning for the built-in server gives **evidence server not available to OCR**.
 A native conflict or missing-tool warning for its evidence tools gives **tools listed but not registered or not confirmed by OCR**.
-With a complete stderr observation, successful initialize and tools/list observations and zero attempted evidence actions, the diagnosis is **tools listed but not called**.
-Otherwise the diagnosis is **unknown**. Protocol counters describe requests received by the server.
+With a complete stderr observation, verified initialize and tools/list responses followed by a clean server shutdown with zero evidence calls, the diagnosis is **tools listed but not called**.
+Otherwise the diagnosis is **unknown**. The server records each handshake response after flushing stdout. An incomplete session cannot prove the absence of calls.
 They do not count as evidence use. Warning output uses fixed labels and keeps native error details private.
 
 An enriched policy can list optional test and static-analysis jobs which path-based CI rules omit.

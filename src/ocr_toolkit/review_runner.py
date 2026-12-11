@@ -4735,8 +4735,7 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
     except OSError:
         return ""
 
-    if evidence_warnings(chunk):
-        return ""
+    chunk = b"\n".join(line for line in chunk.split(b"\n") if not evidence_warnings(line))
     text = chunk.decode("utf-8", errors="replace").strip()
     if not text:
         return ""

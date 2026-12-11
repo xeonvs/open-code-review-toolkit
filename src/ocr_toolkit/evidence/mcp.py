@@ -795,11 +795,6 @@ def handle_request(
     if method == "initialize":
         if not isinstance(params, dict):
             return _error(request_id, -32602, "Invalid params")
-        if action_receipt_path is not None:
-            try:
-                record_action(action_receipt_path, "initialize")
-            except (OSError, ValueError):
-                pass
         version = params.get("protocolVersion")
         negotiated_version = (
             version
@@ -817,11 +812,6 @@ def handle_request(
     if method == "ping":
         return _success(request_id, {})
     if method == "tools/list":
-        if action_receipt_path is not None:
-            try:
-                record_action(action_receipt_path, "tools/list")
-            except (OSError, ValueError):
-                pass
         tools = evidence_tool_definitions()
         if context_store is not None:
             tools.extend(tool_definitions())
@@ -968,7 +958,10 @@ def serve(
             )
         except Exception:
             diagram_warning()
+    listed = False
+    observed_no_calls = True
     for line in _bounded_lines(stdin):
+        protocol_event = ""
         has_request_id = True
         if not line or len(line.encode("utf-8")) > MAX_REQUEST_BYTES:
             response = _error(None, -32700, "Request exceeds the byte limit")
@@ -979,6 +972,16 @@ def serve(
                 response = _error(None, -32700, "Parse error")
             else:
                 has_request_id = isinstance(request, dict) and "id" in request
+                if isinstance(request, dict):
+                    method = request.get("method")
+                    if method in ("initialize", "tools/list"):
+                        protocol_event = method
+                    if (
+                        method == "tools/call"
+                        and isinstance(params := request.get("params"), dict)
+                        and params.get("name") in (TOOL_NAME, SEARCH_TOOL_NAME, COVERAGE_TOOL_NAME)
+                    ):
+                        observed_no_calls = False
                 response = handle_request(
                     store,
                     request,
@@ -992,6 +995,7 @@ def serve(
             continue
         serialized = json.dumps(response, separators=(",", ":"), ensure_ascii=False)
         if len(serialized.encode("utf-8")) > MAX_RESPONSE_BYTES:
+            protocol_event = ""
             safe_id = response.get("id")
             if not isinstance(safe_id, (str, int)) or isinstance(safe_id, bool):
                 safe_id = None
@@ -1000,4 +1004,16 @@ def serve(
                 serialized = json.dumps(_error(None, -32603, "Response exceeds the byte limit"))
         stdout.write(serialized + "\n")
         stdout.flush()
+        if protocol_event and action_receipt_path is not None and "result" in response:
+            try:
+                record_action(action_receipt_path, protocol_event)
+            except (OSError, ValueError):
+                observed_no_calls = False
+            else:
+                listed |= protocol_event == "tools/list"
+    if listed and observed_no_calls and action_receipt_path is not None:
+        try:
+            record_action(action_receipt_path, "closed_without_calls")
+        except (OSError, ValueError):
+            pass
     return 0

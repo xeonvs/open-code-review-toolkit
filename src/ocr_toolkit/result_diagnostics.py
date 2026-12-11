@@ -73,7 +73,7 @@ def evidence_rejection_cause(
     if (
         protocol
         and protocol["initialize"]
-        and protocol["tools/list"]
+        and protocol["tools/list"] == protocol["initialize"] == protocol["closed_without_calls"]
         and actions
         and not any(actions["attempted"].values())
     ):

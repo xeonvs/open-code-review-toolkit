@@ -1235,14 +1235,26 @@ def test_summary_preserves_legacy_policy_provenance_instead_of_claiming_target_o
 
 
 def test_handshake_records_no_arguments_and_no_model_use(tmp_path):
+    import io
+
     from ocr_toolkit.evidence.actions import read_execution_receipt
 
     path = tmp_path / "receipt"
-    for method in ("initialize", "tools/list", "tools/list"):
-        request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": {"private": "fixture"}}
-        assert "result" in handle_request(_store(), request, action_receipt_path=path)
+    source = tmp_path / "store"
+    _store().write(source)
+    requests = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": {"private": "fixture"}})
+        for method in ("initialize", "tools/list")
+    ]
+    requests.append(json.dumps({"jsonrpc": "2.0", "method": "tools/list"}))
+    assert (
+        serve(
+            source, io.StringIO("\n".join(requests) + "\n"), io.StringIO(), action_receipt_path=path
+        )
+        == 0
+    )
     actions, protocol = read_execution_receipt(path)
-    assert protocol == {"initialize": 1, "tools/list": 2}
+    assert protocol == {"initialize": 1, "tools/list": 1, "closed_without_calls": 1}
     assert not any(actions["attempted"].values())
     assert "fixture" not in path.read_text()
 
