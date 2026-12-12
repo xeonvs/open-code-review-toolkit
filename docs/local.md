@@ -5,6 +5,14 @@ Read the findings in the Markdown report. You can review any local Git checkout 
 Install the toolkit and its [qualified OCR binary](../compatibility/ocr-support.json),
 then configure the LLM environment described in [configuration.md](configuration.md).
 
+| What you want to do | Where to start |
+| --- | --- |
+| Check a commit or compare two revisions | [Prepare the review](#review-preparation) |
+| Check a fix without repeating eligible work | [Use `--reuse` from the first review](#review-a-fix-after-an-earlier-review) |
+| Finish an interrupted review | [Repeat the reuse command with fresh output paths](#continue-an-interrupted-review-on-the-same-commit) |
+| Investigate affected callers | [Request Analysis](#optional-behaviorimpact-analysis) |
+| Find the result and check coverage | [Read the local report](#where-do-the-results-appear) |
+
 ## Optional Behavior/Impact Analysis
 
 To investigate how a change affects callers, add `--analysis` to a local review.
@@ -126,8 +134,6 @@ and the launch-verification dependencies. If that check stops execution,
 omit the flag to request an ordinary full review. A launch-recognized
 image without recovery qualification runs the full selection only after host launch enforcement passes. Failed or inconclusive enforcement stops before OCR receives the review.
 A run without the flag reviews the full selection without saving reuse state.
-The deprecated aliases `--continue-local` and `--incremental` select the
-same behavior in 0.17.0; switch scripts to `--reuse` before the next release.
 
 ```sh
 base=$(git merge-base origin/main HEAD)

@@ -25,6 +25,7 @@ This page routes readers to the canonical document for each topic. It does not r
 
 ## Use and operate the toolkit
 
+- [Standalone local review](local.md) — review a commit, check a fix, continue interrupted work or request impact analysis.
 - [GitLab integration](gitlab.md) — installation, operating modes, bot setup, and provider behavior.
 - [Environment configuration](configuration.md) — supported variables, owners, exact defaults, and trust boundaries.
 - [GitLab review operations](operations.md) — posting, approval, discussion commands, reruns, and failure handling.
