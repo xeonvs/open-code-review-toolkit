@@ -32,7 +32,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | --- | --- | --- | --- |
 | REQ-101 | Review the design, restore report emoji and refresh the root README and guides | WQ-01 | done |
 | REQ-102 | Integrate the staged work on the published, aligned base | WQ-02 | in_progress |
-| REQ-103 | Demonstrate actual Analysis under isolated Git and measure incremental cost | WQ-03 | pending |
+| REQ-103 | Demonstrate actual Analysis under isolated Git and measure incremental cost | WQ-03 | in_progress |
 | REQ-104 | Provide short local commands, private outputs and a single reuse switch | WQ-04 | pending |
 | REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | pending |
 | REQ-106 | Explain impact, qualify automation and compare explicitly supplied plans | WQ-06 | pending |
@@ -81,13 +81,13 @@ passed. The receipt matches the commit and tree. #415 remains open in
 v0.18.0. GitHub retargeted #416 to dev. Its original head remains on
 the old history until a separately authorized update.
 The local native reuse experiment completed primary review while Analysis
-reported a skipped Git view. The installed GitLab path still needs that probe.
+reported a skipped Git view. Installed GitLab reproduction is recorded below.
 
 ### Current Work Queue
 
 - WQ-01 / REQ-101 — `done` Reviewed the design, restored report emoji, revised the root README and verified the documentation contracts.
 - WQ-02 / REQ-102 — `in_progress` Verify the separate local draft and implementation on dev. Check the archive and indexes, isolated Git attributes on frozen and alternate objects, OCR minimum and plan qualification, installed behavior and the full test suite.
-- WQ-03 / REQ-103 — `pending` Reproduce the Git-view skip in the installed GitLab path, qualify a safe common execution path and compare the five controlled cases.
+- WQ-03 / REQ-103 — `in_progress` Reproduced the skip in installed review and post with and without a Runner include. Next qualify a private Git view through preview, execution and readback, then compare the five controlled cases.
 - WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
 - WQ-05 / REQ-105 — `pending` Qualify capture and endpoint isolation independently, then connect the workspace command to the immutable range path.
 - WQ-06 / REQ-106 — `pending` Validate advice, plan comparison and reuse preservation before qualifying budgeted automation.
@@ -106,6 +106,11 @@ output scripts. Reject hidden aliases, silent reuse loss and disk benchmarks.
 ### Verification
 
 Each queue item uses the [acceptance matrix](docs/engineering/workspace-analysis-plan.md#acceptance-and-review).
+Aim for at least 95% line and 95% branch coverage wherever practical across
+the project. Start with each module touched by a stage. Report both percentages
+before and after on comparable test selections and track the full suite
+separately. Explain remaining gaps and add success, failure and recovery cases
+that reach the intended boundary. Preserve the existing enforced floors.
 Check actual provider requests, Git identities, admitted Markdown and JSON,
 visible GitLab notes and unchanged user state. Review each logical diff before
 commit and the entire feature before delivery. Record untested host boundaries.
@@ -124,6 +129,40 @@ passed syntax checks. Actual GitLab rendering remains unverified. The lifecycle
 check passed after restoring the two missing hotfix queue mappings and both
 missing documentation index entries. Navigation warnings were outside the
 changed documents. No 0.18.0 runtime behavior is claimed.
+
+WQ-03, macOS arm64 with verified OCR 1.14.12 and loopback peers. All four
+installed wheel cases passed. With Analysis requested on the mixed range,
+both ordinary and Runner-include jobs posted the primary finding and a
+signed-result skip explanation. Both recorded `skipped/git_view` and zero
+Analysis requests. The installed review entry allowed the peer URL only.
+Posting used the installed CLI. No live GitLab or paid model was involved.
+
+On the same two commits the native control accepted a report after two
+Analysis requests. A tool read returned the committed value despite a later
+workspace edit. Passing the same local `diff.ignoreSubmodules` and
+`core.attributesFile` settings again via `GIT_CONFIG_COUNT` reproduced the
+skip. Declared verification remained partial in the successful control.
+Production isolation still needs independent verification.
+Twelve Git projection checks also passed. In the focused Analysis and v11
+posting suites, 130 cases grew to 142. Line coverage in `review_analysis.py`
+rose from 120/129 (93.0%) to 129/129 (100%) and branch coverage from
+50/60 (83.3%) to 60/60 (100%).
+
+Local `scripts/quality.sh check` passed on Python 3.14 with 7,021 tests
+passed, 130 skipped and 366 subtests passed. The standard run measured
+29,426/32,250 lines (91.24%) and 11,249/13,426 branches (83.79%), combined
+89.05%. The separate opt-in OCR probes are excluded from these totals.
+Use these branch baselines to prioritize work toward 95% in each stage.
+
+| Stage | Module | Lines | Branches | Next cases |
+| --- | --- | ---: | ---: | --- |
+| WQ-03 | `evidence/gitlink_projection.py` | 89.21% | 78.27% | Config drift and private view cleanup |
+| WQ-03 | `review_runner.py` | 85.87% | 80.40% | Interrupted execution and readback |
+| WQ-04 | `cli.py` | 95.45% | 83.33% | Invalid options before dispatch |
+| WQ-04 | `local_incremental.py` | 77.77% | 64.36% | Changed dependencies and invalidation |
+| WQ-04 | `local_continuation.py` | 86.17% | 66.07% | Interrupted and stale checkpoints |
+| WQ-04 | `local_reuse.py` | 84.40% | 66.67% | Recovery selection and full-review fallback |
+| WQ-07–08 | `posting/workflow.py` | 86.67% | 78.73% | Failed delivery and repeat jobs |
 
 ### Risks And Recovery
 

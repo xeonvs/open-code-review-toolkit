@@ -37,6 +37,8 @@ def _check_installed_ci_selector_dlp(
     *,
     native: tuple[str, str] | None = None,
     only_binary: bool = False,
+    analysis: bool = False,
+    runner_include: bool = False,
 ) -> None:
     """Compare the delivered GitLab review on one range with and without CI context."""
 
@@ -72,6 +74,10 @@ def _check_installed_ci_selector_dlp(
         source.write_text("VALUE = 2\n", encoding="utf-8")
     git("-c", "commit.gpgsign=false", "commit", "-qam", "source change")
     head = git("rev-parse", "HEAD")
+    if runner_include:
+        from tests.test_gitlinks import _include_runner_config
+
+        _include_runner_config(repository)
 
     safe_finding = "Add a test for this value in src/."
     private_diagnostic = "The test covers src/."
@@ -347,6 +353,12 @@ raise SystemExit(cli.main())
 """
                 environment["OCR_TELEMETRY_ENABLED"] = "false"
                 environment["OCR_STRICT_POSTING"] = "false"
+                if analysis:
+                    environment.update(
+                        OCR_ANALYSIS="true",
+                        OCR_ANALYSIS_MAX_TOKENS_BUDGET="20000",
+                        CI_JOB_TOKEN="synthetic-current-job-token",
+                    )
                 result = root / "native.json"
                 outputs = ["--result", str(result), "--stderr", str(root / "native.stderr")]
                 _run(
@@ -376,7 +388,17 @@ raise SystemExit(cli.main())
                 assert coverage["exclusion_reasons"]["binary"] == 1
                 assert artifact["status"] == ("skipped" if only_binary else "complete")
                 assert "binary-sentinel" not in result.read_text()
-                _run([str(cli), "post", *outputs], cwd=repository, env=environment)
+                post_args = [str(cli), "post", *outputs]
+                if analysis:
+                    admitted = artifact["toolkit_analysis"]
+                    assert admitted["status"] == "skipped"
+                    assert admitted["reason"] == "git_view"
+                    assert "markdown" not in admitted
+                    assert "analysis_raw" not in artifact and "analysis_meta" not in artifact
+                    post_args.append("--include-analysis")
+                else:
+                    assert "toolkit_analysis" not in artifact
+                _run(post_args, cwd=repository, env=environment)
                 assert "binary-sentinel" not in str(delivered)
                 if not only_binary:
                     (summary,) = [
@@ -385,6 +407,15 @@ raise SystemExit(cli.main())
                     parsed = parse_publication(summary)
                     assert parsed and parsed["coverage"]["excluded"] == 1
                     assert parsed["coverage"]["completed"] == 1
+                    if analysis:
+                        assert (
+                            "Behavior/Impact Analysis (skipped, Git environment overrides"
+                            in summary
+                        )
+                        assert "No report text available." in summary
+                        assert "GIT_CONFIG_COUNT" not in summary
+                    else:
+                        assert "Behavior/Impact Analysis" not in summary
                     assert any(
                         "Check the updated value." in item["body"]
                         for route, item in delivered
@@ -919,10 +950,25 @@ def test_installed_runtime_smoke_fails_without_runtime_dependencies(
     assert "installed_runtime_smoke" not in completed.stdout
 
 
-@pytest.mark.parametrize("only_binary", [True, False])
+@pytest.mark.parametrize(
+    ("only_binary", "analysis", "runner_include"),
+    [
+        pytest.param(True, False, False, id="binary-only"),
+        pytest.param(False, False, False, id="mixed"),
+        pytest.param(False, True, False, id="analysis"),
+        pytest.param(False, True, True, id="analysis-runner-include"),
+    ],
+)
 def test_installed_native_binary_gitlab(
-    tmp_path, installed_wheel, monkeypatch, qualified_native_ocr, only_binary
+    tmp_path,
+    installed_wheel,
+    monkeypatch,
+    qualified_native_ocr,
+    only_binary,
+    analysis,
+    runner_include,
 ):
+    """Distinguish a complete primary review from a skipped native investigation."""
     binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
     monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
     from ocr_qualification import peer
@@ -963,8 +1009,11 @@ def test_installed_native_binary_gitlab(
             monkeypatch,
             native=(binary, gateway),
             only_binary=only_binary,
+            analysis=analysis,
+            runner_include=runner_include,
         )
         assert (peer._StubHandler.request_count == 0) == only_binary
+        assert "analysis" not in peer._StubHandler.request_stages
     assert "binary-sentinel" not in str(requests)
     if not only_binary:
         assert "VALUE = 2" in str(requests)

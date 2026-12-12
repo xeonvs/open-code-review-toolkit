@@ -30,6 +30,15 @@ A high combined result cannot hide a weak group. Individual DLP/audit, source
 syntax, shared credential material/completion, diagram-source metadata and orientation owners have 90% floors in the
 local and hosted coverage gates. Structural evidence sizing, bounded store
 serialization and optional target admission each have an independent 90% floor.
+
+Aim for **95% line coverage and 95% branch coverage** in each module where
+practical. For each implementation stage, compare the affected modules before
+and after with the same test selection and native prerequisites. Report the
+full-suite totals separately. Prioritize missing failure and recovery paths,
+including what a user sees after a partial run. When a path requires another
+host or provider, record the gap and the check that would close it. Keep the
+enforced CI thresholds above until the supported matrix demonstrates the margin.
+
 Ready product pull requests and manual CI runs cover all six supported
 OS/Python combinations. The expensive
 clean-install wheel/sdist behavioral test runs once in the required Ubuntu/Python

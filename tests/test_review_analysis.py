@@ -3,6 +3,7 @@
 import http.server
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -19,6 +20,98 @@ from tests.test_ocr_compat import load_script
 RAW_MARKER = "Synthetic raw Analysis trace only."
 REPORT_TEXT = "The example returns a different value."
 FORBIDDEN_REPORT = "provider credential synthetic-model-access-token"
+
+
+def test_native_analysis_distinguishes_local_config_from_process_overrides(
+    tmp_path, monkeypatch, qualified_native_ocr
+):
+    """Keep both Git settings constant and vary only how the child receives them."""
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    if not native_capabilities.supports_native_capability(version, "analysis"):
+        pytest.skip("This binary has no qualified Analysis handoff")
+    compat = load_script()
+    git_env = compat.execution._isolated_probe_environment(tmp_path / "git-home")
+    repo, base, head = compat.execution._synthetic_repo(tmp_path, git_env)
+    monkeypatch.chdir(repo)
+    settings = [("diff.ignoreSubmodules", "all"), ("core.attributesFile", os.devnull)]
+    overrides = {"GIT_CONFIG_COUNT": str(len(settings))}
+    for index, (key, value) in enumerate(settings):
+        compat.execution._run(["git", "config", "--local", key, value], cwd=repo, env=git_env)
+        overrides[f"GIT_CONFIG_KEY_{index}"] = key
+        overrides[f"GIT_CONFIG_VALUE_{index}"] = value
+    (repo / "example.py").write_text("raise RuntimeError('live workspace')\n")
+
+    observations = []
+
+    def inspect_source(request):
+        response = next(
+            (m["content"] for m in request["messages"] if m.get("tool_call_id") == "read-head"),
+            None,
+        )
+        if response is None:
+            return {
+                "name": "file_read",
+                "arguments": json.dumps(
+                    {"side": "new", "file_path": "example.py", "start_line": 1}
+                ),
+            }, "read-head"
+        observations.append(response)
+        observation = re.search(r"\bobs-\d+\b", response)
+        citation = f" [[{observation.group()}]]" if observation else ""
+        return {
+            "name": "submit_analysis",
+            "arguments": json.dumps(
+                {"markdown": REPORT_TEXT + citation, "declared_completion": "partial"}
+            ),
+        }, "submit-impact"
+
+    for case, extra in (("local", {}), ("override", overrides)):
+        observations.clear()
+        child = compat.execution._isolated_probe_environment(tmp_path / case)
+        result = tmp_path / f"{case}.json"
+        stderr = tmp_path / f"{case}.stderr"
+        with compat.peer._stub_gateway(analysis_script=inspect_source) as gateway:
+            child.update(
+                OCR_LLM_URL=gateway,
+                OCR_LLM_TOKEN="synthetic-token",
+                OCR_LLM_MODEL="synthetic-model",
+                OCR_LLM_PROTOCOL="openai",
+                OCR_TELEMETRY_ENABLED="false",
+                **extra,
+            )
+            code = review_runner.run_review(
+                result,
+                stderr,
+                [
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                    "--analysis",
+                    "--format",
+                    "json",
+                    "--audience",
+                    "agent",
+                ],
+                ocr_binary=str(Path(binary).resolve(strict=True)),
+                child_environment=child,
+            )
+            stages = compat.peer._StubHandler.request_stages
+        assert code == 0, stderr.read_text()[-2000:]
+        payload = json.loads(result.read_text())
+        assert admit_native_range(payload, ReviewRange(base, head)) == ReviewRange(base, head)
+        admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+        assert admitted and "main" in stages
+        if extra:
+            assert "analysis" not in stages and not observations
+            assert admitted["status"] == "skipped" and admitted["reason"] == "git_view"
+        else:
+            assert stages.count("analysis") == 2
+            (observed,) = observations
+            assert "return 2" in observed and "live workspace" not in observed
+            assert admitted["status"] == "completed"
+            assert admitted["declared_completion"] == "partial"
+            assert REPORT_TEXT in admitted["markdown"]
 
 
 def test_native_analysis_keeps_a_missing_promisor_blob_local(
@@ -208,6 +301,78 @@ def test_analysis_option_forms_keep_model_only_flags_out_of_review_args(flag, ex
     assert options.enabled is expected
     assert options.budget == 42
     assert review_args == ["--from", "base", "--to", "head"]
+
+
+def test_explicit_opt_out_keeps_configured_budget_out_of_native_execution():
+    remaining, options = review_analysis.extract_options(
+        ["--analysis=false", "--commit", "HEAD"],
+        {"OCR_ANALYSIS": "true", "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "20000"},
+    )
+    assert remaining == ["--commit", "HEAD"]
+    assert options.native_args() == []
+
+
+@pytest.mark.parametrize(
+    ("arguments", "environment"),
+    [(["--analysis=invalid"], {}), ([], {"OCR_ANALYSIS": "sometimes"})],
+)
+def test_unknown_analysis_modes_do_not_enable_spending(arguments, environment):
+    with pytest.raises(ValueError, match="OCR_ANALYSIS"):
+        review_analysis.extract_options(arguments, environment)
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ("toolkit_analysis", "reserved Analysis field"),
+        ("analysis_raw", "unsolicited native Analysis"),
+        ("analysis_meta", "unsolicited native Analysis"),
+    ],
+)
+def test_ordinary_review_rejects_injected_analysis_fields(field, message):
+    payload = {"status": "complete", field: RAW_MARKER}
+    with pytest.raises(ValueError, match=message):
+        review_analysis.admit_analysis(payload, requested=False, forbidden=())
+
+
+@pytest.mark.parametrize("body", [None, "", {"raw": RAW_MARKER}])
+def test_missing_report_does_not_invent_completion_or_token_counts(body, monkeypatch):
+    payload = _combined()
+    payload["analysis"] = body
+    meta = payload["analysis_meta"]
+    del meta["usage"]
+    meta["declared_completion"] = RAW_MARKER
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted == {"status": "completed", "report_state": "unavailable"}
+    assert payload == {"status": "complete"}
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    digest = review_analysis.publication_digest(admitted, "revision")
+    section = review_analysis.public_section(admitted, digest, "revision")
+    assert "completed, unavailable" in section
+    assert "No report text available." in section
+    assert RAW_MARKER not in section
+
+
+def test_publication_rechecks_body_and_binds_job_revision_and_content(monkeypatch):
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    value = {"status": "partial", "markdown": REPORT_TEXT}
+    digest = review_analysis.publication_digest(value, "revision")
+    assert REPORT_TEXT in review_analysis.public_section(value, digest, "revision")
+    assert not review_analysis.public_section(value, digest, "different-revision")
+    value["markdown"] = RAW_MARKER + "x" * 64001
+    assert not review_analysis.public_section(value, digest, "revision")
+    oversized = review_analysis.publication_digest(value, "revision")
+    section = review_analysis.public_section(value, oversized, "revision")
+    assert "Report text filtered at publication." in section
+    assert RAW_MARKER not in section
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-next-job-token")
+    assert not review_analysis.public_section(value, oversized, "revision")
+
+
+def test_unknown_status_cannot_supply_a_report_heading():
+    report = review_analysis.markdown_section({"status": RAW_MARKER})
+    assert "Status: unavailable" in report
+    assert RAW_MARKER not in report
 
 
 @pytest.mark.parametrize("value", ["", "-1", "1.5", "9223372036854775808"])
