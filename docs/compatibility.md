@@ -7,10 +7,10 @@ The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
 Toolkit 0.17.x has required OCR 1.14.0 or later since 0.17.0. The qualified
-patches currently span 1.14.0 through 1.14.11. Use **1.14.11** for GitLab.
+patches currently span 1.14.0 through 1.14.12. Use **1.14.12** with toolkit 0.17.1. Keep the published GitLab example paired with its matching wheel.
 Versions 1.14.0 through 1.14.5 omit tracked ignored files in preview.
 An incomplete partition stops review before the model. The discovery floor
-of 1.14.11 does not set the runtime minimum. See the [historical index](../compatibility/archive/README.md).
+of 1.14.12 does not set the runtime minimum. See the [historical index](../compatibility/archive/README.md).
 
 ## Upgrading the toolkit and OCR
 
@@ -23,7 +23,7 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-When the installed toolkit release recommends OCR 1.14.11, verify the Linux
+When the installed toolkit release recommends OCR 1.14.12, verify the Linux
 amd64 download in a private directory before installing the executable.
 
 ```sh
@@ -32,8 +32,8 @@ amd64 download in a private directory before installing the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.11/opencodereview-linux-amd64
-  echo 'e8548a703915a0cb71411984a252e500b71c4d6713899fc6356b94043f7aec0b  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.12/opencodereview-linux-amd64
+  echo '233f436d90f22e5e38e01a5dc62f61516f34285a887de696253ebdff3475731f  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -42,7 +42,7 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.14.11 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.11)
+release tag to verify the downloads in CI. [OCR 1.14.12 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.12)
 
 The continuation, incremental review and Git-ignore omission handoffs for
 OCR 1.14.7 through 1.14.9 are qualified on the official Linux amd64
@@ -54,6 +54,16 @@ Apple Silicon executables with a registered launch requirement start a full revi
 for these options until recovery is qualified. Protected recovery requires macOS
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy. A Git-ignored omission that needs a protected preview also requires confirmed host enforcement.
+
+### OCR 1.14.12
+
+The [Linux qualification](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/48995730287)
+and the installed Darwin arm64 probes verified continuation and changed-commit reuse.
+Both platforms passed the mixed binary and text preview checks. The upstream
+[release build](https://github.com/alibaba/open-code-review/pull/2274) updates Go and x/net.
+Toolkit still requires a commit or range. Native workspace Analysis disables
+external MCP during snapshot review and may continue Review on live files if
+capture fails. Neither behavior establishes the frozen evidence required here.
 
 ### OCR 1.14.11
 

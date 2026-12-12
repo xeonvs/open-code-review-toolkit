@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.11",
-  "recommended_version": "1.14.11",
+  "monitoring_floor": "1.14.12",
+  "recommended_version": "1.14.12",
   "releases": [
     {
       "assets": [
@@ -664,6 +664,67 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.11",
       "status": "tested",
       "version": "1.14.11"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "97a3523b87edc77b4060c65bec403e4c57115e632a7b4a1d977db1fa4d5fe41c",
+          "size": 64421104
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "becdc7b7ac4de92b16836c5fbf01cb900e35cfb4262de77654379a2c51488033",
+          "size": 61146450
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "233f436d90f22e5e38e01a5dc62f61516f34285a887de696253ebdff3475731f",
+          "size": 62570658
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "92859f19b18f1782062f5dd7f3f9969a193c6cb8b9e79ffac16e3a1c987007dc",
+          "size": 58917026
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "4137783b4fe8d2382fb22d8dd9534404896c6ad9c91d7e0bb8478c195fde13b9",
+          "size": 64134144
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "6fd926f50e9cdc1df4e19116ea4c4b89934d246322ded5f3efed1cfd26e5c68a",
+          "size": 59683840
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "ff5576d1544a75540e16ebc89d1d0e1e998f97de7e42034ebce34d895f74d9a3",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.12.json",
+      "evidence_sha256": "d12c368baeeb9b67f2beb034476bc16040fa1e4fe7a6e7d8549660173d57c4ac",
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.12-gitignore-preview.json",
+        "evidence_sha256": "033c5d20927a924b86122188d41d09aa617834cee1b09bbb865f5b2072cbe396"
+      },
+      "human_conclusion": "Linux amd64 passed the native contracts and mixed preview, exclusion and partial-clone probes. The Go and x/net update applies to release binaries. Toolkit uses immutable commits and ranges. Native workspace snapshots disable external MCP and can fall back to live reads on capture failure, so workspace mode remains unsupported. The upstream agent documentation and background precedence clarification require no toolkit change.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.12-local-review.json",
+        "evidence_sha256": "72068306e066cde58d5be5cc9cd587438f5f760fdf088e27ef1ee6614c93e248"
+      },
+      "published_at": "2026-12-12T03:06:08Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.12",
+      "status": "tested",
+      "version": "1.14.12"
     }
   ],
   "runtime_support": {

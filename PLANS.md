@@ -4,7 +4,7 @@
 
 plan_schema_version: 2
 Status: active
-Last Updated: 2026-12-11
+Last Updated: 2026-12-12
 Release classification: release-required
 Target release: 0.17.1
 
@@ -18,7 +18,7 @@ plan_mode_approved
 
 ### Requested Scope
 
-The maintainer resumed draft #413 after the signed plan-only intake. Implement and verify the hotfix, push the reviewed changes and bring #413 to merge readiness in dev. Merge and publication remain separate.
+The maintainer resumed draft #413 after the signed plan-only intake. Implement and verify the hotfix, push the reviewed changes and bring #413 to merge readiness in dev. Merge and publication remain separate. The maintainer added [#414](https://github.com/xeonvs/open-code-review-toolkit/issues/414) to this release after qualification.
 
 ### Requirement Traceability
 
@@ -31,10 +31,11 @@ The maintainer resumed draft #413 after the signed plan-only intake. Implement a
 | REQ-005 | Exercise the consumed preview vocabulary during upstream qualification | done |
 | REQ-006 | Verify installed review, posting, reporting and reuse on mixed and binary-only ranges | done |
 | REQ-007 | Check available library and Action upgrades independently of hotfix pins | done |
+| REQ-008 | Qualify OCR 1.14.12 and align runtime, packaged handoffs, support metadata and documentation | done |
 
 ### Explicit Non-Goals
 
-Dating the introduction of the upstream binary status and running legacy OCR binaries are outside this hotfix. The plan introduces no public flags, telemetry schema change or new recommended OCR pin.
+Dating the introduction of the upstream binary status and running legacy OCR binaries are outside this hotfix. No new public flags or telemetry schema changes. Workspace review and Analysis selection belong to #415.
 
 ### Constraints
 
@@ -89,21 +90,25 @@ All twelve checksum-verified Darwin arm64 executables passed the model-free mixe
 
 Planning probes on 2026-12-11 verified that OCR 1.14.11 emits five preview statuses and Toolkit recognizes all nine nonempty exclusion reasons. Native preview reproduced the three binary reason combinations above, including binaries without extensions. Edited binary renames could be binary while a pure rename remained selected as renamed. In a separate synthetic repository Git reported a binary diff for a NUL-containing .gitlab-ci.yml, yet the production collector emitted its ci.image fact. The installed acceptance above checks the repaired path through the provider.
 
+### Additional OCR acceptance for #414
+
+The hosted Linux amd64 run 48995730287 compared 1.14.11 with 1.14.12. On the candidate, Linux amd64 and Darwin arm64 passed mixed preview and exclusion checks and kept missing partial-clone objects local. The installed Darwin image passed all seven handoffs. Continuation reused 3 of 17 groups and changed-commit review reused 15 of 17. macOS rejected a substituted image. The catalog now contains thirteen patches. The release PR must advance the GitLab example's wheel, OCR tag and Linux digest together. Keep the old wheel paired with its accepted OCR until then.
+
 ### Risks And Recovery
 
 Keep unknown preview states fail-closed. Qualify each side of a transition independently so a textual side remains usable. Check for broken archive references and hidden consumers of older evidence before removing active entries. Retain published tags as the historical source of truth.
 
 ### Resume Point
 
-Only #412 remains open with the original maintainer comment. Verify the protected checks for #413 and stop for maintainer merge authorization. Keep milestone 35 open until publication.
+Verify the final #414 pin changes on #413. Verify the protected checks for #413 and stop for maintainer merge authorization. Keep milestone 35 open until publication.
 
 ### Plan Fidelity Check
 
-Draft #413 targets dev with signed plan commit a8f7207. Scope rechecked against REQ-001 through REQ-007, including the follow-up dependency check.
+#413 targets dev with signed plan commit a8f7207. Scope rechecked against REQ-001 through REQ-008, including the follow-up dependency check.
 
 ### Reconciliation Check
 
-Milestone 35 tracks #412. Recheck membership after new intake and keep the repository plan aligned with approved additions.
+Milestone 35 tracks #412 and #414. Recheck membership after new intake and keep the repository plan aligned with approved additions.
 
 ### Closure Gate
 
