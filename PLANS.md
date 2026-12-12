@@ -92,7 +92,21 @@ Planning probes on 2026-12-11 verified that OCR 1.14.11 emits five preview statu
 
 ### Additional OCR acceptance for #414
 
-The hosted Linux amd64 run 48995730287 compared 1.14.11 with 1.14.12. On the candidate, Linux amd64 and Darwin arm64 passed mixed preview and exclusion checks and kept missing partial-clone objects local. The installed Darwin image passed all seven handoffs. Continuation reused 3 of 17 groups and changed-commit review reused 15 of 17. macOS rejected a substituted image. The catalog now contains thirteen patches. The release PR must advance the GitLab example's wheel, OCR tag and Linux digest together. Keep the old wheel paired with its accepted OCR until then.
+The [hosted Linux amd64 run](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/48995730287) compared 1.14.11 with 1.14.12 on main. The [Linux result](compatibility/evidence/ocr-1.14.12.json) predates the mixed preview gate on #413. Separate local Linux amd64 and Darwin arm64 checks covered mixed preview, exclusions and missing partial-clone objects. Those checks were outside the hosted run. The [Darwin omission](compatibility/evidence/ocr-1.14.12-gitignore-preview.json) and [recovery](compatibility/evidence/ocr-1.14.12-local-review.json) records identify the tested asset. Continuation reused 3 of 17 groups and changed-commit review reused 15 of 17.
+
+On Darwin arm64 at 84da858, the following checks passed with the official OCR 1.14.12 executable on PATH. The independent host check confirmed enforcement before the substitution test. The verified image ran and the replacement could not write its marker.
+
+```sh
+OCR_GITLINK_QUALIFY_BINARY="$(command -v ocr)" python -m pytest -q \
+  tests/test_ocr_qualification_selection.py::test_mixed_preview_partition \
+  tests/test_ocr_qualification_selection.py::test_native_exclusions_keep_selected_effective_paths_disjoint \
+  tests/test_review_analysis.py::test_native_analysis_keeps_a_missing_promisor_blob_local
+python -c 'import shutil; from ocr_toolkit.darwin_launch import DarwinOCR; DarwinOCR.identify(shutil.which("ocr")).verify_host()'
+OCR_DARWIN_LAUNCH_BINARY="$(command -v ocr)" python -m pytest -q \
+  tests/test_darwin_launch.py::test_macos_rejects_replacement_before_it_can_write
+```
+
+The catalog now contains thirteen patches. The release PR must advance the GitLab example's wheel, OCR tag and Linux digest together. Keep the old wheel paired with its accepted OCR until then.
 
 ### Risks And Recovery
 
