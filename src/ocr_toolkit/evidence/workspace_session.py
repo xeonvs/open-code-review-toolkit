@@ -24,11 +24,12 @@ from ocr_toolkit.review_signals import (
 
 _LEASE = ".workspace-lease"
 _MARKER = ".owner"
+_CHECKOUT = "repository"
 _ADMIN = ".git"
 _MAX_ENTRIES = 200_000
 _MAX_DEPTH = 96
 _DIRECTORY = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
-_RECORD = re.compile(rb"workspace-v1 (workspace-[a-f0-9]{32}) ([0-9: ]{1,160})\n")
+_RECORD = re.compile(rb"workspace-v2 (workspace-[a-f0-9]{32}) ([0-9: ]{1,180})\n")
 _INVALID = "Cannot verify private workspace ownership"
 
 
@@ -64,19 +65,20 @@ def _discard_marker(container: int, lease: int) -> None:
 def _register(parent: int, name: str, stack: ExitStack, rollback: ExitStack) -> int:
     # Publish one hard link after writing the entire lease. No workspace data
     # is written until this succeeds. Both names must identify the same inode.
-    os.mkdir(name, 0o700, dir_fd=parent)
-    container = os.open(name, _DIRECTORY, dir_fd=parent)
-    stack.callback(os.close, container)
-    rollback.callback(_discard_empty, parent, name, container)
-    os.mkdir(_ADMIN, 0o700, dir_fd=container)
-    admin = os.open(_ADMIN, _DIRECTORY, dir_fd=container)
-    stack.callback(os.close, admin)
-    rollback.callback(_discard_empty, container, _ADMIN, admin)
+    identities = [_identity(parent)]
+    admin = parent
+    for part in (name, _CHECKOUT, _ADMIN):
+        os.mkdir(part, 0o700, dir_fd=admin)
+        child = os.open(part, _DIRECTORY, dir_fd=admin)
+        stack.callback(os.close, child)
+        rollback.callback(_discard_empty, admin, part, child)
+        identities.append(_identity(child))
+        admin = child
     lease = os.open(_MARKER, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600, dir_fd=admin)
     stack.callback(os.close, lease)
     rollback.callback(_discard_marker, admin, lease)
     _lock(lease)
-    record = f"workspace-v1 {name} {_identity(parent)} {_identity(container)} {_identity(admin)}\n"
+    record = f"workspace-v2 {name} {' '.join(identities)}\n"
     if os.write(lease, record.encode("ascii")) != len(record):
         raise WorkspaceError("Cannot register private workspace")
     os.link(_MARKER, _LEASE, src_dir_fd=admin, dst_dir_fd=parent, follow_symlinks=False)
@@ -100,48 +102,36 @@ def _remove(parent: int, lease: int) -> None:
         raise WorkspaceError(_INVALID)
     name = match[1].decode("ascii")
     identities = match[2].decode("ascii").split(" ")
-    if len(identities) != 3 or identities[0] != _identity(parent):
+    if len(identities) != 4 or identities[0] != _identity(parent):
         raise WorkspaceError(_INVALID)
-    try:
-        container = os.open(name, _DIRECTORY, dir_fd=parent)
-    except FileNotFoundError:
-        # A kill between rmdir and unlink leaves just the registration.
-        if info.st_nlink != 1:
-            raise WorkspaceError(_INVALID) from None
-    else:
-        try:
-            if _identity(container) != identities[1]:
+    with ExitStack() as stack:
+        opened = []
+        directory = parent
+        for part, identity in zip((name, _CHECKOUT, _ADMIN), identities[1:], strict=True):
+            try:
+                child = os.open(part, _DIRECTORY, dir_fd=directory)
+            except FileNotFoundError:
+                if info.st_nlink != 1:
+                    raise WorkspaceError(_INVALID) from None
+                break
+            stack.callback(os.close, child)
+            if _identity(child) != identity:
                 raise WorkspaceError(_INVALID)
-            _remove_view(container, identities[2], lease, info.st_nlink == 2)
-            # If interrupted after marker removal, only an empty, still
-            # matching container can be removed. Never recurse here.
-            _discard_empty(parent, name, container)
-        finally:
-            os.close(container)
+            opened.append((directory, part, child))
+            directory = child
+        if info.st_nlink == 2:
+            _check_name(directory, _MARKER, lease)
+            _clear_contents(opened[0][2], opened[1][2], directory)
+            _discard_marker(directory, lease)
+        # A kill after marker removal can leave a chain of empty directories.
+        # Each must still match. No recursive deletion is permitted here.
+        for directory, part, child in reversed(opened):
+            _discard_empty(directory, part, child)
     _check_name(parent, _LEASE, lease)
     os.unlink(_LEASE, dir_fd=parent)
 
 
-def _remove_view(container: int, identity: str, lease: int, registered: bool) -> None:
-    try:
-        admin = os.open(_ADMIN, _DIRECTORY, dir_fd=container)
-    except FileNotFoundError:
-        if registered:
-            raise WorkspaceError(_INVALID) from None
-        return
-    try:
-        if _identity(admin) != identity:
-            raise WorkspaceError(_INVALID)
-        if registered:
-            _check_name(admin, _MARKER, lease)
-            _clear_contents(container, admin)
-            _discard_marker(admin, lease)
-        _discard_empty(container, _ADMIN, admin)
-    finally:
-        os.close(admin)
-
-
-def _clear_contents(container: int, admin: int) -> None:
+def _clear_contents(container: int, checkout: int, admin: int) -> None:
     # Pin every directory before descending. Keep the two lease names
     # until all captured files are gone, even after interrupted recovery.
     device = os.fstat(container).st_dev
@@ -169,7 +159,8 @@ def _clear_contents(container: int, admin: int) -> None:
                 finally:
                     os.close(child)
 
-    clear(container, 0, _ADMIN)
+    clear(container, 0, _CHECKOUT)
+    clear(checkout, 0, _ADMIN)
     clear(admin, 0, _MARKER)
 
 
@@ -199,7 +190,7 @@ def workspace_session(directory: Path) -> Iterator[Path]:
             with ExitStack() as rollback:
                 lease = _register(parent, name, stack, rollback)
             try:
-                yield directory / name
+                yield directory / name / _CHECKOUT
             finally:
                 mask = _block_termination_signals()
                 _remove(parent, lease)

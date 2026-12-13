@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import stat
 import subprocess
 import time
@@ -59,6 +60,33 @@ class WorkspaceRange:
     head: str
     changed: tuple[str, ...]
     included: tuple[str, ...]
+    source: Path
+    object_store: tuple[int, int]
+    config: bytes
+    index_digest: bytes
+
+    def verify(self) -> None:
+        """Check the private range and its sole read-only object source."""
+        with _direct_git_input(self.source) as (_, source):
+            objects = _validate_direct_git_store(source)
+            if (objects.st_dev, objects.st_ino) != self.object_store:
+                raise WorkspaceError("Workspace object store changed")
+        with _direct_git_input(self.root) as (directory, git):
+            index = _read_input(git, Path("index"), limit=_METADATA_LIMIT)
+            if (
+                not index
+                or hashlib.sha256(index).digest() != self.index_digest
+                or _read_input(git, Path("HEAD")) != (self.head + "\n").encode()
+                or _read_input(git, Path("config")) != self.config
+                or _read_input(git, Path("objects/info/alternates"))
+                != os.fsencode(self.source / ".git/objects") + b"\n"
+                or any(
+                    _read_input(git, Path(path)) is not None
+                    for path in ("commondir", "config.worktree", "objects/info/http-alternates")
+                )
+                or _read_input(directory, Path(".opencodereview/rule.json")) is not None
+            ):
+                raise WorkspaceError("Workspace Git inputs changed")
 
 
 def _identity(fd: int) -> tuple[int, int]:
@@ -74,6 +102,7 @@ def _named_identity(git: int, name: str) -> tuple[int, int]:
 @dataclass(frozen=True, slots=True, repr=False)
 class _Source:
     identities: tuple[tuple[int, int], ...]
+    object_store: tuple[int, int]
     base: bytes
     index: bytes
     config: bytes
@@ -116,10 +145,10 @@ def _source(directory: int, git: int) -> _Source:
         (
             _identity(directory),
             _identity(git),
-            (objects.st_dev, objects.st_ino),
             _named_identity(git, "HEAD"),
             _named_identity(git, "index"),
         ),
+        (objects.st_dev, objects.st_ino),
         base,
         index,
         _read_input(git, Path("config")) or b"",
@@ -134,6 +163,8 @@ class _Git:
     env: dict[str, str]
     deadline: float
     alternate: bytes
+    source: Path
+    config: bytes
 
     def output(self, *args: str) -> bytes:
         remaining(self.deadline)
@@ -189,12 +220,13 @@ def _prepare(root: Path, source: Path, pinned: _Source, deadline: float) -> _Git
         GIT_COMMITTER_EMAIL="workspace@example.invalid",
         LC_ALL="C",
     )
-    private = _Git(root, env, deadline, store + b"\n")
     admin = root / ".git"
     (admin / "objects/info").mkdir(parents=True)
     (admin / "refs").mkdir()
     ignore_case = _direct_ignore_case(pinned.config, root, env, timeout=remaining(deadline))
-    write_private_bytes(admin / "config", _CONFIG + b"    ignoreCase = " + ignore_case + b"\n")
+    config = _CONFIG + b"    ignoreCase = " + ignore_case + b"\n"
+    private = _Git(root, env, deadline, store + b"\n", source, config)
+    write_private_bytes(admin / "config", config)
     write_private_bytes(admin / "objects/info/alternates", private.alternate)
     write_private_bytes(admin / "HEAD", pinned.base + b"\n")
     write_private_bytes(admin / "index", pinned.index)
@@ -357,8 +389,20 @@ def _capture(
     paths = tuple(sorted(map(str, changed)))
     for ref in (base, head.decode("ascii")):
         _check_attributes(private, ref, paths)
+    with _direct_git_input(private.root) as (_, git):
+        index = _read_input(git, Path("index"), limit=_METADATA_LIMIT)
+    if not index:
+        raise WorkspaceError("Missing workspace index")
     return WorkspaceRange(
-        private.root, base, head.decode("ascii"), paths, tuple(sorted(map(str, explicit)))
+        private.root,
+        base,
+        head.decode("ascii"),
+        paths,
+        tuple(sorted(map(str, explicit))),
+        private.source,
+        source.object_store,
+        private.config,
+        hashlib.sha256(index).digest(),
     )
 
 
@@ -368,6 +412,13 @@ def capture_workspace(
 ) -> Iterator[WorkspaceRange]:
     """Hold the original review lock until the consumer releases the private range."""
     explicit = explicit_paths(include_untracked)
+    git_path = shutil.which("git")
+    if (
+        not git_path
+        or not os.path.isabs(git_path)
+        or Path(git_path).resolve().is_relative_to(root.resolve())
+    ):
+        raise WorkspaceError("Workspace Git executable must be outside the source repository")
     deadline = time.monotonic() + _CAPTURE_SECONDS
     with _direct_git_input(root) as (_, original):
         authority = _identity(original)

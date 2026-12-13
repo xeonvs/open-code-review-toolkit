@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
@@ -85,6 +85,8 @@ def local_summary(report: ReviewReport) -> str:
             f"**No fresh file review — {len(report.incremental.skipped_files)} unchanged "
             f"file(s) skipped, {len(reused_paths)} carried with proof**"
         )
+    if report.workspace_base:
+        lines.extend(["", f"Private workspace snapshot based on `{report.workspace_base}`."])
     if report.failure_stage is not None:
         lines.extend(
             ["", f"Stopped at: {inline_code(report.failure_stage, escape_controls=True)}."]
@@ -289,6 +291,16 @@ def prepare_local_report_path(path: Path, *, other_outputs: tuple[Path, ...]) ->
 def publish_local_report(report: ReviewReport, path: Path, analysis_section: str = "") -> None:
     """Publish complete private Markdown atomically without replacing another file."""
 
+    def write(stream: TextIO) -> None:
+        write_local_report(report, stream)
+        if analysis_section:
+            stream.write("\n" + analysis_section)
+
+    publish_private_text(path, write)
+
+
+def publish_private_text(path: Path, write: Callable[[TextIO], object]) -> None:
+    """Deliver a fresh local text artifact without exposing an intermediate version."""
     prepare_local_report_path(path, other_outputs=())
     parent_descriptor, destination = open_private_parent_directory(path)
     temporary = ".ocr-report-" + secrets.token_hex(12)
@@ -305,9 +317,7 @@ def publish_local_report(report: ReviewReport, path: Path, analysis_section: str
         temporary_identity = os.fstat(descriptor)
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             descriptor = -1
-            write_local_report(report, stream)
-            if analysis_section:
-                stream.write("\n" + analysis_section)
+            write(stream)
             stream.flush()
             os.fsync(stream.fileno())
         # Unlike replace(), link() rejects a destination created since preflight.

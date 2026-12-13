@@ -49,6 +49,7 @@ from ocr_toolkit.ocr_result import (
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
+    is_workspace_result,
     load_ocr_result,
     parse_toolkit_advisory,
     readback_omitted_findings,
@@ -1178,6 +1179,8 @@ def post_results(
     config: GitLabConfig, result: dict[str, Any], *, include_analysis: bool = False
 ) -> int:
     """Scope this publication and its cleanup to the validated GitLab diff version."""
+    if is_workspace_result(result):
+        return invalid_ocr_schema_exit(config, "workspace review is private")
     identity = validated_review_identity(result.get(TOOLKIT_RESULT_KEY))
     revision = (
         (identity.source_sha, identity.diff_version_id)
@@ -2245,6 +2248,16 @@ def post_ocr_failure(
             file=sys.stderr,
         )
         return 1
+    result = None
+    if result_path is not None:
+        try:
+            result = load_ocr_result(result_path)
+        except OcrResultTooLarge as exc:
+            return invalid_ocr_schema_exit(config, str(exc))
+        except (OcrResultMalformed, OcrResultMissing):
+            pass
+        if is_workspace_result(result):
+            return invalid_ocr_schema_exit(config, "workspace review is private")
     try:
         status_path = repository_artifacts().pre_execution_status
     except (OSError, RuntimeError):
@@ -2266,12 +2279,6 @@ def post_ocr_failure(
             return 1
     if status is not None:
         return post_pre_execution_status(config, status)
-    result = None
-    if result_path is not None:
-        try:
-            result = load_ocr_result(result_path)
-        except (OcrResultMalformed, OcrResultMissing, OcrResultTooLarge):
-            pass
     if isinstance(result, dict) and INCREMENTAL_RESULT_KEY in result:
         return invalid_ocr_schema_exit(config, "incremental local review is private")
     if exit_code == 1 and _admitted_operational_partial(result):

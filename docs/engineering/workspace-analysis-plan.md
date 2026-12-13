@@ -232,14 +232,20 @@ or 60 seconds. Missing or inconsistent proof cannot authorize recursive
 removal. No directory search or timestamp heuristic is involved. A kill
 before registration can leave empty directories or registration metadata.
 
-The installed macOS and Linux controls stage version 3, capture version 4,
-advance the original HEAD and change both worktrees. Primary input and
-the Analysis tool read retain version 4. A changed rule that would hide
-the file cannot override the explicitly selected base rule. The controls
-use the existing local range command. The macOS recovery control kills
-a separate process with SIGKILL and checks the next capture. Public
-workspace dispatch, complete tool and policy qualification and the
-installed posting refusal remain separate acceptance checks.
+The private directory contains the Git repository and a sibling native
+session home. OCR requires Analysis artifacts outside the analyzed
+repository. One lease covers both directories. Recovery tests terminate
+a separate process with SIGKILL and check the next capture. This tests
+process loss and makes no guarantee about power loss.
+
+The native controls stage version 3, capture version 4, advance the
+original HEAD and change both worktrees. Primary input and the Analysis
+tool read retain version 4. Default and explicit rules come from the
+base. A new or modified rule cannot hide the selected file. Optional
+external MCP servers are disabled with a diagnostic. The evidence server
+remains available. The runner shows selected and excluded paths before
+dispatch and writes a private workspace envelope. Installed posting
+refuses it in both modes. The public command remains a WQ-04 check.
 
 ## Choose Analysis without a classifier call
 

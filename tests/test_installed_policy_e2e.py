@@ -1042,3 +1042,76 @@ def test_installed_native_binary_gitlab(
         assert "VALUE = 2" in str(requests)
         assert "VALUE = 99999" not in str(requests)
         assert "Check the protected value contract." in str(requests)
+
+
+def test_installed_post_refuses_workspace_without_mr_access(installed_wheel, tmp_path, monkeypatch):
+    """The authenticated posting client must stop after GET /user in either mode."""
+    from ocr_toolkit.evidence.workspace import capture_workspace
+    from ocr_toolkit.workspace_review import publish_result
+    from tests.test_ocr_compat import load_script
+
+    _, cli = installed_wheel
+    compat = load_script()
+    env = compat.execution._isolated_probe_environment(tmp_path / "home")
+    repo, _, _ = compat.execution._synthetic_repo(tmp_path, env)
+    (repo / "example.py").write_text("value = 3\n")
+    success = tmp_path / "review.json"
+    failure = tmp_path / "failure.json"
+    mixed = tmp_path / "mixed.json"
+    with capture_workspace(repo) as snapshot:
+        publish_result(
+            success, snapshot, {"status": "complete", "comments": [{"content": "private finding"}]}
+        )
+        publish_result(failure, snapshot, None)
+        mixed.write_text(
+            json.dumps(
+                {
+                    **json.loads(success.read_text()),
+                    "_ocr_toolkit": {"schema_version": 15},
+                    "comments": [{"content": "private finding"}],
+                }
+            )
+        )
+    calls = []
+
+    def serve(peer):
+        calls.append((peer.command, peer.path))
+        body = b'{"id":99,"username":"review-bot"}'
+        peer.send_response(200)
+        peer.send_header("Content-Type", "application/json")
+        peer.send_header("Content-Length", str(len(body)))
+        peer.end_headers()
+        peer.wfile.write(body)
+
+    for method in ("GET", "POST", "PUT", "DELETE", "PATCH"):
+        monkeypatch.setattr(_GitLabHandler, f"do_{method}", serve, raising=False)
+
+    with _https_gitlab(tmp_path / "tls") as api:
+        environment = dict(
+            env,
+            SSL_CERT_FILE=os.environ["SSL_CERT_FILE"],
+            NO_PROXY="localhost,127.0.0.1",
+            CI_SERVER_URL=api.removesuffix("/api/v4"),
+            CI_PROJECT_ID="7",
+            CI_MERGE_REQUEST_IID="9",
+            CI_MERGE_REQUEST_EVENT_TYPE="detached",
+            CI_COMMIT_SHA=snapshot.head,
+            CI_MERGE_REQUEST_DIFF_BASE_SHA=snapshot.base,
+            GITLAB_API_TOKEN="synthetic-gitlab-test-token",
+        )
+        for mode in ("draft", "direct"):
+            for result, code in ((success, "0"), (failure, "2"), (mixed, "1")):
+                calls.clear()
+                run = subprocess.run(
+                    [str(cli), "post", "--result", str(result), "--include-analysis"],
+                    cwd=repo,
+                    env={**environment, "OCR_POST_MODE": mode, "OCR_EXIT_CODE": code},
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                assert run.returncode == 1 and "workspace review is private" in run.stderr, (
+                    run.stderr
+                )
+                assert "private finding" not in run.stdout + run.stderr
+                assert calls == [("GET", "/api/v4/user")]

@@ -31,6 +31,7 @@ from ocr_toolkit import (
     mcp_config,
     preflight,
     review_analysis,
+    workspace_review,
 )
 from ocr_toolkit.common.redaction import redact_sensitive
 from ocr_toolkit.config_writer import OCRConfigError, read_ocr_config, update_ocr_config
@@ -144,6 +145,7 @@ from ocr_toolkit.evidence.review_context import (
 from ocr_toolkit.evidence.review_range import resolve_review_range
 from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError
+from ocr_toolkit.evidence.workspace import WorkspaceRange
 from ocr_toolkit.federation import start_gateway
 from ocr_toolkit.federation.contracts import Registry
 from ocr_toolkit.local_incremental_state import CACHE_NAME as INCREMENTAL_CACHE_NAME
@@ -165,6 +167,7 @@ from ocr_toolkit.ocr_result import (
     TOOLKIT_RESULT_KEY,
     TOOLKIT_RESULT_SCHEMA_VERSION,
     TOOLKIT_REVIEW_SELECTION_KEY,
+    WORKSPACE_RESULT_KEY,
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
@@ -223,6 +226,7 @@ from ocr_toolkit.providers.local import (
     local_report_parts,
     prepare_local_report_path,
     publish_local_report,
+    publish_private_text,
     write_local_report,
 )
 from ocr_toolkit.providers.local_config import validate_local_context
@@ -433,6 +437,7 @@ class ReviewRunState:
     """Track the actual execution owner reached and its admitted report."""
 
     local: bool = False
+    workspace: WorkspaceRange | None = None
     stage: FailureStage = "configuration"
     reviewed_sha: str = ""
     report: ReviewReport | None = None
@@ -1963,6 +1968,7 @@ def _finalize_ocr_result(
             TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
             TOOLKIT_GITLINK_SELECTION_KEY,
             TOOLKIT_REVIEW_SELECTION_KEY,
+            WORKSPACE_RESULT_KEY,
             INCREMENTAL_RESULT_KEY,
         ):
             if reserved in payload:
@@ -2641,7 +2647,10 @@ def _run_background_qualified_review(
     status_review = _status_review(identity)
     incremental = state.incremental_session if state is not None else None
     isolate_analysis = bool(
-        state and state.analysis.enabled and (projection is not None or incremental is not None)
+        state
+        and state.analysis.enabled
+        and state.workspace is None
+        and (projection is not None or incremental is not None)
     )
     if gitlink_detected:
         if state is not None:
@@ -2834,6 +2843,11 @@ def _run_background_qualified_review(
             verify_gitlink_projection(GitRepositoryReader(Path.cwd(), local_only=True), projection)
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewRunnerError("OCR review inputs drifted before model execution") from exc
+    if state is not None and state.workspace is not None:
+        workspace_review.verify_execution(state.workspace, projection, state.analysis.enabled)
+        workspace_review.show_selection(
+            state.workspace, qualification.selected_diff, qualification.excluded_diff
+        )
     analysis_view = None
     if isolate_analysis:
         try:
@@ -2917,6 +2931,8 @@ def _run_background_qualified_review(
             code = run_review(
                 result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
             )
+        if state is not None and state.workspace is not None:
+            workspace_review.verify_execution(state.workspace, projection, state.analysis.enabled)
         if analysis_view is not None:
             try:
                 analysis_view.verify()
@@ -2926,7 +2942,12 @@ def _run_background_qualified_review(
     except IncrementalError as exc:
         raise ReviewRunnerError(str(exc)) from exc
     finally:
-        if state is not None and state.debug is not None and not state.analysis.enabled:
+        if (
+            state is not None
+            and state.debug is not None
+            and not state.analysis.enabled
+            and state.workspace is None
+        ):
             state.debug.capture("raw-result.json", result_path)
             state.debug.capture("raw-stderr.log", stderr_path)
     if state is not None:
@@ -3729,9 +3750,12 @@ def run_evidence_review(
     continue_local: bool = False,
     incremental: bool = False,
     reuse: bool = False,
+    workspace: WorkspaceRange | None = None,
 ) -> int:
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
+    if workspace is not None and (not local or reuse or continue_local or incremental):
+        raise ReviewRunnerError("Workspace review is local and does not support reuse")
     if reuse and not local:
         raise ReviewRunnerError("--reuse requires --local")
     if continue_local and not local:
@@ -3741,7 +3765,11 @@ def run_evidence_review(
     if continue_local and incremental:
         raise ReviewRunnerError("local continuation and incremental review are separate modes")
     state = ReviewRunState(
-        local=local, continue_local=continue_local, incremental=incremental or reuse, reuse=reuse
+        local=local,
+        workspace=workspace,
+        continue_local=continue_local,
+        incremental=incremental or reuse,
+        reuse=reuse,
     )
     report_destination: Path | None = None
     local_input_error: ReviewRunnerError | None = None
@@ -3759,16 +3787,22 @@ def run_evidence_review(
                 validate_local_context(os.environ)
             except ValueError as exc:
                 raise ReviewRunnerError(str(exc)) from exc
-        try:
-            artifacts = repository_artifacts()
-        except (OSError, RuntimeError) as exc:
-            raise ReviewRunnerNoHandoff("OCR private pre-execution state is unsafe") from exc
         destination = (report_path or Path(str(result_path) + ".md")) if local else None
         output_paths = tuple(
             path
             for path in (result_path, stderr_path, destination, debug_dir if local else None)
             if path is not None
         )
+        if workspace is not None:
+            try:
+                review_lock.enter_context(workspace_review.execution(workspace, output_paths))
+                ocr_args = workspace_review.review_args(workspace, ocr_args)
+            except (OSError, ValueError) as exc:
+                raise ReviewRunnerError("Workspace inputs or outputs are unsafe") from exc
+        try:
+            artifacts = repository_artifacts()
+        except (OSError, RuntimeError) as exc:
+            raise ReviewRunnerNoHandoff("OCR private pre-execution state is unsafe") from exc
         try:
             outputs = [path.resolve() for path in output_paths]
         except (OSError, ValueError, RuntimeError) as exc:
@@ -3882,7 +3916,10 @@ def run_evidence_review(
                 file=sys.stderr,
             )
         execution_result, execution_stderr = result_path, stderr_path
-        if state.analysis.enabled:
+        if workspace is not None:
+            execution_result = artifacts.directory / "workspace-native.json"
+            execution_stderr = artifacts.directory / "workspace-stderr"
+        elif state.analysis.enabled:
             formats = _review_format_values(ocr_args)
             if any(value != "json" for value in formats):
                 raise ReviewRunnerError("Analysis requires --format json")
@@ -3901,11 +3938,13 @@ def run_evidence_review(
                 dlp_enabled=dlp_enabled,
             )
         admitted: bytes | None = None
-        if state.analysis.enabled and state.result_admitted:
+        if (state.analysis.enabled or workspace is not None) and state.result_admitted:
             admitted = _read_bounded_artifact(
-                execution_result, limit=max_result_bytes(), label="admitted Analysis result"
+                execution_result, limit=max_result_bytes(), label="admitted review result"
             )
-        elif state.analysis.enabled and state.provider_failure is not None:
+        elif (
+            state.analysis.enabled or workspace is not None
+        ) and state.provider_failure is not None:
             admitted = json.dumps(
                 {
                     "schema_version": CLOSED_PROVIDER_FAILURE_SCHEMA,
@@ -3915,7 +3954,18 @@ def run_evidence_review(
         analysis_output = None
         if state.analysis.enabled and state.result_admitted and admitted is not None:
             analysis_output = json.loads(admitted).get(review_analysis.PRIVATE_RESULT_KEY)
-        if admitted is not None:
+        if workspace is not None:
+            try:
+                # Keep native traces inside the lease. Only a bounded, redacted
+                # diagnostic can leave an ordinary workspace run.
+                diagnostic = "" if state.analysis.enabled else read_stderr_excerpt(execution_stderr)
+                publish_private_text(stderr_path, lambda stream: stream.write(diagnostic))
+                workspace_review.publish_result(
+                    result_path, workspace, json.loads(admitted) if admitted else None
+                )
+            except (OSError, ValueError) as exc:
+                raise ReviewRunnerError("Private workspace result could not be delivered") from exc
+        elif admitted is not None:
             try:
                 write_private_bytes(result_path, admitted)
             except OSError as exc:
@@ -3935,6 +3985,8 @@ def run_evidence_review(
                 )
             )
             assert report is not None
+            if workspace is not None:
+                report = replace(report, workspace_base=workspace.base)
             state.enter("reporting")
             try:
                 assert report_destination is not None
@@ -3994,7 +4046,8 @@ def run_evidence_review(
                         file=sys.stderr,
                     )
                 elif (
-                    not state.continue_local
+                    workspace is None
+                    and not state.continue_local
                     and not state.analysis.enabled
                     and not state.incremental
                 ):
@@ -4019,6 +4072,21 @@ def run_evidence_review(
         state.observe(state.stage, "failed", facts=facts)
         if local and state.stage != "reporting":
             failure = failed_report(state.stage, reviewed_sha=state.reviewed_sha)
+            if workspace is not None:
+                failure = replace(failure, workspace_base=workspace.base)
+                if report_destination is not None:
+                    try:
+                        if not os.path.lexists(result_path):
+                            workspace_review.publish_result(result_path, workspace, None)
+                        if not os.path.lexists(stderr_path):
+                            publish_private_text(
+                                stderr_path,
+                                lambda stream: stream.write(
+                                    f"Workspace stopped at {state.stage}.\n"
+                                ),
+                            )
+                    except (OSError, ValueError, ReviewRunnerError):
+                        print("Private workspace failure result unavailable.", file=sys.stderr)
             artifact_delivered = False
             console_delivered = False
             if state.debug is not None:
@@ -4110,8 +4178,20 @@ def _run_evidence_review(
         chatgpt = local_chatgpt.auth_mode(os.environ, local=state.local) == "chatgpt"
         if chatgpt:
             local_chatgpt.provider_entry(os.environ)
-        if chatgpt or state.analysis.enabled or state.continue_local or state.incremental:
+        if (
+            chatgpt
+            or state.analysis.enabled
+            or state.continue_local
+            or state.incremental
+            or state.workspace is not None
+        ):
             native_binary = _resolve_ocr_binary()
+            if state.workspace is not None and Path(native_binary).is_relative_to(
+                state.workspace.source
+            ):
+                raise ReviewRunnerError(
+                    "Workspace OCR executable must be outside the source repository"
+                )
             if sys.platform == "darwin" and (state.continue_local or state.incremental):
                 if not DarwinOCR.available():
                     raise ReviewRunnerError(
@@ -4184,7 +4264,12 @@ def _run_evidence_review(
     print("OCR evidence preflight: collecting immutable review refs", file=sys.stderr)
     previous_home = os.environ.get("HOME")
     operator_home = Path.home() if state.continue_local or state.incremental else None
-    session_home = Path(tempfile.mkdtemp(prefix="ocr-toolkit-session-"))
+    session_home = Path(
+        tempfile.mkdtemp(
+            prefix="ocr-toolkit-session-",
+            dir=state.workspace.root.parent if state.workspace is not None else None,
+        )
+    )
     session_home.chmod(0o700)
     previous_ocr_home = os.environ.pop("OCR_HOME", None)
     os.environ["HOME"] = str(session_home)
@@ -4238,7 +4323,11 @@ def _run_evidence_review(
             review_plan = None
             try:
                 reader = GitRepositoryReader(Path.cwd(), local_only=True)
-                plan_input = plan_gitlink_input if state.local else plan_review_input
+                plan_input = (
+                    plan_gitlink_input
+                    if state.local and state.workspace is None
+                    else plan_review_input
+                )
                 review_plan = plan_input(reader, refs.base, refs.head)
                 if (
                     review_plan is not None
@@ -4266,6 +4355,10 @@ def _run_evidence_review(
                         review_plan,
                         ordinary_config_home=session_home if not state.local else None,
                     )
+                    if state.workspace is not None and state.analysis.enabled:
+                        projection = workspace_review.analysis_projection(
+                            state.workspace, projection
+                        )
             except EvidenceBudgetExceeded as exc:
                 raise _review_budget_failure(
                     exc, refs, identity, artifacts, local=state.local

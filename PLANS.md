@@ -34,7 +34,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-102 | Integrate the staged work on the published, aligned base | WQ-02 | in_progress |
 | REQ-103 | Demonstrate actual Analysis under isolated Git and measure incremental cost | WQ-03 | in_progress |
 | REQ-104 | Provide short local commands, private outputs and a single reuse switch | WQ-04 | pending |
-| REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | in_progress |
+| REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | done |
 | REQ-106 | Explain impact, qualify automation and compare explicitly supplied plans | WQ-06 | in_progress |
 | REQ-107 | Consume a GitLab request once and recover delivery without duplicate spend | WQ-07 | in_progress |
 | REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | pending |
@@ -89,7 +89,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-02 / REQ-102 — `in_progress` Verify the separate local draft and implementation on dev. Check the archive and indexes, isolated Git attributes on frozen and alternate objects, OCR minimum and plan qualification, installed behavior and the full test suite.
 - WQ-03 / REQ-103 — `in_progress` Verified the detached view on macOS arm64 and Linux amd64, installed delivery and five controlled request comparisons. Git operation counts and provider cost validation remain open.
 - WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
-- WQ-05 / REQ-105 — `in_progress` Implemented discovery, bounded capture and recovery after process death. Verify safe tool and rule selection and private-only delivery before enabling the public command.
+- WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
 - WQ-06 / REQ-106 — `in_progress` Ruled out the shared background channel. Qualify a stage-specific plan input, advice and reuse preservation before budgeted automation.
 - WQ-07 / REQ-107 — `in_progress` Tested draft separation. Next bind label addition events, serialize jobs and exercise cancellation, interruption, replay and MR drift.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
@@ -136,9 +136,35 @@ WQ-08 through WQ-10. Preserve the existing coverage and verification gates.
    integrity, exclusions, competing runs and rejection before dispatch.
    Record line and branch coverage, failures and remaining host boundaries.
 
-This stage ends at the tested range handoff. Keep the public command,
-abandoned-session recovery, authority and posting checks in WQ-04/WQ-05
-until the complete workspace path is ready.
+The first stage ended at the tested range handoff. The source lock and
+lease now cover the captured repository and the sibling native session.
+The public command belongs to WQ-04.
+
+#### WQ-05 second stage — private execution and delivery (implemented)
+
+Use the captured range for the existing runner, full preview partition,
+mandatory evidence and source reads. Resolve the default or explicitly
+named repository rule at the base. Show selected and excluded paths safely
+before dispatch. Disable optional external servers with a visible reason.
+Test a modified rule, later edits, unrequested inputs and conflicting
+selectors against the native peer. Retain private JSON with both Git
+identities and an explicit workspace marker, including failed runs. Verify
+that installed posting rejects success, failure and forged mixed payloads
+without writes in direct and draft modes, even with prior status present.
+
+#### WQ-07 research — one request per label addition
+
+1. Use the existing GitLab transport against a controlled HTTP peer.
+   Verify the authenticated account, current open MR, global resource ID,
+   event history across pages and exact label. Reject stale or ambiguous
+   inputs. Serialize two competing jobs for the same project and MR.
+2. Read back the unique bot draft before counting dispatch. Inject lost
+   responses, canceled jobs and changed revisions. Reconcile existing
+   reservations and notes before any provider work.
+3. Check draft publication by ID and direct note readback, failure and
+   partial reports, retry without new spend and label removal races.
+   Record which properties need a real GitLab host. Keep this experiment
+   separate from the WQ-08 production posting path.
 
 ### Locked Decisions
 
@@ -307,6 +333,44 @@ including the OCR 1.14.12 workspace control. Coverage remained 100% for
 both capture modules and reached 100% for the new session module
 (479/479 lines and 142/142 branches combined). This run covers process
 termination on macOS, with no power-loss guarantee.
+
+**WQ-05 delivery, 2026-12-13.** All 137 workspace checks passed on
+macOS arm64 and from the installed wheel on Linux amd64 under Docker
+emulation with external networking disabled. Both ran OCR 1.14.12 against
+local peers. An initial Linux simulation left a private cache directory
+behind. The tests now interrupt real cleanup at five boundaries and
+exercise the next acquisition. A missing marker still forbids recursive
+removal. The focused run reached 598/598 lines and 188/188 branches (100%
+each) across the four workspace modules.
+
+The native tests verified the selected source through primary requests,
+Analysis reads and evidence after later edits, an excluded binary, an
+unrequested file, default and explicit base rules and a newly added rule.
+Keeping native HOME beside the private repository fixed an observed
+Analysis refusal. The installed macOS posting client made only the account
+lookup on a TLS peer in all six direct/draft success, failure and mixed
+receipt cases. A separate control kept prior CI status from authorizing
+a write. Of 770 related regression checks, 768 passed initially. Both
+remaining native trace tests passed after their observer forwarded the
+detached root. No live forge or paid provider was used.
+
+The standard Python 3.14 check passed with 7,187 tests, 141 skips and 366
+subtests. Compared with the capture baseline, project lines rose from
+91.48% to 91.53% (30,272/33,074) and branches from 84.04% to 84.12%
+(11,534/13,712). Combined coverage reached 89.36%. The new native paths
+in the shared runner need more non-optional failure and delivery tests
+in WQ-04. The standard suite omits the opt-in native probes.
+
+| Module | Lines before → after | Branches before → after |
+| --- | --- | --- |
+| Workspace capture, file reads and Analysis view | 100% → 100% | 100% → 100% |
+| Workspace session | New → 100% | New → 100% |
+| Workspace review | New → 100% | New → 97.22% |
+| OCR result | 90.26% → 90.40% | 82.81% → 83.08% |
+| Posting workflow | 86.67% → 86.74% | 78.73% → 78.89% |
+| Local provider | 86.17% → 86.60% | 77.45% → 77.88% |
+| Report model | 97.30% → 97.33% | 85.71% → 85.71% |
+| Review runner | 85.98% → 85.65% | 80.59% → 80.31% |
 
 ### Risks And Recovery
 

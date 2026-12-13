@@ -79,6 +79,7 @@ class ReviewReport:
     diagram: DiagramResult | None = None
     prepared_prose: bool = False
     incremental: IncrementalReport | None = None
+    workspace_base: str = ""
 
 
 def report_from_result(

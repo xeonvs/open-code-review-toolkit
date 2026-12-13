@@ -342,6 +342,10 @@ review cannot claim that lock or safely clear prior status, it returns code
 `75`. The paired `post` step then stops before reading private state or GitLab
 configuration, preserving any status owned by the concurrent or earlier run.
 The ordinary receipt and note-capable status also carry GitLab's `CI_JOB_ID` when supplied;
+Workspace results are private. Either the `ocr.workspace/v1` schema or the
+`_ocr_toolkit_workspace` field makes `post` refuse the result, including
+on a failed run with a pre-existing CI status.
+
 `post` rejects another job's result or status even if B/H/T/P are unchanged.
 The public GitLab example uses job-specific result and stderr paths. Run one
 review/post pair per CI job; separate checkout and output paths are required for

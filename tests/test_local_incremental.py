@@ -1544,8 +1544,8 @@ def test_native_incremental_checkpoint_after_provider_failure(
 
     observe = local_incremental.IncrementalSession.observe_native_dependencies
 
-    def observe_mismatched_fingerprint(session, session_home):
-        observe(session, session_home)
+    def observe_mismatched_fingerprint(session, session_home, *, native_root=None):
+        observe(session, session_home, native_root=native_root)
         assert session.observed_dependencies is not None
         assert reader in session.observed_dependencies.done_items
         session.observed_dependencies.done_items[reader] = "f" * 64

@@ -123,16 +123,8 @@ class AnalysisView:
         _check_system_attributes(self.root, self.environment)
 
 
-def prepare_analysis_view(source: Path, home: Path, projection: GitlinkProjection) -> AnalysisView:
-    """Keep the original object store read-only and build only private metadata."""
-    root = home.resolve(strict=True) / "analysis-repository"
-    root.mkdir(mode=0o700)
-    plan = projection.plan
-    paths = _paths(projection)
-    digest, files = _capture(source, paths)
-    objects = os.fsencode(source / ".git/objects")
-    if not objects.startswith(b"/") or b"\n" in objects or b"\r" in objects:
-        raise GitProjectionConfigError("Unsupported Analysis object directory")
+def analysis_environment(projection: GitlinkProjection) -> dict[str, str]:
+    """Keep process overrides out of Analysis in a detached, policy-bound Git view."""
     env = {k: v for k, v in projection.environment if not k.startswith("GIT_")}
     env.update(
         GIT_CONFIG_GLOBAL=os.devnull,
@@ -144,6 +136,20 @@ def prepare_analysis_view(source: Path, home: Path, projection: GitlinkProjectio
         GIT_PAGER="cat",
         GIT_TERMINAL_PROMPT="0",
     )
+    return env
+
+
+def prepare_analysis_view(source: Path, home: Path, projection: GitlinkProjection) -> AnalysisView:
+    """Keep the original object store read-only and build only private metadata."""
+    root = home.resolve(strict=True) / "analysis-repository"
+    root.mkdir(mode=0o700)
+    plan = projection.plan
+    paths = _paths(projection)
+    digest, files = _capture(source, paths)
+    objects = os.fsencode(source / ".git/objects")
+    if not objects.startswith(b"/") or b"\n" in objects or b"\r" in objects:
+        raise GitProjectionConfigError("Unsupported Analysis object directory")
+    env = analysis_environment(projection)
     with _direct_git_input(source) as (_, git):
         config = _read_input(git, Path("config")) or b""
     ignore_case = _direct_ignore_case(config, home, env)

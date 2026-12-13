@@ -207,7 +207,9 @@ flowchart TD
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
-    local_delivery -- Yes --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a full-selection provider partial can save a checkpoint<br/>for completed groups with verified dependencies;<br/>a narrowed partial leaves the existing checkpoint unchanged]
+    local_delivery -- Yes --> workspace_local{Workspace snapshot?}
+    workspace_local -- Yes --> local_done
+    workspace_local -- No --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a full-selection provider partial can save a checkpoint<br/>for completed groups with verified dependencies;<br/>a narrowed partial leaves the existing checkpoint unchanged]
     checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
@@ -380,7 +382,9 @@ evaluates the already-published result independently.
 
 ```mermaid
 flowchart TD
-    handoff[Finalized result handoff] --> receipt{Toolkit receipt present?}
+    handoff[Finalized result handoff] --> workspace_private{Workspace schema or marker present?}
+    workspace_private -- Yes, including failed runs --> schema_error
+    workspace_private -- No --> receipt{Toolkit receipt present?}
     receipt -- No --> ci_context{GitLab CI MR context?}
     ci_context -- Yes --> schema_error
     ci_context -- No --> direct[Standalone compatible receipt-less posting path]

@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ocr_toolkit import cli, provider_config
+from ocr_toolkit import cli, provider_config, review_runner
+from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.workspace import capture_workspace
 from tests.analysis_peer import source_probe
 from tests.test_ocr_compat import load_script
@@ -21,7 +22,7 @@ def workspace_session():
         yield session
 
 
-def _workspace_control(session, compat, env, original, base):
+def _workspace_control(session, compat, env, original, base, rules, new_rule):
     """Consume the production capture and change both live HEAD and file afterwards."""
     run = compat.execution._run
     objects = original / ".git/objects"
@@ -29,59 +30,87 @@ def _workspace_control(session, compat, env, original, base):
     target.write_text("value = 3\n")
     run(["git", "add", "workspace.py"], cwd=original, env=env)
     target.write_text("value = 4\n")
-    (original / "rules.json").write_text('{"exclude":["workspace.py"]}\n')
+    (original / rules).parent.mkdir(exist_ok=True)
+    (original / rules).write_text('{"exclude":["workspace.py"]}\n')
+    if new_rule:
+        run(["git", "add", rules], cwd=original, env=env)
+    (original / "opaque.py").write_bytes(b"\0private_workspace_binary\n")
     (original / "untracked.py").write_text("unselected_workspace_sentinel = True\n")
     index = (original / ".git/index").read_bytes()
     before = set(objects.rglob("*"))
-    captured = session.enter_context(capture_workspace(original))
-    assert captured.base == base and captured.changed == ("rules.json", "workspace.py")
+    captured = session.enter_context(capture_workspace(original, include_untracked=("opaque.py",)))
+    assert captured.base == base and captured.changed == tuple(
+        sorted((rules, "opaque.py", "workspace.py"))
+    )
     assert (original / ".git/index").read_bytes() == index
     assert set(objects.rglob("*")) == before
     assert run(["git", "rev-parse", "HEAD"], cwd=original, env=env).strip() == base
     run(["git", "commit", "-m", "Move source HEAD"], cwd=original, env=env)
     target.write_text("late_source_sentinel = True\n")
-    return captured.root, captured.base, captured.head
+    return captured
 
 
 @pytest.mark.parametrize(
-    "source,before,after,caller,usage",
+    "source,before,after,caller,usage,policy",
     [
-        ("counter.py", "limit = 3", "limit = 4", "counter.py", "limit = 4"),
-        ("api.py", "field = 'id'", "field = 'uid'", "client.py", "read_field('id')"),
+        ("counter.py", "limit = 3", "limit = 4", "counter.py", "limit = 4", None),
+        ("api.py", "field = 'id'", "field = 'uid'", "client.py", "read_field('id')", None),
         (
             "policy.py",
             "approve = False",
             "approve = True",
             "merge.py",
             "if policy.approve: merge()",
+            None,
         ),
-        (".gitlab-ci.yml", "deploy: manual", "deploy: always", "release.sh", "run_release_job"),
-        ("cache.py", "ttl = 60", "ttl = 5", "worker.py", "from cache import ttl"),
-        ("workspace.py", "value = 1", "value = 2", "workspace.py", "value = 4"),
+        (
+            ".gitlab-ci.yml",
+            "deploy: manual",
+            "deploy: always",
+            "release.sh",
+            "run_release_job",
+            None,
+        ),
+        ("cache.py", "ttl = 60", "ttl = 5", "worker.py", "from cache import ttl", None),
+        ("workspace.py", "value = 1", "value = 2", "workspace.py", "value = 4", "explicit"),
+        ("workspace.py", "value = 1", "value = 2", "workspace.py", "value = 4", "default"),
+        ("workspace.py", "value = 1", "value = 2", "workspace.py", "value = 4", "new"),
     ],
-    ids=["internal", "api", "approval", "ci", "component", "workspace-control"],
+    ids=[
+        "internal",
+        "api",
+        "approval",
+        "ci",
+        "component",
+        "workspace-control",
+        "workspace-default",
+        "workspace-new-rule",
+    ],
 )
 def test_native_analysis_request_delta(
     tmp_path,
     monkeypatch,
     qualified_native_ocr,
+    capsys,
     workspace_session,
     source,
     before,
     after,
     caller,
     usage,
+    policy,
 ):
     """Use the same known finding and change only the investigation switch."""
-    workspace = source == "workspace.py"
+    workspace = policy is not None
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff=None if workspace else "local_review_incremental"
     )
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
     context = {} if caller == source else {caller: usage + "\n"}
-    if workspace:
-        context["rules.json"] = (
+    rule = "rules.json" if policy == "explicit" else ".opencodereview/rule.json"
+    if workspace and policy != "new":
+        context[rule] = (
             json.dumps(
                 {
                     "rules": [
@@ -91,7 +120,7 @@ def test_native_analysis_request_delta(
                             "merge_system_rule": True,
                         }
                     ],
-                    "exclude": ["rules.json"],
+                    "exclude": [rule],
                 }
             )
             + "\n"
@@ -105,7 +134,9 @@ def test_native_analysis_request_delta(
         context_files=context,
     )
     if workspace:
-        repo, base, head = _workspace_control(workspace_session, compat, env, repo, head)
+        captured = _workspace_control(
+            workspace_session, compat, env, repo, head, rule, policy == "new"
+        )
         after = usage
     monkeypatch.chdir(repo)
     for name in tuple(os.environ):
@@ -132,9 +163,13 @@ def test_native_analysis_request_delta(
     }
 
     primary_requests = []
+    analysis_requests = []
+    evidence_seen = []
 
     def primary(request):
         primary_requests.append(json.dumps(request["messages"]))
+        if workspace and len(primary_requests) == 1:
+            evidence_seen.append(repository_artifacts(captured.root).store.read_text())
         calls = {m.get("tool_call_id") for m in request["messages"]}
         if "summary" not in calls:
             return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
@@ -145,8 +180,17 @@ def test_native_analysis_request_delta(
             }, "comment"
         return {"name": "task_done", "arguments": "{}"}, "done"
 
-    probe = source_probe(caller, observations, "Check the affected consumer.")
-    (repo / caller).write_text("live sentinel\n")
+    inspect_source = source_probe(caller, observations, "Check the affected consumer.")
+
+    def probe(request):
+        analysis_requests.append(json.dumps(request["messages"]))
+        return inspect_source(request)
+
+    if workspace:
+        monkeypatch.setenv("OCR_MCP_SERVERS_JSON", "unavailable-live-server")
+        (captured.root / caller).write_text("live sentinel\n")
+    else:
+        (repo / caller).write_text("live sentinel\n")
     with compat.peer._stub_gateway(tool_script=primary, analysis_script=probe) as url:
         monkeypatch.setattr(
             provider_config,
@@ -158,6 +202,8 @@ def test_native_analysis_request_delta(
         for mode in ("cold", "analysis"):
             stages.clear()
             primary_requests.clear()
+            analysis_requests.clear()
+            evidence_seen.clear()
             result = tmp_path / f"{mode}.json"
             flags = (
                 ["--analysis", "--analysis-max-tokens-budget", "20000"]
@@ -165,12 +211,37 @@ def test_native_analysis_request_delta(
                 else []
             )
             started = perf_counter()
-            assert (
-                cli.main(
+            if workspace:
+                status = review_runner.run_evidence_review(
+                    result,
+                    tmp_path / f"{mode}.log",
+                    [
+                        *flags,
+                        *(["--rule", rule] if policy == "explicit" else []),
+                        *(["--exclude", rule] if policy == "new" else []),
+                        "--no-filter",
+                    ],
+                    local=True,
+                    workspace=captured,
+                )
+                assert (
+                    Path.cwd() == repo
+                    and os.environ["OCR_MCP_SERVERS_JSON"] == "unavailable-live-server"
+                )
+                output = capsys.readouterr()
+                assert "disabled external MCP" in output.err
+                assert "workspace.py" in output.err and "1 selected, 2 excluded" in output.err
+                assert "binary: 'opaque.py' (explicit untracked)" in output.err
+                assert "Private workspace snapshot based on" in output.out
+                assert captured.base in result.with_suffix(".json.md").read_text()
+                assert not list(captured.root.parent.glob("ocr-toolkit-session-*"))
+                assert not (Path(env["HOME"]) / ".ocr-toolkit-state").exists()
+            else:
+                status = cli.main(
                     [
                         "review",
                         "--local",
-                        *([] if workspace else ["--reuse"]),
+                        "--reuse",
                         *flags,
                         "--result",
                         str(result),
@@ -181,22 +252,34 @@ def test_native_analysis_request_delta(
                         base,
                         "--to",
                         head,
-                        *(["--rule", "rules.json"] if workspace else []),
                         "--no-filter",
                     ]
                 )
-                == 0
-            )
+            assert status == 0
             elapsed = perf_counter() - started
             payload = json.loads(result.read_text())
+            if workspace:
+                assert payload["_ocr_toolkit_workspace"] == {
+                    "base": captured.base,
+                    "head": captured.head,
+                    "explicit_files": 1,
+                }
+                assert "comments" not in payload and "_ocr_toolkit" not in payload
+                payload = payload["review"]
             assert payload["status"] == "complete"
             assert [item["content"] for item in payload["comments"]] == [finding["content"]]
             assert stages.count("main") == 3
             assert after in primary_requests[0]
             if workspace:
-                assert "Verify the captured limit." in primary_requests[0]
+                assert ("Verify the captured limit." in primary_requests[0]) == (policy != "new")
+                assert len(evidence_seen) == 1
+                assert captured.base in evidence_seen[0] and captured.head in evidence_seen[0]
                 assert all(
-                    "unselected_workspace_sentinel" not in request for request in primary_requests
+                    "unselected_workspace_sentinel" not in request
+                    and "private_workspace_binary" not in request
+                    and "late_source_sentinel" not in request
+                    and "live sentinel" not in request
+                    for request in (*primary_requests, *analysis_requests, *evidence_seen)
                 )
             assert all(
                 "live sentinel" not in request and "late_source_sentinel" not in request

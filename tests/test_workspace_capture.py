@@ -499,9 +499,11 @@ def test_killed_workspace_recovered_only_under_lock(repo):
     unrelated = artifacts / ("workspace-" + "0" * 32)
     unrelated.mkdir(mode=0o700)
     (unrelated / "keep").write_text("mine")
-    (view / "outside").symlink_to(unrelated, target_is_directory=True)
+    private_home = view.parent / "ocr-toolkit-session-fixture"
+    private_home.mkdir()
+    (private_home / "outside").symlink_to(unrelated, target_is_directory=True)
     with capture_workspace(repo) as retry:
-        assert retry.root != view and not view.exists()
+        assert retry.root != view and not view.parent.exists()
         assert _git(retry.root, "show", "HEAD:app.py") == "value = 2"
     assert (unrelated / "keep").read_text() == "mine"
     assert not (artifacts / ".workspace-lease").exists()
@@ -548,7 +550,7 @@ def abandoned(repo, monkeypatch):
 )
 def test_ambiguous_workspace_preserved(repo, abandoned, change):
     container = abandoned
-    lease = container.parent / ".workspace-lease"
+    lease = container.parent.parent / ".workspace-lease"
     admin = container / ".git"
     marker = admin / ".owner"
     protected = abandoned / "keep"
@@ -564,7 +566,7 @@ def test_ambiguous_workspace_preserved(repo, abandoned, change):
     elif change == "permissions":
         lease.chmod(0o644)
     elif change == "malformed":
-        lease.write_bytes(b"workspace-v1 ../other 1:2 2:3 3:4\n")
+        lease.write_bytes(b"workspace-v2 ../other 1:2 2:3 3:4 4:5\n")
     elif change == "parent":
         fields = lease.read_bytes().split()
         fields[2] = b"0:0"
@@ -591,25 +593,38 @@ def test_ambiguous_workspace_preserved(repo, abandoned, change):
     assert os.path.lexists(lease)
 
 
-@pytest.mark.parametrize("stage", ["tree", "view", "marker", "container"])
-def test_resume_interrupted_workspace_cleanup(repo, abandoned, stage):
-    import shutil
+@pytest.mark.parametrize("stage", ["tree", "marker", "view", "container", "registration"])
+def test_resume_interrupted_workspace_cleanup(repo, abandoned, stage, monkeypatch):
+    from ocr_toolkit.evidence import workspace_session
 
-    admin = abandoned / ".git"
-    if stage == "tree":
-        shutil.rmtree(admin / "refs")
-    elif stage == "marker":
-        for item in admin.iterdir():
-            if item.is_dir():
-                shutil.rmtree(item)
-            else:
-                item.unlink()
-        (abandoned / ".gitignore").unlink()
-    elif stage == "view":
-        shutil.rmtree(admin)
-        (abandoned / ".gitignore").unlink()
-    else:
-        shutil.rmtree(abandoned)
+    # Interrupt the real deletion sequence. Git and the host may also have
+    # written private HOME files before the ownership marker is removed.
+    stop_after = {
+        "tree": "refs",
+        "marker": ".owner",
+        "view": ".git",
+        "container": "repository",
+        "registration": abandoned.parent.name,
+    }[stage]
+    discard = workspace_session._discard_empty
+    marker = workspace_session._discard_marker
+
+    def remove_directory(parent, name, fd):
+        discard(parent, name, fd)
+        if name == stop_after:
+            raise InterruptedError
+
+    def remove_marker(parent, fd):
+        marker(parent, fd)
+        if stop_after == ".owner":
+            raise InterruptedError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workspace_session, "_discard_empty", remove_directory)
+        patch.setattr(workspace_session, "_discard_marker", remove_marker)
+        with pytest.raises(InterruptedError), capture_workspace(repo):
+            pytest.fail("cleanup was not interrupted")
+    assert (abandoned.parent.parent / ".workspace-lease").exists()
     with capture_workspace(repo) as retry:
         assert retry.root.exists() and not abandoned.exists()
     _clean(repo)
@@ -628,7 +643,7 @@ def test_short_workspace_registration_rolls_back_empty_directories(repo, monkeyp
     original = workspace_session.os.write
 
     def short(fd, data):
-        if data.startswith(b"workspace-v1 "):
+        if data.startswith(b"workspace-v2 "):
             return original(fd, data[:3])
         return original(fd, data)
 
@@ -647,7 +662,21 @@ def test_bounded_cleanup_keeps_lease_for_retry(repo, abandoned, monkeypatch, lim
         patch.setattr(workspace_session, limit, 0)
         with pytest.raises(WorkspaceError), capture_workspace(repo):
             pytest.fail("unbounded cleanup")
-    assert (abandoned / ".git/.owner").samefile(abandoned.parent / ".workspace-lease")
+    assert (abandoned / ".git/.owner").samefile(abandoned.parent.parent / ".workspace-lease")
     with capture_workspace(repo):
         assert not abandoned.exists()
+    _clean(repo)
+
+
+def test_missing_private_index_refuses_capture(repo, monkeypatch):
+    original = workspace._read_input
+
+    def missing(directory, name, **kwargs):
+        if name.name == "index" and os.path.samefile(directory, repo / ".git") is False:
+            return None
+        return original(directory, name, **kwargs)
+
+    monkeypatch.setattr(workspace, "_read_input", missing)
+    with pytest.raises(WorkspaceError, match="Missing workspace index"), capture_workspace(repo):
+        pytest.fail("missing private index accepted")
     _clean(repo)
