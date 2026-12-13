@@ -437,7 +437,13 @@ def _native_partial_retry(
             [
                 "review",
                 "--local",
-                "--continue-local",
+                "--reuse",
+                *(
+                    ["--analysis=auto", "--analysis-max-tokens-budget", "100"]
+                    if label == "retry"
+                    else []
+                ),
+                *(["--analysis=advice"] if label == "changed-head" else []),
                 "--result",
                 str(result),
                 "--stderr",
@@ -489,6 +495,8 @@ def _native_partial_retry(
                 code, result, report = run("changed-head")
             assert code == 0
             payload = json.loads(result.read_text())
+            assert payload["toolkit_analysis_advice"]["mode"] == "advice"
+            assert "toolkit_analysis" not in payload
             expected_skips = succeeds - {first}
             assert Peer.seen == paths - expected_skips
             assert {
@@ -528,6 +536,10 @@ def _native_partial_retry(
         assert code == 0, retried.err
         expected = set() if change_rules else succeeds
         payload = json.loads(result.read_text())
+        if not qualifying_candidate:
+            assert payload["toolkit_analysis_advice"]["mode"] == "auto"
+            assert "Automatic Analysis skipped." in report.read_text()
+            assert "toolkit_analysis" not in payload
         actual_reused = {item["path"] for item in payload["manifest"]["coverage"]["reused"]}
         if (
             qualifying_candidate

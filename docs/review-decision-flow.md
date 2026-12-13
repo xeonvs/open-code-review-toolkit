@@ -102,7 +102,15 @@ flowchart TD
     native_auth --> input
     input -- No --> preflight_error
     input -- Yes --> profile{Local or GitLab MR?}
-    profile -- Local --> recovery_host{macOS reuse requested?}
+    profile -- Local --> advice_mode{Local Analysis mode?}
+    advice_mode -- Configured, enabled or off --> recovery_host{macOS reuse requested?}
+    advice_mode -- Auto without positive budget --> preflight_error
+    advice_mode -- Advice or budgeted auto --> advise[Compare immutable declarations and callers<br/>and print a local decision before dispatch]
+    advise --> auto_run{Auto with supported evidence<br/>and no reuse request?}
+    auto_run -- Yes --> opt_in[Enable full Analysis with separate soft budget]
+    auto_run -- No --> ordinary_review[Keep ordinary review and eligible reuse]
+    opt_in --> recovery_host
+    ordinary_review --> recovery_host
     recovery_host -- No --> acquire
     recovery_host -- Yes --> protected_launch{Registered image and host launch enforcement verified?}
     protected_launch -- No --> preflight_error

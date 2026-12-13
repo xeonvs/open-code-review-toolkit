@@ -24,6 +24,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ocr_toolkit import (
+    analysis_advice,
     configure,
     local_chatgpt,
     local_continuation,
@@ -119,7 +120,12 @@ from ocr_toolkit.evidence.gitlink_projection import (
     review_selection_proof,
     verify_gitlink_projection,
 )
-from ocr_toolkit.evidence.gitlinks import changed_gitlinks, plan_gitlink_input, plan_review_input
+from ocr_toolkit.evidence.gitlinks import (
+    GitlinkInputPlan,
+    changed_gitlinks,
+    plan_gitlink_input,
+    plan_review_input,
+)
 from ocr_toolkit.evidence.invocation import collect_invocation_evidence
 from ocr_toolkit.evidence.mcp import (
     COVERAGE_TOOL_NAME,
@@ -453,6 +459,9 @@ class ReviewRunState:
     plan: AnalysisPlan | None = None
     plan_version: str = ""
     plan_delivered: bool = False
+    advice: analysis_advice.Decision | None = None
+    advised_refs: ReviewRefs | None = None
+    advised_input: GitlinkInputPlan | None = None
     stage: FailureStage = "configuration"
     reviewed_sha: str = ""
     report: ReviewReport | None = None
@@ -1987,6 +1996,7 @@ def _finalize_ocr_result(
             TOOLKIT_REVIEW_SELECTION_KEY,
             WORKSPACE_RESULT_KEY,
             INCREMENTAL_RESULT_KEY,
+            analysis_advice.RESULT_KEY,
         ):
             if reserved in payload:
                 raise OcrResultMalformed(f"OCR result contains reserved field {reserved!r}")
@@ -2237,6 +2247,8 @@ def _finalize_ocr_result(
                 full_review = IncrementalReport((), 0, full_reason=FEDERATED_INCREMENTAL_REASON)
                 finalized = local_incremental.bounded_incremental_result(finalized, full_review)
                 report = replace(report, incremental=full_review)
+        if state is not None and state.advice is not None:
+            finalized[analysis_advice.RESULT_KEY] = state.advice.payload()
         return finalized
 
     try:
@@ -3855,7 +3867,9 @@ def run_evidence_review(
         )
         if plan_path is not None:
             try:
-                remaining, requested = review_analysis.extract_options(ocr_args, os.environ)
+                remaining, requested = review_analysis.extract_options(
+                    ocr_args, os.environ, local=local
+                )
                 if local_chatgpt.auth_mode(os.environ, local=local) != "api-key":
                     raise ValueError("--plan requires API authentication")
                 if any(arg.partition("=")[0] in ("--model", "--provider") for arg in remaining):
@@ -3980,9 +3994,13 @@ def run_evidence_review(
         if report_path is not None and not local:
             raise ReviewRunnerError("--report requires --local")
         try:
-            ocr_args, state.analysis = review_analysis.extract_options(ocr_args, os.environ)
+            ocr_args, state.analysis = review_analysis.extract_options(
+                ocr_args, os.environ, local=local
+            )
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
+        if state.analysis.policy is not None:
+            _advise_analysis(state, ocr_args)
         if state.analysis.enabled and continue_local:
             raise ReviewRunnerError("--continue-local is unavailable with --analysis")
         if state.analysis.enabled and state.incremental:
@@ -4066,11 +4084,11 @@ def run_evidence_review(
             state.enter("reporting")
             try:
                 assert report_destination is not None
-                if state.analysis.enabled:
+                if state.analysis.enabled or state.advice is not None:
                     publish_local_report(
                         report,
                         report_destination,
-                        review_analysis.markdown_section(analysis_output),
+                        _local_analysis_section(state, analysis_output),
                     )
                     if state.debug is not None:
                         state.debug.capture_parts("summary.md", local_report_parts(report))
@@ -4172,7 +4190,7 @@ def run_evidence_review(
                     publish_local_report(
                         failure,
                         report_destination,
-                        review_analysis.markdown_section(None) if state.analysis.enabled else "",
+                        _local_analysis_section(state, None),
                     )
                     artifact_delivered = True
                     if state.debug is not None and not state.analysis.enabled:
@@ -4234,6 +4252,50 @@ def _local_review_options(args: list[str]) -> list[str]:
     if any(value != "agent" for value in _option_values(args, "--audience")):
         raise ReviewRunnerError("local review requires --audience agent")
     return [*args, "--format", "json", "--audience", "agent"]
+
+
+def _local_analysis_section(state: ReviewRunState, output: object) -> str:
+    parts = []
+    if state.advice is not None:
+        parts.append("## Analysis decision\n\n" + state.advice.describe() + "\n")
+    if state.analysis.enabled:
+        parts.append(review_analysis.markdown_section(output, budget=state.analysis.budget))
+    return "\n".join(parts)
+
+
+def _resolve_review_input(ocr_args: list[str]) -> ReviewRefs:
+    try:
+        return _immutable_review_refs(_review_refs(ocr_args))
+    except ShallowAncestryUnavailable as exc:
+        raise ReviewRunnerError(
+            "immutable review range could not be proved in a shallow repository; "
+            "fetch sufficient history before review"
+        ) from exc
+    except RepositoryEvidenceError as exc:
+        raise ReviewRunnerError(
+            "immutable review range could not be proved; require resolvable commits "
+            "with base an ancestor of head"
+        ) from exc
+
+
+def _advise_analysis(state: ReviewRunState, ocr_args: list[str]) -> None:
+    """Resolve once under the review lock. Do not follow a moved ref after advice."""
+    policy = state.analysis.policy
+    assert policy is not None and state.local
+    state.enter("identity")
+    refs = state.advised_refs = _resolve_review_input(ocr_args)
+    try:
+        reader = GitRepositoryReader(Path.cwd(), local_only=True)
+        state.advised_input = plan_review_input(reader, refs.base, refs.head)
+        advice = analysis_advice.assess(reader, state.advised_input)
+    except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired):
+        # The main review still performs its mandatory qualification.
+        advice = analysis_advice.Advice()
+    state.advice = analysis_advice.Decision(
+        advice, policy, state.analysis.budget, state.incremental
+    )
+    state.analysis = replace(state.analysis, enabled=state.advice.run_analysis)
+    print(state.advice.describe(), file=sys.stderr)
 
 
 def _run_evidence_review(
@@ -4316,18 +4378,7 @@ def _run_evidence_review(
     except OSError as exc:
         raise ReviewRunnerError("OCR private pre-execution state is unsafe") from exc
     state.enter("identity")
-    try:
-        refs = _immutable_review_refs(_review_refs(ocr_args))
-    except ShallowAncestryUnavailable as exc:
-        raise ReviewRunnerError(
-            "immutable review range could not be proved in a shallow repository; "
-            "fetch sufficient history before review"
-        ) from exc
-    except RepositoryEvidenceError as exc:
-        raise ReviewRunnerError(
-            "immutable review range could not be proved; require resolvable commits "
-            "with base an ancestor of head"
-        ) from exc
+    refs = state.advised_refs or _resolve_review_input(ocr_args)
     state.reviewed_sha = refs.head
     effective_range = ReviewRange(refs.base, refs.head)
     if not state.local and not is_merge_request_environment(os.environ):
@@ -4410,7 +4461,11 @@ def _run_evidence_review(
                     if state.local and state.workspace is None
                     else plan_review_input
                 )
-                review_plan = plan_input(reader, refs.base, refs.head)
+                if state.advised_input is not None:
+                    if state.workspace is not None or state.advised_input.changes:
+                        review_plan = state.advised_input
+                else:
+                    review_plan = plan_input(reader, refs.base, refs.head)
                 if (
                     review_plan is not None
                     and len(review_plan.ordinary) + len(review_plan.changes) > MAX_CHANGED_PATHS
@@ -5045,6 +5100,7 @@ def _failed_review_result_is_partial(
                 TOOLKIT_GITLINK_SELECTION_KEY,
                 TOOLKIT_REVIEW_SELECTION_KEY,
                 INCREMENTAL_RESULT_KEY,
+                analysis_advice.RESULT_KEY,
                 review_analysis.PRIVATE_RESULT_KEY,
             )
         )

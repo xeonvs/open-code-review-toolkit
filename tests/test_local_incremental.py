@@ -2161,6 +2161,8 @@ def _native_incremental_case(
             )
             seen.clear()
             switches = ["--reuse"] if incremental else []
+            if label == "narrowed" and source_reads and not qualifying_candidate:
+                switches.append("--analysis=advice")
             native_flags = [] if bounded_tools else ["--no-filter"]
             if analysis:
                 switches += ["--analysis-max-tokens-budget", "20000"]
@@ -2368,6 +2370,10 @@ def _native_incremental_case(
             override.setenv("GIT_DIR", str(alternate))
             with check_launches():
                 narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
+        if source_reads and not qualifying_candidate:
+            assert narrowed["toolkit_analysis_advice"]["mode"] == "advice"
+            assert "Keeping eligible reuse" in markdown
+            assert "toolkit_analysis" not in narrowed
         expected_fresh = changed_now
         expected_skips = {direct_affected, broad} if source_reads and not mixed else set()
         if diagram:

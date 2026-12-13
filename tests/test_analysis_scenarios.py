@@ -73,6 +73,22 @@ def _workspace_control(session, compat, env, original, base, rules, new_rule):
             None,
         ),
         ("cache.py", "ttl = 60", "ttl = 5", "worker.py", "from cache import ttl", None),
+        (
+            "limit.py",
+            "def _limit(): return 1\nvalue = _limit()",
+            "def _limit(): return 2\nvalue = _limit()",
+            "limit.py",
+            "return 2",
+            None,
+        ),
+        (
+            ".github/workflows/release.yml",
+            "permissions: read-all",
+            "permissions: write-all",
+            ".github/workflows/release.yml",
+            "permissions: write-all",
+            None,
+        ),
         ("workspace.py", "value = 1", "value = 2", "workspace.py", "value = 4", "explicit"),
         ("workspace.py", "value = 1", "value = 2", "workspace.py", "value = 4", "default"),
         ("workspace.py", "value = 1", "value = 2", "workspace.py", "value = 4", "new"),
@@ -83,6 +99,8 @@ def _workspace_control(session, compat, env, original, base, rules, new_rule):
         "approval",
         "ci",
         "component",
+        "local-callers",
+        "ci-permissions",
         "workspace-control",
         "workspace-default",
         "workspace-new-rule",
@@ -158,7 +176,7 @@ def test_native_analysis_request_delta(
     finding = {
         "path": source,
         "content": "Check this change.",
-        "existing_code": after,
+        "existing_code": after.splitlines()[0],
         "category": "maintainability",
         "severity": "low",
     }
@@ -203,7 +221,12 @@ def test_native_analysis_request_delta(
         modes = ["cold", "analysis"]
         if source == "counter.py":
             modes.append("exhausted")
+        if source == "policy.py":
+            modes.append("auto-exhausted")
+        if not workspace:
+            modes.extend(["advice", "auto", "reuse-advice", "reuse-auto"])
         for mode in modes:
+            capsys.readouterr()
             stages.clear()
             observations.clear()
             primary_requests.clear()
@@ -211,7 +234,21 @@ def test_native_analysis_request_delta(
             evidence_seen.clear()
             result = tmp_path / f"{mode}.json"
             flags = []
-            if mode != "cold":
+            policy_mode = mode.removeprefix("reuse-").removesuffix("-exhausted")
+            advised = policy_mode in {"advice", "auto"}
+            supported = source in {
+                "api.py",
+                "policy.py",
+                "cache.py",
+                ".github/workflows/release.yml",
+            }
+            if advised:
+                flags = [
+                    "--analysis=" + policy_mode,
+                    "--analysis-max-tokens-budget",
+                    "1" if mode == "auto-exhausted" else "20000",
+                ]
+            elif mode != "cold":
                 budget = "1" if mode == "exhausted" else "20000"
                 flags = ["--analysis", "--analysis-max-tokens-budget", budget]
             # Match the exact CLI interval against a separate strace -ttt
@@ -248,7 +285,7 @@ def test_native_analysis_request_delta(
                     [
                         "review",
                         "--local",
-                        "--reuse",
+                        *(["--reuse"] if not advised or mode.startswith("reuse-") else []),
                         *flags,
                         "--result",
                         str(result),
@@ -264,7 +301,7 @@ def test_native_analysis_request_delta(
                 )
             elapsed = perf_counter() - started
             wall_end = time_ns()
-            assert status == 0
+            assert status == 0, mode
             payload = json.loads(result.read_text())
             if workspace:
                 assert payload["_ocr_toolkit_workspace"] == {
@@ -274,11 +311,32 @@ def test_native_analysis_request_delta(
                 }
                 assert "comments" not in payload and "_ocr_toolkit" not in payload
                 payload = payload["review"]
+            if advised:
+                decision = payload["toolkit_analysis_advice"]
+                expected = (
+                    "recommend"
+                    if supported
+                    else "ordinary"
+                    if source == "limit.py"
+                    else "uncertain"
+                )
+                assert decision["decision"] == expected
+                assert decision["analysis_requested"] is (supported and mode.startswith("auto"))
+                assert decision["estimated_cost"] is None
+                text = decision["explanation"]
+                output = capsys.readouterr()
+                assert text in result.with_suffix(".json.md").read_text()
+                assert text in output.err
+                if mode.startswith("reuse-"):
+                    assert not stages and not observations and "toolkit_analysis" not in payload
+                    assert payload["toolkit_incremental"]["reviewed_now"] == 0
+                    continue
+                assert output.err.index(text) < output.err.index("OCR evidence preflight")
             assert payload["status"] == "complete"
             assert [item["content"] for item in payload["comments"]] == [finding["content"]]
             assert stages.count("main") == 3
             assert normalize_token_usage(payload) == {"input": 3, "output": 3, "total": 6}
-            assert after in primary_requests[0]
+            assert after.splitlines()[0] in primary_requests[0]
             if workspace:
                 assert ("Verify the captured limit." in primary_requests[0]) == (policy != "new")
                 assert len(evidence_seen) == 1
@@ -294,13 +352,13 @@ def test_native_analysis_request_delta(
                 "live sentinel" not in request and "late_source_sentinel" not in request
                 for request in primary_requests
             )
-            if mode == "cold":
+            if mode in {"cold", "advice"} or (mode == "auto" and not supported):
                 assert (
                     not observations
                     and "analysis" not in stages
                     and "toolkit_analysis" not in payload
                 )
-            elif mode == "exhausted":
+            elif mode in {"exhausted", "auto-exhausted"}:
                 analysis = payload["toolkit_analysis"]
                 # The native soft stop allows one final submission after
                 # the source request has already exceeded the one-token cap.
@@ -309,6 +367,9 @@ def test_native_analysis_request_delta(
                 assert analysis["status"] == "partial", analysis
                 assert analysis["usage"]["total_tokens"] == 4
                 assert "budget" in analysis_requests[-1].lower()
+                report = result.with_suffix(".json.md").read_text()
+                assert "Analysis token usage is 4. The soft budget is 1." in report
+                assert "Usage exceeded the soft budget." in report
             else:
                 assert stages.count("analysis") == 2
                 (read,) = observations

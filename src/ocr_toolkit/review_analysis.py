@@ -8,6 +8,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 from ocr_toolkit.common.markdown import (
     markdown_code_block,
@@ -38,6 +39,7 @@ class AnalysisOptions:
 
     enabled: bool = False
     budget: int = 0
+    policy: Literal["advice", "auto"] | None = None
 
     def native_args(self) -> list[str]:
         if not self.enabled:
@@ -46,7 +48,7 @@ class AnalysisOptions:
 
 
 def extract_options(
-    args: list[str], environment: Mapping[str, str]
+    args: list[str], environment: Mapping[str, str], *, local: bool = False
 ) -> tuple[list[str], AnalysisOptions]:
     """Normalize toolkit environment and explicit OCR argument forms once."""
 
@@ -67,10 +69,22 @@ def extract_options(
             enabled = value.lower() if equals else "true"
         else:
             budget = value if equals else next(iterator, "")
-    if enabled not in {"true", "false"}:
-        raise ValueError("OCR_ANALYSIS requires true or false")
     if not re.fullmatch(r"[0-9]{1,19}", budget) or int(budget) > 2**63 - 1:
         raise ValueError("--analysis-max-tokens-budget requires a non-negative 64-bit integer")
+    if "--analysis" in seen:
+        enabled = {"on": "true", "off": "false"}.get(enabled, enabled)
+        if enabled in {"advice", "auto"}:
+            if not local:
+                raise ValueError("Analysis advice and auto require local review")
+            if enabled == "auto" and int(budget) == 0:
+                raise ValueError(
+                    "--analysis=auto requires a positive separate Analysis token budget"
+                )
+            return remaining, AnalysisOptions(
+                False, int(budget), "auto" if enabled == "auto" else "advice"
+            )
+    if enabled not in {"true", "false"}:
+        raise ValueError("OCR_ANALYSIS requires true or false")
     return remaining, AnalysisOptions(enabled == "true", int(budget))
 
 
@@ -138,7 +152,15 @@ def admit_analysis(
     usage = meta.get("usage")
     if isinstance(usage, dict):
         counts = {key: usage[key] for key in _USAGE_KEYS if key in usage}
-        if counts and all(type(count) is int and 0 <= count < 2**63 for count in counts.values()):
+        if (
+            counts
+            and all(type(count) is int and 0 <= count < 2**63 for count in counts.values())
+            and (
+                "total_tokens" not in counts
+                or counts["total_tokens"]
+                >= counts.get("input_tokens", 0) + counts.get("output_tokens", 0)
+            )
+        ):
             result["usage"] = counts
     if status in {"completed", "partial"}:
         if not isinstance(markdown, str) or not markdown:
@@ -189,12 +211,22 @@ def describe(value: object) -> str:
     return ", ".join(details)
 
 
-def markdown_section(value: object) -> str:
+def markdown_section(value: object, *, budget: int | None = None) -> str:
     """Render already admitted Analysis for a private Markdown destination."""
     text = value.get("markdown") if isinstance(value, dict) else None
+    usage = value.get("usage") if isinstance(value, dict) else None
+    total = usage.get("total_tokens") if isinstance(usage, dict) else None
+    accounting = ""
+    if budget is not None:
+        spent = f"{total:,}" if type(total) is int and 0 <= total < 2**63 else "unknown"
+        limit = f"{budget:,}" if budget else "unlimited"
+        accounting = f"\n\nAnalysis token usage is {spent}. The soft budget is {limit}. Provider cost is unknown."
+        if budget and type(total) is int and budget < total < 2**63:
+            accounting += " Usage exceeded the soft budget."
     return (
         "## Behavior/Impact Analysis\n\nStatus: "
         + describe(value)
+        + accounting
         + ("\n\n" + markdown_code_block("text", text) if isinstance(text, str) and text else "")
         + "\n"
     )

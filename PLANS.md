@@ -33,9 +33,9 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-101 | Review the design, restore report emoji and refresh the root README and guides | WQ-01 | done |
 | REQ-102 | Integrate the staged work on the published, aligned base | WQ-02 | in_progress |
 | REQ-103 | Demonstrate actual Analysis under isolated Git and measure incremental cost | WQ-03 | done |
-| REQ-104 | Provide short local commands, private outputs and a single reuse switch | WQ-04 | pending |
+| REQ-104 | Provide short local commands, private outputs and a single reuse switch | WQ-04 | in_progress |
 | REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | done |
-| REQ-106 | Explain impact, qualify automation and compare explicitly supplied plans | WQ-06 | in_progress |
+| REQ-106 | Explain impact, qualify automation and compare explicitly supplied plans | WQ-06 | done |
 | REQ-107 | Consume a GitLab request once and recover delivery without duplicate spend | WQ-07 | in_progress |
 | REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | pending |
 | REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | pending |
@@ -88,9 +88,9 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-01 / REQ-101 — `done` Reviewed the design, restored report emoji, revised the root README and verified the documentation contracts.
 - WQ-02 / REQ-102 — `in_progress` Verify the separate local draft and implementation on dev. Check the archive and indexes, isolated Git attributes on frozen and alternate objects, OCR minimum and plan qualification, installed behavior and the full test suite.
 - WQ-03 / REQ-103 — `done` Verified the detached view on macOS arm64 and Linux amd64, installed delivery, Git processes and provider counters on five pairs. Billing and model quality remain unknown.
-- WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
+- WQ-04 / REQ-104 — `in_progress` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
-- WQ-06 / REQ-106 — `in_progress` Verified isolated plan input with all three API protocols. Qualify advice and reuse preservation before budgeted automation.
+- WQ-06 / REQ-106 — `done` Verified API plan isolation, conservative advice, budgeted auto and reuse preservation. WQ-04 owns the installed command checks.
 - WQ-07 / REQ-107 — `in_progress` Research complete on a controlled HTTP peer. Production reservation, CI recipe checks, live serialization and recovery remain with GitLab integration. Preserve the documented removal race.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
 - WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change.
@@ -196,6 +196,21 @@ without writes in direct and draft modes, even with prior status present.
    decisions with and without reuse. Verify a separate positive budget,
    an exhausted budget and refusal to spend again. Preserve uncertainty
    when caller coverage, usage or prices cannot be established.
+
+#### WQ-04 — installed local commands and migration
+
+1. Route workspace, commit and range through the existing runner.
+   Validate options before creating files. Keep source selectors and
+   explicit untracked paths separate. Reject the two obsolete switches
+   on both sides of the argument separator. Preserve qualified internal
+   recovery and supported scripts.
+2. Allocate fresh private reports outside the checkout and recovery state.
+   Verify permissions, refusal of unsafe paths, explicit overrides and
+   retained Markdown, JSON and diagnostics after cleanup.
+3. Use an installed wheel with actual OCR and a controlled peer. Exercise
+   all sources, Analysis, plan comparison, advice, auto, partial work
+   and reuse. Migrate active documentation, examples and callers. Review
+   the complete range and run the final standard and native checks.
 
 ### Locked Decisions
 
@@ -470,6 +485,26 @@ the soft budget was one. An initial expectation of immediate termination
 was incorrect. The native peer observed a final submission and partial
 status with no repeat investigation. Production code did not change in
 this measurement. The preceding full-suite coverage remains applicable.
+
+**WQ-06 local decisions, 2026-12-13.** Eleven native scenarios passed.
+All seven range fixtures made three primary requests with advice. Four
+supported cases made two additional requests with auto. The private
+calculation and two uncertain cases made none beyond primary review.
+Both same-head reuse modes made zero requests across all seven ranges.
+An automatic one-token control produced a partial investigation after
+four tokens. The admitted report showed overshoot and unknown cost.
+No second investigation ran.
+
+All 19 recovery checks passed, including three resumed items and fourteen
+fresh items after interruption, a later edit and dependency invalidation.
+The [decision rules](docs/engineering/workspace-analysis-plan.md#evidence-used-for-local-decisions)
+are conservative. No general accuracy or paid savings claim follows.
+Self-review isolated the console capture for each run, removed duplicate
+head source reads and rejected contradictory token totals. The 230 focused
+checks passed. Both Analysis modules reached 100% of lines and branches.
+The CLI reached 98.86% and 96.67% respectively after adding dispatch and
+failure cases. Recheck the shared runner and project on the combined
+standard suite with WQ-04.
 
 ### Risks And Recovery
 

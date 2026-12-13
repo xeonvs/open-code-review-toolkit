@@ -20,6 +20,27 @@ The investigation uses the same immutable range and runs alongside the main revi
 multiple model requests as it reads evidence. Set a separate soft token budget
 when you want to limit investigation costs.
 
+| Local option | What happens |
+| --- | --- |
+| `--analysis=advice` | Explain whether an investigation would help. Run the primary review with eligible reuse and no extra model requests. |
+| `--analysis=auto` | Investigate only a supported change and only with a positive separate budget. Adding `--reuse` always skips automatic Analysis. |
+| `--analysis` or `--analysis=on` | Investigate the entire range. A full review can seed future reuse. |
+| `--analysis=off` | Override configured Analysis for this run. |
+
+Omitting the flag honors `OCR_ANALYSIS`, which defaults to `false`.
+The explicit forms `--analysis=true` and `--analysis=false` also work.
+Set the separate budget with `--analysis-max-tokens-budget` or
+`OCR_ANALYSIS_MAX_TOKENS_BUDGET`. The final request can exceed the
+budget. The report distinguishes observed token usage from the configured
+limit. Missing provider prices stay unknown.
+
+Advice and auto print the decision before model work and include it in
+Markdown and in `toolkit_analysis_advice` in the local JSON result.
+The [decision rules](engineering/workspace-analysis-plan.md#evidence-used-for-local-decisions)
+recognize a bounded set of Python declarations, direct consumers and CI
+settings. Unsupported or ambiguous evidence can leave an important change
+unrecognized. Choose explicit Analysis when you need an investigation.
+
 ```console
 review_dir=$(mktemp -d)
 review_dir=$(cd "$review_dir" && pwd -P)

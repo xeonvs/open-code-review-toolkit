@@ -60,7 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
     review_parser.add_argument("--result", required=True, help="OCR JSON output path.")
     review_parser.add_argument("--stderr", required=True, help="Full OCR stderr artifact path.")
     review_parser.add_argument(
-        "--analysis", action="store_true", help="Request private Behavior/Impact Analysis."
+        "--analysis",
+        nargs="?",
+        const="on",
+        action="append",
+        metavar="MODE",
+        help="Request Behavior/Impact Analysis (on or off). Local advice explains impact. Local auto requires a separate positive budget.",
     )
     review_parser.add_argument(
         "--analysis-max-tokens-budget",
@@ -146,8 +151,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return mcp_config.configure_mcp_servers()
     if args.command == "review":
         ocr_args = args.ocr_args[1:] if args.ocr_args[:1] == ["--"] else args.ocr_args
-        if args.analysis:
-            ocr_args = [*ocr_args, "--analysis"]
+        for mode in args.analysis or ():
+            ocr_args = [*ocr_args, "--analysis" if mode == "on" else "--analysis=" + mode]
         for budget in args.analysis_max_tokens_budget or ():
             ocr_args = [*ocr_args, "--analysis-max-tokens-budget", budget]
         if args.continue_local or args.incremental:

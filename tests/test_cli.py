@@ -253,3 +253,80 @@ def test_analysis_reuse_mode_dispatch(
     assert calls == 1
     assert "Behavior/Impact Analysis uses a full review" in diagnostic
     assert ("deprecated" in diagnostic) == (mode != "--reuse")
+
+
+def test_analysis_settings_do_not_reach_other_commands(monkeypatch):
+    monkeypatch.setenv("OCR_ANALYSIS", "true")
+    monkeypatch.setenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", "unrelated")
+    monkeypatch.setattr(cli.preflight, "main", lambda *, local=False: 2 if local else 3)
+    monkeypatch.setattr(cli.configure, "main", lambda: 4)
+    monkeypatch.setattr(cli.mcp_config, "configure_mcp_servers", lambda: 5)
+    monkeypatch.setattr(cli.telemetry_cli, "run", lambda args: 6 if args.no_costs else 7)
+    assert cli.main(["preflight", "--local"]) == 2
+    assert cli.main(["preflight"]) == 3
+    assert cli.main(["configure"]) == 4
+    assert cli.main(["mcp-config"]) == 5
+    assert cli.main(["telemetry", "report", "--no-costs"]) == 6
+
+
+@pytest.mark.parametrize("reason", ["evidence-use-unconfirmed", "action-unconfirmed"])
+def test_advice_cannot_change_review_rejection_codes(monkeypatch, reason):
+    from types import SimpleNamespace
+
+    def reject(*args, **kwargs):
+        raise cli.review_runner.ReviewRejected(
+            reason, SimpleNamespace(requires_evidence_mcp=True), 0
+        )
+
+    monkeypatch.setattr(cli.review_runner, "run_evidence_review", reject)
+    code = cli.main(
+        [
+            "review",
+            "--local",
+            "--result",
+            "r",
+            "--stderr",
+            "e",
+            "--analysis=advice",
+            "--",
+            "--commit",
+            "HEAD",
+        ]
+    )
+    assert code == (cli.EVIDENCE_UNCONFIRMED_EXIT if reason == "evidence-use-unconfirmed" else 2)
+
+
+@pytest.mark.parametrize(
+    "flags,tail",
+    [
+        (["--analysis=auto"], []),
+        (["--analysis=advice", "--analysis=on"], []),
+        (["--analysis"], ["--analysis=off"]),
+        (["--analysis-max-tokens-budget", "25"], ["--analysis-max-tokens-budget=20"]),
+    ],
+)
+def test_local_conflicts_and_unbudgeted_auto_stop_before_model(
+    tmp_path, monkeypatch, isolated_review_workspace, flags, tail
+):
+    monkeypatch.delenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", raising=False)
+    monkeypatch.setattr(
+        cli.review_runner, "_run_evidence_review", lambda *_a, **_kw: pytest.fail("model")
+    )
+    assert (
+        cli.main(
+            [
+                "review",
+                "--local",
+                "--result",
+                str(tmp_path / "r"),
+                "--stderr",
+                str(tmp_path / "e"),
+                *flags,
+                "--",
+                "--commit",
+                "HEAD",
+                *tail,
+            ]
+        )
+        == 2
+    )

@@ -378,7 +378,15 @@ def test_analysis_review_status_mismatch_rejects_result():
         review_analysis.admit_analysis(payload, requested=True, forbidden=())
 
 
-@pytest.mark.parametrize("counts", [{"total_tokens": True}, {"input_tokens": 2**63}])
+@pytest.mark.parametrize(
+    "counts",
+    [
+        {"total_tokens": True},
+        {"input_tokens": 2**63},
+        {"input_tokens": 6, "total_tokens": 5},
+        {"input_tokens": 4, "output_tokens": 3, "total_tokens": 6},
+    ],
+)
 def test_invalid_analysis_usage_is_omitted(counts):
     payload = _combined()
     payload["analysis_meta"]["usage"] = counts
@@ -387,6 +395,54 @@ def test_invalid_analysis_usage_is_omitted(counts):
         "declared_completion": "partial",
         "markdown": REPORT_TEXT,
     }
+
+
+@pytest.mark.parametrize("count", [None, False, -1, 2**63, "100", "private text"])
+def test_missing_cost_is_never_zero_or_a_budget_exhaustion(count):
+    text = review_analysis.markdown_section(
+        {"status": "partial", "usage": {"total_tokens": count}}, budget=10
+    )
+    assert "usage is unknown" in text and "Provider cost is unknown" in text
+    assert "exceeded" not in text and "private text" not in text
+
+
+@pytest.mark.parametrize("budget", [0, 5, 6, 7])
+def test_analysis_accounting_observes_only_verified_overshoot(budget):
+    value = review_analysis.admit_analysis(_combined(), requested=True, forbidden=())
+    text = review_analysis.markdown_section(value, budget=budget)
+    assert "usage is 6" in text
+    assert ("unlimited" in text) is (budget == 0)
+    assert ("exceeded" in text) is (budget == 5)
+
+
+@pytest.mark.parametrize("mode", ["auto", "advice"])
+def test_local_policy_is_never_an_implicit_environment_trigger(mode):
+    option = "--analysis=" + mode
+    with pytest.raises(ValueError, match="local"):
+        review_analysis.extract_options([option], {})
+    with pytest.raises(ValueError, match="OCR_ANALYSIS"):
+        review_analysis.extract_options([], {"OCR_ANALYSIS": mode}, local=True)
+    with pytest.raises(ValueError, match="at most once"):
+        review_analysis.extract_options([option, "--analysis"], {}, local=True)
+    if mode == "auto":
+        with pytest.raises(ValueError, match="positive"):
+            review_analysis.extract_options([option], {}, local=True)
+    remaining, settings = review_analysis.extract_options(
+        [option, "--commit", "HEAD"],
+        {"OCR_ANALYSIS": "true", "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "1200"},
+        local=True,
+    )
+    assert settings.budget == 1200 and settings.policy == mode
+    assert remaining == ["--commit", "HEAD"] and not settings.native_args()
+
+
+@pytest.mark.parametrize("mode", ["off", "on", "true", "false"])
+def test_local_explicit_boolean_overrides_environment(mode):
+    enabled = mode in {"on", "true"}
+    _, settings = review_analysis.extract_options(
+        ["--analysis=" + mode], {"OCR_ANALYSIS": str(not enabled)}, local=True
+    )
+    assert settings.enabled is enabled and settings.policy is None
 
 
 @pytest.mark.parametrize(

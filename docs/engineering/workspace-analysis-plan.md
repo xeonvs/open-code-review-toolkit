@@ -362,6 +362,40 @@ or unknown. Explain soft-budget overshoot. Never retry an exhausted investigatio
 automatically. Qualify advice first. Enable auto only after the controlled
 positive, negative, uncertainty and reuse cases pass without duplicate work.
 
+### Evidence used for local decisions
+
+The runner pins both commits under the existing review lock. The advisor
+uses the immutable tree entries for that range. The same entries drive
+the subsequent Git projection when one is required. Neither advice nor
+automatic selection sends a classifier prompt. The decision, reasons,
+budget and reuse choice are local and cannot grant approval.
+
+- A changed public Python signature, argument default, `DEFAULT_`
+  constant, literal process exit or recognized approval or publication
+  setting identifies a boundary worth investigating. The advisor compares
+  parsed declarations and ignores comments. It never imports the code.
+- Direct absolute imports of a changed binding and a consumer reading a
+  renamed wire field supply additional evidence. The caller scan is bounded
+  to trees with at most 128 entries. A missing match gives no assurance.
+  The ordinary recommendation is intentionally narrow. It requires a
+  private constant-returning helper and a single unchanged local call
+  with complete repository scope.
+- Simple GitLab job conditions and GitHub workflow permission mappings
+  can qualify. Duplicate keys, block scalars, aliases and unrecognized
+  syntax leave the decision uncertain. This is a conservative subset
+  of workflow syntax. It cannot validate a pipeline.
+- Changes to Gitlinks, additions and deletions, unavailable source,
+  binary inputs and excessive work stay uncertain. The comparison admits
+  up to 24 modified paths, 64,000 bytes per file and a five-second
+  assessment window. Python parsing also limits lines and syntax nodes.
+  For mixed inputs a proven reason may support investigation even if
+  another language has no matching rule.
+
+Advice and auto use one decision for stderr, the private JSON and Markdown.
+An automatic investigation requires a positive separate budget, affirmative
+evidence and no reuse request. It uses the same native Analysis path as an
+explicit request. No second investigation follows a soft-budget stop.
+
 ## GitLab CI
 
 ### Existing configuration, two triggers
