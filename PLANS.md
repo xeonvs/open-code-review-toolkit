@@ -89,12 +89,36 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-02 / REQ-102 — `in_progress` Verify the separate local draft and implementation on dev. Check the archive and indexes, isolated Git attributes on frozen and alternate objects, OCR minimum and plan qualification, installed behavior and the full test suite.
 - WQ-03 / REQ-103 — `in_progress` Verified the detached view on macOS arm64 and Linux amd64, installed delivery and five controlled request comparisons. Git operation counts and provider cost validation remain open.
 - WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
-- WQ-05 / REQ-105 — `in_progress` Implemented discovery and bounded capture on the child branch. Verify abandoned snapshot recovery, safe tool and rule selection, and private-only delivery before enabling the public command.
+- WQ-05 / REQ-105 — `in_progress` Implemented discovery, bounded capture and recovery after process death. Verify safe tool and rule selection and private-only delivery before enabling the public command.
 - WQ-06 / REQ-106 — `in_progress` Ruled out the shared background channel. Qualify a stage-specific plan input, advice and reuse preservation before budgeted automation.
 - WQ-07 / REQ-107 — `in_progress` Tested draft separation. Next bind label addition events, serialize jobs and exercise cancellation, interruption, replay and MR drift.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
 - WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
+
+#### Execution target through the local CLI
+
+The maintainer selected the following order on the isolated child branch.
+Integration is still blocked only at WQ-02. Stop this target after step 5.
+
+1. WQ-05. Register the private snapshot under the source lock before
+   writing content. Recover it after SIGKILL only with matching ownership
+   and an idle lease. Test replacement, unrelated directories, live locks
+   and interruption during cleanup. Verify base rules, restricted tools,
+   private results and installed posting refusal with zero writes.
+2. WQ-07 research. Exercise authenticated label events, serialized jobs,
+   ambiguous reservation, retry, cancellation, SHA drift and confirmation
+   in both posting modes. Prove a single spend per request.
+3. WQ-06 research. Prove explicit plan input reaches only Analysis and
+   cannot change primary review, including when input is rejected.
+4. WQ-03/WQ-06. Count Git operations and provider usage. Exercise advice,
+   uncertainty, explicit budgets and reuse. Keep unknown prices explicit.
+5. WQ-04. Verify installed workspace, commit and range commands, automatic
+   private reports, Analysis options and reuse. Remove both aliases and
+   migrate examples, guides and callers. Review the combined changes.
+
+Leave final GitLab delivery, release acceptance and the site handoff for
+WQ-08 through WQ-10. Preserve the existing coverage and verification gates.
 
 #### WQ-05 first stage — discovery and immutable capture (implemented)
 
@@ -271,7 +295,18 @@ the alternate during object creation preserved bytes, modes and modification
 times for loose and packed references and detached HEAD. A concurrent review
 was refused. Acquisition drift, missing blobs and unsupported inputs failed
 closed. Keyboard interruption and SIGTERM released the private range.
-Hard termination recovery and public workspace delivery are still open.
+
+**WQ-05 recovery, 2026-12-13.** A spawned macOS process held the source
+lock through capture. A competing run stopped. After SIGKILL the next
+capture removed the registered checkout and preserved its sibling and
+the source files. A separate live lease survived replacement of the
+source lock. Changed identities, missing ownership proof, a symlink and
+extra hard links stopped recovery. An interrupted cleanup resumed at the
+next acquisition. The focused run grew from 67 to 90 passing checks,
+including the OCR 1.14.12 workspace control. Coverage remained 100% for
+both capture modules and reached 100% for the new session module
+(479/479 lines and 142/142 branches combined). This run covers process
+termination on macOS, with no power-loss guarantee.
 
 ### Risks And Recovery
 

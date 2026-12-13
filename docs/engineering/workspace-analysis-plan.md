@@ -222,13 +222,24 @@ readback, verifies both trees are locally available and rechecks the
 original inputs. There is no full checkout. The private directory is
 removed on normal exit, exceptions and handled cancellation.
 
+Before writing captured contents, the toolkit links a locked, private
+ownership record inside the snapshot's Git directory to a fixed name in
+the source artifact directory. After process death the next workspace
+capture holds the source lock, verifies the record, directory identities,
+permissions and idle lease, then removes the registered snapshot through
+directory descriptors. Cleanup stops at 200,000 entries, 96 nested levels
+or 60 seconds. Missing or inconsistent proof cannot authorize recursive
+removal. No directory search or timestamp heuristic is involved. A kill
+before registration can leave empty directories or registration metadata.
+
 The installed macOS and Linux controls stage version 3, capture version 4,
 advance the original HEAD and change both worktrees. Primary input and
 the Analysis tool read retain version 4. A changed rule that would hide
 the file cannot override the explicitly selected base rule. The controls
-use the existing local range command. Public workspace dispatch, safe
-recovery after a hard crash, complete tool and policy qualification and
-the installed posting refusal remain separate acceptance checks.
+use the existing local range command. The macOS recovery control kills
+a separate process with SIGKILL and checks the next capture. Public
+workspace dispatch, complete tool and policy qualification and the
+installed posting refusal remain separate acceptance checks.
 
 ## Choose Analysis without a classifier call
 

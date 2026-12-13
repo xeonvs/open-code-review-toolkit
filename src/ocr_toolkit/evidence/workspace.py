@@ -8,7 +8,6 @@ import os
 import re
 import stat
 import subprocess
-import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -36,12 +35,7 @@ from ocr_toolkit.evidence.workspace_files import (
     explicit_paths,
     remaining,
 )
-from ocr_toolkit.review_signals import (
-    _block_termination_signals,
-    _install_termination_handlers,
-    _restore_signal_mask,
-    _restore_termination_handlers,
-)
+from ocr_toolkit.evidence.workspace_session import workspace_session
 
 _CAPTURE_SECONDS = 60
 _METADATA_LIMIT = 16_000_000
@@ -369,21 +363,6 @@ def _capture(
 
 
 @contextmanager
-def _session(directory: Path) -> Iterator[Path]:
-    handlers = _install_termination_handlers()
-    mask = None
-    try:
-        with tempfile.TemporaryDirectory(prefix="workspace-", dir=directory) as temporary:
-            try:
-                yield Path(temporary)
-            finally:
-                mask = _block_termination_signals()
-    finally:
-        _restore_termination_handlers(handlers)
-        _restore_signal_mask(mask)
-
-
-@contextmanager
 def capture_workspace(
     root: Path, *, include_untracked: tuple[str, ...] = ()
 ) -> Iterator[WorkspaceRange]:
@@ -393,11 +372,11 @@ def capture_workspace(
     with _direct_git_input(root) as (_, original):
         authority = _identity(original)
         artifacts = repository_artifacts(root)
-    with locked_review_run(artifacts), _session(artifacts.directory) as temporary:
-        try:
-            with _direct_git_input(artifacts.root) as (directory, git):
-                if _identity(git) != authority:
-                    raise WorkspaceError("Workspace repository changed during lock acquisition")
+    with locked_review_run(artifacts), _direct_git_input(artifacts.root) as (directory, git):
+        if _identity(git) != authority:
+            raise WorkspaceError("Workspace repository changed during lock acquisition")
+        with workspace_session(artifacts.directory) as temporary:
+            try:
                 source = _source(directory, git)
                 private = _prepare(temporary, artifacts.root, source, deadline)
                 files = WorkspaceFiles(directory, deadline)
@@ -407,6 +386,6 @@ def capture_workspace(
                     if _source(current, admin) != source:
                         raise WorkspaceError("Workspace Git inputs changed during capture")
                 remaining(deadline)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise WorkspaceError("Workspace capture could not finish safely") from exc
-        yield snapshot
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise WorkspaceError("Workspace capture could not finish safely") from exc
+            yield snapshot

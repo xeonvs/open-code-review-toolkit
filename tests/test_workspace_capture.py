@@ -465,3 +465,189 @@ def test_replaced_admin_directory_during_lock_acquisition(repo, monkeypatch):
     with pytest.raises(WorkspaceError, match="lock acquisition"), capture_workspace(repo):
         pytest.fail("replaced admin directory accepted")
     assert not list((repo / ".git/ocr-toolkit").iterdir())
+
+
+def _hold_workspace(root, connection):
+    with capture_workspace(root) as snapshot:
+        connection.send(snapshot.root)
+        connection.poll(30)
+
+
+def test_killed_workspace_recovered_only_under_lock(repo):
+    import multiprocessing
+    import signal
+
+    ctx = multiprocessing.get_context("spawn")
+    reader, writer = ctx.Pipe()
+    process = ctx.Process(target=_hold_workspace, args=(repo, writer))
+    before = _source_state(repo)
+    with reader, writer:
+        process.start()
+        try:
+            assert reader.poll(15)
+            view = reader.recv()
+            assert (view / ".git/index").is_file()
+            with pytest.raises(ReviewRunBusy), capture_workspace(repo):
+                pytest.fail("active workspace reclaimed")
+        finally:
+            process.kill()
+            process.join(10)
+        assert process.exitcode == -signal.SIGKILL
+        process.close()
+    assert view.exists()
+    artifacts = repository_artifacts(repo).directory
+    unrelated = artifacts / ("workspace-" + "0" * 32)
+    unrelated.mkdir(mode=0o700)
+    (unrelated / "keep").write_text("mine")
+    (view / "outside").symlink_to(unrelated, target_is_directory=True)
+    with capture_workspace(repo) as retry:
+        assert retry.root != view and not view.exists()
+        assert _git(retry.root, "show", "HEAD:app.py") == "value = 2"
+    assert (unrelated / "keep").read_text() == "mine"
+    assert not (artifacts / ".workspace-lease").exists()
+    assert _source_state(repo) == before
+
+
+def test_live_lease_survives_review_lock_replacement(repo):
+    with capture_workspace(repo) as active:
+        repository_artifacts(repo).review_run_lock.unlink()
+        with pytest.raises(ReviewRunBusy, match="still in use"), capture_workspace(repo):
+            pytest.fail("active snapshot removed")
+        assert _git(active.root, "rev-parse", "HEAD") == active.head
+    _clean(repo)
+
+
+@pytest.fixture
+def abandoned(repo, monkeypatch):
+    from ocr_toolkit.evidence import workspace_session
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workspace_session, "_remove", lambda *_: None)
+        with capture_workspace(repo) as snapshot:
+            view = snapshot.root
+    return view
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "lease",
+        "marker",
+        "hardlink",
+        "permissions",
+        "malformed",
+        "parent",
+        "moved",
+        "replaced",
+        "admin",
+        "missing",
+        "symlink",
+        "unregistered",
+        "size",
+    ],
+)
+def test_ambiguous_workspace_preserved(repo, abandoned, change):
+    container = abandoned
+    lease = container.parent / ".workspace-lease"
+    admin = container / ".git"
+    marker = admin / ".owner"
+    protected = abandoned / "keep"
+    protected.write_text("unrelated")
+    if change == "lease":
+        lease.unlink()
+        lease.symlink_to(marker)
+    elif change == "marker":
+        marker.rename(container / "old")
+        marker.write_bytes(lease.read_bytes())
+    elif change == "hardlink":
+        (container / "other").hardlink_to(lease)
+    elif change == "permissions":
+        lease.chmod(0o644)
+    elif change == "malformed":
+        lease.write_bytes(b"workspace-v1 ../other 1:2 2:3 3:4\n")
+    elif change == "parent":
+        fields = lease.read_bytes().split()
+        fields[2] = b"0:0"
+        lease.write_bytes(b" ".join(fields) + b"\n")
+    elif change == "moved":
+        protected = container.rename(container.parent / "moved") / "keep"
+    elif change == "replaced":
+        protected = container.rename(container.parent / "moved") / "keep"
+        container.mkdir(mode=0o700)
+    elif change in ("admin", "missing"):
+        admin.rename(container / "other")
+        if change == "admin":
+            admin.mkdir(mode=0o700)
+    elif change == "symlink":
+        admin.rename(container / "other")
+        admin.symlink_to(container / "other", target_is_directory=True)
+    elif change == "unregistered":
+        marker.unlink()
+    elif change == "size":
+        lease.write_bytes(b"x" * 257)
+    with pytest.raises((WorkspaceError, OSError)), capture_workspace(repo):
+        pytest.fail("ownership failure ignored")
+    assert protected.read_text() == "unrelated"
+    assert os.path.lexists(lease)
+
+
+@pytest.mark.parametrize("stage", ["tree", "view", "marker", "container"])
+def test_resume_interrupted_workspace_cleanup(repo, abandoned, stage):
+    import shutil
+
+    admin = abandoned / ".git"
+    if stage == "tree":
+        shutil.rmtree(admin / "refs")
+    elif stage == "marker":
+        for item in admin.iterdir():
+            if item.is_dir():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+        (abandoned / ".gitignore").unlink()
+    elif stage == "view":
+        shutil.rmtree(admin)
+        (abandoned / ".gitignore").unlink()
+    else:
+        shutil.rmtree(abandoned)
+    with capture_workspace(repo) as retry:
+        assert retry.root.exists() and not abandoned.exists()
+    _clean(repo)
+
+
+def test_shared_workspace_directory_blocks_recovery(repo, abandoned):
+    abandoned.chmod(0o755)
+    with pytest.raises(WorkspaceError, match="ownership"), capture_workspace(repo):
+        pytest.fail("unprotected directory accepted")
+    assert (abandoned / ".git/index").is_file()
+
+
+def test_short_workspace_registration_rolls_back_empty_directories(repo, monkeypatch):
+    from ocr_toolkit.evidence import workspace_session
+
+    original = workspace_session.os.write
+
+    def short(fd, data):
+        if data.startswith(b"workspace-v1 "):
+            return original(fd, data[:3])
+        return original(fd, data)
+
+    monkeypatch.setattr(workspace_session.os, "write", short)
+    with pytest.raises(WorkspaceError, match="register"), capture_workspace(repo):
+        pytest.fail("partial ownership record used")
+    _clean(repo)
+    assert not (repository_artifacts(repo).directory / ".workspace-lease").exists()
+
+
+@pytest.mark.parametrize("limit", ["_MAX_DEPTH", "_MAX_ENTRIES"])
+def test_bounded_cleanup_keeps_lease_for_retry(repo, abandoned, monkeypatch, limit):
+    from ocr_toolkit.evidence import workspace_session
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workspace_session, limit, 0)
+        with pytest.raises(WorkspaceError), capture_workspace(repo):
+            pytest.fail("unbounded cleanup")
+    assert (abandoned / ".git/.owner").samefile(abandoned.parent / ".workspace-lease")
+    with capture_workspace(repo):
+        assert not abandoned.exists()
+    _clean(repo)
