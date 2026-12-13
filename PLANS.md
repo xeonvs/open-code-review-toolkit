@@ -4,7 +4,7 @@
 
 plan_schema_version: 2
 Status: active
-Last Updated: 2026-12-12
+Last Updated: 2026-12-13
 Release classification: release-required
 Target release: 0.17.1
 
@@ -32,6 +32,7 @@ The maintainer resumed draft #413 after the signed plan-only intake. Implement a
 | REQ-006 | Verify installed review, posting, reporting and reuse on mixed and binary-only ranges | done |
 | REQ-007 | Check available library and Action upgrades independently of hotfix pins | done |
 | REQ-008 | Qualify OCR 1.14.12 and align runtime, packaged handoffs, support metadata and documentation | done |
+| REQ-009 | Isolate immutable attribute checks from local info/attributes overrides identified on #417 | done |
 
 ### Explicit Non-Goals
 
@@ -78,6 +79,8 @@ The 0.17.0 recommendation and monitoring floor are both 1.14.11. The floor contr
 
 ### Latest Validation Results
 
+The #417 attribute override correction passed 161 repository, collector, framework and installed GitLab peer checks with OCR 1.14.12. Local overrides could previously expose a nested dependency or hide a text alias.
+
 Local aggregate run with both native probe variables passed 7,116 tests with 19 skips and 89.98% coverage. Its only failure involved random synthetic input in the real Gitleaks history test. The complete 14-test wrapper suite passed after switching to fixed synthetic digests. All 53 module coverage checks passed against the aggregate data. No scanner policy changed.
 
 Dependency intake found 27 resolver-compatible lock updates. An isolated Python 3.14 environment installed their binary distributions, passed pip-audit and ran 218 focused tests with four opt-in skips. setup-uv 10.4.2 and codeql-action 4.39.6 are available. Keep ordinary pin changes in dedicated PRs under the development guide.
@@ -114,11 +117,11 @@ Keep unknown preview states fail-closed. Qualify each side of a transition indep
 
 ### Resume Point
 
-Verify the final #414 pin changes on #413. Verify the protected checks for #413 and stop for maintainer merge authorization. Keep milestone 35 open until publication.
+Both regression cases failed on deaeccd and passed with the private object-only Git view. Verify the correction through dev and promotion #417. The maintainer authorized stable publication.
 
 ### Plan Fidelity Check
 
-#413 targets dev with signed plan commit a8f7207. Scope rechecked against REQ-001 through REQ-008, including the follow-up dependency check.
+#413 targets dev with signed plan commit a8f7207. Scope rechecked against REQ-001 through REQ-009, including the follow-up dependency check.
 
 ### Reconciliation Check
 
@@ -134,7 +137,7 @@ After authorization, verify promotion CI reuse, development publication, stable 
 
 ### Handoff Notes
 
-Stop at protected review readiness. Do not merge or publish.
+The maintainer authorized the 0.17.1 release. Verify protected checks and external receipts before closing milestone 35.
 
 ## Recently Completed
 
