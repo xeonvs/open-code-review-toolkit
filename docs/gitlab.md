@@ -58,6 +58,11 @@ open_code_review:
     - ocr-ci post --include-analysis --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
 ```
 
+The 45-minute example timeout covers the **entire job**, including setup,
+all Review subtasks, Analysis, retries and publication. A single high-effort
+subtask can use that time on its own. Adjust the job and runner limits to
+leave time for publication.
+
 For continuous Analysis change just `label` to `true`. Zero disables the
 token limit only for explicit Analysis. Label mode requires a positive limit,
 a single bot account and the same per-MR resource group for every participating

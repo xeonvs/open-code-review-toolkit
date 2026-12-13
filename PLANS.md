@@ -77,10 +77,9 @@ retain prior revisions. Both triggers follow the configured posting mode.
 Preserve textual labels when report emoji are disabled. Keep the README focused
 on shipping commands. Defer the site brief until the release PR opens.
 
-The maintainer requested Analysis alone for budget calibration. Defer
-the full review until the draft work is nearly complete. For that WQ-09
-run the maintainer chose explicit Analysis and no token limit for either
-stage. Keep the final selection intact. Budgeted auto still requires a
+The maintainer requested Analysis alone for budget calibration, followed
+by one WQ-09 full review with explicit Analysis and no token limit for
+either stage. Both experiments are complete. Do not retry the model run. Budgeted auto still requires a
 positive Analysis limit.
 
 The maintainer approved consolidating the last four local commits into
@@ -128,11 +127,11 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-06 / REQ-106 — `done` Verified API plan isolation, conservative advice, budgeted auto and reuse preservation. WQ-04 owns the installed command checks.
 - WQ-07 / REQ-107 — `in_progress` Production reservation, recovery and the serialized recipe pass on controlled peers. Live GitLab scheduling remains unverified.
 - WQ-08 / REQ-108 — `in_progress` Both modes use the same verified report and link. Live GitLab rendering remains unverified.
-- WQ-09 / REQ-109 — `in_progress` Run final installed checks and review the complete range once with both token limits disabled.
+- WQ-09 / REQ-109 — `in_progress` Reconcile the one completed review attempt, corrections and final checks.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 - WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
-- WQ-13 / REQ-113 — `done` Verified partial stop diagnostics. The isolated 100,000-token run confirmed a native budget stop with zero primary tokens. WQ-09 will measure both stages without token limits.
+- WQ-13 / REQ-113 — `done` Verified partial stop diagnostics. The isolated 100,000-token run confirmed a native budget stop with zero primary tokens. WQ-09 recorded both stages without token limits.
 
 #### WQ-13 — distinguish execution stops from declared completeness
 
@@ -368,6 +367,42 @@ commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
 
+**WQ-09 corrections, 2026-12-14.** Reviewed the 51 admitted observations
+from the one model run. The local action counters agree for all 45 attributed
+evidence requests. They do not explain the extra attempt in native accounting.
+The single diagram submission was admitted. No missing runtime observation
+was reconstructed from the sanitized report.
+
+- Confirm primary publication before staging a new report. Preserve the
+  primary review on a link-only failure. Bind recovery to the event, SHA,
+  version and policy. A later addition ignores abandoned drafts.
+- Refuse ambiguous automatic triggers and plan comparisons inside code fences.
+  Withhold literal plan passages before signing and preserve bounded retry
+  controls. Fresh qualification and promotion require the plan probe even
+  at the minimum patch. The archived receipt stays readable. Plan support
+  remains a version-level protocol qualification. The measured baseline
+  executable was Darwin arm64. Other assets have no independent plan receipt.
+- Pin fresh output directories and original file identities. Check the full
+  tree before creating a detached index and verify its actual size afterwards.
+  Git's transient writes have no independent byte quota. An untracked
+  ignore file must be staged to become a review candidate. Keep refusing
+  symlink attributes. Real Git interpreted the target bytes as rules in a
+  control. Directories with that name are inert. Missing policy blobs still
+  stop admission. The isolated GitLab view uses the captured policy revision.
+- Route qualification and installed checks to their native prerequisites.
+  The checked-in explorer and reviewer use the current Sol profile. The
+  162 native and focused reuse, plan and API checks passed on controlled
+  peers. The installed patch-floor check exposed a search-order regression
+  during development. Preserving absolute PATH order fixed the selection.
+- Translate shared review outcomes, findings, file origins, coverage and
+  section titles. Read historical and translated summaries independently
+  of the observer language. Preserve closed machine statuses and technical
+  protocols. Both catalogs now have identical named template fields.
+  The installed wheel and rebuilt distribution passed 22 selected checks
+  with native OCR and controlled peers, including a Russian local report.
+  All 57 catalog cases and 53 documentation, route and environment checks
+  passed. The 22 routes reference 44 repository test entries.
+
 **WQ-09 follow-up, 2026-12-14.** The installed and native selection on
 f7fb129 passed 300 checks including plan isolation, publication, reuse and
 telemetry. Four synthetic notes from the installed wheel passed a local
@@ -505,8 +540,8 @@ unchanged and test the refusal independently of registered platforms.
 The [research controls](docs/engineering/workspace-analysis-plan.md) also
 verified a private workspace range after source HEAD advanced, found the
 same background marker in both stages, and kept independent Analysis IDs
-outside ordinary cleanup lists on a GitLab HTTP peer. Workspace acquisition,
-plan comparison, label consumption and the new report remain unshipped.
+outside ordinary cleanup lists on a GitLab HTTP peer. At the WQ-04 checkpoint, workspace acquisition,
+plan comparison, label consumption and the new report were still pending.
 
 **WQ-05 capture, 2026-12-13.** The private range replaced the hand-built
 workspace in the native control. All 67 focused checks passed on macOS
@@ -890,14 +925,12 @@ output tokens, totaling 199,801. OCR reported `partial` with `token_budget`.
 The model also declared partial verification. The previous 120,000 proposal
 extrapolated from a partial run and has no support as a sufficient budget.
 
-For the final full-range review use `--analysis --analysis-max-tokens-budget 0`
-before the separator and `--max-tokens-budget 0` after it. This run can
-consume substantially more than either sample. Keep time and tool limits
-in place. Restore the repository rules and required diagram and omit
-calibration exclusions. Verify the actual range, primary coverage, Analysis
-status and declared completion, DLP and report contents. Record input,
-output and total tokens separately for each stage. If incomplete, record
-the available stop reason and do not retry automatically.
+The single full-range attempt used `--analysis --analysis-max-tokens-budget 0`
+before the separator and `--max-tokens-budget 0` after it. Review effort was
+low. Repository rules and the diagram were restored and the calibration
+exclusions removed. See the [aggregate review](#wq-09-aggregate-review--2026-12-14)
+for actual usage, incomplete coverage and the failed Analysis. There is
+no demonstrated sufficient token cap for either stage. Do not retry automatically.
 
 ### Risks And Recovery
 
@@ -912,8 +945,9 @@ The calibration commits b774e7a and 787f84a remain reachable through
 
 ### Resume Point
 
-Continue WQ-09 on `codex/0.18.0-analysis-execution`. Verify the complete
-quality matrix, installed native scenarios, aggregate review and Analysis.
+Continue WQ-09 on `codex/0.18.0-analysis-execution`. Verify the final
+quality matrix and installed scenarios after corrections. Do not repeat the
+aggregate model run.
 WQ-07 and WQ-08 still need authorized live GitLab acceptance for concurrent
 jobs, provider readback, section expansion and narrow-screen rendering.
 Keep production delivery, the release and the site handoff separate from

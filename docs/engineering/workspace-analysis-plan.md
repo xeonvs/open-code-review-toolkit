@@ -495,9 +495,12 @@ page, a newer removal or an ambiguous write cannot authorize another charge.
    claiming exactly-once behavior that the provider cannot prove.
 5. If delivery fails, keep the request and attempt. On retry, reconcile a
    delivered note before doing anything else. If only cleanup failed, retry
-   verified cleanup without model work. Within the original job, retry only
+   verified cleanup without model work while the request is current. If
+   removal succeeded but draft deletion failed, the operator reconciles
+   that obsolete draft manually. A later addition has its own event. Within the original job, retry only
    verified delivery. After loss of the original job, never trust its private
-   JSON with a new token. Recover an already verified publication or publish
+   JSON with a new token. Reconcile a verified publication or the original
+   staged report draft after confirmed primary delivery. Otherwise publish
    a bounded interruption status from authenticated attempt evidence. If
    evidence or freshness is insufficient, preserve the previous review and
    report the unresolved attempt. A fresh label addition requests a new run.

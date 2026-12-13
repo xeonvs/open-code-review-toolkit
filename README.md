@@ -100,6 +100,8 @@ Use the branch point as `BASE`. Keep `--reuse` from the first review to
 [continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
 Analysis can make extra model requests. Advice adds none. Plan comparison
 requires API authentication and sends the admitted plan to that provider.
+Use a plan outside the reviewed changes if it should reach only Analysis.
+A tracked edit to `PLANS.md` is also part of a normal workspace review.
 
 See the [local guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md)
 for full commands, report examples and troubleshooting.
@@ -143,7 +145,10 @@ Configure the [one-shot Analysis job](https://github.com/xeonvs/open-code-review
 once. Add `ocr-analysis` to an MR to request an investigation on its next
 review. The review summary links to a separate note with collapsible evidence,
 risks and token totals. The bot removes the label after it confirms delivery.
-Use `OCR_ANALYSIS=true` in the same job for a report on every run.
+A confirmed partial or failure report also consumes the request.
+For a report on every run, set `OCR_ANALYSIS=true` and keep
+`ocr-ci post --include-analysis` in the review job. Omitting that flag
+keeps continuous Analysis private.
 
 ## How GitLab reviews evolve
 

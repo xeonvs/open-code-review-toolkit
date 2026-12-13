@@ -1,7 +1,7 @@
 # GitLab review operations
 
 For local Markdown artifacts and console output without forge acquisition or publication, use the
-[standalone local review](local.md) provider. Each `ocr-ci local` run prints
+[standalone local review](local.md) provider. After confirming delivery, `ocr-ci local` prints
 the saved report path. If automatic output setup fails, check that
 `~/.ocr-toolkit/` and its `reports/` directory are physical, owned by your
 account and mode `0700`. Keep reports outside the worktree and recovery
@@ -56,8 +56,8 @@ drafts. Keep the same bot identity. Even direct posting needs draft access.
 
 - If publication fails, leave the label and attempt in place. Retry posting
   in the original job while the signed result is available. A later job can
-  reconcile an existing note or report an interruption without running the
-  model again. It cannot certify the lost review or approve the MR.
+  reconcile a visible note, publish the verified draft staged after primary
+  delivery, or report an interruption without running the model again. It cannot certify the lost review or approve the MR.
 - After confirming a visible report, including a partial or failure status,
   the bot checks the event again and removes only `ocr-analysis`. A changed
   SHA, unclear ownership or uncertain event history stops recovery. Check
@@ -66,6 +66,10 @@ drafts. Keep the same bot identity. Even direct posting needs draft access.
   name, so a concurrent re-addition during that write can be lost. On a
   conflict the attempt stays and the job asks you to reapply the label.
   **Reapply only if you want another paid run.** The bot never restores it.
+- If the label is gone but deleting a draft failed, the next job has no
+  active request to clean up. Verify the event, SHA and visible note first.
+  Remove only the confirmed obsolete bot draft. A new addition ignores
+  abandoned drafts from earlier events.
 - Changing bots or losing all attempt and note evidence defeats replay
   detection. Stop the job and reconcile provider state before resuming.
 
@@ -376,12 +380,13 @@ in one checkout from sharing or deleting each other's fixed artifacts. If a
 review cannot claim that lock or safely clear prior status, it returns code
 `75`. The paired `post` step then stops before reading private state or GitLab
 configuration, preserving any status owned by the concurrent or earlier run.
-The ordinary receipt and note-capable status also carry GitLab's `CI_JOB_ID` when supplied;
+The ordinary receipt and note-capable status also carry GitLab's `CI_JOB_ID` when supplied.
+`post` rejects another job's result or status even if B/H/T/P are unchanged.
+
 Workspace results are private. Either the `ocr.workspace/v1` schema or the
 `_ocr_toolkit_workspace` field makes `post` refuse the result, including
 on a failed run with a pre-existing CI status.
 
-`post` rejects another job's result or status even if B/H/T/P are unchanged.
 The public GitLab example uses job-specific result and stderr paths. Run one
 review/post pair per CI job; separate checkout and output paths are required for
 independent pairs in a shared workspace.

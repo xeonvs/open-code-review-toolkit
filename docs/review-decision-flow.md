@@ -1,12 +1,13 @@
 # Review decision flow
 
 With `--debug-dir` on either local command, a private observer records these
-checks without changing execution or admission. Raw output is captured before
-finalization, safe output only after admission, and the journal records cleanup
+checks without changing execution or admission. Ordinary commit and range
+reviews can capture raw output before finalization. Workspace and Analysis
+omit raw output. The journal records cleanup
 and successful or failed report delivery. See [local debug bundles](local.md#private-debug-bundle)
 for bounds, missing artifacts and incomplete journal semantics. The actual
 bootstrap, private diagram collector and run-bound native task/tool projection
-are captured before isolated-session cleanup. Their raw content never enters
+are captured only where permitted before isolated-session cleanup. Their raw content never enters
 result admission or provider publication. Local report and
 debug delivery pin their private parent directory before creating entries, so a
 same-user replacement of a visible ancestor cannot redirect a retained artifact.
@@ -183,9 +184,12 @@ flowchart TD
     incremental_preview -- Execution or artifact failure --> preview_error
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
-    incremental -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
+    incremental -- No --> workspace_view{Workspace Analysis?}
+    workspace_view -- Yes --> locked_view[Recheck the captured range and base rules<br/>in the locked workspace repository]
+    locked_view --> same_preview
+    workspace_view -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
     analysis_view -- No --> plan_input
-    analysis_view -- Yes --> analysis_repo[Prepare private detached repository<br/>and bind MCP to original review store]
+    analysis_view -- Yes --> analysis_repo[Prepare detached GitLab or local repository<br/>and bind MCP to original review store]
     analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
     same_preview -- No --> preview_error
     same_preview -- Yes --> plan_input{Explicit Analysis with a plan?}
@@ -249,9 +253,10 @@ flowchart TD
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure
     local_output -- No --> local_handoff[Private JSON handoff only]
-    transaction -. Same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Stage new report in draft mode]
-    analysis_stage --> analysis_summary[After primary delivery, publish or update<br/>one separate report per SHA and verify its link]
-    recover_analysis --> recovery_note[Same-job post verifies status-only proof<br/>and reconciles the visible note]
+    transaction_ok -. Confirmed primary and same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Stage new report in draft mode]
+    analysis_stage --> analysis_summary[Publish or update one report per SHA<br/>and verify its link in the summary]
+    analysis_summary -. Link alone unconfirmed .-> link_pending[Keep primary review and reservation<br/>Retry delivery without new model work]
+    recover_analysis --> recovery_note[Same-job post verifies status-only proof<br/>and reconciles the visible note or verified staged draft]
     runtime_error -. Reserved request .-> recovery_note
     analysis_summary -. Confirmed label report .-> consume_request
     recovery_note -. Verified label delivery .-> consume_request
@@ -283,7 +288,7 @@ flowchart TD
     class preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
     class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or
@@ -352,8 +357,8 @@ contract; valid telemetry with no primary evidence reports zero evidence calls
 even when other calls ran. Closed result-shape and independent summary-count
 diagnostics do not change error precedence or supply admission authority.
 Result disposal and the original failure survive diagnostic output errors.
-Explicit local debug captures bounded inputs and raw output before ordinary
-cleanup; successful output always takes normal admission and atomic replacement.
+Explicit local debug can capture bounded inputs. Workspace and Analysis omit
+raw output. Successful output always takes normal admission and atomic replacement.
 Rejected handoffs are discarded. Historical private-diagnostic markers remain
 hostile readback input and cannot authorize even receipt-less posting; current
 execution does not produce those envelopes. By contrast, OCR's additive failed-tool envelope is diagnostic: it

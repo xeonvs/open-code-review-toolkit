@@ -69,10 +69,32 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
     guide = (PROJECT_ROOT / "docs" / "local.md").read_text(encoding="utf-8")
     commands = re.findall(r"ocr-ci local [^`\n]+", quickstart)
     observed = set()
+    expected = {
+        "ocr-ci local workspace": ("workspace",),
+        "ocr-ci local workspace --include-untracked src/new.py": ("workspace", "src/new.py"),
+        "ocr-ci local commit HEAD": ("commit", "HEAD"),
+        "ocr-ci local range BASE HEAD --reuse": ("range", "BASE", "HEAD", True),
+        "ocr-ci local workspace --analysis=advice": ("workspace", "advice"),
+        "ocr-ci local commit HEAD --analysis": ("commit", "HEAD", "on"),
+        "ocr-ci local workspace --analysis --plan PLANS.md": ("workspace", "on", "PLANS.md"),
+    }
+    assert set(commands) == set(expected)
 
     def select(args, native):
         assert not native
         observed.add(args.source)
+        actual = (
+            args.source,
+            *getattr(args, "include_untracked", []),
+            *(
+                getattr(args, k)
+                for k in ("commit", "base", "head", "reuse")
+                if getattr(args, k, None)
+            ),
+            *(args.analysis or []),
+            *(args.plan or []),
+        )
+        assert actual == expected[command]
         if args.plan:
             assert args.analysis == ["on"] and args.plan == ["PLANS.md"]
         return 0
