@@ -247,6 +247,27 @@ without writes in direct and draft modes, even with prior status present.
    Preserve the published asset pins. Distinguish peer results from live
    GitLab acceptance. Reconcile residual risks before WQ-09.
 
+#### WQ-09 aggregate review — 2026-12-14
+
+The installed f7fb129 wheel reviewed 4d2f51d..f7fb129 once with OCR 1.14.12,
+the repository rules extended to all 36 changed test paths, one effort round,
+a local diagram and both token limits zero. The exit code was 0. Review
+reported `completed_with_errors`, a round limit, 102 completed of 107
+selected, five failed and one excluded. Review usage was 24,298,398 input
+and 132,018 output (24,430,416 total). Analysis failed without admitted
+prose or a safe reason after 4,808,043 input and 40,416 output (4,848,459
+total). These counters do not establish provider charges. Do not retry.
+One generated diagram was admitted. Of 52 findings, DLP withheld one
+normalized phone match. No raw material was retained to classify it.
+
+1. Reconcile the 51 admitted observations against the source. Start with
+   report staging, revision binding, link-only failure, re-added labels,
+   failed-stop diagnostics, presentation checks and telemetry readback.
+2. Check local output ownership, selection and capture, provider and plan
+   boundaries, qualification evidence, and conservative advice decisions.
+3. Reconcile user-facing contracts and test evidence. Record residual
+   limits and verify the corrections without another model run.
+
 #### WQ-09 follow-up — localized reuse decisions
 
 Trace the previous release's reuse explanations back to their producers.

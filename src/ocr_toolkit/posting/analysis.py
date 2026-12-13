@@ -170,14 +170,19 @@ class Channel:
         r = self.revision
         return f"{ATTEMPT}{self.scope} event={self.event} sha={r.head} version={r.version} policy={r.policy} job="
 
-    def _body(self, event: int, text: str) -> str:
+    def _body(self, event: int, text: str, *, binding: str | None = None) -> str:
         # The authenticated bot is the authority. The digest detects body edits
         # on readback, including a lost response followed by a later job.
-        key = f"{REPORT}{self.scope} sha={self.revision.head} event={event} "
+        binding = binding or self._binding
+        key = f"{REPORT}{self.scope} sha={self.revision.head} event={event} {binding} "
         digest = hashlib.sha256((key + text).encode()).hexdigest()
         body = f"{key}digest={digest} -->\n{text}"
         _require(text and len(body.encode()) <= MAX_NOTE_CHARS)
         return body
+
+    @property
+    def _binding(self) -> str:
+        return f"version={self.revision.version} policy={self.revision.policy}"
 
     def _owned(self, *, drafts: bool) -> list[Note]:
         result = []
@@ -196,11 +201,18 @@ class Channel:
                 if not header.startswith(f"{REPORT}{self.scope} sha={self.revision.head} "):
                     _require(not self.event or f" event={self.event} " not in header)
                     continue
-                match = re.search(r" event=([0-9]{1,19}) ", header)
+                match = re.search(
+                    r" event=([0-9]{1,19}) (version=[1-9][0-9]{0,18} policy=[a-f0-9]{40}) ", header
+                )
                 if match is None:
                     raise Unconfirmed()
                 event = int(match[1])
-                _require(text == self._body(event, content))
+                _require(text == self._body(event, content, binding=match[2]))
+                if drafts and event != self.event:
+                    # An earlier request is never published by a new addition.
+                    continue
+                if drafts or (self.event and event == self.event):
+                    _require(match[2] == self._binding)
             else:
                 continue
             if drafts:
@@ -262,7 +274,9 @@ class Channel:
         self._fresh()
         return held.id
 
-    def stage(self, text: str, *, reservation: int | None, draft: bool) -> Delivery:
+    def stage(
+        self, text: str, *, reservation: int | None, draft: bool, recovery: bool = False
+    ) -> Delivery:
         """Prepare a separate draft without enrolling it in review rollback."""
         records = self.records()
         prior = records.visible
@@ -274,6 +288,8 @@ class Channel:
         body = self._body(self.event, text)
         if records.draft:
             _require(draft and records.draft.event == self.event)
+            if recovery:
+                return Delivery(self, records, records.draft.text)
             if records.draft.text != body:
                 self._fresh()
                 gitlab.api_request(

@@ -569,7 +569,9 @@ def test_label_mode_is_a_conditional_ci_setting_only():
             extract_options(args, {**ci, **changes}, local=local)
 
 
-def test_preserve_attempt_until_staged_interruption_is_visible(peer, job_review, monkeypatch):
+def test_preserve_verified_draft_until_recovery_publication_is_visible(
+    peer, job_review, monkeypatch
+):
     from ocr_toolkit.posting.analysis_job import LabelJob, Publication, recover
     from ocr_toolkit.review_analysis import publication_digest
 
@@ -595,7 +597,7 @@ def test_preserve_attempt_until_staged_interruption_is_visible(peer, job_review,
     recover(peer.config, envelope, draft=True, emoji=False)
     assert not peer.drafts and LABEL not in peer.mr["labels"]
     (visible,) = peer.notes.values()
-    assert "Interrupted" in visible["body"] and "Private first job" not in visible["body"]
+    assert "Interrupted" not in visible["body"] and "Private first job" in visible["body"]
 
 
 @pytest.mark.parametrize(
@@ -654,3 +656,95 @@ def test_direct_job_reports_failure_without_claiming_review(peer, job_review):
     (visible,) = peer.notes.values()
     assert "Failed" in visible["body"] and "MR label" in visible["body"]
     assert LABEL not in peer.mr["labels"] and not peer.drafts
+
+
+def test_reapplied_request_keeps_orphaned_draft_out_of_new_delivery(peer):
+    with pytest.raises(Unconfirmed):
+        peer.run(primary=False, outcome="old")
+    previous = dict(peer.drafts)
+    peer.label("remove")
+    peer.label("add")
+    assert peer.run(job=2, outcome="new") == "consumed"
+    assert peer.calls == [(1, 3), (2, 5)]
+    assert peer.drafts == previous
+    assert next(iter(peer.notes.values()))["body"].endswith("new")
+
+
+def test_visible_report_requires_the_original_policy_after_losing_reservation(peer, job_review):
+    from ocr_toolkit.posting.analysis_job import LabelJob
+
+    peer.fault = "cleanup"
+    with pytest.raises(Unconfirmed):
+        peer.run()
+    peer.drafts.clear()
+    before = peer.writes.copy()
+    with pytest.raises(Unconfirmed):
+        LabelJob.select({**job_review, "policy_sha": "d" * 40})
+    assert peer.writes == before and LABEL in peer.mr["labels"]
+
+
+@pytest.mark.parametrize("failure", ["none", "summary", "stage", "publish", "link", "cleanup"])
+@pytest.mark.parametrize("strict", [True, False])
+def test_primary_survives_analysis_delivery_failures(
+    peer, job_review, monkeypatch, failure, strict
+):
+    from ocr_toolkit.posting import workflow
+    from ocr_toolkit.posting.analysis_job import LabelJob, Publication, parse_identity
+    from ocr_toolkit.posting.approval import ApprovalEligibility, ApprovalResult, ApprovalStatus
+    from ocr_toolkit.posting.snapshot import BotCommentRefs
+    from ocr_toolkit.posting.transaction import PostingTransaction
+    from ocr_toolkit.review_analysis import publication_digest
+    from tests.test_posting_v11_flow import _outcome
+
+    job = LabelJob.select(job_review)
+    job.reserve()
+    value = {"status": "completed", "markdown": "Admitted result"}
+    job.bind(value)
+    signature = publication_digest(value, job_review)
+    if failure == "stage":
+        signature = None
+    peer.fault = {"publish": "silent-drop", "cleanup": "cleanup"}.get(failure, "")
+    updates = []
+
+    def link(_config, _run, body, **_options):
+        updates.append(body)
+        return failure != "link"
+
+    monkeypatch.setenv("OCR_POST_MODE", "direct")
+    monkeypatch.setenv("OCR_STRICT_POSTING", str(strict).lower())
+    monkeypatch.setattr(workflow, "publication_freshness_or_exit", lambda *_: None)
+    monkeypatch.setattr(
+        workflow, "find_current_summary_note", lambda *_: None if failure == "summary" else 5
+    )
+    monkeypatch.setattr(workflow, "replace_current_summary", link)
+    monkeypatch.setattr(
+        workflow,
+        "rollback_current_run_comments",
+        lambda *_: pytest.fail("primary review rolled back"),
+    )
+    monkeypatch.setattr(workflow, "finalize_previous_review_state", lambda *a, **kw: True)
+    result = workflow.finalize_review_approval(
+        peer.config,
+        BotCommentRefs(),
+        _outcome("clean"),
+        PostingTransaction(),
+        ApprovalEligibility(False, ApprovalResult(ApprovalStatus.SKIPPED, "disabled")),
+        HEAD,
+        41,
+        "a" * 32,
+        lambda _: "Same summary",
+        review_identity=parse_identity(job_review),
+        analysis=Publication(value, signature, job_review),
+    )
+    if failure == "summary":
+        assert result == 1 and not updates and not peer.notes
+        assert len(peer.drafts) == 1 and LABEL in peer.mr["labels"]
+        return
+    assert result == int(strict and failure != "none")
+    assert (LABEL in peer.mr["labels"]) == (failure != "none")
+    assert bool(updates) == (failure not in {"stage", "publish"})
+    if updates:
+        (note,) = peer.notes.values()
+        assert updates == [
+            workflow.summary_with_run_marker("Same summary", "a" * 32, analysis_note_id=note["id"])
+        ]

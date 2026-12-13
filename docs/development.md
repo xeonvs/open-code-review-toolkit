@@ -210,6 +210,12 @@ consumer can operate outside the source checkout.
 Each new OCR candidate must pass the paired API controls and the public
 `ocr-ci local workspace --analysis --plan FILE` flow in
 [`test_analysis_plan_wire.py`](../tests/test_analysis_plan_wire.py).
+For an already qualified release, set both `OCR_GITLINK_QUALIFY_BINARY`
+(plan wire and installed GitLab) and `OCR_FEDERATION_QUALIFY_BINARY`
+(local scenarios and reuse) to the absolute path of the verified executable.
+Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py`.
+For a new candidate use the qualification workflow, which binds
+`OCR_QUALIFY_CANDIDATE` to the verified asset.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
 protocols, unchanged primary review, isolated plan claims and the reported
 comparison. Treat a skipped case or changed tool schema as a qualification

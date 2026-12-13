@@ -118,3 +118,28 @@ def test_advice_translates_only_the_explanation(monkeypatch):
     explanation = russian.pop("explanation")
     assert "Рекомендуется анализ" in explanation and "5,000" in explanation
     assert russian == english
+
+
+def test_render_does_not_repeat_configuration_warnings(monkeypatch, capsys):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "unknown invalid language")
+    assert "Impact Analysis" in render({"status": "completed"}, "a" * 40, emoji=False)
+    assert "Matching previous findings retained" in summarize_result(0, 0, 0, 0)
+    assert capsys.readouterr().err == ""
+
+
+def test_translated_explicit_zero_is_observable_and_conflicts_are_rejected(monkeypatch):
+    from ocr_toolkit.telemetry.publications.metrics import retained_findings
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "Russian")
+    summary = summarize_result(0, 0, 0, 0)
+    label = report_labels()["retained_label"]
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "English")
+    row = parse_publication(build_marked_note_body(summary))
+    assert row and row["retained_findings"] == 0
+    assert retained_findings("", f"- {label}: 0\n- Matching previous findings retained: 0") == (
+        None,
+        True,
+    )
+    assert retained_findings(
+        "**Complete; 2 matching previous findings retained**", f"- {label}: 1"
+    ) == (None, True)

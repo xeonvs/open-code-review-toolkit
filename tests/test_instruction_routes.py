@@ -25,8 +25,11 @@ def test_agent_routes_reference_existing_paths_and_test_selectors():
             path, *selectors = shlex.split(command)[0].split("::")
             source = PROJECT_ROOT / path
             assert source.is_file(), (metadata["id"], guard)
+            if source.suffix != ".py":
+                continue
+            tree = ast.parse(source.read_text())
+            scope = tree.body
             if selectors:
-                scope = ast.parse(source.read_text()).body
                 for selector in selectors:
                     nodes = [
                         node
@@ -36,3 +39,12 @@ def test_agent_routes_reference_existing_paths_and_test_selectors():
                     ]
                     assert len(nodes) == 1, (metadata["id"], guard)
                     scope = nodes[0].body
+            for root in scope:
+                for call in ast.walk(root):
+                    if (
+                        isinstance(call, ast.Call)
+                        and isinstance(call.func, ast.Name)
+                        and call.func.id == "qualified_native_ocr"
+                    ):
+                        variable = ast.literal_eval(call.args[0])
+                        assert variable in metadata["guards"], (metadata["id"], guard, variable)

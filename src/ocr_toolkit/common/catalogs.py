@@ -30,4 +30,6 @@ def catalog(domain: Literal["reporting", "telemetry"], code: str) -> dict[str, s
 
 
 def report_labels() -> dict[str, str]:
-    return catalog("reporting", language_code(resolve_review_language()) or DEFAULT_LANGUAGE)
+    return catalog(
+        "reporting", language_code(resolve_review_language(warn=False)) or DEFAULT_LANGUAGE
+    )

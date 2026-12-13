@@ -164,3 +164,27 @@ def test_unclosed_fence_cannot_hide_details_or_turn_unknown_usage_into_zero():
     assert "```text\n### private heading\n```" in body
     assert "Total tokens" not in body and " input +" not in body
     assert body.count("<details>") == body.count("</details>") == 2
+
+
+def test_publication_checks_composed_accounting_and_neutralizes_bare_urls(monkeypatch):
+    from dataclasses import replace
+
+    from ocr_toolkit.posting import analysis_report
+
+    value = {
+        "markdown": "Visit https://example.invalid/page\n\n## www.example.invalid\n\nRead this",
+        "budget": 100,
+    }
+    body = render(value, SHA, emoji=False)
+    assert "https&#58;//example.invalid/page" in body and "www&#46;example.invalid" in body
+    original = analysis_report.check_text
+
+    def reject(text, **options):
+        checked = original(text, **options)
+        if options.get("publication") and "Soft budget" in text:
+            return replace(checked, admitted=False, text=None)
+        return checked
+
+    monkeypatch.setattr(analysis_report, "check_text", reject)
+    fallback = render(value, SHA, emoji=False)
+    assert "filtered" in fallback and "Visit" not in fallback and "budget" not in fallback

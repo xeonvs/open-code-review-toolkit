@@ -1155,3 +1155,24 @@ def test_operational_partial_analysis_native_result_has_a_separate_input_budget(
     assert review_runner._failed_review_result_is_partial(
         path, exit_code=1, analysis_requested=True
     )
+
+
+@pytest.mark.parametrize(
+    ("stop", "errors", "reason"),
+    [
+        ("max_rounds", [], "max_rounds"),
+        ("none", ["analysis timed out"], "timeout"),
+        ("none", [RAW_MARKER], None),
+    ],
+)
+def test_failed_analysis_keeps_only_verified_stop_reason(stop, errors, reason):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed", submission_accepted=False, stop_reason=stop, errors=errors
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and admitted.get("stop_reason") == reason
+    assert RAW_MARKER not in json.dumps(admitted)
+    assert ("stop reason unavailable" in review_analysis.markdown_section(admitted)) == (
+        reason is None
+    )

@@ -144,7 +144,7 @@ def _stage(
     if recovery and (request is None or not channel.recovering()):
         raise Unconfirmed()
     text = render(value, identity.source_sha, emoji=emoji)
-    return channel.stage(text, reservation=held, draft=draft)
+    return channel.stage(text, reservation=held, draft=draft, recovery=recovery)
 
 
 def recover(

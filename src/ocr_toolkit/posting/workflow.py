@@ -652,14 +652,6 @@ def finalize_review_approval(
         and publication_freshness_or_exit(config, review_identity) is not None
     ):
         return stop_current_review()
-    delivery = None
-    analysis_failed = False
-    if analysis is not None:
-        try:
-            delivery = analysis.stage(config, draft=post_mode() == "draft", emoji=post_emoji())
-        except Unconfirmed as exc:
-            print(str(exc), file=sys.stderr)
-            analysis_failed = True
     if review_identity is not None and post_mode() == "draft" and transaction.draft_note_ids:
         unattempted_drafts = list(transaction.consume_drafts_for_publication())
         for note_id in tuple(unattempted_drafts):
@@ -684,7 +676,7 @@ def finalize_review_approval(
         render_summary(provisional_approval_result(eligibility)),
         run_id,
     )
-    if (verify_summary or delivery is not None) and find_current_summary_note(
+    if (verify_summary or analysis is not None) and find_current_summary_note(
         config,
         run_id,
         build_marked_note_body(gitlab_api.bounded_note_text("", provisional_body)),
@@ -718,6 +710,16 @@ def finalize_review_approval(
             file=sys.stderr,
         )
         return 1
+    # A staged Analysis draft is proof that primary publication passed.
+    # Recovery may safely finish this exact draft after the original job is lost.
+    delivery = None
+    analysis_failed = False
+    if analysis is not None:
+        try:
+            delivery = analysis.stage(config, draft=post_mode() == "draft", emoji=post_emoji())
+        except Unconfirmed as exc:
+            print(str(exc), file=sys.stderr)
+            analysis_failed = True
     final_summary = render_summary(execution.result)
     confirmed = None
     if delivery is not None:
@@ -745,7 +747,14 @@ def finalize_review_approval(
         and publication_freshness_or_exit(config, review_identity) is not None
     ):
         return stop_current_review()
-    if not summary_updated:
+    if (
+        not summary_updated
+        and confirmed is not None
+        and summary_with_run_marker(final_summary, run_id) == provisional_body
+    ):
+        print("Analysis link update unconfirmed. Primary review preserved.", file=sys.stderr)
+        analysis_failed = True
+    elif not summary_updated:
         if review_identity is not None:
             print(
                 "Automatic approval summary update could not be confirmed; "

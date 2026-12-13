@@ -113,7 +113,7 @@ def has_native_analysis_fields(payload: Mapping[str, object]) -> bool:
     )
 
 
-def _partial_stop(meta: dict[str, object]) -> str | None:
+def _execution_stop(meta: dict[str, object]) -> str | None:
     """OCR v2 reports deadlines and cancellation separately from loop stops."""
     stop = meta.get("stop_reason", "none")
     errors = meta.get("errors", [])
@@ -167,7 +167,7 @@ def admit_analysis(
     if type(accepted) is not bool or (status == "completed" and not accepted):
         return {"status": "unavailable"}
     result: dict[str, object] = {"status": status}
-    if status == "partial" and (stop := _partial_stop(meta)):
+    if status in ("partial", "failed") and (stop := _execution_stop(meta)):
         result["stop_reason"] = stop
     errors = meta.get("errors")
     if (
@@ -226,7 +226,7 @@ def publication_digest(value: object, identity: object) -> str | None:
 def stop_label(value: dict[str, object], labels: dict[str, str]) -> str:
     if value.get("status") == "skipped" and value.get("reason") == "git_view":
         return labels["stop_git_view"]
-    if value.get("status") != "partial":
+    if value.get("status") not in ("partial", "failed"):
         return ""
     stop = value.get("stop_reason")
     if isinstance(stop, str) and (stop in _LOOP_STOPS or stop in _ERROR_STOPS.values()):

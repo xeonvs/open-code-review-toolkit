@@ -38,6 +38,15 @@ _STATUS = {
 }
 
 
+def _literal(text: str) -> str:
+    # GitLab also autolinks bare addresses, even without Markdown brackets.
+    return re.sub(
+        r"(?i)\b(?:[a-z][a-z0-9+.-]{0,31}://|www\.)",
+        lambda m: m[0].replace(":", "&#58;").replace(".", "&#46;"),
+        text.translate(_LITERAL),
+    )
+
+
 def _parts(text: str) -> Iterator[tuple[str, str]]:
     """Only original headings open a disclosure. Rewrite every fence as inert text."""
     title = ""
@@ -60,7 +69,7 @@ def _parts(text: str) -> Iterator[tuple[str, str]]:
         else:
             # Keep tables, lists, emphasis and inline code. No model-controlled
             # HTML, active GitLab mentions, links or images cross this boundary.
-            lines.append(line.translate(_LITERAL))
+            lines.append(_literal(line))
     if fence:
         lines.append(markdown_code_block("text", "\n".join(code)))
     yield title, "\n".join(lines).strip()
@@ -137,7 +146,7 @@ def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
         if not content and not heading:
             continue
         if heading:
-            label = heading.translate(_LITERAL)
+            label = _literal(heading)
             lower = heading.casefold()
             if lower.startswith(tuple(labels["headings_action"].split("|"))):
                 content = f"**{label}**\n\n{content}"
@@ -159,8 +168,17 @@ def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
         sections.append(content)
     for parts in ([*sections, details], [header, filtered, details]):
         result = "\n\n".join(parts)
+        if len(result.encode()) > _LIMIT:
+            continue
         admitted = check_text(result, enabled=True, budgets=_BOUNDS)
-        if admitted.admitted and admitted.text == result and len(result.encode()) <= _LIMIT:
+        # Publication interprets the entire note, including generated fields.
+        # Its prose projection escapes the trusted disclosure tags, so use the
+        # verdict only after checking that the underlying text is unchanged.
+        if (
+            admitted.admitted
+            and admitted.text == result
+            and check_text(result, publication=True, enabled=True, budgets=_BOUNDS).admitted
+        ):
             return result
     # Accounting can itself trigger a filter. Fall back to closed labels only.
     return f"{title}\n\n{labels[status]}\n\n{filtered}"
