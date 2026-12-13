@@ -83,6 +83,7 @@ from ocr_toolkit.diagrams.mcp import DIAGRAM_TOOL_NAME
 from ocr_toolkit.diagrams.persistence import diagram_payload
 from ocr_toolkit.diagrams.sources import DiagramSourceReader
 from ocr_toolkit.evidence.actions import read_execution_receipt
+from ocr_toolkit.evidence.analysis_view import prepare_analysis_view
 from ocr_toolkit.evidence.artifacts import (
     LEGACY_ARTIFACT_DIRECTORY,
     EvidenceArtifacts,
@@ -452,6 +453,7 @@ class ReviewRunState:
     incremental: bool = False
     reuse: bool = False
     incremental_session: local_incremental.IncrementalSession | None = None
+    native_root: Path | None = None
     darwin_ocr: DarwinOCR | None = None
 
     def enter(self, stage: FailureStage) -> None:
@@ -2638,6 +2640,9 @@ def _run_background_qualified_review(
 
     status_review = _status_review(identity)
     incremental = state.incremental_session if state is not None else None
+    isolate_analysis = bool(
+        state and state.analysis.enabled and (projection is not None or incremental is not None)
+    )
     if gitlink_detected:
         if state is not None:
             state.gitlink_unqualified = True
@@ -2666,6 +2671,10 @@ def _run_background_qualified_review(
         if state is not None and state.darwin_ocr is not None
         else {}
     )
+    preview_environment = incremental.child_environment if incremental is not None else None
+    if state is not None and state.analysis.enabled and projection is None:
+        preview_environment = _ocr_child_environment(preview_environment)
+        preview_environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     try:
         qualification = _qualify_review_background(
             production_args,
@@ -2673,9 +2682,10 @@ def _run_background_qualified_review(
             session_home=session_home,
             **guard_options,
             **({"projection": projection} if projection is not None else {}),
+            **({"retain_preview": True} if incremental is not None or isolate_analysis else {}),
             **(
-                {"retain_preview": True, "child_environment": incremental.child_environment}
-                if incremental is not None
+                {"child_environment": preview_environment}
+                if preview_environment is not None
                 else {}
             ),
         )
@@ -2824,6 +2834,32 @@ def _run_background_qualified_review(
             verify_gitlink_projection(GitRepositoryReader(Path.cwd(), local_only=True), projection)
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewRunnerError("OCR review inputs drifted before model execution") from exc
+    analysis_view = None
+    if isolate_analysis:
+        try:
+            reader = GitRepositoryReader(Path.cwd(), local_only=True)
+            source_projection = projection or make_gitlink_projection(
+                reader, plan_review_input(reader, refs.base, refs.head)
+            )
+            analysis_view = prepare_analysis_view(reader.root, session_home, source_projection)
+            production_args = [*production_args, "--repo", str(analysis_view.root)]
+            isolated = _qualify_review_background(
+                production_args,
+                ocr_binary=ocr_binary,
+                session_home=session_home,
+                child_environment=analysis_view.environment,
+                retain_preview=True,
+                darwin_ocr=state.darwin_ocr if state is not None else None,
+            )
+            if isolated.preview_stdout != qualification.preview_stdout:
+                raise ReviewRunnerError("Analysis preview differs from the original selection")
+            analysis_view.verify()
+            assert state is not None
+            state.native_root = analysis_view.root
+        except GitProjectionConfigError as exc:
+            raise ReviewRunnerError(f"Cannot isolate Analysis: {exc}") from exc
+        except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
+            raise ReviewRunnerError("Could not verify an isolated Analysis repository") from exc
     if state is not None:
         state.enter("subprocess")
     continuation = state.continuation if state is not None else None
@@ -2851,7 +2887,10 @@ def _run_background_qualified_review(
             child_options["darwin_ocr"] = state.darwin_ocr
         if state is not None and state.local:
             child_options["provider_trace"] = (session_home, ReviewRange(refs.base, refs.head))
-        if projection is not None:
+        if analysis_view is not None:
+            child_options["child_environment"] = analysis_view.environment
+            child_options["native_root"] = analysis_view.root
+        elif projection is not None:
             child_options["child_environment"] = projection.child_environment()
         elif incremental is not None:
             child_options["child_environment"] = incremental.child_environment
@@ -2878,6 +2917,12 @@ def _run_background_qualified_review(
             code = run_review(
                 result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
             )
+        if analysis_view is not None:
+            try:
+                analysis_view.verify()
+            except (RepositoryEvidenceError, OSError) as exc:
+                _discard_unadmitted_result(result_path)
+                raise ReviewRunnerError("Analysis repository changed during execution") from exc
     except IncrementalError as exc:
         raise ReviewRunnerError(str(exc)) from exc
     finally:
@@ -4314,6 +4359,13 @@ def _run_evidence_review(
                 profile="gitlab_mr" if identity.mr_author_id is not None else "local",
                 context=context_config,
                 allow_external=not identity.limited_unprotected,
+                # Native --repo changes the MCP process cwd. Bind the original
+                # locked store consistently across the full run and reuse rounds.
+                **(
+                    {"artifact_root": str(artifacts.root)}
+                    if state.analysis.enabled or state.incremental
+                    else {}
+                ),
                 **({"gateway": gateway} if gateway is not None else {}),
                 **(
                     {"diagram_run_id": diagram_execution.collector.run_id}
@@ -4578,7 +4630,9 @@ def _run_evidence_review(
                     pass
                 if exit_code == 0 or partial:
                     if state.incremental_session is not None:
-                        state.incremental_session.observe_native_dependencies(session_home)
+                        state.incremental_session.observe_native_dependencies(
+                            session_home, native_root=state.native_root
+                        )
                     evidence_action_counts, protocol = read_execution_receipt(
                         artifacts.action_receipt
                     )
@@ -4755,7 +4809,10 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
 
 
 def _closed_provider_failure_projection(
-    result_path: Path, provider_trace: tuple[Path, ReviewRange] | None = None
+    result_path: Path,
+    provider_trace: tuple[Path, ReviewRange] | None = None,
+    *,
+    native_root: Path | None = None,
 ) -> ProviderFailureProjection | None:
     """Return only validated retry-report diagnostics from one private result."""
 
@@ -4767,7 +4824,7 @@ def _closed_provider_failure_projection(
     if provider_trace is not None:
         home, review_range = provider_trace
         try:
-            trace = NativeTraceSource(home, Path.cwd(), review_range)
+            trace = NativeTraceSource(home, native_root or Path.cwd(), review_range)
         except (OSError, ValueError, RuntimeError):
             pass
     try:
@@ -4882,6 +4939,7 @@ def run_review(
     darwin_ocr: DarwinOCR | None = None,
     child_environment: dict[str, str] | None = None,
     provider_trace: tuple[Path, ReviewRange] | None = None,
+    native_root: Path | None = None,
 ) -> int:
     """Execute `ocr review`, retain private artifacts, and report safe failures."""
 
@@ -4918,7 +4976,9 @@ def run_review(
 
     if code != 0:
         print(f"Open Code Review exited with code {code}.", file=sys.stderr)
-        provider_projection = _closed_provider_failure_projection(result_path, provider_trace)
+        provider_projection = _closed_provider_failure_projection(
+            result_path, provider_trace, native_root=native_root
+        )
         if provider_projection is not None:
             print(render_provider_diagnostics(provider_projection), file=sys.stderr)
             if any(

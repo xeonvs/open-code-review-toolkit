@@ -19,6 +19,7 @@ import pytest
 
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.telemetry.publications import parse_publication
+from tests.analysis_peer import source_probe
 from tests.support import PROJECT_ROOT, native_range_input
 from tests.test_context_policy import policy_value
 from tests.test_gitlab_discussions import note
@@ -64,6 +65,21 @@ def _check_installed_ci_selector_dlp(
     (policy_directory / "review-context-policy.json").write_text(
         json.dumps(policy), encoding="utf-8"
     )
+    if native:
+        (repository / "rules.json").write_text(
+            json.dumps(
+                {
+                    "rules": [
+                        {
+                            "path": "src/*.py",
+                            "rule": "Check the protected value contract.",
+                            "merge_system_rule": True,
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
     git("add", ".")
     git("-c", "commit.gpgsign=false", "commit", "-qm", "protected policy")
     base = git("rev-parse", "HEAD")
@@ -74,6 +90,9 @@ def _check_installed_ci_selector_dlp(
         source.write_text("VALUE = 2\n", encoding="utf-8")
     git("-c", "commit.gpgsign=false", "commit", "-qam", "source change")
     head = git("rev-parse", "HEAD")
+    if native:
+        (repository / "rules.json").write_text('{"exclude":["src/**"]}', encoding="utf-8")
+        source.write_text("VALUE = 99999\n", encoding="utf-8")
     if runner_include:
         from tests.test_gitlinks import _include_runner_config
 
@@ -374,6 +393,8 @@ raise SystemExit(cli.main())
                         base,
                         "--to",
                         head,
+                        "--rule",
+                        "rules.json",
                         "--format",
                         "json",
                         "--audience",
@@ -391,9 +412,9 @@ raise SystemExit(cli.main())
                 post_args = [str(cli), "post", *outputs]
                 if analysis:
                     admitted = artifact["toolkit_analysis"]
-                    assert admitted["status"] == "skipped"
-                    assert admitted["reason"] == "git_view"
-                    assert "markdown" not in admitted
+                    assert admitted["status"] == "completed"
+                    assert admitted["declared_completion"] == "partial"
+                    assert "The configured value increased." in admitted["markdown"]
                     assert "analysis_raw" not in artifact and "analysis_meta" not in artifact
                     post_args.append("--include-analysis")
                 else:
@@ -408,11 +429,8 @@ raise SystemExit(cli.main())
                     assert parsed and parsed["coverage"]["excluded"] == 1
                     assert parsed["coverage"]["completed"] == 1
                     if analysis:
-                        assert (
-                            "Behavior/Impact Analysis (skipped, Git environment overrides"
-                            in summary
-                        )
-                        assert "No report text available." in summary
+                        assert "Behavior/Impact Analysis (completed, declared partial" in summary
+                        assert "The configured value increased." in summary
                         assert "GIT_CONFIG_COUNT" not in summary
                     else:
                         assert "Behavior/Impact Analysis" not in summary
@@ -1002,7 +1020,9 @@ def test_installed_native_binary_gitlab(
             }, "comment"
         return {"name": "task_done", "arguments": "{}"}, "done"
 
-    with peer._stub_gateway(tool_script=reply) as gateway:
+    observations = []
+    inspect_source = source_probe("src/sample.py", observations, "The configured value increased.")
+    with peer._stub_gateway(tool_script=reply, analysis_script=inspect_source) as gateway:
         _check_installed_ci_selector_dlp(
             tmp_path / "binary",
             *installed_wheel,
@@ -1013,7 +1033,12 @@ def test_installed_native_binary_gitlab(
             runner_include=runner_include,
         )
         assert (peer._StubHandler.request_count == 0) == only_binary
-        assert "analysis" not in peer._StubHandler.request_stages
+        assert peer._StubHandler.request_stages.count("analysis") == (2 if analysis else 0)
+    if analysis:
+        (observed,) = observations
+        assert "VALUE = 2" in observed and "binary-sentinel" not in observed
     assert "binary-sentinel" not in str(requests)
     if not only_binary:
         assert "VALUE = 2" in str(requests)
+        assert "VALUE = 99999" not in str(requests)
+        assert "Check the protected value contract." in str(requests)

@@ -1088,7 +1088,9 @@ class IncrementalSession:
         except (ValueError, OSError, RecursionError):
             self.rule_inputs_stable = False
 
-    def observe_native_dependencies(self, session_home: Path) -> None:
+    def observe_native_dependencies(
+        self, session_home: Path, *, native_root: Path | None = None
+    ) -> None:
         if (
             self.full is not None
             and self.carried is None
@@ -1097,7 +1099,7 @@ class IncrementalSession:
         ):
             self.observed_dependencies, self.native_trace_observation = NativeDependencies.inspect(
                 session_home,
-                self.root,
+                native_root or self.root,
                 self.review_range,
                 diagram=self.diagram_observed,
             )

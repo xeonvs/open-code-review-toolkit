@@ -3,7 +3,6 @@
 import http.server
 import json
 import os
-import re
 import stat
 import subprocess
 import sys
@@ -15,6 +14,7 @@ import pytest
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
+from tests.analysis_peer import source_probe
 from tests.test_ocr_compat import load_script
 
 RAW_MARKER = "Synthetic raw Analysis trace only."
@@ -43,27 +43,7 @@ def test_native_analysis_distinguishes_local_config_from_process_overrides(
 
     observations = []
 
-    def inspect_source(request):
-        response = next(
-            (m["content"] for m in request["messages"] if m.get("tool_call_id") == "read-head"),
-            None,
-        )
-        if response is None:
-            return {
-                "name": "file_read",
-                "arguments": json.dumps(
-                    {"side": "new", "file_path": "example.py", "start_line": 1}
-                ),
-            }, "read-head"
-        observations.append(response)
-        observation = re.search(r"\bobs-\d+\b", response)
-        citation = f" [[{observation.group()}]]" if observation else ""
-        return {
-            "name": "submit_analysis",
-            "arguments": json.dumps(
-                {"markdown": REPORT_TEXT + citation, "declared_completion": "partial"}
-            ),
-        }, "submit-impact"
+    inspect_source = source_probe("example.py", observations, REPORT_TEXT)
 
     for case, extra in (("local", {}), ("override", overrides)):
         observations.clear()
@@ -645,7 +625,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         "40",
     ]
     assert not (preview["leaked_env"] or review["leaked_env"])
-    assert preview["git_fetch"] == ["0", "https"]
+    assert preview["git_fetch"] == ["1", ""]
     assert review["git_fetch"] == ["1", ""]
     assert preview["home"] == review["home"] and not Path(review["home"]).exists()
     serialized = result.read_text(encoding="utf-8") if result.exists() else ""

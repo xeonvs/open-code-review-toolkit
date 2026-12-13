@@ -28,7 +28,15 @@ ocr-ci review --local --analysis --analysis-max-tokens-budget 20000 --result "$r
 
 Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. Check whether OCR marked the investigation complete before relying on its conclusions. The main review has its own findings and coverage. For scripts, read the analysis status from `toolkit_analysis` in `review.json`.
 
-If the status is `skipped` and the report mentions the Git view, rerun from an ordinary checkout with its intended Git configuration. OCR can skip Analysis when environment overrides change how Git sees the repository.
+When `--reuse` is eligible, requesting Analysis reviews the full range. That
+review can still supply findings for your next fix. The toolkit checks a
+[private Git view](operations.md#how-analysis-reads-git) before model execution
+for this combination and for reviews with a changed submodule pointer.
+
+If a plain local run reports `skipped` because of Git environment overrides,
+check the checkout and its intended Git settings. If isolation fails, preserve
+the repository protections. For a primary review alone, omit `--analysis`, set
+`OCR_ANALYSIS=false` and use fresh output paths.
 
 With Analysis enabled, `review.stderr` stays empty and the debug bundle excludes raw OCR output and traces. If you need to diagnose a source read, review the same range again with Analysis disabled, choose fresh output paths, and inspect the new stderr file.
 

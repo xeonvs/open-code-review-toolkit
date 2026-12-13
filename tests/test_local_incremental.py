@@ -2132,7 +2132,11 @@ def _native_incremental_case(
             name, arguments = "task_done", {}
         return {"name": name, "arguments": json.dumps(arguments)}, f"incremental-{len(names)}"
 
-    with compat.peer._stub_gateway(tool_script=tool_script) as url:
+    from tests.analysis_peer import source_probe
+
+    observations = []
+    probe = source_probe(paths[0], observations, "The return value changed.")
+    with compat.peer._stub_gateway(tool_script=tool_script, analysis_script=probe) as url:
         original_url_parser = provider_config._parse_https_url
         monkeypatch.setattr(
             provider_config,
@@ -2159,7 +2163,7 @@ def _native_incremental_case(
             switches = ["--reuse"] if incremental else []
             native_flags = [] if bounded_tools else ["--no-filter"]
             if analysis:
-                switches += ["--analysis-max-tokens-budget", "2"]
+                switches += ["--analysis-max-tokens-budget", "20000"]
                 if analysis_input == "flag":
                     switches.append("--analysis")
             with monkeypatch.context() as invocation:
@@ -2225,7 +2229,10 @@ def _native_incremental_case(
                 if diagram
                 else "Behavior/Impact Analysis requires a full review."
             ) in baseline_report
-            assert "toolkit_analysis" in baseline
+            assert baseline["toolkit_analysis"]["status"] == "completed"
+            assert "The return value changed." in baseline_report
+            (observed,) = observations
+            assert "return 2 +" in observed
         baseline_path = cache_path_for(Path(environment["HOME"]), root)
         cache = read_cache(baseline_path)
         assert cache is not None and cache.review_range.head == first

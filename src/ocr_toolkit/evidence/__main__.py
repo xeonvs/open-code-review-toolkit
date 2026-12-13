@@ -11,7 +11,8 @@ from ocr_toolkit.evidence.mcp import serve
 def main() -> int:
     """Serve the fixed private evidence store for the current repository."""
 
-    parser = argparse.ArgumentParser(add_help=False)
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--artifact-root", type=Path)
     parser.add_argument("--context-store", type=Path)
     parser.add_argument("--context-run-id", default="")
     parser.add_argument("--context-policy-digest", default="")
@@ -19,7 +20,9 @@ def main() -> int:
     parser.add_argument("--diagram-run-id", default="")
     arguments = parser.parse_args()
     try:
-        artifacts = repository_artifacts()
+        if arguments.artifact_root is not None and not arguments.artifact_root.is_absolute():
+            parser.error("artifact root must be absolute")
+        artifacts = repository_artifacts(arguments.artifact_root)
     except (OSError, RuntimeError):
         parser.error("private review paths are unavailable")
     with dlp_mode(arguments.dlp_enabled == "true"):

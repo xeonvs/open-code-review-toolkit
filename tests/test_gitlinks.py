@@ -1605,13 +1605,14 @@ def test_installed_ocr_projected_review_matches_native_manifest(
     verify_gitlink_projection(reader, projection)
 
 
-@pytest.mark.parametrize("kind", ["updated", "only"])
+@pytest.mark.parametrize("kind", ["updated", "only", "analysis", "analysis-basic"])
 def test_installed_ocr_toolkit_local_gitlink_route(
     tmp_path: Path,
     kind: str,
     monkeypatch: pytest.MonkeyPatch,
     qualified_native_ocr,
     record_property,
+    capsys,
 ) -> None:
     """Exercise the toolkit and real OCR together without a paid model or forge."""
 
@@ -1623,6 +1624,7 @@ def test_installed_ocr_toolkit_local_gitlink_route(
     from ocr_qualification.peer import _StubHandler
 
     from ocr_toolkit import cli, provider_config
+    from tests.analysis_peer import source_probe
 
     class EvidenceStub(_StubHandler):
         request_count = 0
@@ -1691,9 +1693,21 @@ def test_installed_ocr_toolkit_local_gitlink_route(
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    reports_gitignore = kind == "updated" and tuple(map(int, version.split("."))) >= (1, 14, 6)
+    observations = []
+    analysis = kind in {"analysis", "analysis-basic"}
+    if analysis:
+        if not native_capabilities.supports_native_capability(version, "analysis"):
+            pytest.skip("This binary has no qualified Analysis handoff")
+        EvidenceStub.analysis_script = source_probe(
+            "main.php", observations, "The limit increased."
+        )
+    reports_gitignore = kind in {"updated", "analysis"} and tuple(map(int, version.split("."))) >= (
+        1,
+        14,
+        6,
+    )
     if reports_gitignore:
-        _verified_gitignore_probe_asset(binary, version, monkeypatch)
+        omission_asset = _verified_gitignore_probe_asset(binary, version, monkeypatch)
         base, head = _gitignore_fixture(repo)
         (repo / "nested/ignored.php").write_bytes((b"x" * 511 + b"\n") * 23_000)
         _git(repo, "commit", "-qam", "exercise local review with large excluded patch")
@@ -1701,7 +1715,7 @@ def test_installed_ocr_toolkit_local_gitlink_route(
     elif kind == "only":
         base, head = _gitlink_only_fixture(repo)
     else:
-        base, head = _fixture(repo, kind)
+        base, head = _fixture(repo, "updated" if analysis else kind)
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     bin_dir = tmp_path / "bin"
@@ -1747,6 +1761,7 @@ def test_installed_ocr_toolkit_local_gitlink_route(
                 str(stderr),
                 "--report",
                 str(report),
+                *(["--analysis"] if analysis else []),
                 "--",
                 "--from",
                 base,
@@ -1764,6 +1779,21 @@ def test_installed_ocr_toolkit_local_gitlink_route(
         assert code == 2
         assert EvidenceStub.request_count == 0
         assert "no ordinary files" in report.read_text(encoding="utf-8").lower()
+    elif (
+        reports_gitignore
+        and omission_asset is None
+        and native_capabilities.supports_native_capability(version, "gitignore_preview_exclusions")
+    ):
+        # A version can be supported while this platform has no proof for
+        # omitted Git-ignore rows. Never admit a successful partial partition.
+        assert not os.environ.get("OCR_QUALIFY_CANDIDATE")
+        assert code == 2 and EvidenceStub.issued_evidence
+        assert (
+            "manifest did not prove the immutable selected/excluded partition"
+            in capsys.readouterr().err
+        )
+        assert "result-validation" in report.read_text(encoding="utf-8")
+        assert "The limit increased." not in report.read_text(encoding="utf-8")
     else:
         assert code == 0, stderr.read_text(encoding="utf-8")[:2000]
         assert EvidenceStub.issued_evidence
@@ -1772,6 +1802,11 @@ def test_installed_ocr_toolkit_local_gitlink_route(
         assert "partial" in markdown.lower()
         payload = json.loads(result.read_text(encoding="utf-8"))
         assert payload["status"] == "complete"
+        if analysis:
+            (observed,) = observations
+            assert "$limit = 2" in observed
+            assert payload["toolkit_analysis"]["status"] == "completed"
+            assert "The limit increased." in markdown
         if reports_gitignore:
             coverage = payload["manifest"]["coverage"]
             assert {item["path"] for item in coverage["completed"]} == {

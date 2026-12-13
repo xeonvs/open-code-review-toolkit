@@ -152,3 +152,126 @@ def test_composition_rejects_invalid_profile_and_relative_context_store(
             [],
             context=mcp_config.MCPContextConfig("relative.json", "a" * 32, "b" * 64),
         )
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_builtin_command_keeps_evidence_receipts_with_original_review(
+    monkeypatch, tmp_path, detached
+):
+    """Invoke the built-in argument parser from the actual composed server command."""
+    import sys
+
+    from ocr_toolkit.evidence import __main__ as server
+    from tests.test_gitlinks import _git
+
+    monkeypatch.setattr(mcp_config, "read_ocr_config", lambda: {})
+    monkeypatch.delenv("OCR_MCP_SERVERS_JSON", raising=False)
+    original = tmp_path / "source checkout"
+    original.mkdir()
+    _git(original, "init", "--template=")
+    monkeypatch.chdir(tmp_path if detached else original)
+    diagram = "a" * 32 if detached else ""
+    expected = server.repository_artifacts(original)
+    composition = mcp_config.build_mcp_composition(
+        artifact_root=str(original) if detached else "",
+        diagram_run_id=diagram,
+        context=mcp_config.MCPContextConfig(str(expected.context_store), "b" * 32, "c" * 64),
+    )
+    args = composition.payload[mcp_config.BUILTIN_EVIDENCE_SERVER]["args"]
+    assert args[:3] == ["-I", "-m", "ocr_toolkit.evidence"]
+    monkeypatch.setattr(sys, "argv", args[2:])
+
+    def serve(store, **kwargs):
+        assert store == expected.store
+        assert kwargs["action_receipt_path"] == expected.action_receipt
+        assert kwargs["context_path"] == expected.context_store
+        assert kwargs["context_run_id"] == "b" * 32
+        assert kwargs["diagram_path"] == (expected.diagram if detached else None)
+        return 0
+
+    monkeypatch.setattr(server, "serve", serve)
+    assert server.main() == 0
+
+
+def test_builtin_rejects_unbound_or_missing_artifact_root(monkeypatch, tmp_path, capsys):
+    import sys
+
+    from ocr_toolkit.evidence import __main__ as server
+
+    monkeypatch.setattr(mcp_config, "read_ocr_config", lambda: {})
+    with pytest.raises(mcp_config.MCPConfigError, match="artifact root must be absolute"):
+        mcp_config.compose_mcp_servers([], artifact_root="relative")
+    for name, message in [
+        ("relative", "artifact root must be absolute"),
+        (str(tmp_path / "missing"), "private review paths are unavailable"),
+    ]:
+        monkeypatch.setattr(sys, "argv", ["evidence", "--artifact-root", name])
+        with pytest.raises(SystemExit) as failure:
+            server.main()
+        assert failure.value.code == 2
+        diagnostic = capsys.readouterr().err
+        assert message in diagnostic and name not in diagnostic
+
+
+def test_artifact_binding_cannot_bypass_gateway_ownership(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    monkeypatch.setattr(mcp_config, "read_ocr_config", lambda: {})
+    servers = mcp_config.parse_mcp_servers(REGISTRY, profile="gitlab_mr")
+    root = str(tmp_path)
+    with pytest.raises(mcp_config.MCPConfigError, match="unprotected-target"):
+        mcp_config.compose_mcp_servers(servers, artifact_root=root, allow_external=False)
+    with pytest.raises(mcp_config.MCPConfigError, match="require HTTPS"):
+        mcp_config.compose_mcp_servers(
+            [replace(servers[0], transport="stdio")], artifact_root=root, profile="gitlab_mr"
+        )
+    with pytest.raises(mcp_config.MCPConfigError, match="inventory differs"):
+        mcp_config.compose_mcp_servers(
+            servers, artifact_root=root, gateway=SimpleNamespace(aliases=())
+        )
+
+
+def test_builtin_rejects_untrusted_command_and_failed_config_readback(monkeypatch, tmp_path):
+    def unavailable():
+        raise mcp_config.OCRConfigError("private detail")
+
+    monkeypatch.setattr(mcp_config, "read_ocr_config", lambda: {})
+    composition = mcp_config.compose_mcp_servers([], artifact_root=str(tmp_path))
+    with monkeypatch.context() as child:
+        child.setattr(mcp_config.sys, "executable", "python")
+        with pytest.raises(mcp_config.MCPConfigError, match="must be absolute"):
+            mcp_config.compose_mcp_servers([], artifact_root=str(tmp_path))
+    monkeypatch.setattr(mcp_config, "read_ocr_config", lambda: {"mcp_servers": []})
+    with pytest.raises(mcp_config.MCPConfigError, match="not an object"):
+        mcp_config.verify_mcp_composition(composition)
+    monkeypatch.setattr(mcp_config, "read_ocr_config", unavailable)
+    with pytest.raises(mcp_config.MCPConfigError, match="cannot be read"):
+        mcp_config.compose_mcp_servers([], artifact_root=str(tmp_path))
+    with pytest.raises(mcp_config.MCPConfigError, match="Failed to read back"):
+        mcp_config.verify_mcp_composition(composition)
+
+
+def test_diagram_failure_keeps_original_evidence_binding(tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp_config, "read_ocr_config", lambda: {})
+    warnings = []
+    monkeypatch.setattr(mcp_config, "diagram_warning", lambda: warnings.append(True))
+    args = {"artifact_root": str(tmp_path)}
+    ordinary = mcp_config.compose_mcp_servers([], **args)
+    assert mcp_config.compose_mcp_servers([], diagram_run_id="invalid", **args) == ordinary
+    assert warnings == [True]
+    with_diagram = mcp_config.with_diagram_output(ordinary, "a" * 32)
+    with pytest.raises(mcp_config.MCPConfigError, match="already declared"):
+        mcp_config.with_diagram_output(with_diagram, "b" * 32)
+
+
+def test_builtin_rejects_an_external_alias_collision(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setattr(mcp_config, "read_ocr_config", lambda: {})
+    (server,) = mcp_config.parse_mcp_servers(REGISTRY, profile="gitlab_mr")
+    tool = replace(server.tools[0], alias=mcp_config.TOOL_NAME)
+    gateway = SimpleNamespace(aliases=(tool.alias,), ocr_server={}, secret_values=())
+    with pytest.raises(mcp_config.MCPConfigError, match="declared by both"):
+        mcp_config.compose_mcp_servers(
+            [replace(server, tools=(tool,))], gateway=gateway, artifact_root=str(tmp_path)
+        )

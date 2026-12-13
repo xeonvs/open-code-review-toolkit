@@ -151,7 +151,7 @@ flowchart TD
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
     selected -- No --> federated_incremental{Local reuse requested with governed external MCP?}
     federated_incremental -- Yes --> incremental_federation_fallback[Use full native selection and record the reason]
-    incremental_federation_fallback --> review
+    incremental_federation_fallback --> analysis_view
     federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
     continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
@@ -161,12 +161,19 @@ flowchart TD
     incremental_preview -- Execution or artifact failure --> preview_error
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
-    incremental -- No --> review
+    incremental -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
+    analysis_view -- No --> review
+    analysis_view -- Yes --> analysis_repo[Prepare private detached repository<br/>and bind MCP to original review store]
+    analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
+    same_preview -- No --> preview_error
+    same_preview -- Yes --> review
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     reconstruct -- Native input mismatch --> review
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
-    analysis -. returns with main review .-> exit
-    review --> exit{Review exit code}
+    analysis -. returns with main review .-> verify_view{Private view unchanged<br/>or unnecessary?}
+    verify_view -- No --> discard_view[Discard unadmitted result<br/>and clean up the session]
+    verify_view -- Yes --> exit
+    review -- Analysis disabled --> exit{Review exit code}
     exit -- No private handoff (75) --> no_handoff[Job-only failure;<br/>do not read another run's status or contact GitLab]
     exit -- Other nonzero --> execution_cleanup
     exit -- Zero or admitted exit-one operational partial --> incremental_trace[Observe bounded dependencies for opted-in full-selection<br/>incremental reviews while the native HOME is available]
@@ -230,10 +237,10 @@ flowchart TD
     class success,local_result,terminal_note success;
     class warning warning;
     class local auxiliary;
-    class preflight_error,terminal_strict_error,preview_error,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
+    class preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
-    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
+    class auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or

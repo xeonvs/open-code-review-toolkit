@@ -8,6 +8,32 @@ This guide is for developers and CI operators who connect Open Code Review Toolk
 OCR behavior below refers to the exact recommended release in the
 [compatibility manifest](../compatibility/ocr-support.json) for this toolkit revision.
 
+## How Analysis reads Git
+
+With `OCR_ANALYSIS=true`, a GitLab job compares the original review preview
+with a second preview in a disposable repository. Both must select the same
+files and exclusions. The toolkit verifies the commit range, patch and binary
+classification before starting the model. The extra preview makes no model
+request. Analysis itself can make several requests and has its own soft
+`OCR_ANALYSIS_MAX_TOKENS_BUDGET`.
+
+The private repository reads local Git objects through a single verified
+alternate. It has a detached HEAD, its own index and a generated configuration.
+It copies bounded selection metadata and leaves the source checkout untouched.
+The built-in evidence server continues to use the original review's private
+store. The toolkit disables lazy fetching and Git transports. It removes the
+private repository with the review session.
+
+Use a checkout with a direct `.git` directory and local objects. A shared
+object store with its own alternates, a system attributes file or an unknown
+`git var GIT_ATTR_SYSTEM` location prevents isolation. A changed private view
+invalidates the result. Inspect the job diagnostic before retrying. Running
+the ordinary job with `OCR_ANALYSIS=false` keeps the standard review path.
+
+Check `toolkit_analysis.status` separately from primary coverage. The report
+is private unless the same job runs `ocr-ci post --include-analysis` with
+its job token. A completed investigation can declare partial verification.
+
 ## What one review run publishes
 
 The summary can also include one optional flowchart or sequence diagram.

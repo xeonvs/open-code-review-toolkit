@@ -402,6 +402,8 @@ def _projection_environment(plan: GitlinkInputPlan) -> dict[str, str]:
             "GIT_PAGER": "cat",
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_ALLOW_PROTOCOL": "",
+            "GIT_NO_LAZY_FETCH": "1",
             "LC_ALL": "C",
         }
     )
