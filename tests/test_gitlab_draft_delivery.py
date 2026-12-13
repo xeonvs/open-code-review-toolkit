@@ -47,7 +47,20 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
     version = {"id": 5, "head_commit_sha": head, "base_commit_sha": base, "start_commit_sha": base}
     patch = "@@ -1,2 +1,3 @@\n before\n+added\n after\n"
     entry = {"new_path": "module.py", "old_path": "previous.py", "diff": patch}
-    drafts, visible, positions = {}, [], []
+    # Model independent Analysis state owned by the same bot. The normal
+    # review transaction must never publish, count or adopt either identity.
+    reservation = {
+        "id": 91,
+        "author": {"id": 7},
+        "note": "<!-- open-code-review-analysis-attempt -->",
+    }
+    prior = {
+        "id": 92,
+        "author": {"id": 7},
+        "body": "<!-- open-code-review-analysis -->\nPrior impact",
+        "type": None,
+    }
+    drafts, visible, positions = {91: reservation.copy()}, [prior.copy()], []
     cleanup = []
     draft_ids = sequence(100)
     monkeypatch.setenv("OCR_POST_MODE", "draft")
@@ -166,6 +179,9 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
         status = workflow.post_results(config, result)
         if failure in ("", "summary_missing"):
             refs = snapshot.collect_previous_bot_comment_refs(config)
+            assert 91 in refs.all_draft_note_ids and 91 not in refs.draft_note_ids
+            assert 92 in refs.all_plain_note_ids and 92 not in refs.plain_note_ids
+            assert parse_publication(prior["body"]) is None
             _, count = snapshot.filter_previously_published_comments(comments[-2:], refs)
             assert count == 2
             changed = [{**comments[-1], "content": comments[-1]["content"].upper()}]
@@ -180,6 +196,9 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
         thread.join()
         server.server_close()
     output = capsys.readouterr().out
+    assert drafts.get(91) == reservation
+    assert visible.pop(0) == prior
+    assert all("open-code-review-analysis-attempt" not in note["body"] for note in visible)
     assert [(p["new_line"], p.get("old_line")) for p in positions] == [
         (2, None),
         (3, 2),
@@ -193,7 +212,7 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
             failure == "edited_summary"
         )
         return
-    assert status == 0 and cleanup and not drafts
+    assert status == 0 and cleanup and drafts == {91: reservation}
     assert "inline=3, fallback=2, omitted=0, total=5" in output
     fallback, summary = [note["body"] for note in visible if note["type"] is None]
     assert fallback.count("drop this draft") == fallback.count("past EOF") == 1

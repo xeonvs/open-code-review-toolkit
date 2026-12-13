@@ -1,6 +1,6 @@
 # Toolkit 0.18.0 — local review and impact analysis
 
-**Approved design, pending implementation.** [Issue #415](https://github.com/xeonvs/open-code-review-toolkit/issues/415)
+**Approved design, implementation in progress.** [Issue #415](https://github.com/xeonvs/open-code-review-toolkit/issues/415)
 and [draft #416](https://github.com/xeonvs/open-code-review-toolkit/pull/416)
 track this work. The [execution queue](../../PLANS.md) owns status and the
 resume point. The draft targets dev after the release of 0.17.1.
@@ -81,6 +81,15 @@ Report supported matches, verified mismatches, inferences and missing evidence
 separately. An edit outside the stated plan is an observation, never automatic
 proof of a defect. Emit the comparison section only for a supplied plan.
 
+**Input constraint verified on OCR 1.14.12.** The
+[review command](https://github.com/alibaba/open-code-review/blob/v1.14.12/cmd/opencodereview/review_cmd.go#L275-L324)
+and [Analysis input](https://github.com/alibaba/open-code-review/blob/v1.14.12/cmd/opencodereview/analysis.go#L53-L60)
+share the background. The native control in
+[`test_analysis_scenarios.py`](../../tests/test_analysis_scenarios.py) observed
+the same synthetic claim in primary and Analysis requests. Keep
+`--background-file` out of the plan handoff. Require a stage-specific channel
+and a negative primary-request check before enabling plan comparison.
+
 ## Establish a trustworthy baseline
 
 Start with a known failure on the planning base. OCR 1.14.12 completed the
@@ -129,6 +138,21 @@ peer proves accounting and routing. Evaluate actual model quality separately
 on approved synthetic runs before making accuracy or savings claims. Omit disk
 benchmarks. Check bounded capture, cleanup and absence of unnecessary full copies.
 
+To reproduce the paired controls with the installed, checksum-verified OCR
+1.14.12 on a recovery-qualified host, run the following in the project
+environment. Both switches select the same executable for the test fixtures.
+They are local test inputs and add no configuration to consumer pipelines.
+
+```sh
+OCR_FEDERATION_QUALIFY_BINARY="$(command -v ocr)" \
+OCR_GITLINK_QUALIFY_BINARY="$(command -v ocr)" \
+pytest -q -s -rs tests/test_analysis_scenarios.py
+```
+
+Inspect the request counts and timing for each pair. A skipped probe leaves
+the corresponding behavior unverified. The workspace control uses the local
+range path without reuse and has a different baseline.
+
 ## Freeze local changes once
 
 Compare [native workspace capture](https://github.com/alibaba/open-code-review/pull/2273),
@@ -171,6 +195,19 @@ session explicitly to the frozen repository. Never rely on a later live HEAD.
 After capture, move HEAD and insert a unique sentinel in the original fixture.
 Require the original control text and captured identities wherever applicable,
 and the new sentinel nowhere in preview, evidence, MCP or model inputs.
+
+**Feasibility control on macOS and Linux.** A synthetic child with its own index and
+objects, plus one alternate for the original objects, passed through the
+existing local range command with built-in evidence and Analysis. The
+fixture staged version 3, captured version 4, advanced the original HEAD
+and wrote a different sentinel into each worktree. Primary input and the
+Analysis tool read both contained version 4. A separate preview included
+an explicit addition and the final staged-then-edited file. It excluded a
+deletion from model work and omitted the ignored, unselected and reverted
+files. These probes supplied the capture list. Automatic discovery, safe
+acquisition, lock ownership and crash recovery still need qualification.
+Use one private object store for the range. Chaining a second alternate
+would violate the direct-store check used for projected Analysis.
 
 ## Choose Analysis without a classifier call
 
@@ -242,6 +279,20 @@ text as model context, including when context mode is off. No new tool,
 policy, account, approval or source authority follows from a label.
 
 ### One request, one investigation
+
+The existing GitLab adapter can
+[publish one draft by ID](https://docs.gitlab.com/api/draft_notes/#publish-a-draft-note).
+Keep reservation IDs outside the transaction's publish and rollback lists.
+An unscoped bulk publish could expose the reservation or unrelated drafts.
+Give both Analysis records their own first-line marker. The generic review
+prefix makes a bot-owned record eligible for ordinary cleanup. Preserve the
+IDs in the rollback baseline, outside the lists of replaceable notes. In
+direct mode query attempt drafts independently, because the ordinary snapshot
+only lists drafts in draft mode.
+On the event side, read all relevant pages, match the event's resource ID
+to the MR's global ID and use the project-local IID for the endpoint.
+Verify both label identity and action before matching an addition. A missing
+page, a newer removal or an ambiguous write cannot authorize another charge.
 
 1. Serialize participating jobs per project and MR with a GitLab
    [resource group](https://docs.gitlab.com/ci/resource_groups/). Check the
@@ -391,6 +442,11 @@ A filtered report may carry a verified status but no rejected text. Invalid
 signatures or identities cannot authorize publication or label removal.
 
 ## Acceptance and review
+
+Record line and branch coverage separately at each stage. Target at least
+95% for each metric wherever practical, including the modules already in use.
+Compare like test selections, identify the remaining untested behaviors and
+keep native opt-in measurements separate from the default suite.
 
 | Boundary | Positive witness | Counterexample |
 | --- | --- | --- |
