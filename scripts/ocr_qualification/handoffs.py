@@ -116,6 +116,30 @@ def consumer_handoffs(
     return capabilities
 
 
+def analysis_plan_handoff(
+    binary: Path, version: str, directory: Path, executable: core.Asset
+) -> None:
+    """Require paired wire controls and a complete public workspace invocation."""
+    names = {
+        f"test_native_plan_only_reaches_analysis[{protocol}]"
+        for protocol in settings.ANALYSIS_PLAN_HANDOFF["protocols"]
+    }
+    names.add("test_plan_in_workspace_runner_preserves_primary_evidence")
+    with core.probe("native-handoffs", operation="analysis_plan"):
+        suite = _consumer_cases(
+            binary,
+            version,
+            directory,
+            executable,
+            "analysis_plan",
+            "OCR_GITLINK_QUALIFY_BINARY",
+            tuple("tests/test_analysis_plan_wire.py::" + name for name in sorted(names)),
+            expected=len(names),
+        )
+        if suite is None or {case.get("name") for case in suite.findall("testcase")} != names:
+            core._fail("incomplete Analysis plan protocol and workspace controls")
+
+
 def local_review_handoffs(
     binary: Path,
     version: str,

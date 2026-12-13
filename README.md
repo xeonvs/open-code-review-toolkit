@@ -56,6 +56,8 @@ Download its platform asset, verify it against that release entry's asset SHA-25
 and place the verified binary on `PATH`. Do not substitute the latest upstream
 release or use another toolkit revision's manifest. For an upgrade, follow
 `docs/compatibility.md` in the same tag and install the matching wheel and OCR binary.
+The [compatibility policy](docs/compatibility.md) lists the minimum OCR version
+(`runtime_support.rejected_before`) and explains how new patches qualify.
 
 Verify the installation without contacting an LLM provider.
 

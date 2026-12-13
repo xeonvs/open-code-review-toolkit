@@ -133,6 +133,16 @@ def qualified_native_ocr(
         assert preflight.validate_ocr_binary(executable=binary, announce=False) == version, (
             "native executable version differs from receipt"
         )
+        if handoff == "analysis_plan":
+            # Only this candidate's isolated test process can exercise an
+            # unpublished plan route. Production reads packaged evidence.
+            if os.environ.get("OCR_QUALIFY_CANDIDATE"):
+                monkeypatch.setitem(
+                    native_capabilities._QUALIFIED_HANDOFFS,
+                    version,
+                    frozenset({"analysis", "analysis_plan", "gitlink_projection"}),
+                )
+            return binary, version
         if os.environ.get("OCR_QUALIFY_CANDIDATE"):
             capabilities = {"diagram_output", "gitlink_projection"}
             if handoff is not None:

@@ -90,7 +90,8 @@ ocr-ci local workspace --analysis --plan PLANS.md
 
 Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. Check whether OCR marked the investigation complete before relying on its conclusions. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
 
-Use `--analysis --plan FILE` with API authentication and OCR 1.14.12.
+Use `--analysis --plan FILE` with API authentication and an
+[OCR release qualified for plan comparison](compatibility.md#analysis-plan-comparison).
 Only supply a plan you can share with your configured provider. The
 [isolated input](security.md#security-and-trust-model) checks a single
 UTF-8 Markdown file and treats it as untrusted claims. It accepts a direct

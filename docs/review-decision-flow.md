@@ -148,7 +148,9 @@ flowchart TD
     separate_policy --> acquire
     acquire --> evidence_budget{Complete mandatory evidence<br/>fits hard resource bounds?}
     evidence_budget -- No --> evidence_budget_stop[Closed v7 evidence-budget status;<br/>no model; fresh diagnostic only;<br/>preserve previous review]
-    evidence_budget -- Yes --> diagram_setup[Prepare optional run collector by mode<br/>and qualified OCR capability;<br/>closed feedback allows bounded corrections;<br/>fault/conflict/budget omits only diagram]
+    evidence_budget -- Yes --> version_ok{OCR patch qualified for this toolkit<br/>and requested plan comparison?}
+    version_ok -- No --> preflight_error
+    version_ok -- Yes --> diagram_setup[Prepare optional run collector by mode<br/>and qualified OCR capability;<br/>closed feedback allows bounded corrections;<br/>fault/conflict/budget omits only diagram]
     diagram_setup --> registry[Parse registry; freeze operator interfaces/tools;<br/>start bounded federation gateway]
     registry --> acquire_ok{Mandatory evidence, context, and<br/>federation readiness valid?}
     acquire_ok -- No --> preflight_error

@@ -1,0 +1,25 @@
+{
+  "runs": [
+    {
+      "executable": {
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "becdc7b7ac4de92b16836c5fbf01cb900e35cfb4262de77654379a2c51488033",
+        "size": 61146450
+      },
+      "native_handoffs": {
+        "analysis_plan": {
+          "claims_only_in_analysis": true,
+          "primary_unchanged": true,
+          "protocols": [
+            "anthropic",
+            "openai",
+            "openai-responses"
+          ],
+          "workspace_cli_comparison": "reported"
+        }
+      }
+    }
+  ],
+  "schema_version": 1,
+  "version": "1.14.12"
+}

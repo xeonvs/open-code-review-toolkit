@@ -194,6 +194,9 @@ from pathlib import Path
 
 fixture = json.loads(Path(sys.argv[1]).read_text())
 payload = fixture["payload"]
+if sys.argv[2:] == ["--version"]:
+    print("ocr", payload["manifest"]["execution"]["ocr_version"])
+    raise SystemExit(0)
 for option, key in (("--from", "resolved_base"), ("--to", "resolved_head")):
     assert sys.argv[sys.argv.index(option) + 1] == payload["manifest"]["input"][key]
 if "--preview" in sys.argv:
@@ -738,6 +741,60 @@ def installed_rebuilt_wheel(
     )
 
 
+def test_installed_ocr_patch_floor(installed_wheel, installed_rebuilt_wheel, tmp_path):
+    """Both distributions enforce the same floor with no separate setup step."""
+    from tests.test_evidence_repository import git
+
+    root = tmp_path / "work"
+    root.mkdir()
+    git(root, "init", "-q")
+    git(root, "commit", "--allow-empty", "-m", "base")
+    (root / "app.py").write_text("value = 1\n")
+    git(root, "add", "app.py")
+    git(root, "commit", "-m", "add module")
+    (root / "app.py").write_text("value = 2\n")
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+        "OCR_LLM_URL": "https://model.example.invalid/v1",
+        "OCR_LLM_TOKEN": "synthetic-token",
+        "OCR_LLM_PROTOCOL": "openai",
+        "OCR_LLM_MODEL": "synthetic-model",
+        "OCR_REVIEW_DIAGRAM_MODE": "off",
+    }
+    binary = tmp_path / "ocr"
+    binary.write_text(
+        '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "ocr $TEST_PATCH"; exit 0; fi\n'
+        'touch "$HOME/unexpected-dispatch"\nexit 1\n'
+    )
+    binary.chmod(0o700)
+    for _, cli in (installed_wheel, installed_rebuilt_wheel):
+        for patch in ("1.14.11", "1.14.999"):
+            for args in (
+                ["preflight"],
+                ["preflight", "--local"],
+                ["local", "commit", "HEAD"],
+                ["local", "range", "HEAD^", "HEAD"],
+                ["local", "workspace"],
+            ):
+                run = subprocess.run(
+                    [str(cli), *args],
+                    env={**env, "TEST_PATCH": patch},
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                assert run.returncode == (1 if args[0] == "preflight" else 2), run.stderr
+                assert f"unqualified Open Code Review version {patch}" in run.stderr, run.stderr
+                assert "1.14.12" in run.stderr
+                assert not (tmp_path / "unexpected-dispatch").exists()
+        accepted = _run(
+            [str(cli), "preflight", "--local"], env={**env, "TEST_PATCH": "1.14.12"}, cwd=root
+        )
+        assert "binary validated: 1.14.12" in accepted
+
+
 def test_installed_telemetry_cli(
     installed_wheel: tuple[Path, Path],
     installed_rebuilt_wheel: tuple[Path, Path],
@@ -1129,8 +1186,9 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
     binary, version = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
     )
-    if version != "1.14.12":
-        pytest.skip("Plan handoff is tied to OCR 1.14.12")
+    from ocr_toolkit.providers.plan_requests import supports_plan
+
+    assert supports_plan(version)
     if (PROJECT_ROOT / "src" / "ocr_toolkit").is_dir():
         _, cli = request.getfixturevalue("installed_wheel")
     else:

@@ -192,12 +192,21 @@ def _validate_contracts_for_version(
             or not {"diagram_output", "gitlink_projection"} <= set(handoffs)
         ):
             core._fail("invalid native handoff qualification")
+        # The original 1.14.12 receipt predates the plan probe. No later
+        # candidate can be promoted by merely retaining the Analysis flag.
+        if version_tuple > settings.PLAN_BASELINE and "analysis_plan" not in handoffs:
+            core._fail("missing required Analysis plan qualification")
+        if "analysis_plan" in handoffs and (
+            "analysis" not in handoffs or version_tuple < settings.PLAN_BASELINE
+        ):
+            core._fail("invalid Analysis plan prerequisite")
         observations = contracts.get("observations")
         if not isinstance(observations, dict):
             core._fail("missing behavioral qualification observations")
         if not archived:
             expected = {
                 "analysis": {"status": "completed", "citations_verified": True},
+                "analysis_plan": settings.ANALYSIS_PLAN_HANDOFF,
                 "chatgpt_auth": {"login_required": True, "store_admitted": True},
                 "diagram_output": {"consumer": "toolkit-local", "rendered": True},
                 "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
@@ -280,14 +289,18 @@ def _default_excluded_paths_for_version(version: str) -> tuple[str, ...]:
 
 
 def _rolling_runtime_support(version: str) -> dict[str, object]:
-    """Return the three-line runtime policy for one qualified recommendation."""
+    """Keep the patch floor on promotion within the same supported line."""
 
-    major, minor, _patch = core._version(version)
-    if core._version(version) >= settings.BEHAVIORAL_EPOCH:
+    current = core._version(version)
+    major, minor, _patch = current
+    if current >= settings.BEHAVIORAL_EPOCH:
+        floor = (major, minor, 0)
+        if current >= settings.PLAN_BASELINE:
+            floor = max(floor, settings.PLAN_BASELINE)
         return {
             "deprecated_lines": [],
             "qualified_patches_only": True,
-            "rejected_before": f"{major}.{minor}.0",
+            "rejected_before": ".".join(map(str, floor)),
             "supported_lines": [f"{major}.{minor}"],
         }
     if minor < 2:
@@ -313,6 +326,10 @@ def qualified_runtime_versions(manifest: dict[str, Any]) -> tuple[list[str], lis
         core._fail("runtime support lines must be lists")
     supported_set = set(supported_lines)
     deprecated_set = set(deprecated_lines)
+    minimum = policy.get("rejected_before")
+    if not isinstance(minimum, str):
+        core._fail("runtime support requires an exact patch floor")
+    floor = core._version(minimum)
     supported: list[str] = []
     deprecated: list[str] = []
     for entry in releases:
@@ -321,7 +338,10 @@ def qualified_runtime_versions(manifest: dict[str, Any]) -> tuple[list[str], lis
         version = entry.get("version")
         if not isinstance(version, str):
             continue
-        major, minor, _patch = core._version(version)
+        current = core._version(version)
+        if current < floor:
+            continue
+        major, minor, _patch = current
         line = f"{major}.{minor}"
         if line in supported_set:
             supported.append(version)
@@ -562,6 +582,19 @@ def effective_native_handoffs(
     """Merge an exact reviewed local supplement without rewriting archived evidence."""
 
     qualified = set(evidence["contracts"]["native_handoffs"])
+    # Only the baseline predates the paired plan controls. New candidates
+    # must pass them in their own qualification, including hosted readback.
+    if "analysis_plan_evidence" in entry:
+        if core._version(entry["version"]) != settings.PLAN_BASELINE or "analysis" not in qualified:
+            core._fail("invalid supplemental Analysis plan qualification")
+        _native_handoff_supplement(
+            entry,
+            entry["analysis_plan_evidence"],
+            root,
+            suffix="analysis-plan",
+            expected={"analysis_plan": settings.ANALYSIS_PLAN_HANDOFF},
+        )
+        qualified.add("analysis_plan")
     executable_proofs: dict[str, dict[str, Any]] = {}
     hosted, local_qualified, unsupported = _hosted_local_review_proof(
         evidence["contracts"], entry["assets"]

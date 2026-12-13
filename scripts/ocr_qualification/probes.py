@@ -291,6 +291,14 @@ def run_contracts(
                     "advertised Analysis did not complete the controlled report exchange",
                     reason="analysis-contract",
                 )
+    if core._version(version) >= settings.PLAN_BASELINE:
+        if "analysis" not in demonstrated:
+            raise core.QualificationContractMismatch(
+                "Analysis is required for plan comparison", reason="analysis-contract"
+            )
+        handoffs.analysis_plan_handoff(binary, version, directory, executable)
+        demonstrated.append("analysis_plan")
+        handoff_proofs["analysis_plan"] = settings.ANALYSIS_PLAN_HANDOFF
     with core.probe("native-handoffs"):
         demonstrated.extend(handoffs.consumer_handoffs(binary, version, directory, executable))
         reuse_proofs, unsupported_reuse = handoffs.local_review_handoffs(

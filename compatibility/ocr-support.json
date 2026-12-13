@@ -666,6 +666,10 @@
       "version": "1.14.11"
     },
     {
+      "analysis_plan_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.12-analysis-plan.json",
+        "evidence_sha256": "51eb1a4effa8822c3f4aa1a15c37c4aa1f231b08fa436337bb0a7283c93e7ed1"
+      },
       "assets": [
         {
           "name": "opencodereview-darwin-amd64",
@@ -730,7 +734,7 @@
   "runtime_support": {
     "deprecated_lines": [],
     "qualified_patches_only": true,
-    "rejected_before": "1.14.0",
+    "rejected_before": "1.14.12",
     "supported_lines": [
       "1.14"
     ]

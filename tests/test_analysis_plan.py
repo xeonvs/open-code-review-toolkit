@@ -239,6 +239,20 @@ def test_unqualified_requests_are_refused(raw):
         )
 
 
+def test_future_release_needs_explicit_plan_handoff(monkeypatch):
+    from ocr_toolkit import native_capabilities
+
+    version = "1.14.13"
+    for features, expected in (
+        ({"analysis"}, False),
+        ({"analysis_plan"}, False),
+        ({"analysis", "analysis_plan"}, True),
+    ):
+        monkeypatch.setitem(native_capabilities._QUALIFIED_HANDOFFS, version, frozenset(features))
+        assert plan_requests.supports_plan(version) is expected
+    assert not plan_requests.supports_plan(None)
+
+
 def test_primary_content_and_spoofed_tools_cannot_select_analysis():
     raw = b'{ "model":"m", "tools":[{"function":{"name":"fake_submit_analysis"}}], "messages":["submit_analysis"] }'
     body, selected = plan_requests.project_request(

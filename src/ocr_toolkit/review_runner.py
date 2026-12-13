@@ -247,7 +247,7 @@ from ocr_toolkit.providers.local import (
 )
 from ocr_toolkit.providers.local_config import validate_local_context
 from ocr_toolkit.providers.plan_relay import plan_relay
-from ocr_toolkit.providers.plan_requests import PLAN_VERSION
+from ocr_toolkit.providers.plan_requests import supports_plan
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
 from ocr_toolkit.reporting.incremental import IncrementalReport
@@ -4363,9 +4363,9 @@ def _run_evidence_review(
         if state.analysis.enabled and not supports_native_capability(native_version, "analysis"):
             raise ReviewRunnerError("installed OCR lacks qualified Behavior/Impact Analysis")
         if state.plan is not None:
-            if not state.analysis.enabled or native_version != PLAN_VERSION:
+            if not state.analysis.enabled or not supports_plan(native_version):
                 raise ReviewRunnerError(
-                    f"--plan requires explicit Analysis with OCR {PLAN_VERSION}"
+                    "--plan requires explicit Analysis with a plan-qualified OCR release"
                 )
             state.plan_version = native_version
     except (local_chatgpt.LocalChatGPTError, preflight.PreflightError) as exc:
@@ -4550,16 +4550,16 @@ def _run_evidence_review(
                     facts={"diagnostic_count": diagnostic_count},
                 )
             state.enter("mcp-preflight")
-            if diagram_requested(state.diagram_mode, local=state.local) and native_version is None:
+            if native_version is None:
+                # Direct reviews may run without a separate preflight command.
+                # The runtime minimum applies even when diagrams are off.
                 try:
                     native_binary = native_binary or _resolve_ocr_binary()
                     native_version = preflight.validate_ocr_binary(
                         executable=native_binary, announce=False
                     )
-                except Exception:
-                    # Immutable identity validation precedes optional probes.
-                    # Mandatory native preview and gitlink gates stay independent.
-                    diagram_warning()
+                except preflight.PreflightError as exc:
+                    raise ReviewRunnerError(str(exc)) from exc
             diagram_execution = DiagramExecution.prepare(
                 state.diagram_mode,
                 local=state.local,

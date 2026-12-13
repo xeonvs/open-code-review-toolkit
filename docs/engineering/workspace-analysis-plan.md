@@ -107,7 +107,10 @@ result. They participate in its existing signature when a job key exists.
 An independent change to a tracked plan still belongs to the ordinary
 diff. Naming the file does not alter that selection or grant tool access.
 
-The qualified path uses the configured HTTPS API and OCR 1.14.12. A temporary
+Toolkit 0.18.0 requires OCR 1.14.12 across all review modes. The first
+plan qualification used this patch and the configured HTTPS API. Every
+later candidate must demonstrate the `analysis_plan` handoff with the
+paired wire controls and the Workspace CLI before promotion. A temporary
 loopback listener checks a per-run bearer secret, host, path, request framing
 and model. A canonical digest covers all six Analysis tool declarations
 for each protocol. A request advertising `submit_analysis` with a different

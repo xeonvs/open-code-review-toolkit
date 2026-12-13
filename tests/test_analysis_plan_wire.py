@@ -96,9 +96,7 @@ def _answer(protocol, name, args, index):
 
 @pytest.mark.parametrize("protocol", ["openai", "openai-responses", "anthropic"])
 def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, protocol, monkeypatch):
-    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version != "1.14.12":
-        pytest.skip("Plan handoff is tied to OCR 1.14.12")
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY", handoff="analysis_plan")
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
     repo, base, head = compat.execution._synthetic_repo(tmp_path, env)
@@ -262,12 +260,9 @@ def test_plan_in_workspace_runner_preserves_primary_evidence(
 ):
     import os
 
-    from ocr_toolkit import review_runner
-    from ocr_toolkit.evidence.workspace import capture_workspace
+    from ocr_toolkit import cli
 
-    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version != "1.14.12":
-        pytest.skip("Plan handoff is tied to OCR 1.14.12")
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY", handoff="analysis_plan")
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
     repo, _, head = compat.execution._synthetic_repo(
@@ -329,29 +324,24 @@ def test_plan_in_workspace_runner_preserves_primary_evidence(
         self.wfile.write(answer)
 
     monkeypatch.setattr(_GitLabHandler, "do_POST", serve, raising=False)
-    result = tmp_path / "review.json"
-    stderr = tmp_path / "stderr"
-    report = tmp_path / "review.md"
     with _https_gitlab(tmp_path / "tls") as api:
         monkeypatch.setenv("OCR_LLM_URL", api + "/v1")
-        with capture_workspace(repo) as snapshot:
-            assert snapshot.base == head
-            status = review_runner.run_evidence_review(
-                result,
-                stderr,
-                ["--analysis", "--no-filter"],
-                local=True,
-                plan_path="PLAN.md",
-                workspace=snapshot,
-                report_path=report,
-            )
+        status = cli.main(
+            ["local", "workspace", "--analysis", "--plan", "PLAN.md", "--", "--no-filter"]
+        )
     logs = capsys.readouterr()
     assert status == 0, logs.err
     assert len(observed) == 4 and sum(row[0] for row in observed) == 2
     for analysis, claim, auth, tools in observed:
         assert analysis is claim and auth == "Bearer synthetic-token"
         assert ("ocr_toolkit_evidence" in tools) is not analysis
-    payload = json.loads(result.read_text())["review"]
+    (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
+    result = directory / "review.json"
+    stderr = directory / "review.stderr"
+    report = directory / "review.md"
+    envelope = json.loads(result.read_text())
+    assert envelope["_ocr_toolkit_workspace"]["base"] == head
+    payload = envelope["review"]
     assert payload["status"] == "complete"
     assert payload["toolkit_analysis"]["plan"]["comparison"] == "reported"
     assert COMPARISON in report.read_text()
@@ -359,4 +349,4 @@ def test_plan_in_workspace_runner_preserves_primary_evidence(
         CLAIM
         not in result.read_text() + stderr.read_text() + report.read_text() + logs.err + logs.out
     )
-    assert not snapshot.root.exists()
+    assert not list((repo / ".git").rglob("workspace-*"))

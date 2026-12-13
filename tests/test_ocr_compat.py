@@ -191,13 +191,37 @@ def test_committed_manifest_is_valid_and_has_recommended_tested_baseline() -> No
     assert manifest["schema_version"] == 2
     assert manifest["recommended_version"] == preflight.RECOMMENDED_OCR_VERSION
     assert manifest["monitoring_floor"] == preflight.RECOMMENDED_OCR_VERSION
-    assert [row["version"] for row in manifest["releases"]] == list(
-        preflight.SUPPORTED_OCR_VERSIONS
-    )
+    assert manifest["runtime_support"]["rejected_before"] == "1.14.12"
+    assert preflight.SUPPORTED_OCR_VERSIONS[0] == "1.14.12"
+    assert "1.14.11" in {row["version"] for row in manifest["releases"]}
+    assert "1.14.11" not in preflight.SUPPORTED_OCR_VERSIONS
     assert module.contracts.qualified_runtime_versions(manifest) == (
         list(preflight.SUPPORTED_OCR_VERSIONS),
         list(preflight.DEPRECATED_OCR_VERSIONS),
     )
+
+
+def test_runtime_window_preserves_patch_floor_on_promotion_and_skips_untested() -> None:
+    module = load_script()
+    rules = module.contracts
+    manifest = module.core.load_json(MANIFEST)
+    manifest["releases"] = [
+        {"version": version, "status": status}
+        for version, status in (
+            ("1.14.9", "tested"),
+            ("1.14.11", "tested"),
+            ("1.14.12", "tested"),
+            ("1.14.13", "incompatible"),
+            ("1.14.14", "tested"),
+        )
+    ]
+    set_manifest_recommendation(module, manifest, "1.14.14")
+    assert manifest["runtime_support"]["rejected_before"] == "1.14.12"
+    assert rules.qualified_runtime_versions(manifest) == (["1.14.12", "1.14.14"], [])
+    assert rules._rolling_runtime_support("1.15.0")["rejected_before"] == "1.15.0"
+    del manifest["runtime_support"]["rejected_before"]
+    with pytest.raises(module.core.CompatibilityError, match="patch floor"):
+        rules.qualified_runtime_versions(manifest)
 
 
 def test_archived_catalog_keeps_frozen_evidence_and_asset_digests() -> None:
@@ -395,6 +419,7 @@ def test_manifest_rejects_floor_above_recommended() -> None:
         ("supported_lines", ["1.10", "1.12"]),
         ("deprecated_lines", ["1.9"]),
         ("rejected_before", "1.9.0"),
+        ("rejected_before", "1.14.0"),
         ("qualified_patches_only", False),
     ],
 )

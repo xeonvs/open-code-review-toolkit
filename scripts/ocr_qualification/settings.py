@@ -10,6 +10,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 BEHAVIORAL_EPOCH = (1, 14, 0)
+# The 0.18.0 support window starts mid-line. Prior recommendations still
+# reproduce their original policy when validating historical promotions.
+PLAN_BASELINE = (1, 14, 12)
+ANALYSIS_PLAN_HANDOFF = {
+    "protocols": ["anthropic", "openai", "openai-responses"],
+    "primary_unchanged": True,
+    "claims_only_in_analysis": True,
+    "workspace_cli_comparison": "reported",
+}
 LOCAL_REVIEW_HANDOFFS = {
     "local_review_continuation": {
         "consumer": "toolkit-local",
@@ -39,7 +48,7 @@ ARCHIVED_NATIVE_HANDOFFS = frozenset(
         "local_review_incremental",
     }
 )
-NATIVE_HANDOFFS = ARCHIVED_NATIVE_HANDOFFS | {"gitignore_preview_exclusions"}
+NATIVE_HANDOFFS = ARCHIVED_NATIVE_HANDOFFS | {"gitignore_preview_exclusions", "analysis_plan"}
 GITIGNORE_PREVIEW_HANDOFF = {"consumer": "toolkit-local", "manifest_omission_verified": True}
 BEHAVIORAL_CHECKS = frozenset(
     {

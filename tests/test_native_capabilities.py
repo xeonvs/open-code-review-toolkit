@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from pathlib import Path
 
 import pytest
 from hypothesis import given
@@ -168,3 +169,56 @@ def test_qualification_closes_descriptor_if_fdopen_fails(tmp_path, monkeypatch):
     assert len(opened) == 1
     with pytest.raises(OSError):
         os.fstat(opened[0])
+
+
+@pytest.mark.parametrize("version", [None, "1.14.11", "1.14.999", "1.14.12"])
+def test_recovery_stages_only_bytes_qualified_for_the_patch(tmp_path, monkeypatch, version):
+    source = tmp_path / "ocr"
+    payload = b"official release fixture"
+    source.write_bytes(payload)
+    home = tmp_path / "private"
+    home.mkdir(mode=0o700)
+    capability = "local_review_continuation"
+    identity = len(payload), hashlib.sha256(payload).hexdigest()
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS, "1.14.12", {capability: frozenset({identity})}
+    )
+    staged = preflight.stage_local_review_executable(str(source), version, capability, home)
+    if version != "1.14.12":
+        assert staged is None and not list(home.iterdir())
+        return
+    assert staged is not None
+    source.write_bytes(payload.upper())
+    assert Path(staged).parent == home and Path(staged).read_bytes() == payload
+    assert Path(staged).stat().st_mode & 0o777 == 0o500
+    assert preflight.stage_local_review_executable(str(source), version, capability, home) is None
+    assert list(home.iterdir()) == [Path(staged)]
+
+
+@pytest.mark.parametrize("failure", ["missing", "no-exec", "symlink", "chmod"])
+def test_unusable_qualified_patch_leaves_no_staged_copy(tmp_path, monkeypatch, failure):
+    binary = tmp_path / "ocr"
+    payload = b"synthetic release"
+    binary.write_bytes(payload)
+    home = tmp_path / "private"
+    home.mkdir(mode=0o700)
+    capability = "local_review_incremental"
+    identity = len(payload), hashlib.sha256(payload).hexdigest()
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS, "1.14.12", {capability: frozenset({identity})}
+    )
+    if failure == "symlink":
+        binary.rename(tmp_path / "target")
+        binary.symlink_to(tmp_path / "target")
+    elif failure == "missing":
+        binary.unlink()
+    elif failure == "no-exec":
+        monkeypatch.setattr(os, "access", lambda *_args: False)
+    else:
+
+        def denied(*_args):
+            raise PermissionError
+
+        monkeypatch.setattr(os, "fchmod", denied)
+    assert preflight.stage_local_review_executable(str(binary), "1.14.12", capability, home) is None
+    assert not list(home.iterdir())

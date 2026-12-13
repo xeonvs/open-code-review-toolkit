@@ -207,6 +207,15 @@ provider controls, and advertised MCP tools. Record optional handoffs per exact
 binary. Package the validated handoff decisions with the wheel so an installed
 consumer can operate outside the source checkout.
 
+Each new OCR candidate must pass the paired API controls and the public
+`ocr-ci local workspace --analysis --plan FILE` flow in
+[`test_analysis_plan_wire.py`](../tests/test_analysis_plan_wire.py).
+Check `contracts.observations.native_handoffs.analysis_plan` for all three
+protocols, unchanged primary review, isolated plan claims and the reported
+comparison. Treat a skipped case or changed tool schema as a qualification
+failure. Keep the original OCR 1.14.12 receipt intact. Promotion within
+1.14 must preserve the toolkit's patch minimum.
+
 For a macOS recovery or Git-ignored preview handoff, generate the launch
 requirement on a trusted macOS host with
 `swift scripts/ocr_qualification/darwin_requirement.swift <official-asset>`.

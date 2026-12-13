@@ -496,8 +496,11 @@ def test_ordinary_projection_binds_exclusion_to_manifest(tmp_path: Path) -> None
         selection.selected, (PreviewExclusion(selection.excluded[0].entry, "gitignore"),), asset
     )
     assert qualify_review_manifest(projection, gitignored, payload) is True
-    manifest["execution"]["ocr_version"] = "v1.14.5"
+    unbound = ReviewSelection(gitignored.selected, gitignored.excluded, (1, "0" * 64))
     with pytest.raises(RepositoryEvidenceError, match="omitted excluded"):
+        qualify_review_manifest(projection, unbound, payload)
+    manifest["execution"]["ocr_version"] = "v1.14.11"
+    with pytest.raises(RepositoryEvidenceError, match="unsupported binary"):
         qualify_review_manifest(projection, gitignored, payload)
     manifest["execution"]["ocr_version"] = "v99.99.99"
     with pytest.raises(RepositoryEvidenceError, match="unsupported binary"):

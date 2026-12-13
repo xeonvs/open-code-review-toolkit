@@ -7,12 +7,12 @@ import json
 from typing import Any
 
 from ocr_toolkit.analysis_plan import AnalysisPlan
+from ocr_toolkit.native_capabilities import supports_native_capability
 from ocr_toolkit.ocr_result import OcrResultMalformed, decode_ocr_json
 from ocr_toolkit.provider_config import ProviderConfig
 
 # Canonical SHA-256 of all six sorted tool declarations, not just tool names.
 # A model message, rule, background or server alias cannot select this route.
-PLAN_VERSION = "1.14.12"
 _DECLARATIONS = {
     "openai": "1d96ee081c48c5c8dbc9e49f6b7d05e4d3d34c3bc3bf3772a29d74acd7bf869f",
     "openai-responses": "c08af8c3132c16c6448abe075f3820f861d2c220e6b1246bd93203be70f38852",
@@ -22,11 +22,22 @@ _UNSUPPORTED = "Unqualified Analysis plan request"
 _MAX_REQUEST = 16_000_000
 
 
+def supports_plan(version: str | None) -> bool:
+    """Require both the native Analysis contract and the toolkit's plan controls."""
+    return supports_native_capability(version, "analysis") and supports_native_capability(
+        version, "analysis_plan"
+    )
+
+
 def qualify_plan_transport(provider: ProviderConfig, *, version: str, auth_mode: str) -> None:
     """Reject bypasses and unsupported providers before starting native execution."""
     controls = provider.request_controls
-    if version != PLAN_VERSION or auth_mode != "api-key" or controls.protocol not in _DECLARATIONS:
-        raise ValueError(f"--plan requires qualified OCR {PLAN_VERSION} API authentication")
+    if (
+        not supports_plan(version)
+        or auth_mode != "api-key"
+        or controls.protocol not in _DECLARATIONS
+    ):
+        raise ValueError("--plan requires a qualified OCR release and API authentication")
     body = controls.extra_body or {}
     if (
         body.keys()

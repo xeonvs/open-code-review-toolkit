@@ -40,6 +40,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | pending |
 | REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | pending |
 | REQ-110 | Prepare the signed release PR and the final site handoff | WQ-10 | pending |
+| REQ-111 | Require OCR 1.14.12 or newer and qualify plan comparison on each candidate | WQ-11 | done |
 
 ### Explicit Non-Goals
 
@@ -72,6 +73,14 @@ retain prior revisions. Both triggers follow the configured posting mode.
 Preserve textual labels when report emoji are disabled. Keep the README focused
 on shipping commands. Defer the site brief until the release PR opens.
 
+The maintainer raised the 0.18.0 OCR runtime minimum to 1.14.12.
+Apply it to all review modes. Preserve exact patch qualification and the
+separate plan input requirement. Retain historical evidence for 0.17.x.
+Qualify `--analysis --plan` for every new OCR release. Compare primary
+requests with and without a plan on all three supported API protocols.
+Require an actual workspace CLI comparison and refuse missing, skipped
+or contradictory observations before promotion.
+
 ### Completed Baseline State
 
 The original draft #416 used 324cf5c, tree-identical to squash deaeccd.
@@ -95,6 +104,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
 - WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
+- WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 
 #### Execution target through the local CLI
 
@@ -578,6 +588,55 @@ The Towncrier draft on the temporary base also contains #412 and #414,
 including the older commit-only wording. Leave those 0.17.1 fragments
 with their owner. Recheck the 0.18.0 draft after WQ-02 alignment.
 
+#### WQ-11 — release minimum and Analysis plan qualification
+
+The installed wheel rejected genuine OCR 1.14.11 at local preflight,
+commit and workspace entry points. OCR 1.14.12 passed local preflight.
+Both wheel and rebuilt sdist tests refused 1.14.11 and an unknown higher
+patch before dispatch, including direct ranges with diagrams off and
+GitLab preflight. Unknown or substituted assets cannot stage recovery.
+The published GitLab example stays paired with its released wheel.
+
+On Darwin arm64, checksum-matched OCR 1.14.12 passed paired requests
+on all three API protocols and the Workspace CLI comparison against
+controlled peers. The [supplement](compatibility/evidence/ocr-1.14.12-analysis-plan.json)
+keeps the original qualification intact. Historical 1.14.11 probes still
+run without granting runtime support. New candidates require the same
+four cases in their own evidence. A synthetic next patch preserved the
+minimum on promotion. Missing Analysis, skipped or duplicate cases,
+partial or contradictory evidence and a substituted receipt failed closed.
+No new upstream release, hosted workflow or paid provider was used.
+
+Self-review replaced a runtime exception for the baseline with verified
+registry data. A direct review with Analysis but no plan qualification
+stopped before preview and kept plan claims out of the failure report.
+The final focused checks passed 202 tests. The qualification tests and
+both native probes covered all 39 changed executable lines and all 22
+branches in the qualification scripts. Whole-module coverage remains
+lower, including 88.38% of lines and 80.08% of branches in contracts,
+71.68% and 63.89% in handoffs, and 84.62% and 62.50% in probes.
+
+The first full run exposed two publication cases pinned to the retired
+1.14.6 asset. Both now exercise the recommended patch and continue to
+verify partial coverage on readback. All 20 publication boundary cases
+passed. The final Python 3.14 gate passed with 7,516 tests, 147 skips
+and 366 subtests. Runtime coverage rose from 91.83% to 91.91% of lines
+(31,114/33,852) and from 84.70% to 84.78% of branches (11,883/14,016),
+89.82% combined. No thresholds changed.
+
+| Runtime module | Lines before → after | Branches before → after |
+| --- | ---: | ---: |
+| Native capabilities | 96.55% → 100% | 75% → 100% |
+| Plan requests | 100% → 100% | 100% → 100% |
+| Preflight | 87.43% → 93.44% | 79.17% → 85% |
+| Review runner | 85.10% → 85.30% | 79.75% → 80.02% |
+
+The standard gate covered all 11 changed runtime statements and five
+of six branches. The native Workspace comparison exercised the remaining
+successful plan path. With the qualification checks above, changed code
+reached 50/50 lines and 28/28 branches. The 95% whole-module target
+remains open for preflight, the runner and shared qualification helpers.
+
 ### Risks And Recovery
 
 If Git identity, cleanup or costs cannot be proved, keep the affected opt-in
@@ -587,13 +646,13 @@ or a bounded failure status. Do not start a second investigation automatically.
 
 ### Resume Point
 
-Continue WQ-02. Replay the signed implementation stages on the local draft, then compare
+Continue WQ-02. Test the isolated attribute view on Workspace and compare
 the two resulting trees against their originals and the release.
 The recovery branches retain draft 6222614 and implementation 43d921e.
 
 ### Plan Fidelity Check
 
-REQ-101 through REQ-110 cover the approved local, CI, report, documentation,
+REQ-101 through REQ-111 cover the approved local, CI, report, documentation,
 release and site outcomes. The design includes the rejected alternatives,
 cost controls, negative tests and the split between current and proposed behavior.
 
