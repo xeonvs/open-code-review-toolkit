@@ -92,6 +92,19 @@ def _check_installed_ci_selector_dlp(
     head = git("rev-parse", "HEAD")
     if native:
         (repository / "rules.json").write_text('{"exclude":["src/**"]}', encoding="utf-8")
+        (policy_directory / "rule.json").write_text(
+            json.dumps(
+                {
+                    "rules": [
+                        {
+                            "path": "src/*.py",
+                            "rule": "Untrusted live rule marker.",
+                            "merge_system_rule": True,
+                        }
+                    ]
+                }
+            )
+        )
         source.write_text("VALUE = 99999\n", encoding="utf-8")
     if runner_include:
         from tests.test_gitlinks import _include_runner_config
@@ -889,7 +902,7 @@ def test_installed_ocr_patch_floor(installed_wheel, installed_rebuilt_wheel, tmp
     binary = tmp_path / "ocr"
     binary.write_text(
         '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "ocr $TEST_PATCH"; exit 0; fi\n'
-        'touch "$HOME/unexpected-dispatch"\nexit 1\n'
+        f'touch "{tmp_path}/unexpected-dispatch"\nexit 1\n'
     )
     binary.chmod(0o700)
     for _, cli in (installed_wheel, installed_rebuilt_wheel):
@@ -1229,6 +1242,7 @@ def test_installed_native_binary_gitlab(
     if not only_binary:
         assert "VALUE = 2" in str(requests)
         assert "VALUE = 99999" not in str(requests)
+        assert "Untrusted live rule marker." not in str(requests)
         assert "Check the protected value contract." in str(requests)
 
 

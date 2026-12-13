@@ -786,3 +786,49 @@ def test_missing_private_index_refuses_capture(repo, monkeypatch):
     with pytest.raises(WorkspaceError, match="Missing workspace index"), capture_workspace(repo):
         pytest.fail("missing private index accepted")
     _clean(repo)
+
+
+def test_explicit_ignore_policy_is_not_read_as_a_candidate(repo, monkeypatch):
+    (repo / "nested/.gitignore").write_text(".gitignore\n")
+    monkeypatch.setattr(
+        workspace_files, "_read_input", lambda *a, **k: pytest.fail("read before selection")
+    )
+    with (
+        pytest.raises(WorkspaceError, match="ignore rules"),
+        capture_workspace(repo, include_untracked=("nested/.gitignore",)),
+    ):
+        pytest.fail("self-excluding candidate")
+
+
+def test_capture_checks_original_pin_inside_descriptor(repo, monkeypatch):
+    original = workspace_files._read_input
+
+    def transient(directory, path, **options):
+        if path.name != "app.py":
+            return original(directory, path, **options)
+        # Present another regular file of the same size between the name checks.
+        return original(directory, path.with_name("same.py"), **options)
+
+    monkeypatch.setattr(workspace_files, "_read_input", transient)
+    with pytest.raises(RepositoryEvidenceError, match="changed"), capture_workspace(repo):
+        pytest.fail("substituted file")
+
+
+@pytest.mark.parametrize("kind", ["symlink", "directory"])
+def test_nonregular_attribute_entry_does_not_replace_root_policy(repo, kind):
+    (repo / ".gitattributes").write_text("*.py -diff\n")
+    policy = repo / "nested/.gitattributes"
+    if kind == "symlink":
+        policy.symlink_to("*.py diff")
+    else:
+        policy.mkdir()
+        (policy / "other").write_text("*.py diff\n")
+    _git(repo, "add", ".gitattributes", "nested/.gitattributes")
+    _git(repo, "commit", "-qm", "nonregular nested attribute entry")
+    reader = GitRepositoryReader(repo, local_only=True)
+    ref = _git(repo, "rev-parse", "HEAD")
+    if kind == "symlink":
+        with pytest.raises(RepositoryEvidenceError, match="immutable Git attributes"):
+            reader.binary_attributes(ref, ("nested/original.py",))
+    else:
+        assert reader.binary_attributes(ref, ("nested/original.py",)) == {"nested/original.py"}

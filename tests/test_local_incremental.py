@@ -2221,7 +2221,13 @@ def _native_incremental_case(
 
         diagram_on = diagram
         include_analysis = not (diagnostics_only or mixed or advanced)
-        baseline, baseline_report = run("baseline", first, analysis=include_analysis)
+        if include_analysis:
+            (root / paths[0]).write_text("live_sentinel = True\n")
+        try:
+            baseline, baseline_report = run("baseline", first, analysis=include_analysis)
+        finally:
+            if include_analysis:
+                (root / paths[0]).write_text(texts[paths[0]])
         diagram_on = False
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert baseline["toolkit_incremental"]["reused_count"] == 0
@@ -2234,7 +2240,7 @@ def _native_incremental_case(
             assert baseline["toolkit_analysis"]["status"] == "completed"
             assert "The return value changed." in baseline_report
             (observed,) = observations
-            assert "return 2 +" in observed
+            assert "return 2 +" in observed and "live_sentinel" not in observed
         baseline_path = cache_path_for(Path(environment["HOME"]), root)
         cache = read_cache(baseline_path)
         assert cache is not None and cache.review_range.head == first

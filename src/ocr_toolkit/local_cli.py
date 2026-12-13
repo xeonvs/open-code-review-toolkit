@@ -17,7 +17,7 @@ from ocr_toolkit.common.filesystem import open_private_parent_directory, same_fi
 from ocr_toolkit.evidence.artifacts import ReviewRunBusy, repository_artifacts
 from ocr_toolkit.evidence.repository import RepositoryEvidenceError
 from ocr_toolkit.evidence.workspace import capture_workspace
-from ocr_toolkit.providers.local import prepare_local_report_path
+from ocr_toolkit.providers.local import FreshLocalOutputs, prepare_local_report_path
 from ocr_toolkit.review_signals import ReviewRunnerError
 
 _EXAMPLES = {
@@ -237,7 +237,7 @@ def run(args: argparse.Namespace, native: list[str]) -> int:
     elif args.source == "range":
         options_list = ["--from", args.base, "--to", args.head, *options_list]
     try:
-        report = None
+        delivery = None
         stack = ExitStack()
         try:
             snapshot = None
@@ -246,13 +246,14 @@ def run(args: argparse.Namespace, native: list[str]) -> int:
                     capture_workspace(Path.cwd(), include_untracked=tuple(args.include_untracked))
                 )
             outputs, debug = _paths(args, stack)
-            report = outputs["report"]
+            delivery = FreshLocalOutputs(outputs, stack)
             return review_runner.run_evidence_review(
                 outputs["result"],
                 outputs["stderr"],
                 options_list,
                 local=True,
-                report_path=report,
+                report_path=outputs["report"],
+                delivery=delivery,
                 debug_dir=debug,
                 workspace=snapshot,
                 reuse=getattr(args, "reuse", False),
@@ -261,8 +262,13 @@ def run(args: argparse.Namespace, native: list[str]) -> int:
         finally:
             # Revalidate the directory and finish snapshot cleanup before
             # pointing the operator at the delivered file, even on failure.
-            stack.close()
-            if report is not None and report.is_file() and not report.is_symlink():
+            try:
+                if delivery is not None:
+                    delivery.verify()
+            finally:
+                stack.close()
+            if delivery is not None and "report" in delivery.delivered:
+                report = delivery.outputs["report"]
                 print(f"Local report saved to {str(report)!r}", file=sys.stderr)
     except ReviewRunBusy as exc:
         raise review_runner.ReviewRunnerNoHandoff(

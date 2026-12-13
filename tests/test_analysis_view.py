@@ -100,6 +100,13 @@ def test_unsupported_analysis_inputs_rejected_before_review(tmp_path, monkeypatc
         reason = "System Git attributes"
     elif unsafe == "index":
         monkeypatch.setattr(analysis_view, "_MAX_INDEX_BYTES", 1)
+        original = analysis_view._git_output
+
+        def bounded(root, args, env):
+            assert args[0] != "read-tree"
+            return original(root, args, env)
+
+        monkeypatch.setattr(analysis_view, "_git_output", bounded)
         reason = "unsafe or too large"
     elif unsafe == "budget":
         monkeypatch.setattr(analysis_view, "_MAX_INPUT_BYTES", 1)
@@ -227,3 +234,18 @@ def test_detached_view_rejects_reversed_ancestry_and_git_admin_paths(tmp_path):
         home.mkdir(mode=0o700)
         with pytest.raises(RepositoryEvidenceError, match=reason):
             prepare_analysis_view(repo, home, replace(projection, plan=modified))
+
+
+def test_detached_ci_view_ignores_live_default_rule(tmp_path):
+    repo, home = tmp_path / "source", tmp_path / "private"
+    projection = _projection(repo, home, "ordinary")
+    rules = repo / ".opencodereview/rule.json"
+    rules.parent.mkdir()
+    rules.write_text('{"rules":[]}')
+    _git(repo, "add", ".opencodereview/rule.json")
+    _git(repo, "commit", "-qm", "protected policy")
+    policy = _git(repo, "rev-parse", "HEAD").strip()
+    rules.write_text('{"exclude":["*.py"]}')
+    view = prepare_analysis_view(repo, home, projection, policy_sha=policy)
+    assert (view.root / ".opencodereview/rule.json").read_text() == '{"rules":[]}'
+    view.verify()

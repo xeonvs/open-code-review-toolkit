@@ -462,7 +462,10 @@ def _native_partial_retry(
     paths = {f"module_{index:02}.py" for index in range(17)}
     succeeds = set(sorted(paths)[:3])
     baseline = "".join(f"value_{index} = 1\n" for index in range(20))
-    changed = baseline.replace("= 1", "= 2")
+    if not qualifying_candidate:
+        # Without reuse this changed public default recommends Analysis.
+        baseline += "def invoke(limit=1): return limit\n"
+    changed = baseline.replace("= 1", "= 2").replace("limit=1", "limit=2")
     first, *others = sorted(paths)
     repo, base, _ = compat.execution._synthetic_repo(
         tmp_path,
@@ -672,6 +675,8 @@ def _native_partial_retry(
         payload = json.loads(result.read_text())
         if not qualifying_candidate:
             assert payload["toolkit_analysis_advice"]["mode"] == "auto"
+            assert payload["toolkit_analysis_advice"]["decision"] == "recommend"
+            assert payload["toolkit_analysis_advice"]["reuse_requested"]
             assert "Automatic Analysis skipped." in report.read_text()
             assert "toolkit_analysis" not in payload
         actual_reused = {item["path"] for item in payload["manifest"]["coverage"]["reused"]}

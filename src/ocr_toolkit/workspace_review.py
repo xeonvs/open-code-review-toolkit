@@ -100,7 +100,7 @@ def execution(snapshot: WorkspaceRange, outputs: tuple[Path, ...]) -> Iterator[N
     saved = {
         key: value
         for key, value in os.environ.items()
-        if key.startswith("GIT_") or key == "OCR_MCP_SERVERS_JSON"
+        if key.startswith("GIT_") or key in {"PATH", "OCR_MCP_SERVERS_JSON"}
     }
     if saved.get("OCR_MCP_SERVERS_JSON", "").strip():
         print(
@@ -110,10 +110,11 @@ def execution(snapshot: WorkspaceRange, outputs: tuple[Path, ...]) -> Iterator[N
     try:
         for key in saved:
             del os.environ[key]
-        os.environ.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
+        os.environ.update(PATH=snapshot.search_path, GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
         with chdir(snapshot.root):
             yield
     finally:
+        os.environ.pop("PATH", None)
         os.environ.pop("GIT_ALLOW_PROTOCOL", None)
         os.environ.pop("GIT_NO_LAZY_FETCH", None)
         os.environ.update(saved)

@@ -20,7 +20,7 @@ from ocr_toolkit.evidence.gitlink_projection import (
     immutable_raw_diff,
     patch_fingerprints,
 )
-from ocr_toolkit.evidence.repository import normalize_repo_path
+from ocr_toolkit.evidence.repository import GitRepositoryReader, normalize_repo_path
 
 _MAX_INPUTS = 4096
 _MAX_INPUT_BYTES = 8_000_000
@@ -139,13 +139,26 @@ def analysis_environment(projection: GitlinkProjection) -> dict[str, str]:
     return env
 
 
-def prepare_analysis_view(source: Path, home: Path, projection: GitlinkProjection) -> AnalysisView:
+def prepare_analysis_view(
+    source: Path, home: Path, projection: GitlinkProjection, *, policy_sha: str | None = None
+) -> AnalysisView:
     """Keep the original object store read-only and build only private metadata."""
     root = home.resolve(strict=True) / "analysis-repository"
     root.mkdir(mode=0o700)
     plan = projection.plan
     paths = _paths(projection)
+    reader = GitRepositoryReader(source, local_only=True)
+    if policy_sha is not None:
+        paths = tuple(path for path in paths if path != _RULE)
     digest, files = _capture(source, paths)
+    if policy_sha is not None:
+        # Even with an explicit --rule, never let an implicit project rule
+        # from the live checkout into the detached GitLab view.
+        rule = reader.read_blob(policy_sha, _RULE.as_posix())
+        if rule is not None:
+            if len(rule) + sum(map(len, files.values())) > _MAX_INPUT_BYTES:
+                raise GitProjectionLimitError("Analysis metadata exceeds its byte bound")
+            files[_RULE] = rule
     objects = os.fsencode(source / ".git/objects")
     if not objects.startswith(b"/") or b"\n" in objects or b"\r" in objects:
         raise GitProjectionConfigError("Unsupported Analysis object directory")
@@ -173,6 +186,12 @@ def prepare_analysis_view(source: Path, home: Path, projection: GitlinkProjectio
             stream.write(raw)
     (root / ".git/refs").mkdir(mode=0o700)
     _check_system_attributes(root, env)
+    # Bound full-tree input before read-tree, including paths outside the diff.
+    # Allow for index records, alignment and the cache-tree extension. The
+    # actual serialized byte count is checked independently on readback.
+    inventory = reader.list_objects(plan.head_sha, local_only=True)
+    if 64 + sum(128 + 2 * len(os.fsencode(entry.path)) for entry in inventory) > _MAX_INDEX_BYTES:
+        raise GitProjectionLimitError("Analysis index input is unsafe or too large")
     _git_output(root, ["read-tree", "--", plan.head_sha], env)
     index_digest = _private_digest(root, files)
     if (

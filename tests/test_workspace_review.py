@@ -277,3 +277,13 @@ def test_committed_default_rule_is_used_without_reading_working_override(repo):
     with capture_workspace(repo) as captured:
         assert workspace_review.review_args(captured, [])[-2:] == ["--rule", rule]
         assert not (captured.root / rule).exists()
+
+
+def test_relative_search_path_is_removed_for_snapshot_and_restored(repo, tmp_path, monkeypatch):
+    value = os.pathsep.join([".", "", "local-bin", os.environ["PATH"]])
+    monkeypatch.setenv("PATH", value)
+    outputs = tuple(tmp_path / name for name in ("result", "stderr", "report"))
+    with capture_workspace(repo) as snapshot, workspace_review.execution(snapshot, outputs):
+        assert all(os.path.isabs(entry) for entry in os.environ["PATH"].split(os.pathsep))
+        assert os.environ["PATH"] == snapshot.search_path
+    assert os.environ["PATH"] == value

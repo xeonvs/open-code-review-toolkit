@@ -242,6 +242,7 @@ from ocr_toolkit.providers.gitlab import (
 from ocr_toolkit.providers.gitlab_ci import acquire_gitlab_ci_outcomes
 from ocr_toolkit.providers.gitlab_discussions import acquire_gitlab_context
 from ocr_toolkit.providers.local import (
+    FreshLocalOutputs,
     local_report_parts,
     prepare_local_report_path,
     publish_local_report,
@@ -2943,7 +2944,12 @@ def _run_background_qualified_review(
             source_projection = projection or make_gitlink_projection(
                 reader, plan_review_input(reader, refs.base, refs.head)
             )
-            analysis_view = prepare_analysis_view(reader.root, session_home, source_projection)
+            analysis_view = prepare_analysis_view(
+                reader.root,
+                session_home,
+                source_projection,
+                policy_sha=identity.policy_sha if state is not None and not state.local else None,
+            )
             production_args = [*production_args, "--repo", str(analysis_view.root)]
             isolated = _qualify_review_background(
                 production_args,
@@ -3846,6 +3852,7 @@ def run_evidence_review(
     reuse: bool = False,
     workspace: WorkspaceRange | None = None,
     plan_path: str | None = None,
+    delivery: FreshLocalOutputs | None = None,
 ) -> int:
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
@@ -3960,7 +3967,14 @@ def run_evidence_review(
                     raise ReviewRunnerError(
                         "local report destination is unavailable or unsafe"
                     ) from exc
-                report_destination = destination
+                if delivery is not None:
+                    # Native execution may reopen or truncate its own files. Give it
+                    # only private scratch names, never the caller's fresh names.
+                    scratch = review_lock.enter_context(_analysis_directory()).resolve(strict=True)
+                    result_path, stderr_path = scratch / "result.json", scratch / "stderr"
+                    report_destination = scratch / "review.md"
+                else:
+                    report_destination = destination
             except ReviewRunnerError as exc:
                 if debug_dir is None:
                     raise
@@ -4134,6 +4148,8 @@ def run_evidence_review(
                     publish_local_report(report, report_destination)
                 if state.debug is not None and not state.analysis.enabled:
                     state.debug.capture("summary.md", report_destination)
+                if delivery is not None:
+                    delivery.publish(result_path, stderr_path, report_destination)
             except (OSError, ValueError) as exc:
                 failure = failed_report("reporting")
                 if state.debug is not None:
@@ -4151,7 +4167,7 @@ def run_evidence_review(
                         labels["local_output"].format(
                             title=labels["local_title"],
                             status=review_analysis.describe(analysis_output, labels),
-                            path=ascii(str(report_destination)),
+                            path=ascii(str(destination)),
                         )
                     )
             except (OSError, ValueError) as exc:
@@ -4233,6 +4249,8 @@ def run_evidence_review(
                         report_destination,
                         _local_analysis_section(state, None),
                     )
+                    if delivery is not None:
+                        delivery.publish(result_path, stderr_path, report_destination)
                     artifact_delivered = True
                     if state.debug is not None and not state.analysis.enabled:
                         state.debug.capture("summary.md", report_destination)
@@ -4250,7 +4268,7 @@ def run_evidence_review(
                         labels["local_output" if artifact_delivered else "local_no_report"].format(
                             title=labels["local_title"],
                             status=status,
-                            path=ascii(str(report_destination)),
+                            path=ascii(str(destination)),
                         )
                     )
                 console_delivered = True

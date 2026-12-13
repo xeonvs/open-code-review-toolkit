@@ -2,6 +2,7 @@
 
 import os
 import stat
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -130,8 +131,11 @@ def test_real_capture_and_partial_delivery_use_distinct_private_runs(
                 ["--commit", "HEAD"] if source == "commit" else ["--from", "main", "--to", "HEAD"]
             )
         assert options == [*expected, "--no-filter", "--analysis"]
-        for file in outputs:
-            file.touch(mode=0o600)
+        with tempfile.TemporaryDirectory() as scratch:
+            staged = [Path(scratch) / file.name for file in outputs]
+            for file in staged:
+                file.touch(mode=0o600)
+            settings["delivery"].publish(*staged)
         return code
 
     monkeypatch.setattr(review_runner, "run_evidence_review", record)
@@ -281,7 +285,10 @@ def test_changed_run_directory_cannot_prove_delivery(checkout, monkeypatch, caps
 
 def test_safe_failure_report_is_announced_after_cleanup(checkout, monkeypatch, capsys):
     def fail(*args, report_path, **kwargs):
-        report_path.write_text("Review stopped.")
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            (folder / "report").write_text("Review stopped.")
+            kwargs["delivery"].publish(folder / "result", folder / "stderr", folder / "report")
         raise review_runner.ReviewRunnerError("Review failed safely")
 
     monkeypatch.setattr(review_runner, "run_evidence_review", fail)
@@ -289,3 +296,38 @@ def test_safe_failure_report_is_announced_after_cleanup(checkout, monkeypatch, c
     (report,) = checkout.glob(".ocr-toolkit/reports/*/review.md")
     diagnostic = capsys.readouterr().err
     assert str(report) in diagnostic and "Review failed safely" in diagnostic
+
+
+@pytest.mark.parametrize("target", ["report", "result", "stderr", "parent", "after", "unrelated"])
+def test_short_cli_never_claims_another_writers_file(
+    checkout, tmp_path, monkeypatch, capsys, target
+):
+    folder = tmp_path / "user"
+    folder.mkdir()
+    flags = [
+        value for key in ("report", "result", "stderr") for value in ("--" + key, str(folder / key))
+    ]
+    other = folder / (target if target in {"result", "stderr"} else "report")
+
+    def race(result, stderr, options, *, delivery, **kwargs):
+        if target == "parent":
+            folder.rename(tmp_path / "moved")
+            folder.mkdir()
+        if target == "unrelated":
+            other.write_text("another writer")
+            raise review_runner.ReviewRunnerError("stopped")
+        if target != "after":
+            other.write_text("another writer")
+        files = [tmp_path / name for name in ("json", "log", "md")]
+        for file in files:
+            file.write_bytes(b"ours")
+        delivery.publish(*files)
+        if target == "after":
+            other.rename(tmp_path / "old")
+            other.write_text("another writer")
+        return 0
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", race)
+    _reject(["local", "commit", "HEAD", *flags])
+    assert other.read_text() == "another writer"
+    assert "Local report saved" not in capsys.readouterr().err

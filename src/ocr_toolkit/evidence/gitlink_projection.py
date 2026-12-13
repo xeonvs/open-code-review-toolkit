@@ -152,7 +152,13 @@ class _GitInputSnapshot:
     view_files: tuple[tuple[str, bytes], ...] = dataclass_field(repr=False)
 
 
-def _read_input(root: int, path: Path, *, limit: int = _GIT_INPUT_LIMIT) -> bytes | None:
+def _read_input(
+    root: int,
+    path: Path,
+    *,
+    limit: int = _GIT_INPUT_LIMIT,
+    matches: Callable[[os.stat_result], bool] | None = None,
+) -> bytes | None:
     parent = root
     try:
         for component in path.parts[:-1]:
@@ -183,6 +189,7 @@ def _read_input(root: int, path: Path, *, limit: int = _GIT_INPUT_LIMIT) -> byte
                 not stat.S_ISREG(opened.st_mode)
                 or not same_file_identity(opened, metadata)
                 or opened.st_size > limit
+                or (matches is not None and not matches(opened))
             ):
                 raise RepositoryEvidenceError("OCR local Git input changed or is unsafe")
             with os.fdopen(descriptor, "rb", closefd=False) as stream:
@@ -191,6 +198,7 @@ def _read_input(root: int, path: Path, *, limit: int = _GIT_INPUT_LIMIT) -> byte
             named = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             if (
                 len(payload) != opened.st_size
+                or (matches is not None and not matches(after))
                 or not same_file_identity(after, named)
                 or (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
                 != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)

@@ -66,6 +66,12 @@ class Stamp:
     modified: int
     changed: int
 
+    @classmethod
+    def from_stat(cls, info: os.stat_result) -> Stamp:
+        return cls(
+            info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+        )
+
 
 def _stamp(directory: int, path: Path) -> Stamp | None:
     parent = os.dup(directory)
@@ -85,9 +91,7 @@ def _stamp(directory: int, path: Path) -> Stamp | None:
             return None
         if not stat.S_ISREG(info.st_mode):
             raise WorkspaceError("Workspace capture requires regular files")
-        return Stamp(
-            info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-        )
+        return Stamp.from_stat(info)
     finally:
         os.close(parent)
 
@@ -124,7 +128,12 @@ class WorkspaceFiles:
         if stamp is None:
             return None
         self.check(path)
-        data = _read_input(self.directory, path, limit=stamp.size)
+        data = _read_input(
+            self.directory,
+            path,
+            limit=stamp.size,
+            matches=lambda info: Stamp.from_stat(info) == stamp,
+        )
         self.check(path)
         if data is None or len(data) != stamp.size:
             raise WorkspaceError("Workspace input disappeared during capture")

@@ -64,6 +64,7 @@ class WorkspaceRange:
     object_store: tuple[int, int]
     config: bytes
     index_digest: bytes
+    search_path: str
 
     def verify(self) -> None:
         """Check the private range and its sole read-only object source."""
@@ -204,12 +205,12 @@ class _Git:
             raise WorkspaceError(failure)
 
 
-def _prepare(root: Path, source: Path, pinned: _Source, deadline: float) -> _Git:
+def _prepare(root: Path, source: Path, pinned: _Source, deadline: float, search_path: str) -> _Git:
     store = os.fsencode(source / ".git/objects")
     if b"\n" in store or b"\r" in store:
         raise WorkspaceError("Unsupported workspace object directory")
     env = dict(
-        PATH=os.environ.get("PATH", os.defpath),
+        PATH=search_path,
         HOME=str(root),
         GIT_CONFIG_SYSTEM=os.devnull,
         GIT_CONFIG_GLOBAL=os.devnull,
@@ -288,6 +289,10 @@ def _selection(
     private: _Git, files: WorkspaceFiles, explicit: set[Path]
 ) -> dict[Path, tuple[bytes, ...]]:
     indexed = _inventory(private.output("ls-files", "-v", "--stage", "--sparse", "-z"), _INDEX)
+    # An untracked ignore file supplies its own exclusion policy. It cannot
+    # also be a candidate whose contents must stay unread until selection.
+    if any(path.name.casefold() == ".gitignore" for path in explicit):
+        raise WorkspaceError("Explicit workspace paths cannot supply ignore rules")
     if explicit.intersection(indexed):
         raise WorkspaceError("Explicit workspace paths must be untracked")
     for path in indexed.keys() | explicit:
@@ -408,6 +413,7 @@ def _capture(
         source.object_store,
         private.config,
         hashlib.sha256(index).digest(),
+        private.env["PATH"],
     )
 
 
@@ -424,6 +430,14 @@ def capture_workspace(
         or Path(git_path).resolve().is_relative_to(root.resolve())
     ):
         raise WorkspaceError("Workspace Git executable must be outside the source repository")
+    # Relative search entries change meaning after chdir into the private view.
+    # Keep absolute entries in operator order: Git and OCR can live in
+    # different prefixes, both of which may also ship another OCR version.
+    search_path = os.pathsep.join(
+        entry
+        for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
+        if os.path.isabs(entry)
+    )
     deadline = time.monotonic() + _CAPTURE_SECONDS
     with _direct_git_input(root) as (_, original):
         authority = _identity(original)
@@ -434,7 +448,7 @@ def capture_workspace(
         with workspace_session(artifacts.directory) as temporary:
             try:
                 source = _source(directory, git)
-                private = _prepare(temporary, artifacts.root, source, deadline)
+                private = _prepare(temporary, artifacts.root, source, deadline, search_path)
                 files = WorkspaceFiles(directory, deadline)
                 snapshot = _capture(private, files, source, explicit)
                 files.verify()

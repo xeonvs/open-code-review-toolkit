@@ -40,6 +40,8 @@ staged additions, subsequent edits, deletes and renames. Staging one version
 and then editing it again reviews the latter version. A file restored to
 HEAD contributes no change. Repeat `--include-untracked PATH` for each
 new, non-ignored file. Directories, globs and ignored files are refused.
+An untracked `.gitignore` can determine selection. Stage it first to include
+it in the review.
 
 Workspace capture requires a direct Git checkout and a local object store.
 Put path rules in tracked `.gitattributes` files. Workspace refuses
@@ -52,9 +54,11 @@ available for eligible linked worktrees and reuse.
 
 The snapshot is temporary. The private JSON wraps the admitted result in
 `review` and identifies the original base in `_ocr_toolkit_workspace`.
-The original repository, index and HEAD stay unchanged. Workspace output
-cannot be posted to GitLab. An interrupted snapshot is recoverable on the
-next locked run only after proving ownership and an idle lease.
+Capture leaves tracked files, the user index, HEAD and refs unchanged.
+It writes private lock and lease state under `.git/ocr-toolkit/`.
+The next workspace capture can remove an interrupted snapshot after
+proving ownership and an idle lease. Workspace output cannot be posted
+to GitLab.
 
 ## Optional Behavior/Impact Analysis
 

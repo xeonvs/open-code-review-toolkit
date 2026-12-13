@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
+import stat
 from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
@@ -326,10 +329,15 @@ def publish_local_report(report: ReviewReport, path: Path, analysis_section: str
     publish_private_text(path, write)
 
 
-def publish_private_text(path: Path, write: Callable[[TextIO], object]) -> None:
+def publish_private_text(
+    path: Path, write: Callable[[TextIO], object], *, parent: int | None = None
+) -> os.stat_result:
     """Deliver a fresh local text artifact without exposing an intermediate version."""
-    prepare_local_report_path(path, other_outputs=())
-    parent_descriptor, destination = open_private_parent_directory(path)
+    if parent is None:
+        prepare_local_report_path(path, other_outputs=())
+        parent_descriptor, destination = open_private_parent_directory(path)
+    else:
+        parent_descriptor, destination = os.dup(parent), path.name
     temporary = ".ocr-report-" + secrets.token_hex(12)
     descriptor = -1
     temporary_identity: os.stat_result | None = None
@@ -361,6 +369,7 @@ def publish_private_text(path: Path, write: Callable[[TextIO], object]) -> None:
         os.unlink(temporary, dir_fd=parent_descriptor)
         temporary_identity = None
         fsync_directory(parent_descriptor)
+        return current
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -372,3 +381,54 @@ def publish_private_text(path: Path, write: Callable[[TextIO], object]) -> None:
             except FileNotFoundError:
                 pass
         os.close(parent_descriptor)
+
+
+class FreshLocalOutputs:
+    """Bind the short CLI's three fresh names before execution and publish the report last."""
+
+    def __init__(self, outputs: dict[str, Path], stack: ExitStack) -> None:
+        self.outputs = outputs
+        self.parents: dict[str, int] = {}
+        self.delivered: dict[str, os.stat_result] = {}
+        for key, path in outputs.items():
+            parent, name = open_private_parent_directory(path, create=False)
+            stack.callback(os.close, parent)
+            self.parents[key] = parent
+            try:
+                os.stat(name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            raise ValueError("local output must be fresh")
+
+    def verify(self) -> None:
+        for key, path in self.outputs.items():
+            current, name = open_private_parent_directory(path, create=False)
+            try:
+                if not same_file_identity(os.fstat(current), os.fstat(self.parents[key])):
+                    raise ValueError("local output directory changed")
+                if key in self.delivered:
+                    info = os.stat(name, dir_fd=current, follow_symlinks=False)
+                    if not same_file_identity(info, self.delivered[key]) or info.st_nlink != 1:
+                        raise ValueError("local output changed")
+            finally:
+                os.close(current)
+
+    def publish(self, result: Path, stderr: Path, report: Path) -> None:
+        self.verify()
+        for key, source in (("result", result), ("stderr", stderr), ("report", report)):
+            try:
+                descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except FileNotFoundError:
+                if key == "report":
+                    raise
+                continue
+            with os.fdopen(descriptor, "rb") as stream:
+                info = os.fstat(descriptor)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("invalid private output")
+                self.delivered[key] = publish_private_text(
+                    self.outputs[key],
+                    lambda target: shutil.copyfileobj(stream, target.buffer),
+                    parent=self.parents[key],
+                )
+        self.verify()

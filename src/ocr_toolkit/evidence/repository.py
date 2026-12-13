@@ -964,6 +964,8 @@ class GitRepositoryReader:
                 directory = directory.rpartition("/")[0]
         # An absent policy is valid. Asking for the size forces Git to look
         # up each referenced blob even when the tree itself is available.
+        # A directory is inert. Keep refusing symlinks: check-attr --source
+        # can interpret the link target bytes themselves as attribute rules.
         result = self._run(
             [
                 f"--git-dir={view}",
@@ -984,7 +986,7 @@ class GitRepositoryReader:
             or result.stderr
             or not isinstance(result.stdout, bytes)
             or any(
-                not re.fullmatch(rb"100(?:644|755) [0-9]+", row)
+                not re.fullmatch(rb"(?:100(?:644|755) [0-9]+|040000 -)", row)
                 for row in result.stdout.splitlines()
             )
         ):
