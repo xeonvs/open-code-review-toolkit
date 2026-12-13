@@ -20,6 +20,7 @@ FORBIDDEN_SOURCE_CLASSES = frozenset(
 OutcomeKind = Literal["clean", "warning", "partial", "failed", "skipped"]
 
 MANIFEST_SCHEMA = "ocr.run-manifest/v1"
+COMBINED_SCHEMA = "ocr.review-with-analysis/v2"
 MAX_COVERAGE_RECORDS = 10_000
 MAX_ITEM_ID_CHARS = 256
 MAX_COVERAGE_PATH_CHARS = 4_096

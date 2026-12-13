@@ -19,7 +19,9 @@ with a second preview in a disposable repository. Both must select the same
 files and exclusions. The toolkit verifies the commit range, patch and binary
 classification before starting the model. The extra preview makes no model
 request. Analysis itself can make several requests and has its own soft
-`OCR_ANALYSIS_MAX_TOKENS_BUDGET`.
+`OCR_ANALYSIS_MAX_TOKENS_BUDGET`. Even if the primary token budget stops
+OCR from scheduling the first review group, Analysis can still use tokens.
+Check the primary limit before retrying a failed review.
 
 The private repository reads local Git objects through a single verified
 alternate. It has a detached HEAD, its own index and a generated configuration.

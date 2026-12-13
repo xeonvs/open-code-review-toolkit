@@ -706,8 +706,10 @@ old readback, new producer/readback, static-note handoff, normal publication,
 approval, and cross-job rejection separately. A version bump alone must fail
 closed rather than silently treating the new shape as the old one.
 
-`reporting/` owns provider-neutral report data and pure presentation: `model.py`
-snapshots admitted results and execution-owner facts, `outcome.py` describes
+`reporting/` owns provider-neutral report data and pure presentation.
+`analysis_failure.py` retains only closed local failure categories and
+consistent dispatch estimates. `model.py` snapshots admitted results and
+execution-owner facts, `outcome.py` describes
 review health separately from finding delivery, `diagram.py` renders admitted
 typed summaries without I/O, and `result.py` normalizes coverage
 and warnings, and `metadata.py`, `usage.py`, `dlp.py`, `sections.py`, and `text.py`

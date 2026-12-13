@@ -77,6 +77,12 @@ Set the separate budget with `--analysis-max-tokens-budget` or
 budget. The report distinguishes observed token usage from the configured
 limit. Missing provider prices stay unknown.
 
+The primary limit after `--` works independently. Before starting a group,
+OCR compares tokens already used plus the estimated group cost with
+`--max-tokens-budget`. Even a single file can exceed a small limit.
+Analysis can still make requests when no review group fits. The toolkit
+warns before a local run with both Analysis and a positive primary limit.
+
 Advice and auto print the decision before model work and include it in
 Markdown and in `toolkit_analysis_advice` in the local JSON result.
 The [decision rules](engineering/workspace-analysis-plan.md#evidence-used-for-local-decisions)
@@ -424,7 +430,7 @@ sequenceDiagram
 | Account retained but plan usage disabled | Run `ocr auth login --provider chatgpt --enable-plan` for the retained registration and complete consent. |
 | Model, grant, expiry or quota rejected | Follow OCR's native diagnostic; use the account's model catalog or restore account access/limits. There is no automatic API fallback. |
 | A newly installed OCR binary times out at `/v1/models` | Check the local firewall rule for that exact executable and run `ocr llm models` before a long review. A successful toolkit preflight checks store metadata but does not test network access. |
-| Preflight passes but review fails | Preflight proves structural readiness only. Inspect the normal private stderr or an authorized debug bundle; a failed or rejected review is not a successful report. |
+| Preflight passes but review fails | Start with the failure stage in the private report. For a run with Analysis, use the [failure guidance](#output-and-failures) below. For ordinary review, also inspect private stderr. |
 
 ### Provider spending limits and throttling
 
@@ -527,6 +533,20 @@ configuration or unsafe-destination failures print only to the console. A failed
 artifact or console delivery returns nonzero; a completed artifact remains
 available if the console fails afterward.
 
+If OCR exits unsuccessfully with Analysis enabled, check the exit code and
+diagnostic in the console or `review.md`. When OCR skips a review group
+before dispatch, the report can show the estimated group cost, the primary
+tokens used at that point and the requested limit. The estimate does not
+measure spend. An unavailable estimate leaves only the failure category.
+Try a smaller range first. To change the primary limit, pass
+`--max-tokens-budget` after `--`. Increasing `--analysis-max-tokens-budget`
+only affects the separate investigation. A new run can spend tokens again.
+
+The report uses validated failure categories only. A missing or contradictory
+result can leave the reason unknown. Neither a token limit nor an exit code
+establishes actual usage. A failed review cannot release unverified Analysis
+text, even if the investigation finished before the failure.
+
 With capability-qualified OCR, a changed Git submodule pointer can be excluded
 automatically while selected ordinary files are reviewed. Local Markdown
 states the effective repository coverage separately from the native OCR
@@ -538,8 +558,9 @@ submodules, and MCP context cannot turn a skipped pointer into a reviewed file.
 
 Before disabling DLP to diagnose a suspected false positive, add
 `--debug-dir PATH` to the local command, before any native options.
-The bounded bundle preserves raw output, inputs and actual
-DLP decisions before ordinary cleanup. The normal successful result and local
+The bounded bundle preserves available inputs and actual DLP decisions.
+With Analysis enabled, raw JSON, stderr and the native trace stay out of the
+bundle. The private stderr file can be empty. The normal successful result and local
 report still contain admitted findings. Inspect the bundle only on the trusted
 host, keep it out of commits and shared artifacts, and remove it after diagnosis.
 

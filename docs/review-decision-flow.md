@@ -209,6 +209,7 @@ flowchart TD
     cleaned -- No --> integrity_error[Delete unsafe handoff;<br/>normal publication blocked]
     cleaned -- Yes --> successful_run{Exit zero or verified operational partial?}
     successful_run -- No --> runtime_error[No normal result publication;<br/>failure remains in job without full review identity]
+    runtime_error -. Local Analysis .-> local_failure_reason[Show exit code and closed diagnostic in local report<br/>Keep an unknown cause explicit and discard raw output]
     successful_run -- Yes --> finalize[Enter result finalization]
     finalize --> analysis_admit{Native Analysis fields match request and main status?}
     analysis_admit -- No --> integrity_error

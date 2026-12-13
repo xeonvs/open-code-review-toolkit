@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
+from ocr_toolkit.reporting.analysis_failure import AnalysisFailure, DispatchStop, PrimaryFailure
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
 from tests.analysis_peer import source_probe
@@ -488,6 +489,179 @@ def test_nonzero_handoff_requires_native_operational_partial_coverage(
     assert result.exists() is retained
 
 
+def _terminal_failure(classification="budget"):
+    payload = _combined()
+    payload.update(
+        status="failed",
+        review_status="failed",
+        message=RAW_MARKER,
+        summary={"budget_exceeded": classification == "budget"},
+        manifest={
+            "schema_version": "ocr.run-manifest/v1",
+            "operation": "review",
+            "terminal_state": "failed",
+            "coverage": {
+                "selected": [{"item_id": "a", "path": RAW_MARKER}],
+                "completed": [],
+                "failed": [
+                    {"item_id": "a", "classification": classification, "reason": RAW_MARKER}
+                ],
+                "reused": [],
+                "waived": [],
+            },
+        },
+    )
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("classification", "run", "reason"),
+    [
+        ("budget", None, PrimaryFailure.BUDGET),
+        ("budget", "timeout", PrimaryFailure.MIXED),
+        ("provider", None, PrimaryFailure.PROVIDER),
+        ("configuration", "configuration", PrimaryFailure.CONFIGURATION),
+        ("input", None, PrimaryFailure.INPUT),
+        ("timeout", None, PrimaryFailure.TIMEOUT),
+        ("panic", None, PrimaryFailure.INTERNAL),
+        ("cancelled", None, PrimaryFailure.CANCELLED),
+        ("unknown", None, PrimaryFailure.UNAVAILABLE),
+    ],
+)
+def test_local_analysis_failure_keeps_only_closed_diagnostics(
+    tmp_path, classification, run, reason
+):
+    payload = _terminal_failure(classification)
+    if run:
+        payload["manifest"]["run_failure"] = {"classification": run, "reason": RAW_MARKER}
+    result = tmp_path / "native.json"
+    result.write_text(json.dumps(payload))
+    state = review_runner.ReviewRunState(local=True)
+    assert not review_runner._failed_review_result_is_partial(
+        result, exit_code=1, analysis_requested=True, state=state
+    )
+    assert not result.exists() and not state.result_admitted
+    assert state.analysis_failure == AnalysisFailure(1, reason)
+    assert RAW_MARKER not in repr(state.analysis_failure)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing",
+        "malformed",
+        "reserved",
+        "schema",
+        "status",
+        "partition",
+        "flag",
+        "duplicate",
+        "too-large",
+        "exit",
+        "ci",
+        "ordinary",
+        "run-only",
+    ],
+)
+def test_local_analysis_does_not_infer_a_budget_stop(tmp_path, case):
+    payload = _terminal_failure()
+    result = tmp_path / "native.json"
+    if case == "reserved":
+        payload["toolkit_analysis"] = {"status": "completed"}
+    if case == "schema":
+        payload["schema_version"] = RAW_MARKER
+    if case == "status":
+        payload["review_status"] = "partial"
+    if case == "partition":
+        payload["manifest"]["coverage"]["completed"] = [{"item_id": "a"}]
+    if case == "flag":
+        payload["summary"]["budget_exceeded"] = False
+    if case == "run-only":
+        payload["manifest"]["coverage"] = {key: [] for key in payload["manifest"]["coverage"]}
+        payload["manifest"]["run_failure"] = {"classification": "internal"}
+        payload["summary"]["budget_exceeded"] = False
+    if case == "too-large":
+        with result.open("wb") as stream:
+            stream.truncate(23_000_000)
+    elif case == "malformed":
+        result.write_text(RAW_MARKER)
+    elif case == "duplicate":
+        result.write_text('{"status":"failed",' + json.dumps(payload)[1:])
+    elif case != "missing":
+        result.write_text(json.dumps(payload))
+    state = review_runner.ReviewRunState(local=case != "ci")
+    code = 2 if case == "exit" else 1
+    assert not review_runner._failed_review_result_is_partial(
+        result, exit_code=code, analysis_requested=case != "ordinary", state=state
+    )
+    assert not result.exists()
+    if case in {"ci", "ordinary"}:
+        assert state.analysis_failure is None
+    else:
+        reason = {"too-large": PrimaryFailure.TOO_LARGE, "run-only": PrimaryFailure.INTERNAL}.get(
+            case, PrimaryFailure.UNAVAILABLE
+        )
+        assert state.analysis_failure == AnalysisFailure(code, reason)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "absent",
+        "other",
+        "duplicate",
+        "mismatch",
+        "malformed",
+        "bad-sum",
+        "under",
+        "suffix",
+        "oversize",
+        "non-text",
+        "other-stop",
+    ],
+)
+def test_dispatch_estimate_requires_an_exact_consistent_budget_warning(tmp_path, case):
+    payload = _terminal_failure()
+    if case != "other-stop":
+        payload["manifest"]["coverage"]["failed"][0]["reason"] = (
+            "aggregate token budget reached before dispatch completed"
+        )
+    message = "stopped dispatch: used 10 tokens + group estimate 26000 = projected 26010 exceeds budget 25000"
+    warning = {
+        "type": "token_budget_reached",
+        "file": RAW_MARKER,
+        "message": {
+            "malformed": RAW_MARKER,
+            "bad-sum": message.replace("26010", "26011"),
+            "under": message.replace("260", "240"),
+            "suffix": message + RAW_MARKER,
+            "oversize": message.replace("26000", "1" * 1000),
+            "non-text": [RAW_MARKER],
+        }.get(case, message),
+    }
+    payload["warnings"] = {
+        "absent": None,
+        "duplicate": [warning, warning],
+        "other": [{"type": "other"}],
+    }.get(case, [warning])
+    result = tmp_path / "native.json"
+    result.write_text(json.dumps(payload))
+    state = review_runner.ReviewRunState(
+        local=True, primary_budget="5" if case == "mismatch" else "25000"
+    )
+    assert not review_runner._failed_review_result_is_partial(
+        result, exit_code=1, analysis_requested=True, state=state
+    )
+    assert not result.exists()
+    assert state.analysis_failure == AnalysisFailure(
+        1, DispatchStop(10, 26000, 25000) if case == "valid" else PrimaryFailure.BUDGET
+    )
+    text = state.analysis_failure.summary()
+    assert RAW_MARKER not in text and message not in text
+    assert ("26,000" in text and "25,000" in text) == (case == "valid")
+
+
 @pytest.mark.parametrize(
     ("markdown", "exit_code", "partial", "expected_exit"),
     [
@@ -497,6 +671,7 @@ def test_nonzero_handoff_requires_native_operational_partial_coverage(
         (REPORT_TEXT, 1, True, 1),
         (REPORT_TEXT, 0, True, 2),
         (REPORT_TEXT, 1, False, 1),
+        ("primary budget", 1, False, 1),
         ("cleanup after probe exception", 1, False, 2),
         ("process cancellation during cleanup", 0, False, 2),
         ("provider reason write failed", 1, False, 2),
@@ -583,7 +758,9 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             failed=[{"item_id": "unreviewed", "classification": "provider"}],
         )
         combined["tool_calls"] = {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
-    if exit_code == 1 and not partial:
+    if markdown == "primary budget":
+        combined = _terminal_failure()
+    elif exit_code == 1 and not partial:
         from tests.test_provider_failure import _error_attempt, _request, _result
 
         combined["retry_report"] = _result(
@@ -702,6 +879,8 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         }
         assert admitted["status"] == ("partial" if partial else "skipped")
         assert not {"analysis", "analysis_raw", "analysis_meta", "session_id"} & admitted.keys()
+    elif markdown == "primary budget":
+        assert not serialized
     elif expected_exit == 1 and not partial:
         from ocr_toolkit.provider_failure import (
             CLOSED_PROVIDER_FAILURE_SCHEMA,
@@ -731,6 +910,20 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     if expected_exit in (0, 1) and markdown == REPORT_TEXT and (exit_code == 0 or partial):
         assert REPORT_TEXT in Path(str(result) + ".md").read_text()
     output = capsys.readouterr()
+    if expected_exit == 1 and not partial:
+        for text in (
+            output.out,
+            Path(str(result) + ".md").read_text(),
+            (debug / "summary.md").read_text(),
+        ):
+            assert "Exit code 1." in text
+            assert RAW_MARKER not in text and REPORT_TEXT not in text
+            if markdown == "primary budget":
+                assert "stopped at the primary review token budget" in text
+                assert "primary budget" not in text
+                assert "--max-tokens-budget" in text
+            else:
+                assert "provider failure (`authentication`)" in text
     for text in (output.out, output.err, (debug / "summary.md").read_text()):
         assert RAW_MARKER not in text and REPORT_TEXT not in text and FORBIDDEN_REPORT not in text
 

@@ -91,7 +91,10 @@ def local_summary(report: ReviewReport) -> str:
         lines.extend(
             ["", f"Stopped at: {inline_code(report.failure_stage, escape_controls=True)}."]
         )
-        if report.repository_coverage is None:
+        if report.analysis_failure is not None:
+            lines.append(report.analysis_failure.summary())
+            lines.append("Findings, coverage and execution usage are unavailable or untrusted.")
+        elif report.repository_coverage is None:
             lines.append(
                 "Findings, coverage and execution usage are unavailable or untrusted. "
                 "See the diagnostic output for the blocking check."

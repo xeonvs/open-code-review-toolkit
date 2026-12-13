@@ -391,6 +391,45 @@ def test_native_analysis_request_delta(
                     f"interval={wall_start}..{wall_end} usage={normalize_token_usage(payload)}"
                 )
 
+        if source == "counter.py":
+            # The dispatch estimate can stop review before its first request.
+            capsys.readouterr()
+            stages.clear()
+            result = tmp_path / "primary-stop.json"
+            stderr = tmp_path / "primary-stop.log"
+            report_path = tmp_path / "primary-stop.md"
+            status = cli.main(
+                [
+                    "local",
+                    "range",
+                    base,
+                    head,
+                    "--analysis",
+                    "--analysis-max-tokens-budget",
+                    "20000",
+                    "--result",
+                    str(result),
+                    "--stderr",
+                    str(stderr),
+                    "--report",
+                    str(report_path),
+                    "--",
+                    "--no-filter",
+                    "--max-tokens-budget",
+                    "1",
+                ]
+            )
+            output = capsys.readouterr()
+            assert status == 1, output.err
+            assert stages == ["analysis", "analysis"]
+            assert "even if no review group fits" in output.err
+            assert result.read_bytes() == stderr.read_bytes() == b""
+            for text in (output.out, report_path.read_text()):
+                assert "0 primary tokens already used" in text
+                assert "exceed the review limit of 1 " in text
+                assert "Check the affected consumer." not in text
+                assert "Check this change." not in text
+
 
 def test_native_background_reaches_both_stages(tmp_path, qualified_native_ocr):
     """The native background channel cannot carry Analysis-only plan claims."""

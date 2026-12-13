@@ -41,6 +41,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | pending |
 | REQ-110 | Prepare the signed release PR and the final site handoff | WQ-10 | pending |
 | REQ-111 | Require OCR 1.14.12 or newer and qualify plan comparison on each candidate | WQ-11 | done |
+| REQ-112 | Explain failed local Analysis safely and verify a bounded real run | WQ-12 | done |
 
 ### Explicit Non-Goals
 
@@ -75,6 +76,11 @@ retain prior revisions. Both triggers follow the configured posting mode.
 Preserve textual labels when report emoji are disabled. Keep the README focused
 on shipping commands. Defer the site brief until the release PR opens.
 
+The maintainer requested Analysis alone for budget calibration. Defer
+the full review until the draft work is nearly complete. In WQ-09 use
+`--max-tokens-budget 0` for uncapped primary review and a separate,
+positive Analysis limit. Keep the final selection intact.
+
 The maintainer raised the 0.18.0 OCR runtime minimum to 1.14.12.
 Apply it to all review modes. Preserve exact patch qualification and the
 separate plan input requirement. Retain historical evidence for 0.17.x.
@@ -104,9 +110,24 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-06 / REQ-106 — `done` Verified API plan isolation, conservative advice, budgeted auto and reuse preservation. WQ-04 owns the installed command checks.
 - WQ-07 / REQ-107 — `in_progress` Research complete on a controlled HTTP peer. Production reservation, CI recipe checks, live serialization and recovery remain with GitLab integration. Preserve the documented removal race.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
-- WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change.
+- WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change using the calibration below.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
+- WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
+
+#### WQ-12 — failed local Analysis
+
+1. Reproduce the loss of the primary budget reason. Distinguish a validated
+   terminal failure from a partial result, a provider failure and unreadable
+   output. Keep unknown causes explicit. Do not infer spend from a limit.
+2. Carry only closed explanations into local console and private Markdown.
+   Preserve failure status, raw data removal, DLP, posting and reuse gates.
+   Reject copying stderr, admitting unverified findings or automatic retries.
+3. Exercise contradictory and private inputs, the real OCR budget stop on
+   a local peer and one small installed review on the current implementation.
+   Inspect the actual report and cleanup. Keep failed or private results out
+   of the planning PR. Update guidance and measure line and branch coverage.
+   On failure preserve the original exit and safely discard native material.
 
 #### Execution target through the local CLI
 
@@ -675,14 +696,83 @@ covered all 19 new executable lines and all 10 branches. Workspace kept
 to 89.12% of lines and from 77.94% to 78.47% of branches. Its full
 module remains below the 95% target.
 
+#### WQ-12 — local Analysis failure diagnostics
+
+The original range returned exit 1 without an admitted result. Its cause
+and usage cannot be reconstructed. A bounded installed run on one selected
+file in fcab616 then confirmed a primary budget stop in the local report.
+The configured limits were 25,000 for review and 12,000 for Analysis.
+There was no evidence tool call or admitted investigation. Actual usage
+and cost remain unknown. No retry or PR update followed that failure.
+
+On the same file and rules, OCR 1.14.12 with a loopback peer estimated
+26,556 primary tokens both with and without Analysis. At 26,555 it
+returned exit 1 before any primary request. At 26,556 it dispatched
+the group and returned exit 0. Both controls made two Analysis requests.
+The estimate is specific to the group and does not guarantee completion.
+An installed CLI check with a local HTTPS peer and plan input reproduced
+the failure at 25,000, then admitted one completed file and a partially
+verified investigation at 26,556. These are synthetic provider outcomes.
+
+The console, Markdown and debug summary now share a closed diagnostic.
+Only one bounded, arithmetically consistent dispatch warning matching
+the supplied limit can identify the estimate. The warning text, file names,
+unverified findings and native Analysis stay private. A missing cause
+does not authorize a retry. The full suite and the native probe cover
+separate boundaries.
+
+The final Python 3.14 quality gate passed 7,560 tests and 366 subtests
+with 147 skips. Line coverage rose from 91.91% to 91.93% and branch
+coverage from 84.78% to 84.82% (89.85% combined). Changed code reached
+96/98 lines and 41/42 branches. The 198 focused checks, including the
+installed command and real OCR with a controlled peer, also exercised
+the positive primary limit notice omitted by the standard suite.
+The new diagnostic module covered 70/70 lines and 28/28 branches.
+The shared runner and local renderer remain below the 95% target.
+
+| Module | Standard lines before → after | Standard branches before → after |
+| --- | ---: | ---: |
+| Review runner | 85.30% → 85.32% | 80.02% → 80.07% |
+| Local report | 86.60% → 86.80% | 77.88% → 78.30% |
+| Report model | 97.33% → 97.40% | 85.71% → 85.71% |
+| Result contract | 99.44% → 99.44% | 98.68% → 98.68% |
+| Review Analysis | 100% → 100% | 100% → 100% |
+
+#### WQ-09 — Analysis calibration before final review
+
+The installed wheel at b774e7a and OCR 1.14.12 compared 4d2f51d with
+b774e7a. OCR has no standalone Analysis switch. For this experiment
+only, preview identified 39 normally selected paths. Excluding them
+left no primary files and 46 changed documentation and test files in
+scope for Analysis. A local peer observed only Analysis requests and
+confirmed a changed test was readable. This selection omits the changed
+implementation and cannot qualify the feature.
+
+Inherited Git configuration overrides caused a skipped investigation
+with zero tokens. A clean process environment produced the same preview.
+The real run reported zero primary tokens, 78,245 Analysis input tokens
+and 1,475 output tokens. The admitted private report was partial.
+The total of 79,720 includes cached input. The 20,000 soft limit did
+not cap actual usage. OCR checks [accumulated usage before requests](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/behaviortask/budget.go#L50-L100)
+and allows final submission after a stop. Provider cost is unknown.
+
+Use `--analysis --analysis-max-tokens-budget 120000` before the separator
+and `--max-tokens-budget 0` after it for the final full-range review.
+The proposed Analysis limit rounds 1.5 times the observed usage up to
+120,000. One partial sample cannot establish sufficiency on the full
+implementation. Restore the repository rules and required diagram,
+omit calibration exclusions, and verify the actual range, primary
+coverage, Analysis completion, usage, DLP and report contents before
+acceptance. Keep an incomplete result explicit and do not retry automatically.
+
 ### Risks And Recovery
 
 If Git identity, cleanup or costs cannot be proved, keep the affected opt-in
 path disabled. Preserve ordinary review and existing valid notes. A lost job
 cannot authenticate a previous job's private JSON. Recover only verified delivery
 or a bounded failure status. Do not start a second investigation automatically.
-Local recovery branches `recovery/0.18.0-draft-6222614` and
-`recovery/0.18.0-execution-43d921e` retain the original histories.
+Local recovery refs `refs/recovery/0.18.0-draft-6222614` and
+`refs/recovery/0.18.0-execution-43d921e` retain the original histories.
 
 ### Resume Point
 
@@ -693,7 +783,7 @@ the local alignment. The planning branch is `codex/0.18.0-workspace-analysis`.
 
 ### Plan Fidelity Check
 
-REQ-101 through REQ-111 cover the approved local, CI, report, documentation,
+REQ-101 through REQ-112 cover the approved local, CI, report, documentation,
 release and site outcomes. The design includes the rejected alternatives,
 cost controls, negative tests and the split between current and proposed behavior.
 

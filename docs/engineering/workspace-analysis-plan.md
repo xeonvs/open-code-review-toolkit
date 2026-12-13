@@ -427,6 +427,10 @@ open_code_review:
 ```
 
 The example budget is illustrative. The primary review budget stays independent.
+In OCR 1.14.12 the [group estimate](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/agent/estimate.go#L50-L68)
+can [stop dispatch](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/agent/agent.go#L698-L733)
+before the first primary request. Analysis can spend tokens in that case.
+Keep dispatch estimates distinct from actual usage and provider charges.
 Keep `review` and `post --include-analysis` in the same job. The existing job token
 authenticates the admitted report for that job. Keep Analysis private by
 default. Document both full job examples and

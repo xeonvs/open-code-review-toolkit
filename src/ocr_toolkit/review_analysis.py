@@ -17,8 +17,8 @@ from ocr_toolkit.common.markdown import (
 )
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, check_text
+from ocr_toolkit.result_contract import COMBINED_SCHEMA as COMBINED_SCHEMA
 
-COMBINED_SCHEMA = "ocr.review-with-analysis/v2"
 METADATA_SCHEMA = "ocr.review-analysis/v2"
 PRIVATE_RESULT_KEY = "toolkit_analysis"
 ENVIRONMENT_OPTIONS = ("OCR_ANALYSIS", "OCR_ANALYSIS_MAX_TOKENS_BUDGET")

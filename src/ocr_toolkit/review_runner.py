@@ -248,6 +248,12 @@ from ocr_toolkit.providers.local import (
 from ocr_toolkit.providers.local_config import validate_local_context
 from ocr_toolkit.providers.plan_relay import plan_relay
 from ocr_toolkit.providers.plan_requests import supports_plan
+from ocr_toolkit.reporting.analysis_failure import (
+    AnalysisFailure,
+    DispatchStop,
+    PrimaryFailure,
+    primary_failure,
+)
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
 from ocr_toolkit.reporting.incremental import IncrementalReport
@@ -475,6 +481,8 @@ class ReviewRunState:
     )
     result_admitted: bool = False
     provider_failure: ProviderFailureReason | None = None
+    analysis_failure: AnalysisFailure | None = None
+    primary_budget: str | None = None
     rate_limited: bool = False
     continue_local: bool = False
     obsolete_checkpoint: local_continuation.Continuation | None = None
@@ -4001,6 +4009,15 @@ def run_evidence_review(
             _advise_analysis(state, ocr_args)
         if state.analysis.enabled and continue_local:
             raise ReviewRunnerError("Native continuation is unavailable with --analysis")
+        if local and state.analysis.enabled:
+            budgets = _option_values(ocr_args, "--max-tokens-budget")
+            if len(budgets) == 1 and re.fullmatch(r"[1-9][0-9]{0,18}", budgets[0]):
+                state.primary_budget = budgets[0]
+                print(
+                    "OCR checks estimated group cost against the primary review token budget "
+                    "before dispatch. Analysis can spend tokens even if no review group fits.",
+                    file=sys.stderr,
+                )
         if state.analysis.enabled and state.incremental:
             print(
                 "Behavior/Impact Analysis uses a full review. Eligible primary review work "
@@ -4074,6 +4091,7 @@ def run_evidence_review(
                     reviewed_sha=state.reviewed_sha,
                     repository_coverage=state.repository_coverage,
                     gitlink_unqualified=state.gitlink_unqualified,
+                    analysis_failure=state.analysis_failure,
                 )
             )
             assert report is not None
@@ -5081,11 +5099,15 @@ def _failed_review_result_is_partial(
     analysis_requested: bool,
     state: ReviewRunState | None = None,
 ) -> bool:
-    """Keep a candidate for full admission, or a validated provider diagnostic."""
+    """Keep a candidate for full admission, or only closed failure diagnostics."""
 
+    reason: PrimaryFailure | ProviderFailureReason | DispatchStop = PrimaryFailure.UNAVAILABLE
     try:
         raw = inspect_ocr_result(result_path, analysis_input=analysis_requested)
-    except (OSError, OcrResultMalformed, OcrResultMissing, OcrResultTooLarge):
+    except OcrResultTooLarge:
+        reason = PrimaryFailure.TOO_LARGE
+        raw = None
+    except (OSError, OcrResultMalformed, OcrResultMissing):
         raw = None
     if (
         isinstance(raw, dict)
@@ -5112,8 +5134,11 @@ def _failed_review_result_is_partial(
             )
         if exit_code == 1:
             try:
-                if parse_result_outcome(raw).operational_partial:
+                outcome = parse_result_outcome(raw)
+                if outcome.operational_partial:
                     return True
+                if analysis_requested and state is not None and state.local:
+                    reason = primary_failure(raw, outcome, state.primary_budget)
             except OcrResultContractError:
                 pass
         if projection is not None:
@@ -5121,6 +5146,9 @@ def _failed_review_result_is_partial(
                 return False
             if state is not None:
                 state.provider_failure = projection.reason
+                reason = projection.reason
+    if analysis_requested and state is not None and state.local:
+        state.analysis_failure = AnalysisFailure(exit_code, reason)
     _discard_unadmitted_result(result_path)
     return False
 
