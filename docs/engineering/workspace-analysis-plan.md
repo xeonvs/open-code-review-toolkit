@@ -15,7 +15,7 @@ For commands available today see [local review](../local.md) and
 Start with the change to review. After the usual provider setup, a developer
 should be able to choose a source and get a private report in one command.
 
-| Task | Proposed command |
+| Task | Local command |
 | --- | --- |
 | Review tracked edits before committing | `ocr-ci local workspace` |
 | Review the latest commit | `ocr-ci local commit HEAD` |
@@ -92,8 +92,8 @@ and a negative primary-request check before enabling plan comparison.
 
 ### What the isolated plan experiment established
 
-The internal runner accepts a plan only with explicit Analysis. WQ-04 owns
-the public command. An operator can name one absolute or relative `.md` or
+All three installed local commands accept `--analysis --plan FILE`.
+An operator can name one absolute or relative `.md` or
 `.markdown` file. Capture rejects links, additional hard links, changed
 metadata and ambiguous paths. It rechecks the parent and leaf after the
 bounded read. The limits are 128,000 bytes, 64,000 characters, 2,048 lines
@@ -330,7 +330,8 @@ base. A new or modified rule cannot hide the selected file. Optional
 external MCP servers are disabled with a diagnostic. The evidence server
 remains available. The runner shows selected and excluded paths before
 dispatch and writes a private workspace envelope. Installed posting
-refuses it in both modes. The public command remains a WQ-04 check.
+refuses it in both modes. Installed command checks verify report permissions,
+retention after snapshot cleanup and original index identity.
 
 ## Choose Analysis without a classifier call
 

@@ -7,7 +7,7 @@
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/xeonvs/open-code-review-toolkit/badge)](https://securityscorecards.dev/viewer/?uri=github.com/xeonvs/open-code-review-toolkit)
 [![CodeQL](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml)
 
-**Review a commit locally or bring inline feedback to a GitLab merge request.**
+**Review local edits before you commit, check a branch or bring inline feedback to a GitLab merge request.**
 The toolkit gives [Alibaba Open Code Review](https://github.com/alibaba/open-code-review)
 (OCR) the exact Git revisions, project rules and repository context for each review.
 You get a report showing what was checked, what needs attention and where coverage fell short.
@@ -16,7 +16,7 @@ You get a report showing what was checked, what needs attention and where covera
 
 | Your next step | What you get |
 | --- | --- |
-| 💻 Review a commit or range | A private Markdown report, JSON for scripts and findings in the terminal. |
+| 💻 Review local changes | Freeze tracked edits, choose extra files explicitly or compare committed revisions. Read private Markdown, JSON and terminal results. |
 | 🔁 Check a fix | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review) and see which files needed a fresh review. |
 | 🔎 Trace the impact | Ask [Analysis](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#optional-behaviorimpact-analysis) about affected callers or add a [change diagram](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md). |
 | 💬 Review a merge request | Line-level discussions, a coverage summary and continuity across pushes. |
@@ -73,29 +73,31 @@ smoke test.
 
 Choose [API or native ChatGPT authentication](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#llm-authentication).
 The report stays on your machine. The selected model provider can receive
-reviewed code and context. Run these commands inside your Git repository.
+reviewed code and context. From the worktree root, check setup once and
+review your tracked edits against `HEAD`.
 
 ```sh
-ocr-ci preflight --local &&
-review_dir=$(mktemp -d) &&
-review_dir=$(cd "$review_dir" && pwd -P) &&
-printf 'Report directory: %s\n' "$review_dir" &&
-ocr-ci review --local \
-  --result "$review_dir/review.json" --stderr "$review_dir/review.stderr" \
-  --report "$review_dir/review.md" -- --commit HEAD
+ocr-ci preflight --local
+ocr-ci local workspace
 ```
 
-Open `review.md` in the printed directory. Check coverage first.
-A review with unfinished files can have zero findings.
+Open the printed `review.md` path. Each run gets a private folder under
+`~/.ocr-toolkit/reports/` with the report, JSON and diagnostics. Check
+coverage first. A review with unfinished files can have zero findings.
 
-- **Review a branch** by replacing `--commit HEAD` with `--from BASE --to HEAD`,
-  using the commit where the branch diverged as `BASE`.
-- **Work through several fixes** with a fixed base and `--reuse` before `--`
-  from the first review. Use fresh output paths each time. You can also
-  [continue an interrupted review](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
-- **Investigate an impact** by adding `--analysis --analysis-max-tokens-budget 20000`
-  before `--`. This example gives the investigation its own soft token budget.
-  Check its status separately from the review outcome.
+| What to review | Command |
+| --- | --- |
+| Tracked edits plus one new file | `ocr-ci local workspace --include-untracked src/new.py` |
+| The latest commit | `ocr-ci local commit HEAD` |
+| Successive fixes against the same ancestor | `ocr-ci local range BASE HEAD --reuse` |
+| Whether a deeper investigation would help | `ocr-ci local workspace --analysis=advice` |
+| Impact on callers | `ocr-ci local commit HEAD --analysis` |
+| Implementation against a Markdown plan | `ocr-ci local workspace --analysis --plan PLANS.md` |
+
+Use the branch point as `BASE`. Keep `--reuse` from the first review to
+[continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
+Analysis can make extra model requests. Advice adds none. Plan comparison
+requires API authentication and sends the admitted plan to that provider.
 
 See the [local guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md)
 for full commands, report examples and troubleshooting.

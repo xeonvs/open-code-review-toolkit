@@ -1,7 +1,11 @@
 # GitLab review operations
 
 For local Markdown artifacts and console output without forge acquisition or publication, use the
-[standalone local review](local.md) provider.
+[standalone local review](local.md) provider. Each `ocr-ci local` run prints
+the saved report path. If automatic output setup fails, check that
+`~/.ocr-toolkit/` and its `reports/` directory are physical, owned by your
+account and mode `0700`. Keep reports outside the worktree and recovery
+state. Workspace results are private and cannot be passed to `ocr-ci post`.
 
 This guide is for developers and CI operators who connect Open Code Review Toolkit to a GitLab merge-request pipeline and need to understand what happens after the first review. Installation and the [production bot recipes](gitlab.md#production-bot-configuration) remain in `gitlab.md`; the complete environment contract is in [configuration.md](configuration.md), and enriched acquisition is in [bounded review context](review-context.md).
 

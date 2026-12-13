@@ -263,7 +263,7 @@ observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.
 
 The [isolated plan input](engineering/workspace-analysis-plan.md#what-the-isolated-plan-experiment-established)
-in the internal runner sends admitted Markdown to the selected API provider.
+selected with `--analysis --plan FILE` sends admitted Markdown to the configured API provider.
 Only supply material that provider may process. A model can repeat claims in
 its answer. Inspect admitted text before sharing it. A single-run listener
 binds to IPv4 loopback with an ephemeral credential in the private OCR home.

@@ -8,7 +8,7 @@ not prove that the proposed behavior is correct.
 
 Set `OCR_REVIEW_DIAGRAM_MODE` for both review and posting:
 
-| Value | GitLab review | Standalone `--local` review |
+| Value | GitLab review | Standalone `local` or `review --local` |
 | --- | --- | --- |
 | `on` (unset default) | Request and show expanded | Do not request |
 | `off` | Do not request or publish | Do not request |

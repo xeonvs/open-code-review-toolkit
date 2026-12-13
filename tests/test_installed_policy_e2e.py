@@ -1115,3 +1115,193 @@ def test_installed_post_refuses_workspace_without_mr_access(installed_wheel, tmp
                 )
                 assert "private finding" not in run.stdout + run.stderr
                 assert calls == [("GET", "/api/v4/user")]
+
+
+def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qualified_native_ocr):
+    """Use the installed command and a verified local HTTPS provider, with no runtime patches."""
+    import re
+    import sysconfig
+
+    from tests.test_analysis_plan_wire import CLAIM, COMPARISON, MODEL, _answer
+    from tests.test_gitlab_provider import _GitLabHandler, _https_gitlab
+    from tests.test_ocr_compat import load_script
+
+    binary, version = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    if version != "1.14.12":
+        pytest.skip("Plan handoff is tied to OCR 1.14.12")
+    if (PROJECT_ROOT / "src" / "ocr_toolkit").is_dir():
+        _, cli = request.getfixturevalue("installed_wheel")
+    else:
+        # Offline, tests-only container with the built wheel already installed.
+        cli = Path(sysconfig.get_path("scripts")) / "ocr-ci"
+    assert cli.is_file()
+    compat = load_script()
+    home = tmp_path / "home"
+    env = compat.execution._isolated_probe_environment(home)
+    repo, base, head = compat.execution._synthetic_repo(
+        tmp_path, env, baseline="def value(n=1): return n\n", changed="def value(n=2): return n\n"
+    )
+    for key in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        env.pop(key)
+    (repo / "example.py").write_text("def value(n=3): return n\n")
+    (repo / "new.py").write_text("additional = True\n")
+    (repo / "PLAN.md").write_text(CLAIM)
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    env.update(
+        PATH=str(tmp_path) + os.pathsep + str(cli.parent) + os.pathsep + env["PATH"],
+        OCR_LLM_MODEL=MODEL,
+        OCR_LLM_TOKEN="synthetic-token",
+        OCR_LLM_PROTOCOL="openai",
+        OCR_REVIEW_EFFORT="low",
+        OCR_REVIEW_DIAGRAM_MODE="off",
+        OCR_TELEMETRY_ENABLED="false",
+    )
+    input_index = (repo / ".git/index").read_bytes()
+    reports = home / ".ocr-toolkit" / "reports"
+    events = []
+
+    def serve(self):
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(raw)
+        tools = {t["function"]["name"] for t in body["tools"]}
+        messages = body["messages"]
+        analysis = "submit_analysis" in tools
+        events.append(
+            (
+                analysis,
+                CLAIM in raw.decode(),
+                self.headers.get("Authorization"),
+                json.dumps(messages),
+            )
+        )
+        called = [m for m in messages if m["role"] == "tool"]
+        if analysis and not called:
+            name, args = "file_read", {"side": "new", "file_path": "example.py", "start_line": 1}
+        elif analysis:
+            obs = re.search(r"\bobs-\d+\b", json.dumps(called))
+            assert obs
+            name, args = (
+                "submit_analysis",
+                {
+                    "declared_completion": "partial",
+                    "markdown": f"Observed value change. [[{obs.group()}]]\n\n" + COMPARISON,
+                },
+            )
+        elif not called:
+            name, args = "ocr_toolkit_evidence", {"action": "summary"}
+        else:
+            name, args = "task_done", {}
+        answer = json.dumps(_answer("openai", name, args, len(events))).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+    monkeypatch.setattr(_GitLabHandler, "do_POST", serve, raising=False)
+    with _https_gitlab(tmp_path / "tls") as api:
+        env.update(OCR_LLM_URL=api + "/v1", SSL_CERT_FILE=os.environ["SSL_CERT_FILE"])
+        for invalid in (
+            ["workspace", "--plan", "PLAN.md"],
+            ["workspace", "--reuse"],
+            ["commit", "HEAD", "--analysis=auto"],
+            ["range", base, head, "--", "--from", "HEAD"],
+            ["commit", "HEAD", "--continue-local"],
+            ["range", base, head, "--", "--incremental"],
+        ):
+            process = subprocess.run(
+                [str(cli), "local", *invalid], cwd=repo, env=env, capture_output=True, timeout=15
+            )
+            assert process.returncode == 2 and not events and not reports.exists()
+        workspace = ["workspace", "--include-untracked", "new.py"]
+        commit = ["commit", "HEAD"]
+        comparison = ["range", base, "HEAD"]
+        plan = ["--analysis", "--plan", "PLAN.md"]
+        cases = [[*workspace, *plan], [*commit, *plan], [*comparison, *plan]]
+        # Darwin Go cannot trust our private test CA directly. The plan path
+        # exercises real native OCR over the authenticated loopback listener.
+        if sys.platform == "linux":
+            cases.extend(
+                [
+                    workspace,
+                    commit,
+                    comparison,
+                    [*workspace, "--analysis=advice"],
+                    ["workspace", "--analysis=advice"],
+                    ["workspace", "--analysis=auto", "--analysis-max-tokens-budget", "1"],
+                    [*comparison, "--analysis=auto", "--analysis-max-tokens-budget", "20000"],
+                    [*comparison, "--reuse"],
+                    [*comparison, "--reuse", "--analysis=advice"],
+                ]
+            )
+        for flags in cases:
+            events.clear()
+            before = set(reports.iterdir()) if reports.exists() else set()
+            process = subprocess.run(
+                [str(cli), "local", *flags, "--", "--no-filter"],
+                cwd=repo,
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=70,
+            )
+            assert process.returncode == 0, (flags, process.stdout, process.stderr)
+            (directory,) = set(reports.iterdir()) - before
+            for folder in (directory, reports, reports.parent):
+                assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+            assert {p.name for p in directory.iterdir()} == {
+                "review.json",
+                "review.md",
+                "review.stderr",
+            }
+            for file in directory.iterdir():
+                assert (
+                    file.is_file()
+                    and not file.is_symlink()
+                    and stat.S_IMODE(file.stat().st_mode) == 0o600
+                )
+                assert CLAIM not in file.read_text()
+            report = directory / "review.md"
+            assert str(report) in process.stderr
+            assert "Review complete" in process.stdout and "Review complete" in report.read_text()
+            assert CLAIM not in process.stdout + process.stderr
+            result = json.loads((directory / "review.json").read_text())
+            if flags[0] == "workspace":
+                assert result["_ocr_toolkit_workspace"]["base"] == head
+                assert result["_ocr_toolkit_workspace"]["explicit_files"] == int(
+                    "--include-untracked" in flags
+                )
+                result = result["review"]
+                assert not list((repo / ".git").rglob("workspace-*"))
+            reused = "--reuse" in flags and "--analysis=advice" in flags
+            assert result["status"] == ("skipped" if reused else "complete"), flags
+            if "--analysis=advice" in flags:
+                expected = "uncertain" if "--include-untracked" in flags else "recommend"
+                assert result["toolkit_analysis_advice"]["decision"] == expected, flags
+                assert "Advice only" in report.read_text()
+            if reused:
+                assert not events and result["toolkit_incremental"]["reviewed_now"] == 0
+                assert result["toolkit_incremental"]["reused_count"] == 1
+                continue
+            assert events and all(key == "Bearer synthetic-token" for _, _, key, _ in events)
+            assert any(
+                ("n=3" if flags[0] == "workspace" else "n=2") in messages
+                for stage, _, _, messages in events
+                if not stage
+            )
+            if "--plan" in flags:
+                assert all(stage == claim for stage, claim, _, _ in events)
+                assert result["toolkit_analysis"]["plan"]["comparison"] == "reported"
+                assert COMPARISON in report.read_text()
+            if "--analysis=auto" in flags:
+                assert result["toolkit_analysis_advice"]["analysis_requested"]
+                if "1" in flags:
+                    assert result["toolkit_analysis"]["status"] == "partial"
+                    assert "Usage exceeded the soft budget" in report.read_text()
+            assert sum(event[0] for event in events) == (
+                2 if "--plan" in flags or "--analysis=auto" in flags else 0
+            )
+    assert (repo / ".git/index").read_bytes() == input_index
+    assert (repo / "example.py").read_text() == "def value(n=3): return n\n"

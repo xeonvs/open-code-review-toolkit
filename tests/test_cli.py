@@ -207,9 +207,8 @@ if __name__ == "__main__":
 
 
 @pytest.mark.parametrize("analysis_args", [("--analysis",), ()])
-@pytest.mark.parametrize("mode", ["--reuse", "--continue-local", "--incremental"])
 def test_analysis_reuse_mode_dispatch(
-    tmp_path, monkeypatch, capsys, isolated_review_workspace, analysis_args, mode
+    tmp_path, monkeypatch, capsys, isolated_review_workspace, analysis_args
 ):
     if analysis_args:
         monkeypatch.delenv("OCR_ANALYSIS", raising=False)
@@ -234,7 +233,7 @@ def test_analysis_reuse_mode_dispatch(
             [
                 "review",
                 "--local",
-                mode,
+                "--reuse",
                 *analysis_args,
                 "--result",
                 str(tmp_path / "review.json"),
@@ -252,7 +251,7 @@ def test_analysis_reuse_mode_dispatch(
     diagnostic = capsys.readouterr().err
     assert calls == 1
     assert "Behavior/Impact Analysis uses a full review" in diagnostic
-    assert ("deprecated" in diagnostic) == (mode != "--reuse")
+    assert "deprecated" not in diagnostic
 
 
 def test_analysis_settings_do_not_reach_other_commands(monkeypatch):

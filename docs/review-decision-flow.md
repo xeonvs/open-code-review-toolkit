@@ -1,7 +1,7 @@
 # Review decision flow
 
-With `review --local --debug-dir`, a private observer records these same checks;
-it does not add an execution or admission branch. Raw output is captured before
+With `--debug-dir` on either local command, a private observer records these
+checks without changing execution or admission. Raw output is captured before
 finalization, safe output only after admission, and the journal records cleanup
 and successful or failed report delivery. See [local debug bundles](local.md#private-debug-bundle)
 for bounds, missing artifacts and incomplete journal semantics. The actual
@@ -76,8 +76,8 @@ flowchart TD
 ## End-to-end control flow
 
 Local execution preserves the configured API provider by default. Optional
-`OCR_LLM_AUTH_MODE=chatgpt` selects native OCR authentication only with explicit
-`--local`; the GitLab path rejects it before native-store access. Its preflight
+`OCR_LLM_AUTH_MODE=chatgpt` selects native OCR authentication only with
+`local` or `review --local`. GitLab rejects it before native-store access. Its preflight
 checks structural readiness, while OCR owns grant/expiry validation on use.
 Neither preflight nor review initiates login or falls back to another provider.
 
@@ -93,7 +93,15 @@ owns the full endpoint contract.
 
 ```mermaid
 flowchart TD
-    start[CI or local review request] --> auth{Explicit local ChatGPT mode?}
+    start{Review command?} -- review with explicit paths --> auth{Explicit local ChatGPT mode?}
+    start -- local --> source{Source and options valid?}
+    source -- No --> preflight_error
+    source -- Workspace --> capture{Locked snapshot acquired with base rules<br/>and external MCP disabled?}
+    capture -- No --> preflight_error
+    capture -- Yes --> outputs{Fresh private outputs outside checkout<br/>and recovery state?}
+    source -- Commit or range --> outputs
+    outputs -- No --> preflight_error
+    outputs -- Yes --> auth
     auth -- No --> api[Use configured API provider]
     auth -- Yes --> local_auth{Local profile, qualified binary,<br/>native store and config valid?}
     local_auth -- No --> preflight_error[Review blocked before OCR]
@@ -174,7 +182,7 @@ flowchart TD
     analysis_view -- Yes --> analysis_repo[Prepare private detached repository<br/>and bind MCP to original review store]
     analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
     same_preview -- No --> preview_error
-    same_preview -- Yes --> plan_input{Explicit plan in the runner?}
+    same_preview -- Yes --> plan_input{Explicit Analysis with a plan?}
     plan_input -- No --> review
     plan_input -- Yes --> plan_route{Admitted input, pinned version and<br/>unchanged HTTPS API settings?}
     plan_route -- No --> preview_error

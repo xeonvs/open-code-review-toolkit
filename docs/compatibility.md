@@ -62,9 +62,10 @@ The [Linux qualification](https://github.com/xeonvs/open-code-review-toolkit/act
 and the installed Darwin arm64 probes verified continuation and changed-commit reuse.
 Both platforms passed the mixed binary and text preview checks. The upstream
 [release build](https://github.com/alibaba/open-code-review/pull/2274) updates Go and x/net.
-Toolkit still requires a commit or range. Native workspace Analysis disables
-external MCP during snapshot review and may continue Review on live files if
-capture fails. Neither behavior establishes the frozen evidence required here.
+The [toolkit workspace command](local.md#review-the-workspace) freezes
+edits as a private Git range before invoking OCR. Native workspace Analysis
+disables external MCP during snapshot review and may continue Review on
+live files if capture fails. The toolkit stops on capture failure.
 
 ### OCR 1.14.11
 

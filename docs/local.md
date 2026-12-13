@@ -1,17 +1,58 @@
 # Standalone local review
 
-Run `ocr-ci review --local` to review a commit or a range of commits on your machine.
+Run `ocr-ci local` from the root of your Git worktree. Choose a source below.
 Read the findings in the Markdown report. You can review any local Git checkout without a GitLab or GitHub connection.
 Install the toolkit and its [qualified OCR binary](../compatibility/ocr-support.json),
 then configure the LLM environment described in [configuration.md](configuration.md).
 
 | What you want to do | Where to start |
 | --- | --- |
+| Check edits before committing | [Review the workspace](#review-the-workspace) |
 | Check a commit or compare two revisions | [Prepare the review](#review-preparation) |
 | Check a fix without repeating eligible work | [Use `--reuse` from the first review](#review-a-fix-after-an-earlier-review) |
 | Finish an interrupted review | [Repeat the reuse command with fresh output paths](#continue-an-interrupted-review-on-the-same-commit) |
 | Investigate affected callers | [Request Analysis](#optional-behaviorimpact-analysis) |
 | Find the result and check coverage | [Read the local report](#where-do-the-results-appear) |
+
+| Source | Command | What enters the review |
+| --- | --- | --- |
+| Workspace | `ocr-ci local workspace` | Final tracked edits against the captured HEAD |
+| Commit | `ocr-ci local commit HEAD` | One commit against its first parent |
+| Range | `ocr-ci local range BASE HEAD` | A verified ancestor and head, both resolved to immutable commits |
+
+The command prints the report location. By default, each invocation creates
+an owner-only directory under `~/.ocr-toolkit/reports/`. It holds
+`review.md`, `review.json` and `review.stderr`. You can override individual
+destinations with `--report`, `--result` and `--stderr`. Use fresh, separate
+physical paths outside the checkout and recovery state. Avoid names
+that differ only in case or Unicode normalization. See
+`ocr-ci local workspace --help` or the corresponding source page for
+options. Put native OCR options such as `--no-filter` after `--`.
+
+## Review the workspace
+
+```sh
+ocr-ci local workspace --include-untracked src/new.py
+```
+
+The snapshot records the final working copy of tracked files, including
+staged additions, subsequent edits, deletes and renames. Staging one version
+and then editing it again reviews the latter version. A file restored to
+HEAD contributes no change. Repeat `--include-untracked PATH` for each
+new, non-ignored file. Directories, globs and ignored files are refused.
+
+Workspace capture requires a direct Git checkout and a local object store.
+Unsupported links, conflicted or sparse inputs, content transformations and
+concurrent changes can stop capture. The runner never falls back to live
+files. It uses rules from the base revision and disables external MCP
+servers that could read the live checkout. Commit or range reviews remain
+available for eligible linked worktrees and reuse.
+
+The snapshot is temporary. The private JSON wraps the admitted result in
+`review` and identifies the original base in `_ocr_toolkit_workspace`.
+The original repository, index and HEAD stay unchanged. Workspace output
+cannot be posted to GitLab. An interrupted snapshot is recoverable on the
+next locked run only after proving ownership and an idle lease.
 
 ## Optional Behavior/Impact Analysis
 
@@ -42,12 +83,27 @@ settings. Unsupported or ambiguous evidence can leave an important change
 unrecognized. Choose explicit Analysis when you need an investigation.
 
 ```console
-review_dir=$(mktemp -d)
-review_dir=$(cd "$review_dir" && pwd -P)
-ocr-ci review --local --analysis --analysis-max-tokens-budget 20000 --result "$review_dir/review.json" --stderr "$review_dir/review.stderr" --report "$review_dir/review.md" -- --commit HEAD
+ocr-ci local commit HEAD --analysis --analysis-max-tokens-budget 20000
+ocr-ci local workspace --analysis=auto --analysis-max-tokens-budget 20000
+ocr-ci local workspace --analysis --plan PLANS.md
 ```
 
-Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. Check whether OCR marked the investigation complete before relying on its conclusions. The main review has its own findings and coverage. For scripts, read the analysis status from `toolkit_analysis` in `review.json`.
+Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. Check whether OCR marked the investigation complete before relying on its conclusions. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
+
+Use `--analysis --plan FILE` with API authentication and OCR 1.14.12.
+Only supply a plan you can share with your configured provider. The
+[isolated input](security.md#security-and-trust-model) checks a single
+UTF-8 Markdown file and treats it as untrusted claims. It accepts a direct
+`.md` or `.markdown` file up to 128,000 bytes, 64,000 characters and 2,048
+lines. It refuses links, ambiguous paths and sensitive input. The plan
+cannot enable Analysis implicitly. Advice, auto, disabled Analysis and
+native ChatGPT login cannot be combined with a plan.
+
+The comparison separates supported claims, conflicts, inferences and
+unknowns. The private JSON includes the admitted digest and comparison
+state under `toolkit_analysis.plan`. A reported comparison still requires
+human verification. Naming a plan does not add it to the diff. If the file
+is itself a tracked change, ordinary review can still see that change.
 
 When `--reuse` is eligible, requesting Analysis reviews the full range. That
 review can still supply findings for your next fix. The toolkit checks a
@@ -85,6 +141,10 @@ particular, `--background` and `--background-file` are unsupported for local
 review and are rejected before OCR runs. Check `ocr-ci review --help`, the
 [local input contract](#inputs-and-isolation), and the exact invocation before
 starting the model.
+
+For example, `ocr-ci local commit HEAD -- --max-tokens-budget 0` runs the
+primary review without a token cap. For scripts that choose all three
+output paths explicitly, the existing invocation remains supported.
 
 ```console
 ocr-ci preflight --local
@@ -127,9 +187,10 @@ that positive capability. Ordinary user reviews still continue without a
 diagram. The [development acceptance procedure](development.md#local-validation)
 owns the required distinction between those claims.
 
-For a range, replace `--commit HEAD` with `--from BASE --to HEAD`. Both ends are
-resolved to immutable commits before execution. Working-tree snapshots, repository
-scans, native `--resume` arguments and competing repository/background inputs are unsupported.
+For scripts using `ocr-ci review --local`, replace `--commit HEAD` with
+`--from BASE --to HEAD` for a range. Both ends are resolved to immutable
+commits before execution. Use `ocr-ci local workspace` for uncommitted edits.
+Repository scans, native `--resume` and competing repository/background inputs are unsupported.
 The toolkit owns JSON output and agent audience; contradictory `--format` or
 `--audience` options fail before execution.
 
@@ -154,7 +215,7 @@ Local mode has no discussion, command, suppression or approval channel.
 
 ## Review a fix after an earlier review
 
-Use `ocr-ci review --local --reuse` from the same physical worktree across
+Use `ocr-ci local range BASE HEAD --reuse` from the same physical worktree across
 fix rounds. The first run reviews the full selection. Saving file history
 requires enabled DLP and a recovery-qualified OCR executable. Look for
 `Private local file history` after delivery. On macOS, every invocation
@@ -166,15 +227,9 @@ A run without the flag reviews the full selection without saving reuse state.
 
 ```sh
 base=$(git merge-base origin/main HEAD)
-review_dir=$(mktemp -d)
-review_dir=$(cd "$review_dir" && pwd -P)
-ocr-ci review --local --reuse --report "$review_dir/first.md" \
-  --result "$review_dir/first.json" --stderr "$review_dir/first.stderr" \
-  -- --from "$base" --to HEAD
-# Commit a fix in the same worktree, then use fresh destinations.
-ocr-ci review --local --reuse --report "$review_dir/after.md" \
-  --result "$review_dir/after.json" --stderr "$review_dir/after.stderr" \
-  -- --from "$base" --to HEAD
+ocr-ci local range "$base" HEAD --reuse
+# Commit a fix in the same worktree, then repeat the command.
+ocr-ci local range "$base" HEAD --reuse
 ```
 
 Read the terminal or Markdown for coverage. When space and review qualification permit, private JSON also includes `toolkit_incremental`. If it contains `details_in_report`, use the private
@@ -294,10 +349,8 @@ unset OCR_LLM_URL OCR_LLM_TOKEN OCR_LLM_PROTOCOL OCR_LLM_AUTH_HEADER \
   OCR_ANTHROPIC_DISABLE_THINKING OCR_USE_ANTHROPIC OCR_LLM_MODEL OCR_LLM_REASONING_EFFORT
 export OCR_LLM_AUTH_MODE=chatgpt
 # Optional: set OCR_LLM_MODEL to an exact model available to this account.
-review_dir=$(mktemp -d)
-review_dir=$(cd "$review_dir" && pwd -P)
 ocr-ci preflight --local
-ocr-ci review --local --result "$review_dir/review.json" --stderr "$review_dir/review.stderr" --report "$review_dir/review.md" -- --commit HEAD
+ocr-ci local commit HEAD
 ```
 
 The existing local preflight checks the qualified binary and the native store's
@@ -327,7 +380,7 @@ Session cleanup removes the private link and runtime config, preserving native
 registration and refresh state for the next run. Do not use OCR's
 `--new-account` option for routine repeated reviews.
 
-ChatGPT mode requires explicit `--local`. GitLab execution rejects it before
+ChatGPT mode requires `ocr-ci local` or explicit `review --local`. GitLab execution rejects it before
 opening the auth store and continues to use API providers. Failed ChatGPT auth
 does not switch providers or fall back to API billing. To return to an API
 provider locally, unset `OCR_LLM_AUTH_MODE` or set it to `api-key`, then supply
@@ -362,7 +415,7 @@ sequenceDiagram
 
 | Observation | Operator action |
 | --- | --- |
-| Explicit local mode required | Use `preflight --local` and `review --local`, or configure an API provider for GitLab. |
+| Explicit local mode required | Use `ocr-ci preflight --local` and `ocr-ci local commit HEAD`, or configure an API provider for GitLab. |
 | API settings conflict | Clear the API-only settings shown above; do not combine a custom endpoint or token with ChatGPT mode. |
 | Native registration missing or unsafe | Run native login in the normal user session and keep its store operator-owned and private. Do not copy token files into the repository or weaken checks. |
 | Account retained but plan usage disabled | Run `ocr auth login --provider chatgpt --enable-plan` for the retained registration and complete consent. |
@@ -406,15 +459,20 @@ The mandatory repository-evidence MCP remains enabled. Registry validation and
 the toolkit's self-query do not substitute for the review's completed evidence
 summary call: the result's claimed usage must reconcile with the real action
 record. Operator-configured registered upstreams remain optional and cannot
-replace mandatory evidence. Local permits reviewed HTTPS and explicit stdio
-transports; their trust boundaries are described in
+replace mandatory evidence. Commit and range reviews permit reviewed HTTPS
+and explicit stdio transports. Workspace review disables both external
+transports. See the trust boundaries in
 [governed MCP federation](configuration.md#governed-mcp-federation-and-trust-boundary).
 
 ## Output and failures
 
 ### Which files can I delete after a review?
 
-The Markdown report, result JSON and stderr file at the paths you chose are yours to keep or delete. The same applies to a debug bundle you explicitly requested. Once the command exits, you can delete those outputs without affecting a later incremental review or a retry. If you used the examples above, the outputs for that session are together in `$review_dir`. Check the directory contents before removing it.
+After the command exits you can delete the Markdown report, result JSON,
+stderr file and any requested debug bundle without affecting reuse or a
+retry. By default, `ocr-ci local` keeps those three files together in the
+printed report directory under `~/.ocr-toolkit/reports/`. The script example
+uses `$review_dir`. Check the contents before removing a directory.
 
 The toolkit cleans up its temporary OCR session when the command exits normally. A full review without recovery options creates no recovery checkpoint. A review started with `--reuse` can retain state for the next run. Leave an active review's files in place until it exits.
 
@@ -436,8 +494,9 @@ Admitted finding prose uses the shared safe Markdown presentation; source code
 stays in literal fences. This presentation also applies with semantic DLP disabled. Unprepared finding text uses a literal fence.
 Diagnostics use standard error; JSON stays in the private `--result` artifact.
 
-The same complete Markdown is published to `--report PATH`, defaulting to the
-`--result` path plus `.md`. The report target must be fresh and distinct from
+The same complete Markdown is published to `--report PATH`. The short commands
+default to the private run folder. Existing `review --local` scripts default to
+the `--result` path plus `.md`. The report target must be fresh and distinct from
 JSON/stderr; existing files and symlinks are never overwritten. Publication is
 atomic with owner-only (`0600`) permissions. This is the same OCR/LLM/tool-use,
 validation and DLP pipeline as CI, with local filesystem delivery instead of
@@ -474,9 +533,9 @@ gitlink-only or fully excluded ordinary diff stops before the model with exit
 shape stops without a coverage claim. The toolkit never initializes or fetches
 submodules, and MCP context cannot turn a skipped pointer into a reviewed file.
 
-Before disabling DLP to diagnose a suspected false positive, use
-`ocr-ci review --local --debug-dir PATH` with the normal private result, stderr
-and report paths. The bounded bundle preserves raw output, inputs and actual
+Before disabling DLP to diagnose a suspected false positive, add
+`--debug-dir PATH` to the local command, before any native options.
+The bounded bundle preserves raw output, inputs and actual
 DLP decisions before ordinary cleanup. The normal successful result and local
 report still contain admitted findings. Inspect the bundle only on the trusted
 host, keep it out of commits and shared artifacts, and remove it after diagnosis.
@@ -496,7 +555,7 @@ schema, size, origin, cross-server result provenance, evidence, cleanup and outp
 Add `--debug-dir PATH` to retain diagnostics from the same review execution.
 The directory must be fresh, must not traverse symlinks, and must not contain
 the normal result, stderr or report destinations. It is created with mode `0700`;
-its files use `0600`. This option requires `--local`. It does not bypass
+its files use `0600`. This option requires local review. It does not bypass
 validation, DLP or ordinary session cleanup. Native HOME and authentication/config
 stores are not retained; diagnostics use this one bounded interface.
 Its parent directory is pinned before the bundle is created, and every later

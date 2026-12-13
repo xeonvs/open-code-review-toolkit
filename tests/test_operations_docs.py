@@ -1,6 +1,7 @@
 """Contracts for the public GitLab operations documentation."""
 
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,33 @@ def test_readme_and_gitlab_guide_link_to_operations() -> None:
     assert "docs/operations.md" in readme
     assert "operations.md" in gitlab
     assert "## How GitLab reviews evolve" in readme
+
+
+def test_local_quick_start_commands_select_the_documented_source(monkeypatch) -> None:
+    from ocr_toolkit import cli, local_cli
+
+    readme = README.read_text(encoding="utf-8")
+    quickstart = readme.split("## Standalone local quick start", 1)[1].split("\n## ", 1)[0]
+    guide = (PROJECT_ROOT / "docs" / "local.md").read_text(encoding="utf-8")
+    commands = re.findall(r"ocr-ci local [^`\n]+", quickstart)
+    observed = set()
+
+    def select(args, native):
+        assert not native
+        observed.add(args.source)
+        if args.plan:
+            assert args.analysis == ["on"] and args.plan == ["PLANS.md"]
+        return 0
+
+    monkeypatch.setattr(local_cli, "run", select)
+    for command in commands:
+        assert cli.main(shlex.split(command)[1:]) == 0
+    assert observed == {"workspace", "range", "commit"}
+    for text in (quickstart, guide):
+        assert "~/.ocr-toolkit/reports/" in text
+        assert "--analysis --plan PLANS.md" in text
+        assert "ocr-ci local range BASE HEAD --reuse" in text
+        assert "ocr-ci local workspace --include-untracked src/new.py" in text
 
 
 def test_readme_install_is_isolated_checksum_pinned_and_no_llm() -> None:

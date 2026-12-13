@@ -1,0 +1,291 @@
+"""Public local source grammar, report ownership and refusal before dispatch."""
+
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+from ocr_toolkit import cli, local_cli, review_runner
+from ocr_toolkit.evidence.artifacts import locked_review_run, repository_artifacts
+from tests.test_workspace_capture import repo as repo
+
+
+@pytest.fixture
+def checkout(repo, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    for name in tuple(os.environ):
+        if name.startswith(("OCR_", "CI_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    return home
+
+
+def _reject(arguments):
+    try:
+        code = cli.main(arguments)
+    except SystemExit as exc:
+        code = exc.code
+    assert code == 2
+
+
+@pytest.mark.parametrize("obsolete", ["--continue-local", "--incremental"])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        ["review", "--local", "--result", "r", "--stderr", "e"],
+        ["local", "range", "main", "HEAD"],
+        ["local", "workspace"],
+    ],
+)
+@pytest.mark.parametrize("separator", [[], ["--"]])
+def test_removed_switches_never_reach_setup(checkout, monkeypatch, obsolete, prefix, separator):
+    def forbidden(*args, **kwargs):
+        pytest.fail("artifact or review work started")
+
+    monkeypatch.setattr(local_cli, "capture_workspace", forbidden)
+    monkeypatch.setattr(review_runner, "run_evidence_review", forbidden)
+    _reject([*prefix, *separator, obsolete])
+    assert not list(checkout.iterdir()) and not Path("r").exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["workspace", "--reuse"],
+        ["range", "base"],
+        ["commit", "HEAD", "--include-untracked", "file"],
+        ["workspace", "--plan", "file.md"],
+        ["workspace", "--analysis=off", "--plan", "file.md"],
+        ["workspace", "--analysis", "--plan", "file.md", "--plan", "other.md"],
+        ["workspace", "--analysis=advice", "--plan", "file.md"],
+        ["commit", "HEAD", "--analysis=auto"],
+        ["workspace", "--analysis", "--", "--analysis=false"],
+        ["workspace", "--analysis", "--", "--plan", "file.md"],
+        ["range", "base", "head", "--", "--commit", "HEAD"],
+        ["workspace", "--", "-cHEAD"],
+        ["commit", "HEAD", "--", "--repo=other"],
+        ["workspace", "--include-untracked", "private*"],
+        ["workspace", "--include-untracked", "../plan.md"],
+    ],
+)
+def test_conflicts_stop_before_outputs_or_model(checkout, monkeypatch, args):
+    monkeypatch.setattr(
+        review_runner, "run_evidence_review", lambda *a, **kw: pytest.fail("review")
+    )
+    monkeypatch.setenv("OCR_ANALYSIS", "true")
+    _reject(["local", *args])
+    assert not list(checkout.iterdir())
+
+
+@pytest.mark.parametrize("args", [[], ["commit"], ["workspace"], ["range"]])
+def test_short_help_groups_only_applicable_options(args, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["local", *args, "--help"])
+    assert exc.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "Examples" in help_text
+    if not args:
+        assert all("ocr-ci local " + name in help_text for name in ("commit", "range", "workspace"))
+        assert "--plan" not in help_text
+    else:
+        assert ("--include-untracked" in help_text) == (args == ["workspace"])
+        assert ("--reuse" in help_text) == (args != ["workspace"])
+        assert "--analysis --plan FILE" in help_text
+        assert help_text.index("Examples") < help_text.index("Advanced output")
+
+
+@pytest.mark.parametrize("source", ["workspace", "commit", "range"])
+@pytest.mark.parametrize("code", [0, 1])
+def test_real_capture_and_partial_delivery_use_distinct_private_runs(
+    repo, checkout, monkeypatch, capsys, source, code
+):
+    captures = []
+    folders = set()
+    (repo / "new.py").write_text("extra = True\n")
+    (repo / "more.py").write_text("extra = False\n")
+
+    def record(result, stderr, options, **settings):
+        outputs = (result, stderr, settings["report_path"])
+        assert {file.name for file in outputs} == {"review.json", "review.stderr", "review.md"}
+        assert all(file.parent == result.parent and not file.exists() for file in outputs)
+        assert result.parent.parent == checkout / ".ocr-toolkit" / "reports"
+        assert result.parent not in folders
+        folders.add(result.parent)
+        for directory in (result.parent, result.parent.parent, result.parent.parent.parent):
+            assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+        assert settings["local"] and settings["plan_path"] == "PLAN.md"
+        assert settings["reuse"] is (source == "range")
+        if source == "workspace":
+            snapshot = settings["workspace"]
+            assert snapshot.root.is_dir()
+            assert set(snapshot.changed) == {"app.py", "new.py", "more.py"}
+            captures.append(snapshot.root)
+            expected = []
+        else:
+            assert settings["workspace"] is None
+            expected = (
+                ["--commit", "HEAD"] if source == "commit" else ["--from", "main", "--to", "HEAD"]
+            )
+        assert options == [*expected, "--no-filter", "--analysis"]
+        for file in outputs:
+            file.touch(mode=0o600)
+        return code
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", record)
+    positionals = {
+        "workspace": ["--include-untracked", "new.py", "--include-untracked", "more.py"],
+        "commit": ["HEAD"],
+        "range": ["main", "HEAD", "--reuse"],
+    }[source]
+    for _ in range(2):
+        assert (
+            cli.main(
+                [
+                    "local",
+                    source,
+                    "--analysis",
+                    *positionals,
+                    "--plan",
+                    "PLAN.md",
+                    "--",
+                    "--no-filter",
+                ]
+            )
+            == code
+        )
+        output = capsys.readouterr()
+        assert "Local report" in output.err
+        assert any(str(folder / "review.md") in output.err for folder in folders)
+    assert len(folders) == 2 and not any(root.exists() for root in captures)
+    assert all((folder / "review.json").exists() for folder in folders)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "inside",
+        "case-checkout",
+        "unicode-alias",
+        "parent",
+        "permissive",
+        "alias",
+        "state",
+        "debug",
+        "existing",
+        "nested",
+        "link",
+        "collision",
+        "missing-home",
+        "relative-home",
+        "empty-repo",
+    ],
+)
+def test_unsafe_destinations_do_not_launch_ocr(repo, checkout, tmp_path, monkeypatch, case):
+    monkeypatch.setattr(
+        review_runner, "run_evidence_review", lambda *a, **kw: pytest.fail("review")
+    )
+    args = ["local", "commit", "HEAD"]
+    target = tmp_path / "prior"
+    target.write_text("unchanged")
+    root = checkout / ".ocr-toolkit"
+    if case == "inside":
+        monkeypatch.setenv("HOME", str(repo))
+    elif case == "case-checkout":
+        args += ["--report", str(repo.with_name(repo.name.swapcase()) / "report")]
+    elif case == "unicode-alias":
+        args += [
+            "--report",
+            str(tmp_path / "Résumé"),
+            "--stderr",
+            str(tmp_path / "re\u0301sume\u0301"),
+        ]
+    elif case == "parent":
+        root.symlink_to(tmp_path, target_is_directory=True)
+    elif case == "permissive":
+        root.mkdir()
+        root.chmod(0o755)
+    elif case == "alias":
+        args += ["--report", str(target.parent / "same"), "--result", str(target.parent / "same")]
+    elif case == "state":
+        args += ["--report", str(checkout / ".ocr-toolkit-state" / "report")]
+    elif case == "debug":
+        args += ["--debug-dir", str(tmp_path / "out"), "--result", str(tmp_path / "out" / "report")]
+    elif case == "existing":
+        args += ["--stderr", str(target)]
+    elif case == "nested":
+        args += ["--report", str(tmp_path / "out"), "--stderr", str(tmp_path / "out" / "stderr")]
+    elif case == "link":
+        (tmp_path / "alias").symlink_to(tmp_path, target_is_directory=True)
+        args += ["--result", str(tmp_path / "alias" / "result")]
+    elif case == "collision":
+        (root / "reports" / "used").mkdir(parents=True, mode=0o700)
+        root.chmod(0o700)
+        (root / "reports").chmod(0o700)
+        monkeypatch.setattr(local_cli.secrets, "token_hex", lambda size: "used")
+    elif case == "empty-repo":
+        monkeypatch.chdir(tmp_path)
+    else:
+        monkeypatch.setenv(
+            "HOME", "relative" if case == "relative-home" else str(tmp_path / "missing")
+        )
+    _reject(args)
+    assert target.read_text() == "unchanged"
+    assert not (repo / ".ocr-toolkit").exists()
+
+
+def test_explicit_destinations_and_legacy_script_plan(checkout, tmp_path, monkeypatch):
+    def record(result, stderr, options, **settings):
+        assert result == tmp_path / "result" and stderr == tmp_path / "stderr"
+        assert settings["report_path"] == tmp_path / "report"
+        assert settings["plan_path"] == "plan.md" and settings["local"]
+        assert options == ["--commit", "HEAD", "--analysis"]
+        return 0
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", record)
+    flags = [
+        "--result",
+        str(tmp_path / "result"),
+        "--report",
+        str(tmp_path / "report"),
+        "--stderr",
+        str(tmp_path / "stderr"),
+        "--analysis",
+        "--plan",
+        "plan.md",
+    ]
+    assert cli.main(["local", "commit", "HEAD", *flags]) == 0
+    assert cli.main(["review", "--local", *flags, "--", "--commit", "HEAD"]) == 0
+    assert not list(checkout.iterdir())
+
+
+def test_workspace_lock_contention_has_no_output(checkout):
+    with locked_review_run(repository_artifacts()):
+        assert cli.main(["local", "workspace"]) == os.EX_TEMPFAIL
+    assert not list(checkout.iterdir())
+
+
+def test_changed_run_directory_cannot_prove_delivery(checkout, monkeypatch, capsys):
+    def replace(result, *_args, **_kwargs):
+        result.parent.rename(result.parent.with_name("moved"))
+        result.parent.mkdir(mode=0o700)
+        (result.parent / "review.md").write_text("different file")
+        return 0
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", replace)
+    _reject(["local", "commit", "HEAD"])
+    assert "Local report saved" not in capsys.readouterr().err
+
+
+def test_safe_failure_report_is_announced_after_cleanup(checkout, monkeypatch, capsys):
+    def fail(*args, report_path, **kwargs):
+        report_path.write_text("Review stopped.")
+        raise review_runner.ReviewRunnerError("Review failed safely")
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", fail)
+    _reject(["local", "workspace"])
+    (report,) = checkout.glob(".ocr-toolkit/reports/*/review.md")
+    diagnostic = capsys.readouterr().err
+    assert str(report) in diagnostic and "Review failed safely" in diagnostic

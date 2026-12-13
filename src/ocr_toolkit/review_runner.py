@@ -3830,10 +3830,8 @@ def run_evidence_review(
         raise ReviewRunnerError("Workspace review is local and does not support reuse")
     if reuse and not local:
         raise ReviewRunnerError("--reuse requires --local")
-    if continue_local and not local:
-        raise ReviewRunnerError("--continue-local requires --local")
-    if incremental and not local:
-        raise ReviewRunnerError("--incremental requires --local")
+    if (continue_local or incremental) and not local:
+        raise ReviewRunnerError("Recovery requires local review")
     if continue_local and incremental:
         raise ReviewRunnerError("local continuation and incremental review are separate modes")
     state = ReviewRunState(
@@ -4002,7 +4000,7 @@ def run_evidence_review(
         if state.analysis.policy is not None:
             _advise_analysis(state, ocr_args)
         if state.analysis.enabled and continue_local:
-            raise ReviewRunnerError("--continue-local is unavailable with --analysis")
+            raise ReviewRunnerError("Native continuation is unavailable with --analysis")
         if state.analysis.enabled and state.incremental:
             print(
                 "Behavior/Impact Analysis uses a full review. Eligible primary review work "
@@ -4135,8 +4133,8 @@ def run_evidence_review(
             if state.rate_limited:
                 if saved and state.reuse:
                     print(
-                        "After the provider limit clears, rerun `ocr-ci review --local "
-                        "--reuse ...` with the same inputs and a fresh report path.",
+                        "After the provider limit clears, repeat the same command with "
+                        "--reuse. Choose fresh paths for any explicit outputs.",
                         file=sys.stderr,
                     )
                 elif (
@@ -4146,7 +4144,7 @@ def run_evidence_review(
                     and not state.incremental
                 ):
                     print(
-                        "Use `ocr-ci review --local --reuse ...` to enable "
+                        "Add --reuse before any native options to enable "
                         "checkpoints for an eligible local review.",
                         file=sys.stderr,
                     )
