@@ -10,7 +10,7 @@ it. Optional external tools use the separate governed federation described in
 
 Manifest and nested include readers and source excerpts require valid UTF-8
 without NUL bytes. Git attributes are checked by path at the immutable revision
-with `git check-attr --source`. A path marked `-diff` or `binary` cannot supply
+with `git check-attr --source` in a private Git view that shares only the object store. Local `info/attributes` cannot override committed rules. A path marked `-diff` or `binary` cannot supply
 text or derived facts even when another name for the same object is readable.
 When Git cannot resolve attributes, affected text evidence is unavailable.
 File identities and omission diagnostics remain available for coverage.

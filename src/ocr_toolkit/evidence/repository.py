@@ -7,6 +7,7 @@ import os
 import re
 import selectors
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -921,6 +922,32 @@ class GitRepositoryReader:
         """Resolve diff attributes by tree and path, including the built-in binary macro."""
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise RepositoryEvidenceError("Git attributes require an immutable commit")
+        if not paths:
+            return set()
+        objects = self._run(
+            ["rev-parse", "--path-format=absolute", "--git-path", "objects"],
+            text=False,
+            local_only=True,
+        )
+        if objects.returncode or objects.stderr or not isinstance(objects.stdout, bytes):
+            raise RepositoryEvidenceError("cannot locate Git objects for attributes")
+        directory = Path(os.fsdecode(objects.stdout.removesuffix(b"\n")))
+        if not directory.is_absolute() or not directory.is_dir():
+            raise RepositoryEvidenceError("invalid Git object directory")
+        # --source selects the tree but still honors $GIT_DIR/info/attributes.
+        # Share only objects, never the checkout's config, index or private overrides.
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                view = Path(temporary).resolve()
+                (view / "refs").mkdir()
+                (view / "HEAD").write_bytes(commit.encode("ascii") + b"\n")
+                (view / "objects").symlink_to(directory, target_is_directory=True)
+                return self._tree_attributes(view, commit, paths)
+        except OSError as exc:
+            raise RepositoryEvidenceError("cannot isolate Git attributes") from exc
+
+    def _tree_attributes(self, view: Path, commit: str, paths: tuple[str, ...]) -> set[str]:
+        """Check exact path identities against the private read-only Git view."""
         excluded: set[str] = set()
         for start in range(0, len(paths), 64):
             batch = paths[start : start + 64]
@@ -928,6 +955,8 @@ class GitRepositoryReader:
                 [
                     "-c",
                     f"core.attributesFile={os.devnull}",
+                    f"--git-dir={view}",
+                    "--bare",
                     "check-attr",
                     f"--source={commit}",
                     "-z",
@@ -936,6 +965,7 @@ class GitRepositoryReader:
                     *batch,
                 ],
                 text=False,
+                local_only=True,
             )
             if result.returncode or result.stderr or not isinstance(result.stdout, bytes):
                 raise RepositoryEvidenceError("cannot verify immutable Git attributes")

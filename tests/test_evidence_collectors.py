@@ -2149,6 +2149,7 @@ def test_binary_candidates_never_supply_facts_or_nested_dependencies(tmp_path: P
     _git(tmp_path, "commit", "-qm", "binary candidates")
     head = _git(tmp_path, "rev-parse", "HEAD")
     (tmp_path / ".gitattributes").write_text("more.in diff\n")
+    (tmp_path / ".git/info/attributes").write_text("more.in diff\n")
     reader = GitRepositoryReader(tmp_path)
     records, diagnostics = collect_ref_facts(
         reader, head, RefRole.HEAD, changed_paths=[".gitlab-ci.yml"]
@@ -2175,6 +2176,7 @@ def test_source_aliases_check_attributes_before_object_cache(tmp_path: Path) -> 
     (tmp_path / ".gitattributes").write_text("opaque.py binary\n")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-qm", "aliases")
+    (tmp_path / ".git/info/attributes").write_text("allowed.py -diff\nopaque.py diff\n")
     session = SourceReadSession(
         tmp_path,
         _git(tmp_path, "rev-parse", "HEAD"),
