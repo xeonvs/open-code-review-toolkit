@@ -787,7 +787,7 @@ def test_analysis_is_separate_from_public_telemetry(monkeypatch):
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-job-value")
     assert not review_analysis.public_section(value, signature, {"diff_version_id": 8})
     section = review_analysis.public_section(value, signature, {"diff_version_id": 7})
-    assert "Analysis (partial)" in section
+    assert "Analysis (partial, stop reason unavailable)" in section
     assert (
         review_analysis.public_section(
             {**value, "markdown": "different"},

@@ -31,6 +31,22 @@ _USAGE_KEYS = (
     "cache_write_tokens",
 )
 _MARKDOWN_BUDGETS = TextBudgets(max_chars=64_000, max_bytes=256_000, max_lines=4096)
+_LOOP_STOPS = {
+    "token_budget": "Analysis token budget reached",
+    "max_rounds": "round limit reached",
+    "empty_rounds": "too many empty rounds",
+    "compression": "context compression limit reached",
+}
+_STOP_LABELS = {
+    **_LOOP_STOPS,
+    "timeout": "Analysis timed out",
+    "cancelled": "Analysis was cancelled",
+}
+_ERROR_STOPS = {
+    "analysis timed out": "timeout",
+    "analysis was canceled": "cancelled",
+    "analysis token budget exhausted": "token_budget",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +112,22 @@ def has_native_analysis_fields(payload: Mapping[str, object]) -> bool:
     )
 
 
+def _partial_stop(meta: dict[str, object]) -> str | None:
+    """OCR v2 reports deadlines and cancellation separately from loop stops."""
+    stop = meta.get("stop_reason", "none")
+    errors = meta.get("errors", [])
+    if not isinstance(stop, str) or not isinstance(errors, list):
+        return None
+    if not errors:
+        return stop if stop in _LOOP_STOPS else None
+    if len(errors) != 1 or not isinstance(errors[0], str):
+        return None
+    reason = _ERROR_STOPS.get(errors[0])
+    if stop in ("none", "preparation") or (stop in _LOOP_STOPS and stop == reason):
+        return reason
+    return None
+
+
 def admit_analysis(
     payload: dict[str, object],
     *,
@@ -134,6 +166,8 @@ def admit_analysis(
     if type(accepted) is not bool or (status == "completed" and not accepted):
         return {"status": "unavailable"}
     result: dict[str, object] = {"status": status}
+    if status == "partial" and (stop := _partial_stop(meta)):
+        result["stop_reason"] = stop
     errors = meta.get("errors")
     if (
         status == "skipped"
@@ -195,6 +229,10 @@ def describe(value: object) -> str:
     if status not in ("completed", "skipped", "failed", "partial", "unavailable"):
         return "unavailable"
     details = [str(status)]
+    if status == "partial":
+        stop = value.get("stop_reason")
+        label = _STOP_LABELS.get(stop) if isinstance(stop, str) else None
+        details.append(label or "stop reason unavailable")
     if status == "skipped" and value.get("reason") == "git_view":
         details.append("Git environment overrides prevent Analysis from reproducing this checkout")
     if value.get("declared_completion") in ("complete", "partial", "unknown"):

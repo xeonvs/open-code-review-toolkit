@@ -271,6 +271,94 @@ def _combined(markdown: str = REPORT_TEXT) -> dict:
 
 
 @pytest.mark.parametrize(
+    ("stop", "errors", "code", "label"),
+    [
+        ("token_budget", [], "token_budget", "Analysis token budget reached"),
+        ("max_rounds", [], "max_rounds", "round limit reached"),
+        ("empty_rounds", [], "empty_rounds", "too many empty rounds"),
+        ("compression", [], "compression", "context compression limit reached"),
+        ("none", ["analysis timed out"], "timeout", "Analysis timed out"),
+        ("preparation", ["analysis was canceled"], "cancelled", "Analysis was cancelled"),
+        (
+            "none",
+            ["analysis token budget exhausted"],
+            "token_budget",
+            "Analysis token budget reached",
+        ),
+        (
+            "token_budget",
+            ["analysis token budget exhausted"],
+            "token_budget",
+            "Analysis token budget reached",
+        ),
+    ],
+)
+def test_partial_stop_is_closed_and_bound_to_report(stop, errors, code, label, monkeypatch):
+    payload = _combined()
+    payload["analysis_meta"].update(
+        execution_status="partial", stop_reason=stop, errors=errors, declared_completion="complete"
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert payload == {"status": "complete"}
+    assert admitted and admitted["stop_reason"] == code
+    assert "errors" not in admitted and RAW_MARKER not in json.dumps(admitted)
+    expected = f"partial, {label}, declared complete"
+    assert expected in review_analysis.markdown_section(admitted)
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    digest = review_analysis.publication_digest(admitted, "revision")
+    assert expected in review_analysis.public_section(admitted, digest, "revision")
+    del admitted["stop_reason"]
+    assert not review_analysis.public_section(admitted, digest, "revision")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"stop_reason": RAW_MARKER},
+        {"stop_reason": [RAW_MARKER]},
+        {"stop_reason": "none"},
+        {"stop_reason": "timeout"},
+        {"errors": RAW_MARKER},
+        {"errors": [None]},
+        {"errors": ["analysis timed out " + RAW_MARKER]},
+        {"errors": ["analysis timed out", "analysis was canceled"]},
+        {"stop_reason": "max_rounds", "errors": ["analysis timed out"]},
+        {"stop_reason": RAW_MARKER, "errors": ["analysis was canceled"]},
+    ],
+)
+def test_unknown_partial_stop_never_uses_usage_or_native_prose(fields):
+    payload = _combined()
+    payload["analysis_meta"].update(execution_status="partial", **fields)
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and "stop_reason" not in admitted
+    assert RAW_MARKER not in json.dumps(admitted)
+    report = review_analysis.markdown_section(admitted, budget=1)
+    assert "Usage exceeded the soft budget" in report
+    assert "stop reason unavailable" in report
+    assert "token budget reached" not in report
+    assert RAW_MARKER not in review_analysis.describe({**admitted, **fields})
+
+
+def test_partial_stop_survives_filtered_text_but_never_follows_declared_completion():
+    payload = _combined(FORBIDDEN_REPORT)
+    payload["analysis_meta"].update(execution_status="partial", stop_reason="max_rounds")
+    admitted = review_analysis.admit_analysis(
+        payload, requested=True, forbidden=(FORBIDDEN_REPORT,)
+    )
+    assert admitted and "markdown" not in admitted
+    assert (
+        review_analysis.describe(admitted)
+        == "partial, round limit reached, declared partial, filtered"
+    )
+    payload = _combined()
+    payload["analysis_meta"]["stop_reason"] = "max_rounds"
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and "stop_reason" not in admitted
+    assert review_analysis.describe(admitted) == "completed, declared partial"
+
+
+@pytest.mark.parametrize(
     ("flag", "expected"),
     [("--analysis", True), ("--analysis=false", False)],
 )

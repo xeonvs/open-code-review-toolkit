@@ -302,6 +302,7 @@ def test_native_analysis_request_delta(
             elapsed = perf_counter() - started
             wall_end = time_ns()
             assert status == 0, mode
+            output = capsys.readouterr()
             payload = json.loads(result.read_text())
             if workspace:
                 assert payload["_ocr_toolkit_workspace"] == {
@@ -324,7 +325,6 @@ def test_native_analysis_request_delta(
                 assert decision["analysis_requested"] is (supported and mode.startswith("auto"))
                 assert decision["estimated_cost"] is None
                 text = decision["explanation"]
-                output = capsys.readouterr()
                 assert text in result.with_suffix(".json.md").read_text()
                 assert text in output.err
                 if mode.startswith("reuse-"):
@@ -365,9 +365,12 @@ def test_native_analysis_request_delta(
                 assert stages.count("analysis") == 2
                 assert len(observations) == 1
                 assert analysis["status"] == "partial", analysis
+                assert analysis.get("stop_reason") == "token_budget", analysis
                 assert analysis["usage"]["total_tokens"] == 4
                 assert "budget" in analysis_requests[-1].lower()
                 report = result.with_suffix(".json.md").read_text()
+                assert "partial, Analysis token budget reached" in report
+                assert "partial, Analysis token budget reached" in output.out
                 assert "Analysis token usage is 4. The soft budget is 1." in report
                 assert "Usage exceeded the soft budget." in report
             else:

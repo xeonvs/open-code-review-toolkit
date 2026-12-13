@@ -96,7 +96,15 @@ ocr-ci local workspace --analysis=auto --analysis-max-tokens-budget 20000
 ocr-ci local workspace --analysis --plan PLANS.md
 ```
 
-Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. Check whether OCR marked the investigation complete before relying on its conclusions. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
+Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
+
+Read the status before relying on the conclusions. For example, `partial,
+Analysis token budget reached` means OCR stopped the investigation at its
+soft limit. Check the actual usage before raising the limit. A status of
+`completed, declared partial` means OCR finished and the model reported
+gaps in what it verified. Increasing the budget may leave those gaps unchanged.
+If the console says `stop reason unavailable`, usage alone cannot tell you why
+Analysis stopped.
 
 Use `--analysis --plan FILE` with API authentication and an
 [OCR release qualified for plan comparison](compatibility.md#analysis-plan-comparison).

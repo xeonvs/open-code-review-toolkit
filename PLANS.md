@@ -42,6 +42,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-110 | Prepare the signed release PR and the final site handoff | WQ-10 | pending |
 | REQ-111 | Require OCR 1.14.12 or newer and qualify plan comparison on each candidate | WQ-11 | done |
 | REQ-112 | Explain failed local Analysis safely and verify a bounded real run | WQ-12 | done |
+| REQ-113 | Explain partial Analysis and repeat the isolated measurement after commit | WQ-13 | done |
 
 ### Explicit Non-Goals
 
@@ -77,9 +78,15 @@ Preserve textual labels when report emoji are disabled. Keep the README focused
 on shipping commands. Defer the site brief until the release PR opens.
 
 The maintainer requested Analysis alone for budget calibration. Defer
-the full review until the draft work is nearly complete. In WQ-09 use
-`--max-tokens-budget 0` for uncapped primary review and a separate,
-positive Analysis limit. Keep the final selection intact.
+the full review until the draft work is nearly complete. For that WQ-09
+run the maintainer chose explicit Analysis and no token limit for either
+stage. Keep the final selection intact. Budgeted auto still requires a
+positive Analysis limit.
+
+The maintainer approved consolidating the last four local commits into
+two signed changes, pairing each diagnostic with its measurement. Preserve
+the original tip for the measured revisions and check both trees. Continue
+through WQ-09 for draft readiness. Release delivery and the site remain WQ-10.
 
 The maintainer raised the 0.18.0 OCR runtime minimum to 1.14.12.
 Apply it to all review modes. Preserve exact patch qualification and the
@@ -110,10 +117,34 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-06 / REQ-106 — `done` Verified API plan isolation, conservative advice, budgeted auto and reuse preservation. WQ-04 owns the installed command checks.
 - WQ-07 / REQ-107 — `in_progress` Research complete on a controlled HTTP peer. Production reservation, CI recipe checks, live serialization and recovery remain with GitLab integration. Preserve the documented removal race.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
-- WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change using the calibration below.
+- WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change once with both token limits disabled.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 - WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
+- WQ-13 / REQ-113 — `done` Verified partial stop diagnostics. The isolated 100,000-token run confirmed a native budget stop with zero primary tokens. WQ-09 will measure both stages without token limits.
+
+#### WQ-13 — distinguish execution stops from declared completeness
+
+OCR 1.14.12 reports [loop stops](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/llmloop/loop.go#L244-L258)
+separately from [timeout and cancellation](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/behaviortask/runner.go#L283-L308).
+Only a partial execution can supply a recognized stop. An overshoot,
+conflicting signals or declared partial verification alone cannot explain it.
+The original private result has no recoverable stop reason.
+
+The explicit and automatic native controls reached the one-token limit
+and exposed `token_budget` in JSON with the same explanation in the console
+and Markdown. The primary review completed. Tests covered filtered report
+text, hostile metadata, authenticated GitLab rendering and rejection after
+the reason was removed. The Python 3.14 quality gate passed with 7,580 tests,
+147 skips and 366 subtests. Line and branch coverage reached 100% each in
+`review_analysis.py` and 91.93% and 84.83% across the package (89.85% combined).
+
+The installed wheel from 787f84a repeated the pinned WQ-09 sample once.
+The console, owner-only Markdown and JSON agreed on the stop. DLP admitted
+the report. Its migration checks map to the installed version and removed
+alias tests. Its warning about reapplying a label during removal remains
+open in WQ-07. The report did not inspect the runtime changes or prove live
+GitLab behavior. No report was published.
 
 #### WQ-12 — failed local Analysis
 
@@ -756,14 +787,21 @@ The total of 79,720 includes cached input. The 20,000 soft limit did
 not cap actual usage. OCR checks [accumulated usage before requests](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/behaviortask/budget.go#L50-L100)
 and allows final submission after a stop. Provider cost is unknown.
 
-Use `--analysis --analysis-max-tokens-budget 120000` before the separator
-and `--max-tokens-budget 0` after it for the final full-range review.
-The proposed Analysis limit rounds 1.5 times the observed usage up to
-120,000. One partial sample cannot establish sufficiency on the full
-implementation. Restore the repository rules and required diagram,
-omit calibration exclusions, and verify the actual range, primary
-coverage, Analysis completion, usage, DLP and report contents before
-acceptance. Keep an incomplete result explicit and do not retry automatically.
+The WQ-13 repeat used the same range and identical primary coverage.
+Primary review was skipped with zero tokens. At a soft limit of 100,000,
+Analysis reported 197,546 input tokens (including 44,288 cached) and 2,255
+output tokens, totaling 199,801. OCR reported `partial` with `token_budget`.
+The model also declared partial verification. The previous 120,000 proposal
+extrapolated from a partial run and has no support as a sufficient budget.
+
+For the final full-range review use `--analysis --analysis-max-tokens-budget 0`
+before the separator and `--max-tokens-budget 0` after it. This run can
+consume substantially more than either sample. Keep time and tool limits
+in place. Restore the repository rules and required diagram and omit
+calibration exclusions. Verify the actual range, primary coverage, Analysis
+status and declared completion, DLP and report contents. Record input,
+output and total tokens separately for each stage. If incomplete, record
+the available stop reason and do not retry automatically.
 
 ### Risks And Recovery
 
@@ -773,17 +811,20 @@ cannot authenticate a previous job's private JSON. Recover only verified deliver
 or a bounded failure status. Do not start a second investigation automatically.
 Local recovery refs `refs/recovery/0.18.0-draft-6222614` and
 `refs/recovery/0.18.0-execution-43d921e` retain the original histories.
+The calibration commits b774e7a and 787f84a remain reachable through
+`refs/recovery/0.18.0-execution-6cc2336` after consolidation.
 
 ### Resume Point
 
-Resume WQ-07 on `codex/0.18.0-analysis-execution` when GitLab integration
-is in scope. Resolve the label removal race before enabling the trigger.
+Continue WQ-07 on `codex/0.18.0-analysis-execution`. Resolve the label
+removal race before enabling the trigger. Follow with the shared report
+and then the WQ-09 acceptance matrix.
 Keep production delivery, the release and the site handoff separate from
 the local alignment. The planning branch is `codex/0.18.0-workspace-analysis`.
 
 ### Plan Fidelity Check
 
-REQ-101 through REQ-112 cover the approved local, CI, report, documentation,
+REQ-101 through REQ-113 cover the approved local, CI, report, documentation,
 release and site outcomes. The design includes the rejected alternatives,
 cost controls, negative tests and the split between current and proposed behavior.
 

@@ -40,6 +40,14 @@ Check `toolkit_analysis.status` separately from primary coverage. The report
 is private unless the same job runs `ocr-ci post --include-analysis` with
 its job token. A completed investigation can declare partial verification.
 
+For a partial execution, `toolkit_analysis.stop_reason` can identify a
+token limit (`token_budget`), a round limit (`max_rounds`), repeated empty
+rounds (`empty_rounds`), a context compression limit (`compression`),
+a timeout (`timeout`) or cancellation (`cancelled`). The console, local
+report and collapsed GitLab section show the same explanation. Missing,
+unrecognized or conflicting signals leave the field absent and the reason
+unavailable. The diagnostic never includes native error text.
+
 ## What one review run publishes
 
 The summary can also include one optional flowchart or sequence diagram.

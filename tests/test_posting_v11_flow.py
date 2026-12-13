@@ -446,6 +446,7 @@ def test_no_findings_summary_uses_protected_anchor(
 
     result["toolkit_analysis"] = {
         "status": "partial",
+        "stop_reason": "max_rounds",
         "markdown": "The API key is required.",
     }
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-job-value")
@@ -463,7 +464,7 @@ def test_no_findings_summary_uses_protected_anchor(
     expected_analysis = include_analysis and not colliding_analysis_keys
     assert ("The API key is required." in notes[0]) is expected_analysis
     assert (
-        "<summary>Behavior/Impact Analysis (partial)</summary>" in notes[0]
+        "<summary>Behavior/Impact Analysis (partial, round limit reached)</summary>" in notes[0]
     ) is expected_analysis
     assert len(notes) == 1
     assert "protected policy anchor" in notes[0]
