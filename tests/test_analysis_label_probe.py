@@ -1,0 +1,435 @@
+"""One-shot Analysis experiment. Only synthetic MR and bot state on loopback."""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Lock, Thread
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from tests.analysis_label_probe import ATTEMPT, LABEL, REPORT, Unconfirmed, investigate
+from tests.support import gitlab_config
+
+HEAD = "a" * 40
+NEW = "c" * 40
+BASE = "/api/v4/projects/1/merge_requests/2"
+
+
+class Peer:
+    def __init__(self):
+        self.mr = {
+            "project_id": 1,
+            "id": 80,
+            "iid": 2,
+            "labels": ["keep"],
+            "sha": HEAD,
+            "state": "opened",
+        }
+        self.events = []
+        self.drafts = {}
+        self.notes = {}
+        self.writes = []
+        self.calls = []
+        self.identity = 7
+        self.fault = ""
+        self.sequence = 100
+        self.group = Lock()
+        self.label("add")
+        self.label("remove")
+        self.label("add")
+        self.events.reverse()
+
+    def label(self, action, actor=8):
+        if action == "add":
+            self.mr["labels"].append(LABEL)
+        else:
+            self.mr["labels"].remove(LABEL)
+        index = len(self.events) + 1
+        self.events.append(
+            {
+                "resource_type": "MergeRequest",
+                "resource_id": 80,
+                "id": index,
+                "created_at": f"2026-01-01T00:00:{index:02}Z",
+                "label": {"name": LABEL, "id": 11},
+                "action": action,
+                "user": {"id": actor},
+            }
+        )
+
+    def run(
+        self,
+        *,
+        mode="draft",
+        job=1,
+        head=HEAD,
+        outcome="complete",
+        primary=True,
+        include=True,
+        pause=None,
+    ):
+        def dispatch(event):
+            self.calls.append((job, event))
+            if pause:
+                pause()
+            if outcome == "cancel":
+                raise InterruptedError
+            return outcome
+
+        with self.group:
+            return investigate(
+                self.config,
+                head,
+                job=job,
+                mode=mode,
+                dispatch=dispatch,
+                primary=primary,
+                include=include,
+            )
+
+    def serve(self, request):
+        def send(value, code=200):
+            request.send_response(code)
+            request.end_headers()
+            request.wfile.write(json.dumps(value).encode())
+
+        if request.headers.get("PRIVATE-TOKEN") != "token":
+            return send({}, 403)
+        url = urlsplit(request.path)
+        if url.path == "/api/v4/user":
+            return send({"id": self.identity})
+        if not url.path.startswith(BASE):
+            return send({}, 404)
+        endpoint = url.path.removeprefix(BASE)
+        method = request.command
+        if method == "GET":
+            if not endpoint:
+                return send(self.mr)
+            page = int(parse_qs(url.query)["page"][0])
+            rows = {
+                "/versions": [
+                    {"id": 6 if self.fault == "version" else 5, "head_commit_sha": self.mr["sha"]}
+                ],
+                "/resource_label_events": self.events,
+                "/draft_notes": list(self.drafts.values()),
+                "/notes": list(self.notes.values()),
+            }[endpoint]
+            if self.fault == "missing-page" and page == 2:
+                return send({}, 403)
+            return send(rows[2 * (page - 1) : 2 * page])
+        data = json.loads(
+            request.rfile.read(int(request.headers.get("Content-Length", "0"))) or b"{}"
+        )
+        self.writes.append((method, endpoint, data))
+        self.sequence += 1
+        uid = self.sequence
+        if endpoint == "/draft_notes" and method == "POST":
+            attempt = data["note"].startswith(ATTEMPT)
+            if attempt and self.fault == "lost-before":
+                return send({}, 503)
+            draft = {"id": uid, "author_id": 7, "merge_request_id": 80, **data}
+            self.drafts[uid] = draft
+            if attempt and self.fault == "lost-after":
+                return send({}, 503)
+            if attempt and self.fault == "duplicate":
+                self.drafts[99] = {**draft, "id": 99}
+            if attempt and self.fault == "foreign":
+                draft["author_id"] = 8
+            if attempt and self.fault == "drift":
+                self.mr["sha"] = NEW
+            return send(draft, 201)
+        if method == "DELETE":
+            return send(self.drafts.pop(int(endpoint.split("/")[-1])))
+        if not endpoint:
+            if self.fault == "cleanup":
+                return send({}, 403)
+            if self.fault == "inside-remove":
+                self.label("remove")
+                self.label("add")
+            self.label("remove", actor=7)
+            if self.fault == "lost-cleanup":
+                return send({}, 503)
+            return send(self.mr)
+        if self.fault == "silent-drop":
+            return send({})
+        if endpoint.endswith("/publish"):
+            draft = self.drafts.pop(int(endpoint.split("/")[-2]))
+            body = draft["note"]
+        else:
+            body = data["body"]
+            if method == "PUT":
+                uid = int(endpoint.split("/")[-1])
+        self.notes[uid] = {"id": uid, "author": {"id": 7}, "body": body}
+        if self.fault == "edited":
+            self.notes[uid]["body"] += " changed"
+        if self.fault == "readd":
+            self.label("remove")
+            self.label("add")
+        if self.fault == "lost-delivery":
+            return send({}, 503)
+        return send(self.notes[uid])
+
+
+@pytest.fixture
+def peer():
+    state = Peer()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def handle_request(self):
+            state.serve(self)
+
+        do_GET = do_POST = do_PUT = do_DELETE = handle_request
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+        thread.start()
+        state.config = replace(gitlab_config(), server_url=f"http://127.0.0.1:{server.server_port}")
+        try:
+            yield state
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+@pytest.mark.parametrize("mode", ["direct", "draft"])
+@pytest.mark.parametrize("outcome", ["complete", "failed", "partial", "budget"])
+def test_one_spend_and_confirmed_removal(peer, mode, outcome):
+    assert peer.run(mode=mode, outcome=outcome) == "consumed"
+    assert peer.run(mode=mode, job=2) == "ordinary"
+    assert peer.calls == [(1, 3)] and not peer.drafts
+    assert peer.mr["labels"] == ["keep"]
+    assert len(peer.notes) == 1
+    assert peer.notes[103 if mode == "draft" else 102]["body"].endswith("\n" + outcome)
+    assert peer.writes[-2:] == [
+        ("PUT", "", {"remove_labels": LABEL}),
+        ("DELETE", "/draft_notes/101", {}),
+    ]
+    assert peer.writes[1][1] == ("/draft_notes" if mode == "draft" else "/notes")
+    if mode == "draft":
+        assert peer.writes[2] == ("PUT", "/draft_notes/102/publish", {})
+
+
+@pytest.mark.parametrize("fault", ["lost-before", "lost-after", "duplicate", "foreign", "drift"])
+def test_reservation_must_be_unique_and_current(peer, fault):
+    peer.fault = fault
+    with pytest.raises(Unconfirmed):
+        peer.run()
+    assert len(peer.writes) == 1 and not peer.calls and LABEL in peer.mr["labels"]
+    if fault == "lost-after":
+        peer.fault = ""
+        assert peer.run(job=2) == "consumed"
+        assert not peer.calls and next(iter(peer.notes.values()))["body"].endswith("interrupted")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing-page",
+        "other-mr",
+        "ambiguous",
+        "removed",
+        "case",
+        "wrong-label",
+        "account",
+        "closed",
+        "duplicate-id",
+        "invalid-time",
+        "unbounded",
+    ],
+)
+def test_unproven_request_has_no_side_effects(peer, fault):
+    latest = peer.events[0]
+    if fault == "missing-page":
+        peer.fault = fault
+    elif fault == "other-mr":
+        latest["resource_id"] = 2
+    elif fault == "ambiguous":
+        latest["created_at"] = peer.events[1]["created_at"]
+    elif fault == "removed":
+        latest["action"] = "remove"
+    elif fault == "case":
+        latest["label"]["name"] = LABEL.upper()
+    elif fault == "wrong-label":
+        latest["label"]["id"] = 12
+    elif fault == "account":
+        peer.identity = 9
+    elif fault == "closed":
+        peer.mr["state"] = "closed"
+    elif fault == "duplicate-id":
+        latest["id"] = 1
+    elif fault == "invalid-time":
+        latest["created_at"] = None
+    else:
+        peer.events *= 3
+    with pytest.raises(Unconfirmed):
+        peer.run()
+    assert not peer.writes and not peer.calls
+
+
+@pytest.mark.parametrize("mode", ["draft", "direct"])
+@pytest.mark.parametrize(
+    "fault", ["silent-drop", "cleanup", "lost-delivery", "lost-cleanup", "edited"]
+)
+def test_delivery_retry_does_not_repeat_dispatch(peer, mode, fault):
+    peer.fault = fault
+    if fault.startswith("lost-"):
+        assert peer.run(mode=mode) == "consumed"
+    else:
+        with pytest.raises(Unconfirmed):
+            peer.run(mode=mode)
+        assert LABEL in peer.mr["labels"] and peer.drafts[101]["note"].startswith(ATTEMPT)
+        peer.fault = ""
+        if fault == "edited":
+            with pytest.raises(Unconfirmed):
+                peer.run(mode=mode, job=3)
+            assert peer.calls == [(1, 3)] and LABEL in peer.mr["labels"]
+            return
+        assert peer.run(mode=mode, job=2) == "consumed"
+    assert peer.calls == [(1, 3)] and len(peer.notes) == 1 and not peer.drafts
+    assert LABEL not in peer.mr["labels"]
+
+
+def test_interrupted_job_and_new_head_do_not_recharge(peer):
+    with pytest.raises(InterruptedError):
+        peer.run(outcome="cancel")
+    peer.mr["sha"] = NEW
+    with pytest.raises(Unconfirmed):
+        peer.run(head=NEW, job=2)
+    assert not peer.notes and LABEL in peer.mr["labels"]
+    peer.mr["sha"] = HEAD
+    assert peer.run(job=3) == "consumed"
+    assert next(iter(peer.notes.values()))["body"].endswith("interrupted")
+    assert peer.calls == [(1, 3)]
+
+
+def test_new_addition_updates_same_sha_and_keeps_old_sha(peer):
+    assert peer.run() == "consumed"
+    first = next(iter(peer.notes))
+    peer.label("add")
+    assert peer.run(job=2, outcome="partial") == "consumed"
+    assert list(peer.notes) == [first] and peer.notes[first]["body"].endswith("partial")
+    peer.label("add")
+    peer.mr["sha"] = NEW
+    assert peer.run(job=3, head=NEW) == "consumed"
+    assert len(peer.notes) == 2 and HEAD in peer.notes[first]["body"]
+    assert peer.calls == [(1, 3), (2, 5), (3, 7)]
+
+
+def test_draft_waits_for_primary_and_post_opt_in(peer):
+    assert peer.run(include=False) == "ordinary"
+    assert not peer.calls and not peer.writes
+    with pytest.raises(Unconfirmed):
+        peer.run(primary=False)
+    assert not peer.notes and LABEL in peer.mr["labels"]
+    assert peer.drafts[102]["note"].startswith(REPORT)
+    assert peer.run(job=2) == "consumed"
+    assert peer.calls == [(1, 3)] and peer.notes[103]["body"].endswith("complete")
+
+
+@pytest.mark.parametrize("fault", ["readd", "inside-remove"])
+def test_races_before_and_inside_remove_are_distinguished(peer, fault):
+    peer.fault = fault
+    with pytest.raises(Unconfirmed):
+        peer.run()
+    assert peer.calls == [(1, 3)] and 101 in peer.drafts
+    assert (LABEL in peer.mr["labels"]) == (fault == "readd")
+    # GitLab has no label compare-and-swap. A re-add inside PUT can be
+    # detected after the loss, never claimed as a successful consumption.
+    assert any(endpoint == "" for _, endpoint, _ in peer.writes) == (fault == "inside-remove")
+
+
+def test_resource_group_serializes_two_jobs(peer):
+    dispatched, waiting = Event(), Event()
+
+    def pause():
+        dispatched.set()
+        assert waiting.wait(5)
+
+    def second():
+        assert dispatched.wait(5)
+        waiting.set()
+        return peer.run(job=2)
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(peer.run, pause=pause)
+        retry = pool.submit(second)
+        assert first.result(timeout=10) == "consumed"
+        assert retry.result(timeout=10) == "ordinary"
+    assert peer.calls == [(1, 3)]
+
+
+@pytest.mark.parametrize("drift", ["version", "head", "reservation", "closed", "removed"])
+def test_drift_between_spend_and_delivery_preserves_the_attempt(peer, drift):
+    def change():
+        if drift == "version":
+            peer.fault = "version"
+        elif drift == "head":
+            peer.mr["sha"] = NEW
+        elif drift == "reservation":
+            peer.drafts[101]["note"] += " changed"
+        elif drift == "closed":
+            peer.mr["state"] = "closed"
+        else:
+            peer.label("remove")
+
+    with pytest.raises(Unconfirmed):
+        peer.run(pause=change)
+    assert peer.calls == [(1, 3)] and len(peer.writes) == 1
+    assert not peer.notes and 101 in peer.drafts
+
+
+def test_exact_case_only_and_unrelated_events(peer):
+    peer.label("remove")
+    peer.mr["labels"].append("OCR-Analysis")
+    assert peer.run() == "ordinary"
+    assert not peer.calls and not peer.writes
+
+
+def test_earlier_visible_report_cannot_be_adopted_from_another_author(peer):
+    assert peer.run() == "consumed"
+    peer.label("add")
+    peer.notes[103]["author"] = {"id": 8}
+    before = list(peer.writes)
+    with pytest.raises(Unconfirmed):
+        peer.run(job=2)
+    assert peer.writes == before and peer.calls == [(1, 3)]
+
+
+@pytest.mark.parametrize("head", [HEAD, NEW])
+def test_visible_proof_outlives_the_attempt(peer, head):
+    peer.fault = "cleanup"
+    with pytest.raises(Unconfirmed):
+        peer.run()
+    peer.drafts.clear()
+    peer.mr["sha"] = head
+    peer.fault = ""
+    if head == HEAD:
+        assert peer.run(job=2) == "consumed"
+    else:
+        with pytest.raises(Unconfirmed):
+            peer.run(job=2, head=head)
+        assert LABEL in peer.mr["labels"]
+    assert len(peer.notes) == 1 and peer.calls == [(1, 3)]
+
+
+def test_unrelated_bulk_publication_must_not_erase_attempt_evidence(peer):
+    with pytest.raises(InterruptedError):
+        peer.run(outcome="cancel")
+    peer.notes[201] = {"id": 201, "author": {"id": 7}, "body": peer.drafts.pop(101)["note"]}
+    with pytest.raises(Unconfirmed):
+        peer.run(job=2)
+    assert peer.calls == [(1, 3)] and LABEL in peer.mr["labels"]
+
+
+def test_unrelated_notes_and_drafts_remain_untouched(peer):
+    human = {"id": 41, "author": {"id": 8}, "body": "See comment\n" + REPORT}
+    other = {"id": 42, "author_id": 7, "note": "Unrelated draft"}
+    peer.notes[41], peer.drafts[42] = human.copy(), other.copy()
+    assert peer.run() == "consumed"
+    assert peer.notes[41] == human and peer.drafts == {42: other}
+    assert peer.calls == [(1, 3)]

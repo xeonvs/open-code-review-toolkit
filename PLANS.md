@@ -91,7 +91,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
 - WQ-06 / REQ-106 — `in_progress` Ruled out the shared background channel. Qualify a stage-specific plan input, advice and reuse preservation before budgeted automation.
-- WQ-07 / REQ-107 — `in_progress` Tested draft separation. Next bind label addition events, serialize jobs and exercise cancellation, interruption, replay and MR drift.
+- WQ-07 / REQ-107 — `in_progress` Research complete on a controlled HTTP peer. Production reservation, CI recipe checks, live serialization and recovery remain with GitLab integration. Preserve the documented removal race.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
 - WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
@@ -152,7 +152,7 @@ identities and an explicit workspace marker, including failed runs. Verify
 that installed posting rejects success, failure and forged mixed payloads
 without writes in direct and draft modes, even with prior status present.
 
-#### WQ-07 research — one request per label addition
+#### WQ-07 research — one request per label addition (verified on a peer)
 
 1. Use the existing GitLab transport against a controlled HTTP peer.
    Verify the authenticated account, current open MR, global resource ID,
@@ -165,6 +165,20 @@ without writes in direct and draft modes, even with prior status present.
    partial reports, retry without new spend and label removal races.
    Record which properties need a real GitLab host. Keep this experiment
    separate from the WQ-08 production posting path.
+
+#### WQ-06 research — explicit plan isolation
+
+1. Compare the pinned native inputs with actual primary and Analysis
+   requests. Keep the shared-background negative control. Identify a
+   stage-specific handoff that preserves the configured endpoint and
+   requires no additional model call.
+2. Admit one bounded Markdown file through a verified handle. Exercise
+   replacement, links, unsafe content, invalid modes and unsupported
+   transports before dispatch. Keep claims outside policy and tool
+   authorization. Bind the admitted digest to Analysis only.
+3. Use a unique claim to compare primary selection, policy and actual
+   request bodies with and without the file. Verify the admitted report
+   distinguishes supported, conflicting, inferred and unknown claims.
 
 ### Locked Decisions
 
@@ -371,6 +385,24 @@ in WQ-04. The standard suite omits the opt-in native probes.
 | Local provider | 86.17% → 86.60% | 77.45% → 77.88% |
 | Report model | 97.30% → 97.33% | 85.71% → 85.71% |
 | Review runner | 85.98% → 85.65% | 80.59% → 80.31% |
+
+**WQ-07 research, 2026-12-13.** All 51 one-shot scenarios and 16 related
+draft controls passed. The new test-only protocol covered 143/143 lines
+and 34/34 branches (100% each). The production adapter was unchanged.
+Two serialized jobs made one counted dispatch. Lost reservation responses
+made none. Visible delivery survived a lost response and prevented another
+dispatch after a failed cleanup. Cancellation, changed SHA or diff version,
+unreadable event pages, forged or edited state, same-SHA updates, direct
+delivery, draft staging and publication by ID were exercised over HTTP.
+
+An addition before cleanup survived. A second addition during the actual
+removal was lost and detected on readback. The experiment preserved the
+attempt and returned an unresolved outcome. The
+[provider limits](docs/engineering/workspace-analysis-plan.md#what-the-one-shot-experiment-established)
+require a stable bot identity and retained attempt evidence. The lock
+models a CI resource group. Real scheduling, authorization, signed job
+handoffs and rendered notes remain integration checks. No CI variable,
+paid provider call or live project write was added.
 
 ### Risks And Recovery
 

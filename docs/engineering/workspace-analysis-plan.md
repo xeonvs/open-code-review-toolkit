@@ -366,6 +366,40 @@ page, a newer removal or an ambiguous write cannot authorize another charge.
    evidence or freshness is insufficient, preserve the previous review and
    report the unresolved attempt. A fresh label addition requests a new run.
 
+### What the one-shot experiment established
+
+The [HTTP experiment](../../tests/test_analysis_label_probe.py) exercises
+the toolkit's GitLab transport with synthetic event pages, a stable bot
+identity and a counted dispatch. It uses a lock to model a resource group.
+Two jobs sharing this lock dispatched once for a single addition. The job
+order is immaterial. The experiment does not run the GitLab scheduler,
+authenticate a real job artifact, charge a model or enable label mode in CI.
+
+The [event API](https://docs.gitlab.com/api/resource_label_events/#merge-requests)
+uses an IID in the URL and a global resource ID in the response. The
+experiment sorts by event time, rejects ambiguous ties and checks the
+live label against the last action. It refuses to spend after a lost
+reservation response. An existing attempt can produce an interruption
+report on the original revision. A different head cannot reuse that
+attempt or request a new investigation. Reconciliation checks both
+drafts and visible notes, including an attempt accidentally published
+by an unrelated bulk operation.
+
+[Unpublished drafts](https://docs.gitlab.com/api/draft_notes/) are visible
+only to their author. All participating jobs must therefore share a bot
+account and the same project resource group. Deletion or concealment of
+all attempt and delivery evidence defeats replay detection. An empty
+snapshot alone cannot prove that a new account is safe to use. Treat
+identity changes and lost state as operator recovery cases.
+
+Two races have different outcomes. A new addition seen before removal
+survives. A remove and re-add inside the final update can be lost. GitLab's
+[MR update contract](https://docs.gitlab.com/api/merge_requests/#update-mr)
+offers no conditional label removal by event ID. The experiment detects
+the extra events after the write, keeps the attempt and reports ambiguity.
+It never adds a replacement label, which would itself request a paid run.
+This limitation remains part of the production integration decision.
+
 ### One report design
 
 Use the same renderer for both triggers. A dedicated bot marker binds one
