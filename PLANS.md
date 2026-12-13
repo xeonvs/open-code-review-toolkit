@@ -247,6 +247,14 @@ without writes in direct and draft modes, even with prior status present.
    Preserve the published asset pins. Distinguish peer results from live
    GitLab acceptance. Reconcile residual risks before WQ-09.
 
+#### WQ-09 follow-up — localized reuse decisions
+
+Trace the previous release's reuse explanations back to their producers.
+Move the remaining selection, carry and continuation explanations into
+the shared catalogs. Keep decisions independent of displayed language.
+Verify both languages with native file skips, stable provenance and report
+readback, and keep the already running full comparison pinned to f7fb129.
+
 #### WQ-07 research — one request per label addition (verified on a peer)
 
 1. Use the existing GitLab transport against a controlled HTTP peer.
@@ -338,6 +346,21 @@ visible GitLab notes and unchanged user state. Review each logical diff before
 commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
+
+**WQ-09 follow-up, 2026-12-14.** The installed and native selection on
+f7fb129 passed 300 checks including plan isolation, publication, reuse and
+telemetry. Four synthetic notes from the installed wheel passed a local
+Chromium check. All 24 disclosures opened and closed at both 360 and 1280
+pixels. Four tables were visible on expansion and actions stayed visible
+on collapse. This used local Markdown rendering without GitLab styling.
+
+Migrated 33 further explanation templates, including messages introduced
+with file reuse. The selection logic uses a preview-change flag independent
+of displayed text. All 260 focused tests passed with qualified native OCR
+and controlled model responses. Both languages retained the same file
+origins and showed the line-count explanation in Markdown and JSON. The
+new instruction-route test checks concrete paths and selectors alongside
+the workflow schema. It passed against all 22 routes.
 
 **WQ-07–09, 2026-12-14.** Consolidated four local commits into 7074248 and
 f39fcc6 and retained the previous tip. The production GitLab adapter now

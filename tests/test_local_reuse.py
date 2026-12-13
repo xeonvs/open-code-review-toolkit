@@ -12,8 +12,15 @@ from ocr_toolkit import cli, provider_config
 from tests.test_local_incremental import _edit, load_script
 
 
+@pytest.mark.parametrize(
+    ("language", "explanation"),
+    [
+        ("English", "An edited file changed its line counts"),
+        ("Russian", "изменённом файле поменялось количество строк"),
+    ],
+)
 def test_native_mixed_files_preserve_last_actual_review(
-    tmp_path, monkeypatch, qualified_native_ocr
+    tmp_path, monkeypatch, qualified_native_ocr, language, explanation
 ):
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
@@ -25,6 +32,7 @@ def test_native_mixed_files_preserve_last_actual_review(
             monkeypatch.delenv(key)
     for key, value in environment.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
     bin_dir = Path(binary).parent
     if Path(binary).name != "ocr":
         bin_dir = tmp_path / "bin"
@@ -78,7 +86,7 @@ def test_native_mixed_files_preserve_last_actual_review(
         }.items():
             monkeypatch.setenv(key, value)
 
-        def review(head, expected, *, start=base):
+        def review(head, expected, *, start=base, check_reason=False):
             seen.clear()
             result, stderr, report = (
                 tmp_path / name for name in ("review.json", "review.stderr", "review.md")
@@ -111,17 +119,16 @@ def test_native_mixed_files_preserve_last_actual_review(
                 item["path"] for item in payload["manifest"]["coverage"]["completed"]
             } == expected
             assert payload["toolkit_incremental"]["reviewed_now"] == len(expected)
+            if check_reason:
+                assert explanation in report.read_text()
             for artifact in (result, stderr, report):
                 artifact.unlink()
             return payload
 
         original = review(first, {"app.ts", "app.sh", "App.cs"})
         second = _edit(root, environment, {"app.ts": "export const x = 3;\nexport const y = 4;\n"})
-        changed = review(second, {"app.ts"})
-        assert (
-            "An edited file changed its line counts"
-            in changed["toolkit_incremental"]["carry_reason"]
-        )
+        changed = review(second, {"app.ts"}, check_reason=True)
+        assert explanation in changed["toolkit_incremental"]["carry_reason"]
         skipped = changed["toolkit_incremental"]["skipped_files"]
         assert {file["path"] for file in skipped} == {"App.cs", "app.sh"}
         assert {file["source_run"] for file in skipped} == {original["manifest"]["run_id"]}

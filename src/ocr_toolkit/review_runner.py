@@ -2805,7 +2805,7 @@ def _run_background_qualified_review(
                     )
                 ):
                     incremental.resumed = completed
-                    incremental.reason = "Native continuation of the interrupted review."
+                    incremental.reason = report_labels()["reuse_continuation"]
                     narrowed_args = None
                 else:
                     continuation.prior = None
@@ -2821,7 +2821,7 @@ def _run_background_qualified_review(
                         child_environment=incremental.child_environment,
                     )
                 except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
-                    incremental.reason = "The narrowed native preview did not accept the inputs."
+                    incremental.reason = report_labels()["reuse_preview_rejected"]
                 else:
                     if incremental.confirm(narrowed.preview_stdout):
                         production_args = narrowed_args
@@ -2973,7 +2973,7 @@ def _run_background_qualified_review(
             continuation.prior = None
             if incremental is not None:
                 incremental.resumed.clear()
-                incremental.reason = "Native continuation input could not be prepared."
+                incremental.reason = report_labels()["reuse_continuation_input"]
             print(
                 "Local continuation could not prepare native input. Starting a full review.",
                 file=sys.stderr,
@@ -3011,7 +3011,7 @@ def _run_background_qualified_review(
                 continuation.prior = None
                 if incremental is not None:
                     incremental.resumed.clear()
-                    incremental.reason = "Native continuation inputs changed."
+                    incremental.reason = report_labels()["reuse_continuation_changed"]
                     incremental.begin_review()
                 print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
                 session_id = None
@@ -4032,14 +4032,12 @@ def run_evidence_review(
             if len(budgets) == 1 and re.fullmatch(r"[1-9][0-9]{0,18}", budgets[0]):
                 state.primary_budget = budgets[0]
                 print(
-                    "OCR checks estimated group cost against the primary review token budget "
-                    "before dispatch. Analysis can spend tokens even if no review group fits.",
+                    report_labels()["reuse_budget_notice"],
                     file=sys.stderr,
                 )
         if state.analysis.enabled and state.incremental:
             print(
-                "Behavior/Impact Analysis uses a full review. Eligible primary review work "
-                "can seed a later incremental review.",
+                report_labels()["reuse_analysis_full"],
                 file=sys.stderr,
             )
         execution_result, execution_stderr = result_path, stderr_path
@@ -4180,8 +4178,7 @@ def run_evidence_review(
             if state.rate_limited:
                 if saved and state.reuse:
                     print(
-                        "After the provider limit clears, repeat the same command with "
-                        "--reuse. Choose fresh paths for any explicit outputs.",
+                        report_labels()["reuse_rate_retry"],
                         file=sys.stderr,
                     )
                 elif (
@@ -4191,8 +4188,7 @@ def run_evidence_review(
                     and not state.incremental
                 ):
                     print(
-                        "Add --reuse before any native options to enable "
-                        "checkpoints for an eligible local review.",
+                        report_labels()["reuse_rate_hint"],
                         file=sys.stderr,
                     )
         return code
