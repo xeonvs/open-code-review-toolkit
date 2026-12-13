@@ -90,7 +90,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-03 / REQ-103 — `in_progress` Verified the detached view on macOS arm64 and Linux amd64, installed delivery and five controlled request comparisons. Git operation counts and provider cost validation remain open.
 - WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
-- WQ-06 / REQ-106 — `in_progress` Ruled out the shared background channel. Qualify a stage-specific plan input, advice and reuse preservation before budgeted automation.
+- WQ-06 / REQ-106 — `in_progress` Verified isolated plan input with all three API protocols. Qualify advice and reuse preservation before budgeted automation.
 - WQ-07 / REQ-107 — `in_progress` Research complete on a controlled HTTP peer. Production reservation, CI recipe checks, live serialization and recovery remain with GitLab integration. Preserve the documented removal race.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
 - WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change.
@@ -166,7 +166,7 @@ without writes in direct and draft modes, even with prior status present.
    Record which properties need a real GitLab host. Keep this experiment
    separate from the WQ-08 production posting path.
 
-#### WQ-06 research — explicit plan isolation
+#### WQ-06 research — explicit plan isolation (verified)
 
 1. Compare the pinned native inputs with actual primary and Analysis
    requests. Keep the shared-background negative control. Identify a
@@ -179,6 +179,23 @@ without writes in direct and draft modes, even with prior status present.
 3. Use a unique claim to compare primary selection, policy and actual
    request bodies with and without the file. Verify the admitted report
    distinguishes supported, conflicting, inferred and unknown claims.
+
+#### WQ-03 and WQ-06 — measured cost, advice and automatic decisions
+
+1. Count successful Git launches around each real review, including native
+   descendants. Calibrate process accounting with a known control. Compare
+   request counts, provider counters and elapsed time on the same fixtures.
+   Keep tracing overhead separate from uninstrumented timing and never infer
+   a price from a request count.
+2. Derive a bounded recommendation from the immutable change and its
+   available evidence. Exercise five change types, an unchanged control
+   and missing or contradictory evidence. Show the decision before
+   dispatch and in both private outputs. Prove advice adds no model work.
+3. Check retained work on a changed head, same-head interruption and
+   dependency edit. Exercise explicit Analysis, advice and automatic
+   decisions with and without reuse. Verify a separate positive budget,
+   an exhausted budget and refusal to spend again. Preserve uncertainty
+   when caller coverage, usage or prices cannot be established.
 
 ### Locked Decisions
 
@@ -403,6 +420,44 @@ require a stable bot identity and retained attempt evidence. The lock
 models a CI resource group. Real scheduling, authorization, signed job
 handoffs and rendered notes remain integration checks. No CI variable,
 paid provider call or live project write was added.
+
+**WQ-06 plan isolation, 2026-12-13.** The
+[controlled experiment](docs/engineering/workspace-analysis-plan.md#what-the-isolated-plan-experiment-established)
+passed 102 checks on macOS arm64 and the installed Linux amd64 wheel
+under emulation with external networking disabled. Both used OCR 1.14.12.
+On each protocol, primary selection, policy and request content matched
+after normalizing the native clock and Responses cache UUID. Both controls
+made one primary and two Analysis calls. The claim reached only the two
+Analysis calls with a supplied plan. The Workspace runner retained primary
+evidence access. The shared background control still reached both stages.
+
+Negative cases covered input replacement, DLP, provider drift, authentication,
+malformed requests, unsupported tools, interrupted transport and cleanup.
+Self-review added a second provider comparison before replacing the isolated
+settings and verified restoration after interruption. The controlled model
+returned all four comparison categories. Accuracy and real provider billing
+remain unmeasured. Native ChatGPT login with a plan is unsupported. Public
+CLI behavior remains with WQ-04.
+
+With native controls enabled, the three new modules reached 294/295 lines
+(99.66%) and 91/92 branches (98.91%). The remaining paths concern a late
+listener startup and an unexpected failure after successful startup.
+
+The standard Python 3.14 check passed 7,335 tests and 366 subtests with
+145 skips. Project coverage rose from 91.53% to 91.58% of lines
+(30,615/33,429) and from 84.12% to 84.17% of branches (11,641/13,830),
+89.41% combined. The separate native and reporting regression run passed
+552 tests and 207 subtests. The standard job skips the actual OCR wire
+tests. Cover the remaining shared runner paths for unsupported versions,
+source rejection and report delivery in the installed command work.
+
+| Module | Standard lines before → after | Standard branches before → after |
+| --- | --- | --- |
+| Plan capture and request selection | New → 100% | New → 100% |
+| Plan relay | New → 97.99% | New → 91.18% |
+| Configure | 100% → 100% | 92.86% → 92.86% |
+| Review Analysis | 100% → 100% | 100% → 100% |
+| Review runner | 85.65% → 85.59% | 80.31% → 80.02% |
 
 ### Risks And Recovery
 

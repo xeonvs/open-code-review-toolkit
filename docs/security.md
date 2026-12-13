@@ -262,6 +262,25 @@ that artifact as private repository material. Only an explicit `post --include-a
 observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.
 
+The [isolated plan input](engineering/workspace-analysis-plan.md#what-the-isolated-plan-experiment-established)
+in the internal runner sends admitted Markdown to the selected API provider.
+Only supply material that provider may process. A model can repeat claims in
+its answer. Inspect admitted text before sharing it. A single-run listener
+binds to IPv4 loopback with an ephemeral credential in the private OCR home.
+As with other private session files, protect the operator account from
+untrusted processes. The transport uses verified HTTPS with the local trust
+store and ignores ambient proxies. It refuses redirects, framing overrides,
+streaming overrides and compressed responses. It suppresses remote error
+bodies and retains the HTTP error status. It never switches native ChatGPT
+login to an API key.
+
+The listener permits eight active exchanges, 4,096 forwarded requests,
+16 MB per request, 8 MB per response and 512 MB in aggregate. It allows
+ten seconds to receive a request and 300 seconds for an upstream exchange.
+These limits do not replace the operator's token budget. The native client
+owns provider retries. Session exit cancels outstanding exchanges and
+restores the original isolated settings.
+
 If publication DLP removes a finding or warning, the filtered handoff omits
 the native manifest. After validating that manifest, the toolkit carries a
 path-free proof of selected work or of the full partition. `post` checks the

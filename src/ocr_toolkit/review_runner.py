@@ -33,8 +33,14 @@ from ocr_toolkit import (
     review_analysis,
     workspace_review,
 )
+from ocr_toolkit.analysis_plan import AnalysisPlan, capture_plan
 from ocr_toolkit.common.redaction import redact_sensitive
-from ocr_toolkit.config_writer import OCRConfigError, read_ocr_config, update_ocr_config
+from ocr_toolkit.config_writer import (
+    OCRConfigError,
+    read_ocr_config,
+    update_ocr_config,
+    write_ocr_config,
+)
 from ocr_toolkit.context.broker import (
     ContextOrigin,
     prepare_discussion_records,
@@ -203,7 +209,11 @@ from ocr_toolkit.pre_execution import (
     PreExecutionStatusError,
     write_pre_execution_status,
 )
-from ocr_toolkit.provider_config import REASONING_EFFORTS
+from ocr_toolkit.provider_config import (
+    REASONING_EFFORTS,
+    ProviderConfigError,
+    provider_config_from_environment,
+)
 from ocr_toolkit.provider_failure import (
     CLOSED_PROVIDER_FAILURE_SCHEMA,
     ProviderFailureDetail,
@@ -230,6 +240,8 @@ from ocr_toolkit.providers.local import (
     write_local_report,
 )
 from ocr_toolkit.providers.local_config import validate_local_context
+from ocr_toolkit.providers.plan_relay import plan_relay
+from ocr_toolkit.providers.plan_requests import PLAN_VERSION
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
 from ocr_toolkit.reporting.incremental import IncrementalReport
@@ -438,6 +450,9 @@ class ReviewRunState:
 
     local: bool = False
     workspace: WorkspaceRange | None = None
+    plan: AnalysisPlan | None = None
+    plan_version: str = ""
+    plan_delivered: bool = False
     stage: FailureStage = "configuration"
     reviewed_sha: str = ""
     report: ReviewReport | None = None
@@ -1950,6 +1965,8 @@ def _finalize_ocr_result(
             analysis_result = review_analysis.admit_analysis(
                 payload, requested=analysis_requested, forbidden=forbidden
             )
+            if state is not None and state.plan is not None and analysis_result is not None:
+                state.plan.bind(analysis_result, delivered=state.plan_delivered)
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
         if ocr_exit_code in {0, 1}:
@@ -2628,6 +2645,47 @@ def _bind_gitignore_preview_executable(
     ), pinned
 
 
+@contextmanager
+def _plan_execution(state: ReviewRunState | None, child_options: dict[str, Any]) -> Iterator[None]:
+    """Keep the original provider identity for preview, evidence and recovery."""
+    if state is None or state.plan is None:
+        yield
+        return
+    try:
+        provider = provider_config_from_environment()
+        original = read_ocr_config()
+        if (
+            original.get("provider") != ""
+            or "providers" in original
+            or original.get("llm") != configure.api_settings(provider)
+        ):
+            raise ValueError("Provider changed after preview")
+        with plan_relay(
+            provider,
+            state.plan,
+            version=state.plan_version,
+            auth_mode=local_chatgpt.auth_mode(os.environ, local=state.local),
+        ) as relay:
+            settings = relay.native_settings()
+            environment = _ocr_child_environment(child_options.get("child_environment"))
+            for name in (
+                "OCR_LLM_TOKEN",
+                "OCR_LLM_URL",
+                "OCR_LLM_AUTH_HEADER",
+                "OCR_LLM_EXTRA_HEADERS",
+            ):
+                environment.pop(name, None)
+            child_options["child_environment"] = environment
+            write_ocr_config({**original, "llm": {**original["llm"], **settings}})
+            try:
+                yield
+                state.plan_delivered = relay.delivered
+            finally:
+                write_ocr_config(original)
+    except (OCRConfigError, ProviderConfigError, ValueError) as exc:
+        raise ReviewRunnerError("Could not use the isolated Analysis plan transport") from exc
+
+
 def _run_background_qualified_review(
     result_path: Path,
     stderr_path: Path,
@@ -2928,9 +2986,10 @@ def _run_background_qualified_review(
                 print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
                 session_id = None
         if session_id is None:
-            code = run_review(
-                result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
-            )
+            with _plan_execution(state, child_options):
+                code = run_review(
+                    result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
+                )
         if state is not None and state.workspace is not None:
             workspace_review.verify_execution(state.workspace, projection, state.analysis.enabled)
         if analysis_view is not None:
@@ -3751,6 +3810,7 @@ def run_evidence_review(
     incremental: bool = False,
     reuse: bool = False,
     workspace: WorkspaceRange | None = None,
+    plan_path: str | None = None,
 ) -> int:
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
@@ -3793,6 +3853,22 @@ def run_evidence_review(
             for path in (result_path, stderr_path, destination, debug_dir if local else None)
             if path is not None
         )
+        if plan_path is not None:
+            try:
+                remaining, requested = review_analysis.extract_options(ocr_args, os.environ)
+                if local_chatgpt.auth_mode(os.environ, local=local) != "api-key":
+                    raise ValueError("--plan requires API authentication")
+                if any(arg.partition("=")[0] in ("--model", "--provider") for arg in remaining):
+                    raise ValueError("--plan requires the configured provider and model")
+                state.plan = capture_plan(
+                    plan_path,
+                    explicit_analysis=requested.enabled
+                    and any(arg.partition("=")[0] == "--analysis" for arg in ocr_args),
+                )
+                if Path(plan_path).resolve() in (output.resolve() for output in output_paths):
+                    raise ValueError("Analysis plan must be separate from review outputs")
+            except (OSError, ValueError) as exc:
+                raise ReviewRunnerError(str(exc)) from exc
         if workspace is not None:
             try:
                 review_lock.enter_context(workspace_review.execution(workspace, output_paths))
@@ -4226,6 +4302,12 @@ def _run_evidence_review(
             native_store = local_chatgpt.native_store(os.environ)
         if state.analysis.enabled and not supports_native_capability(native_version, "analysis"):
             raise ReviewRunnerError("installed OCR lacks qualified Behavior/Impact Analysis")
+        if state.plan is not None:
+            if not state.analysis.enabled or native_version != PLAN_VERSION:
+                raise ReviewRunnerError(
+                    f"--plan requires explicit Analysis with OCR {PLAN_VERSION}"
+                )
+            state.plan_version = native_version
     except (local_chatgpt.LocalChatGPTError, preflight.PreflightError) as exc:
         raise ReviewRunnerError(str(exc)) from exc
     try:
@@ -4466,6 +4548,13 @@ def _run_evidence_review(
                     else {}
                 ),
             )
+            if state.plan is not None:
+                private_sources: tuple[str | ForbiddenValue, ...] = tuple(composition.secret_values)
+                if enrichment is not None:
+                    private_sources += (
+                        enrichment.forbidden_sources or enrichment.forbidden_publication
+                    )
+                state.plan.check_sources(private_sources)
             if diagram_execution.collector is not None and not any(
                 DIAGRAM_TOOL_NAME in capability.tools for capability in composition.capabilities
             ):
@@ -4806,7 +4895,11 @@ def _run_evidence_review(
                         else {}
                     ),
                     **({"report_consumer": state.admit_report} if state.local else {}),
-                    **({"state": state} if state.local or state.progress is not None else {}),
+                    **(
+                        {"state": state}
+                        if state.local or state.progress is not None or state.plan is not None
+                        else {}
+                    ),
                 )
                 state.result_admitted = True
         finally:

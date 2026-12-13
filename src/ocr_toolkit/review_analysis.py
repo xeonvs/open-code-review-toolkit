@@ -179,6 +179,13 @@ def describe(value: object) -> str:
         details.append("declared " + value["declared_completion"])
     if value.get("report_state") in ("filtered", "unavailable"):
         details.append(value["report_state"])
+    plan = value.get("plan")
+    if isinstance(plan, dict):
+        details.append(
+            "plan comparison reported"
+            if plan.get("comparison") == "reported"
+            else "plan comparison unavailable"
+        )
     return ", ".join(details)
 
 

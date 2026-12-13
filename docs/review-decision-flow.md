@@ -162,11 +162,18 @@ flowchart TD
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
     incremental -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
-    analysis_view -- No --> review
+    analysis_view -- No --> plan_input
     analysis_view -- Yes --> analysis_repo[Prepare private detached repository<br/>and bind MCP to original review store]
     analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
     same_preview -- No --> preview_error
-    same_preview -- Yes --> review
+    same_preview -- Yes --> plan_input{Explicit plan in the runner?}
+    plan_input -- No --> review
+    plan_input -- Yes --> plan_route{Admitted input, pinned version and<br/>unchanged HTTPS API settings?}
+    plan_route -- No --> preview_error
+    plan_route -- Yes --> plan_transport[Bind one private listener<br/>and preserve primary request bodies]
+    plan_transport --> review
+    plan_transport -. Only matching Analysis tool declarations .-> plan_claims[Append untrusted claims to Analysis user input]
+    plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     reconstruct -- Native input mismatch --> review
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]

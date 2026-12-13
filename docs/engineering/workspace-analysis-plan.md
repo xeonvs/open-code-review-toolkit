@@ -90,6 +90,50 @@ the same synthetic claim in primary and Analysis requests. Keep
 `--background-file` out of the plan handoff. Require a stage-specific channel
 and a negative primary-request check before enabling plan comparison.
 
+### What the isolated plan experiment established
+
+The internal runner accepts a plan only with explicit Analysis. WQ-04 owns
+the public command. An operator can name one absolute or relative `.md` or
+`.markdown` file. Capture rejects links, additional hard links, changed
+metadata and ambiguous paths. It rechecks the parent and leaf after the
+bounded read. The limits are 128,000 bytes, 64,000 characters, 2,048 lines
+and a ten-second admission deadline. The deadline rejects a late read when
+it returns. Both initial DLP and the later private-source check apply even
+when optional filtering is off.
+
+The runner keeps the captured text in memory. Only the digest of the
+admitted text and the comparison state accompany the private Analysis
+result. They participate in its existing signature when a job key exists.
+An independent change to a tracked plan still belongs to the ordinary
+diff. Naming the file does not alter that selection or grant tool access.
+
+The qualified path uses the configured HTTPS API and OCR 1.14.12. A temporary
+loopback listener checks a per-run bearer secret, host, path, request framing
+and model. A canonical digest covers all six Analysis tool declarations
+for each protocol. A request advertising `submit_analysis` with a different
+schema fails closed. Primary bodies pass through byte for byte. Only the
+qualified user message gets the untrusted claims. The operator endpoint
+and credentials stay outside the listener's native configuration.
+No setup service, additional CI variable or classifier call is required.
+
+The [wire controls](../../tests/test_analysis_plan_wire.py) compare OpenAI
+Chat Completions, Responses and Anthropic with a real OCR process. For each
+pair the primary manifest and request matched after accounting for the
+native wall-clock minute and the fresh Responses cache UUID. Both runs
+made one primary and two Analysis calls. The synthetic claim occurred only
+in the two Analysis calls of the plan run. A separate Workspace run needed
+two primary and two Analysis calls and retained the primary evidence server.
+The direct control used loopback HTTP. Plan runs used a verified HTTPS peer
+behind the local listener.
+
+The result says `reported` only after delivery and an admitted comparison
+with four non-empty categories in order. Missing structure or delivery
+leaves it `unavailable`. These checks establish routing and structure.
+They cannot establish a model's accuracy, prevent paraphrasing or qualify
+a new tool schema. Native ChatGPT login has no verified isolated route.
+Reject that combination before dispatch and preserve the operator's billing
+choice.
+
 ## Establish a trustworthy baseline
 
 Start with a known failure on the planning base. OCR 1.14.12 completed the
