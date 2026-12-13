@@ -205,3 +205,11 @@ def test_registered_reader_cannot_execute_in_restricted_native_grace(
     )
     assert rounds == 50
     assert verdict == {"completed": False, "limit_warning": True}
+
+
+def test_mixed_preview_partition(tmp_path, qualified_native_ocr):
+    binary, _version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    module = load_script()
+    module.contracts.exclusions.mixed_preview(
+        Path(binary), tmp_path, early_patch=module.core._version(_version) < (1, 14, 6)
+    )

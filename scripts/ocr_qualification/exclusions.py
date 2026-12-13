@@ -128,3 +128,134 @@ def exclusion_probe(binary: Path, directory: Path) -> dict[str, object]:
     admit_native_range(result, ReviewRange(base, head))
     validate_exclusions(result, expected, expected_selected=frozenset({"example.py"}))
     return dict(EXPECTED)
+
+
+def mixed_preview(binary: Path, directory: Path, *, early_patch: bool = False) -> None:
+    """Bind the candidate's actual status and priority decisions to the toolkit reader."""
+    from ocr_toolkit.evidence.gitlink_projection import (
+        make_gitlink_projection,
+        plan_review_input,
+        qualify_review_preview,
+    )
+    from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
+    from ocr_toolkit.result_contract import EXCLUSION_REASONS
+
+    root = directory / "mixed-preview"
+    root.mkdir()
+    env = execution._isolated_probe_environment(root / "home")
+    repo, base, _ = execution._synthetic_repo(
+        root,
+        env,
+        context_files={
+            "drop.py": "gone\n",
+            "old.py": "rename = 1\n",
+            "same.py": "pure\0rename\n",
+            "drop.bin": "gone\0\n",
+            "turn.py": "before\n",
+            "back.py": "before\0\n",
+            ".gitignore": "ignored.dat\n",
+            ".gitattributes": "opaque.py -diff\n",
+            "move.bin": "move\0\n" * 100,
+        },
+    )
+    for name in ("drop.py", "drop.bin"):
+        (repo / name).unlink()
+    (repo / "same.py").rename(repo / "renamed.py")
+    (repo / ".env").write_text("EXAMPLE=1\n")
+    (repo / "large.py").write_text("x = 1\n" * 80000)
+    (repo / "old.py").rename(repo / "new.py")
+    (repo / "move.bin").rename(repo / "moved.bin")
+    (repo / "moved.bin").write_bytes(b"move\0\n" * 99 + b"edit\0\n")
+    (repo / "vendor").mkdir()
+    for name in ("asset", "turn.py", "vendor/lib.go", "ignored.dat", "photo.jpg"):
+        (repo / name).write_bytes(b"content\0\n")
+    for name in ("opaque.py", "back.py", "added.py", "skip.py", "other.unknown", "example_test.py"):
+        (repo / name).write_text("value = 3\n")
+    if early_patch:
+        # 1.14.0-5 omit tracked ignored paths entirely. Keep the positive
+        # partition exact and test that omission separately below.
+        (repo / "ignored.dat").unlink()
+    execution._run(["git", "add", "-Af"], cwd=repo, env=env)
+    execution._run(["git", "commit", "-m", "mixed selection"], cwd=repo, env=env)
+    head = execution._run(["git", "rev-parse", "HEAD"], cwd=repo, env=env).strip()
+    rules = root / "rules.json"
+    rules.write_bytes(core.canonical_json({"exclude": ["skip.py", "photo.jpg"]}))
+    raw = execution._run(
+        [
+            str(binary),
+            "review",
+            "--from",
+            base,
+            "--to",
+            head,
+            "--preview",
+            "--format",
+            "json",
+            "--rule",
+            str(rules),
+        ],
+        cwd=repo,
+        env=env,
+    )
+    reader = GitRepositoryReader(repo)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    try:
+        selection = qualify_review_preview(projection, raw.encode())
+    except RepositoryEvidenceError as exc:
+        raise core.QualificationContractMismatch(
+            "mixed preview partition changed", reason="invalid-preview"
+        ) from exc
+    expected = dict.fromkeys(
+        ("asset", "turn.py", "drop.bin", "back.py", "opaque.py", "photo.jpg", "moved.bin"), "binary"
+    )
+    expected.update(
+        {
+            "vendor/lib.go": "provider_directory",
+            "ignored.dat": "gitignore",
+            "skip.py": "user_exclude",
+            ".env": "secret_exclude",
+            "large.py": "too_large",
+            "drop.py": "deleted",
+            "other.unknown": "unsupported_ext",
+            "example_test.py": "default_path",
+        }
+    )
+    if set(expected.values()) != EXCLUSION_REASONS:
+        core._fail("mixed preview must exercise the complete toolkit exclusion vocabulary")
+    if early_patch:
+        del expected["ignored.dat"]
+        (repo / "ignored.dat").write_bytes(b"content\0\n")
+        execution._run(["git", "add", "-f", "ignored.dat"], cwd=repo, env=env)
+        execution._run(["git", "commit", "-m", "ignored patch"], cwd=repo, env=env)
+        extra = execution._run(["git", "rev-parse", "HEAD"], cwd=repo, env=env).strip()
+        ignored = execution._run(
+            [
+                str(binary),
+                "review",
+                "--from",
+                base,
+                "--to",
+                extra,
+                "--preview",
+                "--format",
+                "json",
+                "--rule",
+                str(rules),
+            ],
+            cwd=repo,
+            env=env,
+        )
+        if json.loads(ignored)["files"] != json.loads(raw)["files"]:
+            core._fail("early patch changed its tracked-ignore omission")
+    if (
+        {item.entry.path: item.reason for item in selection.excluded} != expected
+        or {item.path for item in selection.selected}
+        != {"added.py", "example.py", "new.py", "renamed.py"}
+        or not any(
+            item.old_path == "move.bin" and item.new_path == "moved.bin"
+            for item in projection.ordinary_diff
+        )
+    ):
+        raise core.QualificationContractMismatch(
+            "mixed preview priority changed", reason="invalid-preview"
+        )

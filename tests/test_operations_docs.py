@@ -462,7 +462,6 @@ def test_completion_cap_and_provider_failure_boundaries_are_public() -> None:
     configuration = CONFIGURATION.read_text(encoding="utf-8")
     gitlab = GITLAB_GUIDE.read_text(encoding="utf-8")
     security = (PROJECT_ROOT / "docs" / "security.md").read_text(encoding="utf-8")
-    compatibility = (PROJECT_ROOT / "docs" / "compatibility.md").read_text(encoding="utf-8")
 
     for document in (configuration, operations, gitlab):
         assert "OCR_LLM_MAX_COMPLETION_TOKENS" in document
@@ -471,6 +470,7 @@ def test_completion_cap_and_provider_failure_boundaries_are_public() -> None:
         assert "provider-specific" in document
     for document in (configuration, operations, gitlab):
         assert "OCR_LLM_MAX_COMPLETION_TOKENS=4096" not in document
+    compatibility = (PROJECT_ROOT / "docs/compatibility-archive.md").read_text()
     current_compatibility = compatibility.split("### OCR 1.11.3 — toolkit 0.9.0 target", 1)[1]
     assert "explicit positive completion-cap transport" in current_compatibility
     assert "default remains unset" in current_compatibility
@@ -936,6 +936,7 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
     assert "gh issue create" not in workflow
     assert 'f"{fragment_number}.maintenance.md"' in promotion
     assert 'f"{fragment_number}.feature.md"' not in promotion
+    archive = (PROJECT_ROOT / "docs/compatibility-archive.md").read_text()
     for contract in (
         "OCR 1.9.9 — inherited predecessor",
         "OCR 1.9.10 — toolkit 0.8.0 target and 0.8.2 predecessor",
@@ -959,9 +960,9 @@ def test_ocr_compatibility_workflow_is_bounded_and_protected() -> None:
         "max_completion_tokens=16384",
         "do not install OCR 1.9.10 as an intermediate step",
     ):
-        assert contract in policy
+        assert contract in archive
     assert "Exact-tag manual dispatch is the" in policy
-    assert "feature-bearing patch notes" in policy
+    assert "feature-bearing patch notes" in archive
     assert "--search" not in workflow
     assert "git push origin main" not in workflow
     assert "gh pr merge" not in workflow
@@ -981,7 +982,7 @@ def test_numeric_ocr_controls_use_behavioral_qualification_and_template_delegati
 
     configuration = CONFIGURATION.read_text(encoding="utf-8")
     operations = OPERATIONS.read_text(encoding="utf-8")
-    compatibility = (PROJECT_ROOT / "docs" / "compatibility.md").read_text(encoding="utf-8")
+    archive = (PROJECT_ROOT / "docs/compatibility-archive.md").read_text()
     development = (PROJECT_ROOT / "docs" / "development.md").read_text(encoding="utf-8")
 
     assert "default at `0` so OCR uses its embedded template limit of `100`" in configuration
@@ -993,7 +994,7 @@ def test_numeric_ocr_controls_use_behavioral_qualification_and_template_delegati
     assert "normalizes to `50`" in operations
     assert "explicit `50`, `75`, `100` and `125`" in operations
     assert "remain effectively `100`" not in operations
-    assert "effective `100` for omitted, sentinel `0`, `49`, and `50`" in compatibility
+    assert "effective `100` for omitted, sentinel `0`, `49`, and `50`" in archive
     assert "help text\n  alone is not compatibility evidence" in development
 
 

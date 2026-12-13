@@ -8,6 +8,7 @@ from pathlib import Path
 _PROCESS_OVERRIDE_KEYS = frozenset(
     {
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_ATTR_SOURCE",
         "GIT_COMMON_DIR",
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_PARAMETERS",
@@ -32,6 +33,7 @@ def isolated_git_environment() -> dict[str, str]:
     environment.update(
         {
             "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_ATTR_NOSYSTEM": "1",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_SYSTEM": os.devnull,
             "GIT_NO_REPLACE_OBJECTS": "1",

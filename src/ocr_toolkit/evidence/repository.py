@@ -7,6 +7,7 @@ import os
 import re
 import selectors
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -916,6 +917,88 @@ class GitRepositoryReader:
                     f"batch blob content exceeds {MAX_BATCH_BLOB_BYTES} bytes"
                 )
         return self._batch_contents(entries, sizes)
+
+    def binary_attributes(self, commit: str, paths: tuple[str, ...]) -> set[str]:
+        """Resolve diff attributes by tree and path, including the built-in binary macro."""
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise RepositoryEvidenceError("Git attributes require an immutable commit")
+        if not paths:
+            return set()
+        objects = self._run(
+            ["rev-parse", "--path-format=absolute", "--git-path", "objects"],
+            text=False,
+            local_only=True,
+        )
+        if objects.returncode or objects.stderr or not isinstance(objects.stdout, bytes):
+            raise RepositoryEvidenceError("cannot locate Git objects for attributes")
+        directory = Path(os.fsdecode(objects.stdout.removesuffix(b"\n")))
+        if not directory.is_absolute() or not directory.is_dir():
+            raise RepositoryEvidenceError("invalid Git object directory")
+        # --source selects the tree but still honors $GIT_DIR/info/attributes.
+        # Share only objects, never the checkout's config, index or private overrides.
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                view = Path(temporary).resolve()
+                (view / "refs").mkdir()
+                (view / "HEAD").write_bytes(commit.encode("ascii") + b"\n")
+                (view / "objects").symlink_to(directory, target_is_directory=True)
+                return self._tree_attributes(view, commit, paths)
+        except OSError as exc:
+            raise RepositoryEvidenceError("cannot isolate Git attributes") from exc
+
+    def _tree_attributes(self, view: Path, commit: str, paths: tuple[str, ...]) -> set[str]:
+        """Check exact path identities against the private read-only Git view."""
+        excluded: set[str] = set()
+        for start in range(0, len(paths), 64):
+            batch = paths[start : start + 64]
+            result = self._run(
+                [
+                    "-c",
+                    f"core.attributesFile={os.devnull}",
+                    f"--git-dir={view}",
+                    "--bare",
+                    "check-attr",
+                    f"--source={commit}",
+                    "-z",
+                    "diff",
+                    "--",
+                    *batch,
+                ],
+                text=False,
+                local_only=True,
+            )
+            if result.returncode or result.stderr or not isinstance(result.stdout, bytes):
+                raise RepositoryEvidenceError("cannot verify immutable Git attributes")
+            fields = result.stdout.split(b"\0")
+            if len(fields) != 3 * len(batch) + 1 or fields[-1]:
+                raise RepositoryEvidenceError("incomplete Git attributes")
+            for index, path in enumerate(batch):
+                name, attr, value = fields[index * 3 : index * 3 + 3]
+                if name != path.encode() or attr != b"diff":
+                    raise RepositoryEvidenceError("unexpected Git attribute identity")
+                if value == b"unset":
+                    excluded.add(path)
+        return excluded
+
+    def read_text_candidates(
+        self, commit: str, entries: tuple[RepositoryObject, ...]
+    ) -> BoundedBlobRead:
+        """Admit whole text before any parser or include discovery sees a candidate."""
+        read = self.read_candidate_blobs(entries)
+        binary = self.binary_attributes(commit, tuple(read.blobs))
+        diagnostics = list(read.diagnostics)
+        admitted = {}
+        for path, data in read.blobs.items():
+            if path in binary or b"\0" in data:
+                diagnostics.append(f"omitted {path}: binary source")
+                continue
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                diagnostics.append(f"omitted {path}: invalid UTF-8")
+                continue
+            admitted[path] = data
+        return BoundedBlobRead(admitted, tuple(diagnostics))
 
     def read_candidate_blobs(
         self, entries: tuple[RepositoryObject, ...], *, max_total_bytes: int | None = None

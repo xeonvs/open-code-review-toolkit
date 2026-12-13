@@ -40,12 +40,17 @@ def test_native_mixed_files_preserve_last_actual_review(
     first = _edit(
         root,
         environment,
-        {"app.ts": "export const x = 2;\n", "app.sh": "#!/bin/sh\nset -eu\necho 2\n"},
+        {
+            "opaque": "binary-sentinel\0tail",
+            "app.ts": "export const x = 2;\n",
+            "app.sh": "#!/bin/sh\nset -eu\necho 2\n",
+        },
     )
     monkeypatch.chdir(root)
     seen = set()
 
     def reply(request):
+        assert "binary-sentinel" not in json.dumps(request)
         messages = request["messages"]
         if any(message.get("tool_calls") for message in messages):
             return {"name": "task_done", "arguments": "{}"}, "done"

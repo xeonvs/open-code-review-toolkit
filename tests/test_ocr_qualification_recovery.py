@@ -294,6 +294,7 @@ def test_analysis_contract_failure_is_seen_before_reuse_probes(
     tmp_path, monkeypatch, defect, reason, message
 ):
     module = load_script()
+    monkeypatch.setattr(module.probes.exclusions, "mixed_preview", lambda *args, **kwargs: None)
     binary = tmp_path / "candidate"
     binary.write_bytes(b"synthetic binary")
     real_run = module.execution._run
