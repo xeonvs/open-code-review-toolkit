@@ -196,18 +196,39 @@ After capture, move HEAD and insert a unique sentinel in the original fixture.
 Require the original control text and captured identities wherever applicable,
 and the new sentinel nowhere in preview, evidence, MCP or model inputs.
 
-**Feasibility control on macOS and Linux.** A synthetic child with its own index and
-objects, plus one alternate for the original objects, passed through the
-existing local range command with built-in evidence and Analysis. The
-fixture staged version 3, captured version 4, advanced the original HEAD
-and wrote a different sentinel into each worktree. Primary input and the
-Analysis tool read both contained version 4. A separate preview included
-an explicit addition and the final staged-then-edited file. It excluded a
-deletion from model work and omitted the ignored, unselected and reverted
-files. These probes supplied the capture list. Automatic discovery, safe
-acquisition, lock ownership and crash recovery still need qualification.
-Use one private object store for the range. Chaining a second alternate
-would violate the direct-store check used for projected Analysis.
+### Implemented capture boundary
+
+[`capture_workspace`](../../src/ocr_toolkit/evidence/workspace.py) holds the
+original review lock while its caller uses a private, detached range. It
+reads the committed tree and a copy of the index to discover tracked paths.
+A staged removal leaves the path untracked even if a file still exists
+there. The private tree contains that file only on explicit inclusion.
+Explicit files must pass the worktree ignore rules and local Git exclude
+file. The capture uses an isolated Git environment without global settings.
+
+The initial limits are 20,000 paths, 10,000 changed paths, 128 explicit
+files and 60 seconds. The scanner verifies final working contents across
+the tracked set, including unchanged files. It accepts up to 16,000,000
+bytes per file and 128,000,000 bytes in total. Git metadata has independent
+limits. A clean capture or unsupported checkout stops before dispatch.
+The first implementation requires a direct Git directory and SHA-1
+commits. It rejects symlinks, gitlinks, nested repositories on captured
+paths, ambiguous index states and unsupported Git content conversions.
+
+Git can refresh the modification time of an existing loose object through
+an alternate during a write. The capture copies the base commit and
+disconnects the alternate before writing objects. It reconnects for
+readback, verifies both trees are locally available and rechecks the
+original inputs. There is no full checkout. The private directory is
+removed on normal exit, exceptions and handled cancellation.
+
+The installed macOS and Linux controls stage version 3, capture version 4,
+advance the original HEAD and change both worktrees. Primary input and
+the Analysis tool read retain version 4. A changed rule that would hide
+the file cannot override the explicitly selected base rule. The controls
+use the existing local range command. Public workspace dispatch, safe
+recovery after a hard crash, complete tool and policy qualification and
+the installed posting refusal remain separate acceptance checks.
 
 ## Choose Analysis without a classifier call
 

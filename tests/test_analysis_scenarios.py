@@ -2,6 +2,7 @@
 
 import json
 import os
+from contextlib import ExitStack
 from pathlib import Path
 from time import perf_counter
 from urllib.parse import urlsplit
@@ -9,51 +10,37 @@ from urllib.parse import urlsplit
 import pytest
 
 from ocr_toolkit import cli, provider_config
+from ocr_toolkit.evidence.workspace import capture_workspace
 from tests.analysis_peer import source_probe
 from tests.test_ocr_compat import load_script
 
 
-def _workspace_control(tmp_path, compat, env, original, base):
-    """Construct a known private range. This fixture deliberately skips path discovery."""
+@pytest.fixture
+def workspace_session():
+    with ExitStack() as session:
+        yield session
+
+
+def _workspace_control(session, compat, env, original, base):
+    """Consume the production capture and change both live HEAD and file afterwards."""
     run = compat.execution._run
-    view = tmp_path / "synthetic-workspace"
-    run(["git", "init", "--template=", str(view)], cwd=tmp_path, env=env)
     objects = original / ".git/objects"
-    (view / ".git/objects/info/alternates").write_text(f"{objects}\n")
     target = original / "workspace.py"
     target.write_text("value = 3\n")
     run(["git", "add", "workspace.py"], cwd=original, env=env)
     target.write_text("value = 4\n")
+    (original / "rules.json").write_text('{"exclude":["workspace.py"]}\n')
+    (original / "untracked.py").write_text("unselected_workspace_sentinel = True\n")
     index = (original / ".git/index").read_bytes()
     before = set(objects.rglob("*"))
-    run(["git", "read-tree", base], cwd=view, env=env)
-    blob = run(["git", "hash-object", "-w", "--no-filters", str(target)], cwd=view, env=env).strip()
-    run(["git", "update-index", "--cacheinfo", f"100644,{blob},workspace.py"], cwd=view, env=env)
-    tree = run(["git", "write-tree"], cwd=view, env=env).strip()
-    head = run(
-        [
-            "git",
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.org",
-            "commit-tree",
-            tree,
-            "-p",
-            base,
-            "-m",
-            "Private snapshot",
-        ],
-        cwd=view,
-        env=env,
-    ).strip()
-    run(["git", "update-ref", "--no-deref", "HEAD", head], cwd=view, env=env)
+    captured = session.enter_context(capture_workspace(original))
+    assert captured.base == base and captured.changed == ("rules.json", "workspace.py")
     assert (original / ".git/index").read_bytes() == index
     assert set(objects.rglob("*")) == before
     assert run(["git", "rev-parse", "HEAD"], cwd=original, env=env).strip() == base
     run(["git", "commit", "-m", "Move source HEAD"], cwd=original, env=env)
     target.write_text("late_source_sentinel = True\n")
-    return view, base, head
+    return captured.root, captured.base, captured.head
 
 
 @pytest.mark.parametrize(
@@ -75,7 +62,15 @@ def _workspace_control(tmp_path, compat, env, original, base):
     ids=["internal", "api", "approval", "ci", "component", "workspace-control"],
 )
 def test_native_analysis_request_delta(
-    tmp_path, monkeypatch, qualified_native_ocr, source, before, after, caller, usage
+    tmp_path,
+    monkeypatch,
+    qualified_native_ocr,
+    workspace_session,
+    source,
+    before,
+    after,
+    caller,
+    usage,
 ):
     """Use the same known finding and change only the investigation switch."""
     workspace = source == "workspace.py"
@@ -84,16 +79,33 @@ def test_native_analysis_request_delta(
     )
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
+    context = {} if caller == source else {caller: usage + "\n"}
+    if workspace:
+        context["rules.json"] = (
+            json.dumps(
+                {
+                    "rules": [
+                        {
+                            "path": "workspace.py",
+                            "rule": "Verify the captured limit.",
+                            "merge_system_rule": True,
+                        }
+                    ],
+                    "exclude": ["rules.json"],
+                }
+            )
+            + "\n"
+        )
     repo, base, head = compat.execution._synthetic_repo(
         tmp_path,
         env,
         source_path=source,
         baseline=before + "\n",
         changed=after + "\n",
-        context_files={} if caller == source else {caller: usage + "\n"},
+        context_files=context,
     )
     if workspace:
-        repo, base, head = _workspace_control(tmp_path, compat, env, repo, head)
+        repo, base, head = _workspace_control(workspace_session, compat, env, repo, head)
         after = usage
     monkeypatch.chdir(repo)
     for name in tuple(os.environ):
@@ -169,6 +181,7 @@ def test_native_analysis_request_delta(
                         base,
                         "--to",
                         head,
+                        *(["--rule", "rules.json"] if workspace else []),
                         "--no-filter",
                     ]
                 )
@@ -180,6 +193,11 @@ def test_native_analysis_request_delta(
             assert [item["content"] for item in payload["comments"]] == [finding["content"]]
             assert stages.count("main") == 3
             assert after in primary_requests[0]
+            if workspace:
+                assert "Verify the captured limit." in primary_requests[0]
+                assert all(
+                    "unselected_workspace_sentinel" not in request for request in primary_requests
+                )
             assert all(
                 "live sentinel" not in request and "late_source_sentinel" not in request
                 for request in primary_requests

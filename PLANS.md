@@ -89,12 +89,32 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-02 / REQ-102 — `in_progress` Verify the separate local draft and implementation on dev. Check the archive and indexes, isolated Git attributes on frozen and alternate objects, OCR minimum and plan qualification, installed behavior and the full test suite.
 - WQ-03 / REQ-103 — `in_progress` Verified the detached view on macOS arm64 and Linux amd64, installed delivery and five controlled request comparisons. Git operation counts and provider cost validation remain open.
 - WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
-- WQ-05 / REQ-105 — `in_progress` Verified a synthetic private range after source drift. Qualify discovery, acquisition, lock and cleanup before connecting the workspace command.
+- WQ-05 / REQ-105 — `in_progress` Implemented discovery and bounded capture on the child branch. Verify abandoned snapshot recovery, safe tool and rule selection, and private-only delivery before enabling the public command.
 - WQ-06 / REQ-106 — `in_progress` Ruled out the shared background channel. Qualify a stage-specific plan input, advice and reuse preservation before budgeted automation.
 - WQ-07 / REQ-107 — `in_progress` Tested draft separation. Next bind label addition events, serialize jobs and exercise cancellation, interruption, replay and MR drift.
 - WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
 - WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
+
+#### WQ-05 first stage — discovery and immutable capture (implemented)
+
+1. Hold the source review lock. Pin a direct local object store, HEAD and
+   the index. Enumerate the captured tree and private index with bounded
+   Git plumbing. Reject sparse, conflicted and unsafe inputs.
+2. Read final tracked files through verified handles. Require explicit
+   untracked paths, check ignores before reading them, preserve executable
+   bits and bound counts, bytes and time. Reject unsupported conversions.
+3. Write only to a private Git repository. Recheck source identity and
+   file stability before yielding a synthetic child. Clean up on ordinary
+   exit, exceptions and cancellation. Never fall back to the live checkout.
+4. Replace the hand-built range fixture with this capture in the native
+   test. Verify immutable reads after a later edit and HEAD change, source
+   integrity, exclusions, competing runs and rejection before dispatch.
+   Record line and branch coverage, failures and remaining host boundaries.
+
+This stage ends at the tested range handoff. Keep the public command,
+abandoned-session recovery, authority and posting checks in WQ-04/WQ-05
+until the complete workspace path is ready.
 
 ### Locked Decisions
 
@@ -230,6 +250,28 @@ verified a private workspace range after source HEAD advanced, found the
 same background marker in both stages, and kept independent Analysis IDs
 outside ordinary cleanup lists on a GitLab HTTP peer. Workspace acquisition,
 plan comparison, label consumption and the new report remain unshipped.
+
+**WQ-05 capture, 2026-12-13.** The private range replaced the hand-built
+workspace in the native control. All 67 focused checks passed on macOS
+arm64 from the rebuilt source distribution and on Linux amd64 under Docker
+emulation from the wheel. Both used Python 3.14 and official OCR 1.14.12
+with local synthetic peers. The extended control also verified that a
+modified rule could not suppress review of the captured file. The focused
+macOS run covered 339/339 lines and 110/110 branches across the two new
+modules, 100% for each metric.
+
+The standard Python 3.14 check passed with 7,118 tests, 139 skips and 366
+subtests. It confirmed 100% for both new modules and measured 29,963/32,752
+lines (91.48%) and 11,430/13,600 branches (84.04%) overall, 89.30% combined.
+The shared `gitlink_projection.py` reached 90.24% lines and 78.70% branches.
+Transport and timeout failures remain priorities toward 95%.
+
+Tests initially detected changed timestamps on source Git objects. Removing
+the alternate during object creation preserved bytes, modes and modification
+times for loose and packed references and detached HEAD. A concurrent review
+was refused. Acquisition drift, missing blobs and unsupported inputs failed
+closed. Keyboard interruption and SIGTERM released the private range.
+Hard termination recovery and public workspace delivery are still open.
 
 ### Risks And Recovery
 

@@ -315,7 +315,9 @@ def _private_git_view_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _direct_ignore_case(config: bytes, home: Path, environment: dict[str, str]) -> bytes:
+def _direct_ignore_case(
+    config: bytes, home: Path, environment: dict[str, str], *, timeout: float = _GIT_TIMEOUT_SECONDS
+) -> bytes:
     # Ask Git to decode only one boolean in the pinned direct config. The
     # external configuration is never opened, copied or passed to OCR.
     completed = subprocess.run(
@@ -333,7 +335,7 @@ def _direct_ignore_case(config: bytes, home: Path, environment: dict[str, str]) 
         capture_output=True,
         cwd=home,
         env=environment,
-        timeout=_GIT_TIMEOUT_SECONDS,
+        timeout=timeout,
         check=False,
     )
     if completed.returncode == 1 and not completed.stdout and not completed.stderr:
@@ -436,6 +438,8 @@ def _read_git_output(
     environment: dict[str, str],
     consume: Callable[[bytes], None],
     output_limit: int,
+    *,
+    acquisition_deadline: float | None = None,
 ) -> None:
     process: subprocess.Popen[bytes] | None = None
     try:
@@ -448,6 +452,8 @@ def _read_git_output(
         assert process.stdout is not None and process.stderr is not None
         received = 0
         deadline = time.monotonic() + _GIT_TIMEOUT_SECONDS
+        if acquisition_deadline is not None:
+            deadline = min(deadline, acquisition_deadline)
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ, "stdout")
             selector.register(process.stderr, selectors.EVENT_READ, "stderr")
