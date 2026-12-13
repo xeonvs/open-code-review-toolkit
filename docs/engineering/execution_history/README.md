@@ -14,6 +14,7 @@
 
 | Stable tag | Primary archived plan | Related context in the same archive |
 | --- | --- | --- |
+| `v0.17.1` | [Binary review, context admission and OCR compatibility](plans/2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md) | [Promotion #417](https://github.com/xeonvs/open-code-review-toolkit/pull/417) and verified TestPyPI build `0.18.0.dev167`. Prepublication handoff for #412 and #414. |
 | `v0.17.0` | [Local review reuse, GitLab coverage and telemetry](plans/2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md) | [Promotion #410](https://github.com/xeonvs/open-code-review-toolkit/pull/410) and verified TestPyPI build `0.17.0.dev165`. Prepublication handoff for #403–408. |
 | `v0.16.5` | [Retaining exact GitLab findings after a push](plans/2026-12-10-toolkit-0-16-5-preserve-exact-repeated-gitlab-findings.md) | [Promotion #400](https://github.com/xeonvs/open-code-review-toolkit/pull/400), missing Rules diagnostics and OCR 1.14.11 qualification. Prepublication handoff for #385, #397 and #399. |
 | `v0.16.4` | [Large MR preflight and local recovery](plans/2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md) | [Promotion #394](https://github.com/xeonvs/open-code-review-toolkit/pull/394), verified TestPyPI development build `0.17.0.dev161`, protected dev retest and OCR 1.14.10 qualification. Prepublication handoff for #382, #388, #390, #392 and #393. |
