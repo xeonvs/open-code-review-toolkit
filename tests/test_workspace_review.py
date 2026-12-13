@@ -121,6 +121,7 @@ def test_workspace_refuses_unsafe_outputs_before_model(snapshot, tmp_path, kind,
     [
         ".git/config",
         ".git/index",
+        ".git/info/attributes",
         ".git/commondir",
         ".git/HEAD",
         ".git/objects/info/alternates",

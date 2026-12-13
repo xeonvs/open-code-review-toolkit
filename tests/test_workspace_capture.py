@@ -5,9 +5,11 @@ import subprocess
 
 import pytest
 
-from ocr_toolkit.evidence import workspace, workspace_files
+from ocr_toolkit.evidence import RefRole, repository, workspace, workspace_files
 from ocr_toolkit.evidence.artifacts import ReviewRunBusy, repository_artifacts
+from ocr_toolkit.evidence.collectors import collect_ref_facts
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
+from ocr_toolkit.evidence.source_reader import SourceReadSession
 from ocr_toolkit.evidence.workspace import WorkspaceError, capture_workspace
 from tests.test_gitlinks import _git
 
@@ -311,6 +313,110 @@ def test_binary_attributes_are_revision_specific(repo):
         reader = GitRepositoryReader(snapshot.root, local_only=True)
         assert reader.binary_attributes(snapshot.base, ("app.py",)) == set()
         assert reader.binary_attributes(snapshot.head, ("app.py",)) == {"app.py"}
+
+
+@pytest.mark.parametrize("override", ["diff", "-diff"])
+def test_workspace_refuses_checkout_attribute_overrides(repo, override):
+    info = repo / ".git/info"
+    info.mkdir(exist_ok=True)
+    (info / "attributes").write_text(f"app.py {override}\n")
+    with pytest.raises(WorkspaceError, match="metadata"), capture_workspace(repo):
+        pytest.fail("checkout attribute override admitted")
+    _clean(repo)
+
+
+@pytest.mark.parametrize("private_override", [False, True])
+def test_workspace_evidence_resolves_attributes_from_each_frozen_tree(repo, private_override):
+    """Unchanged blobs use the source alternate. Path policy must still follow each tree."""
+    (repo / "requirements.txt").write_text("-r nested/first.in\n-r nested/second.in\n")
+    (repo / "nested/first.in").write_text("firstsentinel==1.0\n")
+    (repo / "nested/second.in").write_text("secondsentinel==1.0\n")
+    attributes = repo / "nested/.gitattributes"
+    attributes.write_text("first.in -diff\nopaque.py binary\n")
+    for name in ("opaque.py", "visible.py"):
+        (repo / "nested" / name).write_text("value = 42\n")
+    _git(repo, "add", "requirements.txt", "nested")
+    _git(repo, "commit", "-qm", "base path policy")
+    attributes.write_text("second.in -diff\nvisible.py binary\n")
+    with capture_workspace(repo) as snapshot:
+        reader = GitRepositoryReader(snapshot.root, local_only=True)
+        visible, opaque = "nested/visible.py", "nested/opaque.py"
+        paths = (visible, opaque)
+        blob = _git(repo, "rev-parse", "HEAD:nested/visible.py")
+        assert blob == _git(repo, "rev-parse", "HEAD:nested/opaque.py")
+        assert not (snapshot.root / ".git/objects" / blob[:2] / blob[2:]).exists()
+        info = (snapshot.root if private_override else repo) / ".git/info"
+        info.mkdir(exist_ok=True)
+        (info / "attributes").write_text("nested/*.in diff\nnested/*.py -diff\n")
+        attributes.write_text("*.in diff\n*.py -diff\n")
+        for ref, role, allowed, denied, included, excluded in (
+            (snapshot.base, RefRole.BASE, visible, opaque, "secondsentinel", "firstsentinel"),
+            (snapshot.head, RefRole.HEAD, opaque, visible, "firstsentinel", "secondsentinel"),
+        ):
+            assert reader.binary_attributes(ref, paths) == {denied}
+            records, diagnostics = collect_ref_facts(reader, ref, role, changed_paths=[])
+            assert included in str(records) and excluded not in str(records)
+            assert "binary source" in str(diagnostics)
+            session = SourceReadSession(snapshot.root, ref, {p: ((1, 1),) for p in paths})
+            assert session.read(allowed).metadata is not None
+            assert session.read(denied).reason == "invalid-source"
+        if private_override:
+            with pytest.raises(WorkspaceError, match="inputs changed"):
+                snapshot.verify()
+        else:
+            snapshot.verify()
+    _clean(repo)
+
+
+def test_workspace_attributes_cannot_fetch_a_missing_alternate_tree(repo, monkeypatch):
+    with capture_workspace(repo) as snapshot:
+        reader = GitRepositoryReader(snapshot.root)
+        git_environment = repository._git_environment
+        monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "https")
+        monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
+
+        def offline(*, local_only=False):
+            env = git_environment(local_only=local_only)
+            assert env["GIT_ALLOW_PROTOCOL"] == "" and env["GIT_NO_LAZY_FETCH"] == "1"
+            return env
+
+        monkeypatch.setattr(repository, "_git_environment", offline)
+        assert not reader.binary_attributes(snapshot.base, ("app.py",))
+        (snapshot.root / ".git/objects/info/alternates").unlink()
+        with pytest.raises(RepositoryEvidenceError, match="immutable Git attributes"):
+            reader.binary_attributes(snapshot.base, ("app.py",))
+    _clean(repo)
+
+
+def test_attribute_arguments_count_shared_ancestors_once_in_bytes(repo, monkeypatch):
+    reader = GitRepositoryReader(repo)
+    ref = _git(repo, "rev-parse", "HEAD")
+    paths = ("nested/é/a.py", "nested/é/b.py")
+    limit = len(".gitattributes\0nested/.gitattributes\0nested/é/.gitattributes\0".encode())
+    monkeypatch.setattr(repository, "_MAX_ATTRIBUTE_ARGUMENT_BYTES", limit)
+    assert reader.binary_attributes(ref, paths) == set()
+    monkeypatch.setattr(repository, "_MAX_ATTRIBUTE_ARGUMENT_BYTES", limit - 1)
+    with pytest.raises(RepositoryEvidenceError, match="argument limit"):
+        reader.binary_attributes(ref, paths)
+
+
+@pytest.mark.parametrize("directory", ["", "nested/"])
+def test_missing_attribute_blob_cannot_reclassify_frozen_source(repo, directory):
+    name = "nested/original.py"
+    policy = directory + ".gitattributes"
+    (repo / policy).write_text("*.py -diff\n")
+    _git(repo, "add", policy)
+    _git(repo, "commit", "-qm", "restrict source")
+    oid = _git(repo, "rev-parse", "HEAD:" + policy)
+    with capture_workspace(repo) as snapshot:
+        reader = GitRepositoryReader(snapshot.root, local_only=True)
+        assert reader.binary_attributes(snapshot.head, (name,)) == {name}
+        (repo / ".git/objects" / oid[:2] / oid[2:]).unlink()
+        with pytest.raises(RepositoryEvidenceError, match="immutable Git attributes"):
+            reader.binary_attributes(snapshot.head, (name,))
+        session = SourceReadSession(snapshot.root, snapshot.head, {name: ((1, 1),)})
+        assert session.read(name).reason == "unavailable"
+    _clean(repo)
 
 
 def test_consumer_interruption_releases_lock_and_removes_private_files(repo):

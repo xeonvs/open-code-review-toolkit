@@ -42,6 +42,8 @@ HEAD contributes no change. Repeat `--include-untracked PATH` for each
 new, non-ignored file. Directories, globs and ignored files are refused.
 
 Workspace capture requires a direct Git checkout and a local object store.
+Put path rules in tracked `.gitattributes` files. Workspace refuses
+checkout-local `.git/info/attributes` and additional object stores.
 Unsupported links, conflicted or sparse inputs, content transformations and
 concurrent changes can stop capture. The runner never falls back to live
 files. It uses rules from the base revision and disables external MCP

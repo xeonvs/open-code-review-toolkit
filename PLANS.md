@@ -31,7 +31,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | Requirement | Outcome | Queue | Status |
 | --- | --- | --- | --- |
 | REQ-101 | Review the design, restore report emoji and refresh the root README and guides | WQ-01 | done |
-| REQ-102 | Integrate the staged work on the published, aligned base | WQ-02 | in_progress |
+| REQ-102 | Integrate the staged work on the published, aligned base | WQ-02 | done |
 | REQ-103 | Demonstrate actual Analysis under isolated Git and measure incremental cost | WQ-03 | done |
 | REQ-104 | Provide short local commands, private outputs and a single reuse switch | WQ-04 | done |
 | REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | done |
@@ -59,7 +59,9 @@ private fixtures. Keep unrelated release work and historical evidence intact.
 
 - [Issue #415](https://github.com/xeonvs/open-code-review-toolkit/issues/415),
   [planning PR #416](https://github.com/xeonvs/open-code-review-toolkit/pull/416)
-  and its temporary base [#413](https://github.com/xeonvs/open-code-review-toolkit/pull/413).
+  and its original base [#413](https://github.com/xeonvs/open-code-review-toolkit/pull/413).
+- [Attribute isolation #418](https://github.com/xeonvs/open-code-review-toolkit/pull/418)
+  and the [0.17.1 release](https://github.com/xeonvs/open-code-review-toolkit/releases/tag/v0.17.1).
 - [Design](docs/engineering/workspace-analysis-plan.md), [development](docs/development.md),
   [release procedure](docs/release.md) and [decision flow](docs/review-decision-flow.md).
 
@@ -95,7 +97,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 ### Current Work Queue
 
 - WQ-01 / REQ-101 — `done` Reviewed the design, restored report emoji, revised the root README and verified the documentation contracts.
-- WQ-02 / REQ-102 — `in_progress` Verify the separate local draft and implementation on dev. Check the archive and indexes, isolated Git attributes on frozen and alternate objects, OCR minimum and plan qualification, installed behavior and the full test suite.
+- WQ-02 / REQ-102 — `done` Aligned both local branches with published dev, verified the archive, pins, installed behavior and qualification, and hardened the private attribute checks. The remote draft still points to 6222614.
 - WQ-03 / REQ-103 — `done` Verified the detached view on macOS arm64 and Linux amd64, installed delivery, Git processes and provider counters on five pairs. Billing and model quality remain unknown.
 - WQ-04 / REQ-104 — `done` Verified installed local commands, private reports, plan comparisons and recovery. Removed both obsolete switches and migrated callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
@@ -109,7 +111,8 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 #### Execution target through the local CLI
 
 The maintainer selected the following order on the isolated child branch.
-Integration is still blocked only at WQ-02. Stop this target after step 5.
+The five steps ended at the installed CLI. WQ-02 covers the subsequent
+alignment with the release.
 
 1. WQ-05. Register the private snapshot under the source lock before
    writing content. Recover it after SIGKILL only with matching ownership
@@ -584,9 +587,8 @@ failures, detached execution and dependency invalidation. Aggregate review
 traced capture through source selection, Analysis request isolation, reuse,
 private output and posting refusal. Label experiments remain test-only.
 
-The Towncrier draft on the temporary base also contains #412 and #414,
-including the older commit-only wording. Leave those 0.17.1 fragments
-with their owner. Recheck the 0.18.0 draft after WQ-02 alignment.
+The temporary base included #412 and #414. Both shipped with 0.17.1
+and are absent from the aligned 0.18.0 Towncrier draft.
 
 #### WQ-11 — release minimum and Analysis plan qualification
 
@@ -637,18 +639,57 @@ successful plan path. With the qualification checks above, changed code
 reached 50/50 lines and 28/28 branches. The 95% whole-module target
 remains open for preflight, the runner and shared qualification helpers.
 
+#### WQ-02 — alignment with v0.17.1
+
+The original draft and execution heads reported three and nine conflicting
+paths respectively against dev. The 324cf5c and deaeccd trees match.
+Replaying only #415 onto 4d2f51d preserved #418, the release archive and
+its indexes. The signed planning commit c9295a8 passed 78 checks before
+the twelve implementation commits were replayed. A range comparison
+confirmed that all twelve retained their code, tests, scripts and
+qualification data. The sole active plan is 0.18.0. The GitLab example
+retains the released 0.17.1 wheel and matching OCR 1.14.12 digest.
+
+Real Git fixtures exposed two failures. A private `info/attributes`
+override passed snapshot verification, and missing trees or attribute
+blobs could look like unspecified attributes. Workspace now refuses the
+override before dispatch and at admission. In the isolated bare view,
+the reader checks ancestor policies and their local object sizes before
+accepting attribute results. The new tests cover both override directions,
+frozen base and head policy changes, a shared object under two names,
+nested dependency files, a disconnected alternate and missing policy
+objects. Git 2.56.1 passed the focused suite. Eight cases also passed
+with Apple Git 2.54.0.
+
+The verified Darwin arm64 OCR 1.14.12 passed local qualification. Its
+three paired API controls and Workspace comparison matched the original
+plan supplement. All 290 opt-in checks passed, including installed local
+and controlled GitLab flows, reuse and Analysis. The previous Git process
+counts predate the added attribute checks. No new totals are claimed.
+
+The final Python 3.14 gate passed with 7,525 tests, 147 skips and 366
+subtests. Line coverage held at 91.91% and branch coverage at 84.78%.
+Combined coverage rose from 89.82% to 89.83%. The changes after replay
+covered all 19 new executable lines and all 10 branches. Workspace kept
+100% line and branch coverage. The repository reader rose from 88.93%
+to 89.12% of lines and from 77.94% to 78.47% of branches. Its full
+module remains below the 95% target.
+
 ### Risks And Recovery
 
 If Git identity, cleanup or costs cannot be proved, keep the affected opt-in
 path disabled. Preserve ordinary review and existing valid notes. A lost job
 cannot authenticate a previous job's private JSON. Recover only verified delivery
 or a bounded failure status. Do not start a second investigation automatically.
+Local recovery branches `recovery/0.18.0-draft-6222614` and
+`recovery/0.18.0-execution-43d921e` retain the original histories.
 
 ### Resume Point
 
-Continue WQ-02. Test the isolated attribute view on Workspace and compare
-the two resulting trees against their originals and the release.
-The recovery branches retain draft 6222614 and implementation 43d921e.
+Resume WQ-07 on `codex/0.18.0-analysis-execution` when GitLab integration
+is in scope. Resolve the label removal race before enabling the trigger.
+Keep production delivery, the release and the site handoff separate from
+the local alignment. The planning branch is `codex/0.18.0-workspace-analysis`.
 
 ### Plan Fidelity Check
 
@@ -658,15 +699,14 @@ cost controls, negative tests and the split between current and proposed behavio
 
 ### Reconciliation Check
 
-Keep #415 independent of #412 and #414. Recheck #415, its milestone, #416,
-the release baseline, qualified OCR assets and all changed consumers at activation.
-Preserve the released 0.17.1 archive and its index when moving the plan to dev.
+Keep #415 independent of #412 and #414. Recheck the remote head of #416
+and the dev tip before any authorized update. Preserve the published
+0.17.1 pins in the example until the release PR.
 
 ### Closure Gate
 
 Require installed acceptance, reviewed migration, protected checks and reconciled
 release scope. Use the checked archive lifecycle in the signed 0.18.0 release PR.
-Do not archive or close the hotfix from this draft.
 
 ### Post-Close Delivery
 

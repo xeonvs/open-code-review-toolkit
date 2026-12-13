@@ -82,7 +82,12 @@ class WorkspaceRange:
                 != os.fsencode(self.source / ".git/objects") + b"\n"
                 or any(
                     _read_input(git, Path(path)) is not None
-                    for path in ("commondir", "config.worktree", "objects/info/http-alternates")
+                    for path in (
+                        "commondir",
+                        "config.worktree",
+                        "info/attributes",
+                        "objects/info/http-alternates",
+                    )
                 )
                 or _read_input(directory, Path(".opencodereview/rule.json")) is not None
             ):

@@ -218,7 +218,10 @@ and potential savings remain unknown.
 | CI | 84 → 126 | 2.362 → 3.216 |
 | Component | 78 → 120 | 2.401 → 3.067 |
 
-These are single observations on OCR 1.14.12. Time comes from untraced
+These are single observations on OCR 1.14.12 before the 0.17.1 attribute
+isolation and local object availability checks. The extra Git commands
+depend on the evidence batches. Current totals have not been remeasured.
+Time comes from untraced
 macOS arm64 calls. The Linux amd64 wheel ran under emulation without
 external networking. A native host tracer followed the entire process
 tree. The Git count includes both the Toolkit and OCR, including their
@@ -309,6 +312,12 @@ disconnects the alternate before writing objects. It reconnects for
 readback, verifies both trees are locally available and rechecks the
 original inputs. There is no full checkout. The private directory is
 removed on normal exit, exceptions and handled cancellation.
+
+The private range uses the same isolated Git attribute reader as committed
+reviews. It checks each revision's ancestor policies without lazy fetching,
+including unchanged objects reached through the single source alternate.
+Checkout-local attribute overrides block capture. An override added to the
+private range invalidates dispatch and result admission.
 
 Before writing captured contents, the toolkit links a locked, private
 ownership record inside the snapshot's Git directory to a fixed name in
