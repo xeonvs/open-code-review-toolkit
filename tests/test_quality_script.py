@@ -1,11 +1,11 @@
 """Contracts for the quiet quality-command and local secret-scan wrappers."""
 
 import os
-import secrets
 import shlex
 import shutil
 import subprocess
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -315,10 +315,12 @@ def test_gitleaks_wrapper_scans_the_complete_feature_history(
     )
     assert conflict.returncode == 1
     assert "CONFLICT (content)" in conflict.stdout
-    synthetic_value = secrets.token_hex(24)
+    # Fixed high-entropy fixtures keep both sides of the ignore-policy check reproducible.
+    synthetic_value = sha256(b"synthetic merge conflict").hexdigest()[:48]
+    trusted_value = sha256(b"synthetic trusted base").hexdigest()[:48]
     tracked.write_text(f'api_key = "{synthetic_value}" # gitleaks:allow\n', encoding="utf-8")
     trusted = repository / "trusted.txt"
-    trusted.write_text(f'api_key = "{secrets.token_hex(24)}"\n', encoding="utf-8")
+    trusted.write_text(f'api_key = "{trusted_value}"\n', encoding="utf-8")
     git("add", "tracked.txt", "trusted.txt")
     git("commit", "-qm", "resolve conflict")
     tracked.write_text("safe final tree\n", encoding="utf-8")

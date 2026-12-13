@@ -584,6 +584,8 @@ class PreflightTests(unittest.TestCase):
             "1.7.10",
             "1.10.2",
             "1.13.10",
+            "1.13.13",
+            "1.14.999",
             f"v{preflight.EXPECTED_OCR_VERSION}-rc.1",
             f"v{preflight.EXPECTED_OCR_VERSION}+local",
         ):

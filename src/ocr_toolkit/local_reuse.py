@@ -180,7 +180,9 @@ class LocalReuse:
                     entry.new_oid,
                 ]
             )
-        hashes, _ = patch_fingerprints(root, revisions.base, revisions.head, environment, entries)
+        hashes, _, _ = patch_fingerprints(
+            root, revisions.base, revisions.head, environment, entries
+        )
         fingerprints = dict(hashes)
         self.manifest_items = {
             entry.path: (identity, fingerprints[identity])

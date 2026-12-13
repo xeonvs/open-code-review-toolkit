@@ -822,6 +822,7 @@ def test_git_environment_removes_object_store_and_replacement_overrides(
 
     names = (
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_ATTR_SOURCE",
         "GIT_COMMON_DIR",
         "GIT_DIR",
         "GIT_INDEX_FILE",
@@ -838,6 +839,7 @@ def test_git_environment_removes_object_store_and_replacement_overrides(
     assert environment["GIT_NO_REPLACE_OBJECTS"] == "1"
     assert environment["GIT_CONFIG_GLOBAL"] == os.devnull
     assert environment["GIT_CONFIG_SYSTEM"] == os.devnull
+    assert environment["GIT_ATTR_NOSYSTEM"] == "1"
     assert environment == isolated_git_environment()
     assert evidence_repository._git_prefix(Path("/synthetic/repository")) == (
         read_only_git_prefix(Path("/synthetic/repository"))

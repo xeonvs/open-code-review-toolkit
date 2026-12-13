@@ -2134,3 +2134,52 @@ def test_bounded_dependency_selection_survives_unrelated_head_edits(
     manifest.write_text(json.dumps({"dependencies": packages}))
     _git(tmp_path, "commit", "-qam", "manifest edit")
     assert _shared_evidence(snapshot()) != _shared_evidence(stores[0])
+
+
+def test_binary_candidates_never_supply_facts_or_nested_dependencies(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "agent@example.invalid")
+    _git(tmp_path, "config", "user.name", "Synthetic Agent")
+    (tmp_path / ".gitlab-ci.yml").write_bytes(b"image: example.invalid/sentinel:1\n#\0tail")
+    (tmp_path / "requirements.txt").write_text("-r more.in\ncontrol==1.0\n")
+    (tmp_path / "more.in").write_text("sentinel==1.0\n")
+    (tmp_path / "package.json").write_bytes(b'{"name":"sentinel"}\xff')
+    (tmp_path / ".gitattributes").write_text("more.in -diff\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "binary candidates")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / ".gitattributes").write_text("more.in diff\n")
+    reader = GitRepositoryReader(tmp_path)
+    records, diagnostics = collect_ref_facts(
+        reader, head, RefRole.HEAD, changed_paths=[".gitlab-ci.yml"]
+    )
+    assert "sentinel" not in str(records)
+    assert "control" in str(records)
+    assert "binary source" in str(diagnostics)
+    assert "invalid UTF-8" in str(diagnostics)
+    _git(tmp_path, "commit", "-qam", "text include")
+    records, _ = collect_ref_facts(
+        reader, _git(tmp_path, "rev-parse", "HEAD"), RefRole.HEAD, changed_paths=[]
+    )
+    assert "sentinel" in str(records)
+
+
+def test_source_aliases_check_attributes_before_object_cache(tmp_path: Path) -> None:
+    from ocr_toolkit.evidence.source_reader import SourceReadSession
+
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "agent@example.invalid")
+    _git(tmp_path, "config", "user.name", "Synthetic Agent")
+    for name in ("allowed.py", "opaque.py"):
+        (tmp_path / name).write_text("value = 42\n")
+    (tmp_path / ".gitattributes").write_text("opaque.py binary\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "aliases")
+    session = SourceReadSession(
+        tmp_path,
+        _git(tmp_path, "rev-parse", "HEAD"),
+        {"allowed.py": ((1, 1),), "opaque.py": ((1, 1),)},
+    )
+    assert session.read("allowed.py").metadata is not None
+    blocked = session.read("opaque.py")
+    assert blocked.reason == "invalid-source" and blocked.metadata is None

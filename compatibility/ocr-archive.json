@@ -1,0 +1,3325 @@
+{
+  "monitoring_floor": "1.13.13",
+  "recommended_version": "1.13.13",
+  "releases": [
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "b5e529b3a617c00f55e44a1da1731891833e051a442be55f67e47c8487a901e2",
+          "size": 46114976
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "d1771b962ae518bd0e75093b695633e1d12f80700521f5eb5872651b83595012",
+          "size": 43865874
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "ab2fae81796a00dda292def8261bec2203d03f3909673c08219e7c5df5f4feee",
+          "size": 44626082
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "1f9b0d12dec307e136a3fe28611be29058303d403d03b210d25aa0aa59a61f98",
+          "size": 42139810
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "a29f17e6cc67a721784dbe0db2a5d3d2c35109323aad78ddf3c11bb9aa2fa886",
+          "size": 45830144
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "d928d412f6466ddf4cdc0dd54d0a78a3c4b21149d2153cec99028a6d5e5b30bf",
+          "size": 42713088
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "27975ba11c94b5d28710b228216acb32324c875e0b21d7ecce85dac7f116c2bc",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.7.17.json",
+      "evidence_sha256": "73ba75f751ff77774dfa6e6e16a495bfc73b8f41bea3a35060f4430ac41ea225",
+      "human_conclusion": "Compatible; release notes and consumed contracts were reviewed in issue #12.",
+      "published_at": "2026-07-26T07:52:23Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.7.17",
+      "status": "tested",
+      "version": "1.7.17"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "8d16a5fd931d903d531ce9e0b1e9b276dc6e69efbe8e95928b24a82da627328d",
+          "size": 46182128
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "997ceabbc276b9f5ef6f74933abd63d6ea3666f14eb6afed90dbb8e11c635c3b",
+          "size": 43916994
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "e3465a8f508c4ca1a2b0510e6714707ee852d0a659e04c53bde1d8e27f966a94",
+          "size": 44691618
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "cebca8cfcdd5d62b2121654a9a4d9b025ef36c935578c2036b59b6a2cc2b269b",
+          "size": 42139810
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "6146e9e5bfaef8e10a532ce252a0578e92c791a728ba501246901f16f3702b42",
+          "size": 45896704
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "09065b259cfc057e839ef3bb8f599edccd8a9d8e9bf87667c6dfb5ffca0f221c",
+          "size": 42772480
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "b17db83d6c365dca9ba86f821324111decfe71a3354c4053d8f5eef9bf494cb5",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.0.json",
+      "evidence_sha256": "207e4cd963f2f78a18e95621cae8a1043d55172be38bb496958aeb8fc9ca5229",
+      "human_conclusion": "Compatible; workflow run 30344510383 and issue #23 verified consumed CLI/JSON contracts. Native remote MCP is adopted in toolkit 0.3.1; other upstream 1.8.0 changes require no toolkit runtime adaptation.",
+      "published_at": "2026-07-28T02:35:58Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.0",
+      "status": "tested",
+      "version": "1.8.0"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "070b9fc4723f60e09ed04af328b5fa2b502cfb311b22d6b476d9d2069d4682c0",
+          "size": 46210960
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "62bcdf34266fdf6de36a0a9da428e01e049fbbc8cd9aba8d28c9218f294af5b6",
+          "size": 43933682
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "ba1267a7b54be82642971d5fc2b0bb4378f99609a339f85cdf9f660f14286c9b",
+          "size": 44720290
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "7e796f2de61580af6a041133551c40266ddbf79d3bfc6c9d561153818bc490b5",
+          "size": 42205346
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "e155faf79fed55ff63e0d4f91e21300fd772b38f10e5e745b51334ab47114270",
+          "size": 45924352
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "9280960e2b685398d22f3f77aa4abdb94b6ababdb83c6f2c41c0423d07b49a30",
+          "size": 42799104
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "779c60c9828d536654be19371aea2c2a56547eea8454fb9e5bf86984280271e8",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.1.json",
+      "evidence_sha256": "3ff45f22396ca8e476e28aaf3ea2fd32175515017cb46887b0681d3db0e79732",
+      "human_conclusion": "Compatible after review in issue #35. The toolkit preserves budget-limited partial results, findings, warnings, and usage metadata; Go built-in rules and Prisma allowlist support extend the effective rules contract. GitHub Action, VS Code, and Pages changes are outside the toolkit contract; CLI help, URL, provider, and documentation fixes require no adaptation.",
+      "published_at": "2026-07-30T08:08:47Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.1",
+      "status": "tested",
+      "version": "1.8.1"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "ff197ebd2f2a00a26ffc517f3961e32b4fb206767b55db2cf9344450dacfccf7",
+          "size": 46239680
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "cf0298dcdaac1e7f2414ae40be34e2fbc95e0916756cd899d8238c8eba2b35c9",
+          "size": 43966754
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "2d1800c177c88efa2e42eecedaa3662349d116a6c6d806c1402e7e1868653c17",
+          "size": 44744866
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e64ecc35a643e1cbf22cadb135d72d4a7f5ba5532d36373304a885bc0762b523",
+          "size": 42205346
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "61f0365254e15a54e35473f7e28e7dc4dbadbff31bf651067e0ded92c62ae00d",
+          "size": 45952512
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "b52a34fcf4b1bf8f37c96d8cff7a33918f9f447b54ff4ad74c34cb2c8ab79924",
+          "size": 42827264
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "118a0fbd443f6432d4bae8cb5a0d8a41634137667c2bb1120d28ad321e8fa522",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.2.json",
+      "evidence_sha256": "4a81d18018177b5c24f87ccbfa37a72f67a2da2224279ae990eece3c7c4b08d5",
+      "human_conclusion": "Compatible after review in issue #35. PHP/Composer built-in rules and Protocol Buffers allowlist support extend the effective rules contract. Viewer and Pages changes are outside the toolkit contract; diff-header stripping and the active-provider warning are compatible with existing toolkit interfaces.",
+      "published_at": "2026-07-31T06:57:20Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.2",
+      "status": "tested",
+      "version": "1.8.2"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "a5f884bb9a04abb2068e8f9f3b3c567cb65f0847f61876c7c44deb42b8c2d61a",
+          "size": 46885456
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "ed12e4599a7d2ddf5ac09324193d9781bd0a4215e867631432bc04cf5918f324",
+          "size": 44592834
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "445c2c3d7528d6a642b2eb83dc76978d7a5558b838d0c385b0c841b094104c17",
+          "size": 45387938
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "4badb4b02fb9f7b4e91b5078fa78e88bfa8e3864f43bedd216b179494e9df4d7",
+          "size": 42860706
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "13366f4c06fdded86f0b43018c4516db6445677803c14eca97df967c7c17ff0c",
+          "size": 46608896
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "acc10c7f840aca9b20743e3dee1a2e76c91b7731a8cf8d215db26968b30a390e",
+          "size": 43431936
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "51c22d77815f841a28b0c5b52e13483938212bd659b96f0ca2ccd494475a3e22",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.3.json",
+      "evidence_sha256": "4acc04e487834e367851c64b5cfa18316a09ae1c59f5c0c991eb69c712ef58bd",
+      "human_conclusion": "Compatible after review in issue #38. Linux amd64 version, Cobra help/required flags, preview, and result-consumer probes pass. Per-file terminal-state fixes preserve the consumed additive result contract; the CLI migration preserves all toolkit commands and flags. Viewer, VS Code, configuration documentation, comment cleanup, gitignore, and rules-integrity tests require no toolkit adaptation. Built-in rules and the file allowlist are unchanged.",
+      "published_at": "2026-07-31T09:33:56Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.3",
+      "status": "tested",
+      "version": "1.8.3"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "a529e7536c9abf72379d8dd0a3b1c26e3ba8be817b5b20644ecab75f766b82d4",
+          "size": 46885456
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "484a232e017cee26dd489bd1a1caac1dd2e581ad2d1a45e9b2c37efcc4418b09",
+          "size": 44592834
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "83a440dda3bae929888cb15e3dddad7c9cc6617af4ca10a7424c89370e7d7e64",
+          "size": 45387938
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "c5f7c389687a591d0382dcc0be9b61809712624ee1a6d68dc1af437063677384",
+          "size": 42860706
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "c0d2c87f0a219c3efe6e633492bfa93f6112aa71002db5cee10301774dc10aeb",
+          "size": 46609920
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "a287b59128e7151ae70af7fe024cabaead07f89cafc4a613a25c7d219b477d2c",
+          "size": 43432960
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "7b9b7f136012e00f2d16418d015acd486d1b735608cc998f5e93be82e3c7ae03",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.4.json",
+      "evidence_sha256": "0e1c5b9257fc1d492334eace80e732cee00126158c53bd5c2ad9178753d45421",
+      "human_conclusion": "Compatible after review in issue #48 and workflow run 30807114499. Non-streaming LLM requests and gitignore negation handling improve upstream execution without changing toolkit interfaces; GitHub Action comment fallback is outside the GitLab toolkit contract.",
+      "published_at": "2026-08-01T03:41:26Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.4",
+      "status": "tested",
+      "version": "1.8.4"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "a9631da21d78b7296155e15b3cd5345c0672abf396c697278f539bda5ebf4c0b",
+          "size": 47002704
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "2f5712a51a86f89f2fdad15800cc9ae5581634cb847ee0ad92b027666cc69b52",
+          "size": 44677986
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "6ce08d410a662c71d26672cd13c358e760a62d7cd2e92b31e227f3a549d39c6d",
+          "size": 45498530
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "19e2430867889d15b5e66768f7726e42fdba28d49ef0e5d0149022aa4ac3f5b0",
+          "size": 42860706
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "1a06b366e7acb4d03131a19ae555ad7a80726fc5945ef073a313e3a4ce0ed225",
+          "size": 46727680
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "eabacbda716b026a04b48fd986735049ae19dbd45f1c93aef2ce9ed2252c1dc3",
+          "size": 43538944
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "28df699a015de7d78b061546c85f5df18ee9f9f7fb065e9972872f7b9d6f95d1",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.5.json",
+      "evidence_sha256": "4d5513fbb30562e0ad62f10a48f2d360ae1e40b5c92e32a6bde5d0a10e12f77b",
+      "human_conclusion": "Compatible after review in issue #51 and workflow run 30807639061. The new ocr.run-manifest/v1 result and coverage contract is a toolkit-owned change handled by the shared normalized result parser; telemetry, VS Code, manual-provider UI, configuration, and test refactors do not alter consumed toolkit interfaces.",
+      "published_at": "2026-08-02T14:19:24Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.5",
+      "status": "tested",
+      "version": "1.8.5"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "46552c88cad7747e366b9517181f7998e41efd7a8b0e60a22ada1894b7259ef8",
+          "size": 47019376
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "1f977293beef63b499b4a6ca8e66a174bb983ad74290924ff2fc1df65744c2b2",
+          "size": 44711298
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "1f2611766a562aee300af75524270de9b99ab2cf5c63bf75a9546ebf809f78a6",
+          "size": 45514914
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "6ee465541aea8e674bc5a6c536709bb303388e34b9ebdbef700274c6538a87e7",
+          "size": 42860706
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "bcbdd5d455d3af78622f57248ca230ffb9c51622e0f483eeff6fa5afeacd5c5d",
+          "size": 46741504
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "d90a95062300ab18c830282f97e54c79be058d5904052e8dc190a295cdd8c1d6",
+          "size": 43551232
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "c8108260294a6cf1f1ff7546684ac67be3279394911b44cacd3ce64298bad2c0",
+          "size": 572
+        }
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.6.json",
+      "evidence_sha256": "1b500c6b4298c38afffd31235d2f8f8041d94401e1bb3b3d837724e2b9f6643d",
+      "human_conclusion": "Compatible after review in issue #52 and workflow run 30807718526. The expanded default allowlist intentionally excludes snapshots, fixtures, testdata, and generated files from the effective review scope; session-comment CLI, truncated-chat retry, and test refactoring require no toolkit adaptation. The consumed Go MCP SDK remains v1.6.1.",
+      "published_at": "2026-08-03T06:51:36Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.6",
+      "status": "tested",
+      "version": "1.8.6"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "8404b9a733b76482e46b68c9deb10d08dad2b75714ae5759e4bdfe92989a5fbf",
+          "size": 47044448
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "34b466b7d8c2889d7f9baad5bf2e2379f59759bc6912ab7eaa803d160ea2c3b9",
+          "size": 44728290
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "fe3af3867eecf96bf429721f6754b6ab2b783cde8ed1a24a1873c716d3fa7af4",
+          "size": 45535394
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "53380637a98385d8d8b6d3df3d1c93cde92d34e3c4a3c8015458779b4c2d1f47",
+          "size": 42991778
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "2c20d8d45e7586399aa073877f87e3f104610cbaaf5b22b1b4e7a43063823815",
+          "size": 46764544
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "56a93a7b03fdbc5c939d53df72a973d4b4898422c724f7c49f198bc8e2e72c28",
+          "size": 43568128
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "0c714991bf832a40da44e77b9be3b961f43cfb768e06be35d6b4f64a0eaa17c2",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.7.json",
+      "evidence_sha256": "194c5697a0624ef917cfc59e939e4bcd95c30a6fde72f2cd99bc4d94c2c88ff7",
+      "human_conclusion": "Compatible after review in issue #60, workflow run 30987719228, and checksum-verified local probes. Per-run provider/model overrides and additive LLM result identity are accepted optional capabilities and advance BL-016/BL-017 prerequisites without completing either item. The upstream GitLab fail-open example, resumable full scan, model catalog, CLI validation, documentation, and CI changes do not alter consumed toolkit behavior.",
+      "published_at": "2026-08-04T10:09:08Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.7",
+      "status": "tested",
+      "version": "1.8.7"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "335f58f616629ad1272bc5c6832b778e476f5afc9cbb834aed5b6d34ffd87612",
+          "size": 47056752
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "db7da11ad1faa5ba3dca2d5add1ebe49ceedf37708e7044c92e9141721e50cd2",
+          "size": 44744834
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "68a9b8835f6e4e210531833657a3a4902841283c410322fc4342778d91959756",
+          "size": 45547682
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "33422e4856baa5b8640a2a0f7596d644948050e6547b087aeaa424e957b26019",
+          "size": 42991778
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "67825fc8a35cdf2af484cee6cb232ac53c4a4e83d4b6f13599a37d7f716f32d6",
+          "size": 46776832
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "044d16a38f4b115ff225816fd9cb384d002b8a3aaf788091f7a00cb074103b8b",
+          "size": 43580928
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "eaf1425958c85b7ae2dcd1b3f57fc8b0570beeb0b126a5d867760c38cde2a3ca",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.8.json",
+      "evidence_sha256": "3a88bd3d46b378b2b02e8e5324058eecdc21efd451927a1a305f107d38409c47",
+      "human_conclusion": "Compatible after adjacent review against 1.8.7 plus workflow and checksum-verified local probes. Nix and Haskell allowlist and built-in rule support extend OCR's effective review-scope/rules contract and are accepted without toolkit adaptation or completion of BL-008/BL-009/BL-010. Viewer, VS Code, test, and CI changes are outside the consumed toolkit contract; the Go MCP SDK remains v1.6.1.",
+      "published_at": "2026-08-04T13:19:21Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.8",
+      "status": "tested",
+      "version": "1.8.8"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "fa224cc7a45573b7fee25a7992551c2d3725dff01b2d69ceefc89e30cd48e0cf",
+          "size": 47060912
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "abb70af93c0dae6785e6129e9bb9ab50432f9d6b3164fa1d8ffdcd972a3fdf1d",
+          "size": 44744882
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "43ea736e9e14501336db46a83e12f06f79eec690a019e2c186df98477c8b179c",
+          "size": 45547682
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "73c148e73ce66689f2a26fb13c18bfb047e11d6c92b8165813589996b31b7a62",
+          "size": 42991778
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "830f762489115375ad45265deb26699a115ffbf2a729fcdd40f6296e34660b1e",
+          "size": 46778368
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "21a1302988e2da0f068094cd737647b1379dc90bc6abc78d0c65a3d8a5a7a4f6",
+          "size": 43582464
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "c726f9685da84d8af4c6c7cca87b51e56ca06257ce990d2778f0a4f3feb09146",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.9.json",
+      "evidence_sha256": "52fd53df881376d1ce487c561a0a79b9492443461a24356203ff03e1f4683098",
+      "human_conclusion": "Reviewed viewer, benchmark, plugin, Pages, code_search, documentation, SPDX, and CI changes. Native code_search option-like reference hardening improves upstream security; toolkit CLI, result, MCP, and configuration contracts remain compatible.",
+      "published_at": "2026-08-06T03:55:28Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.9",
+      "status": "tested",
+      "version": "1.8.9"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "8e09c21b51cbba0adfd8b75758d4cae348a385398061d53976d9f6323b61ff10",
+          "size": 47065248
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "ee850ccd9ea69feb38b87dd4f789da7da5e96648c2747c52a01014eac2b87a23",
+          "size": 44745122
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "7161500791b8d27906ee8a29bf4429953b27048e90e33dd9a4ff6118932c9001",
+          "size": 45555874
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "279386eb5d1c30885fb24275daffe71f53ffe83e140e01fb1c2938e8d4a5c539",
+          "size": 42991778
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "577cbb9b9c197080496afc8e0c8e362da0a30f8de9b9c746d5fe7bce8415e0f7",
+          "size": 46786048
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "46ad64fbbde292176293b6325b6d9477537ba7a7f9e90c694b73cf57fc143796",
+          "size": 43589120
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "6a4e5a070b18ff070ee7c457497f49011ffb4b55f3f1e19a9c0eaecc7504e8c6",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.8.10.json",
+      "evidence_sha256": "8c6949adcd3a2b153a9521d6762e81d74fe0c014ba87e6107504230d274364a9",
+      "human_conclusion": "Reviewed viewer, CLI, internal timeout, deterministic tool-parameter rendering, documentation, test, CI, and dependency changes. Valid toolkit invocations remain compatible; deterministic rendering improves reproducibility without completing toolkit profiles or telemetry.",
+      "published_at": "2026-08-07T03:10:32Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.8.10",
+      "status": "tested",
+      "version": "1.8.10"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "9cf93a98b85ceb7aa1d66e50aec2ea52a90f245748bfc1c23dce30e69bf0dc8e",
+          "size": 47082448
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "7ca90c42b4ece4b7aa1f89890fc185e51e83b4548436cf4e8ef324e32eeaf56c",
+          "size": 44745954
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "4164682c1a6f1992f1f7271d7e1d42a98c2de37866483e4c1218bcc4f397f6e3",
+          "size": 45572258
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "278fecf6ea819ab56ff7ce0c23fd1a56684c8e32609693a4acdf78885c90ccb2",
+          "size": 42991778
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "a0c2467edb34a017ad4aeeba828601dbee131e298214990dfd55eb6e216abb45",
+          "size": 46803456
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "360cd250e9af9fd9d0eafce5b75e8306481c3dcfacf29abc9a6f24db9f931e68",
+          "size": 43597824
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "b165dc13d2e7c25f542a211d056d12878c9e20b26f5c776bdfebf38cc4feaf83",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.0.json",
+      "evidence_sha256": "c12368e80a0ad337c372c99a3dedc462838e11c13e15eb444e960bbc065885dd",
+      "human_conclusion": "Compatible after human review in issue #73 and workflow run 31465539451. JSON preview now honors --format json without creating a session store; additive comment thinking is preserved by OCR but remains private because toolkit posting does not render it. Nim built-in rules and .nim/.nims/.nimble allowlist entries extend the effective rules contract. Merge-base documentation confirms the toolkit range model. Per-file limits and retry codes are upstream configuration capabilities, while Mistral/MiniMax providers, QCA, upstream GitLab example, Pages/viewer, installation, scan documentation, and other documentation/CI changes are not toolkit-owned contracts. The Go MCP SDK remains v1.6.1.",
+      "published_at": "2026-08-10T09:09:50Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.0",
+      "status": "tested",
+      "version": "1.9.0"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "8ecf3e7c42ccd45e4f9c5eef6ccb84df9b718af734e122c221e6d1854616cac0",
+          "size": 47094912
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "5cffe45ef006b80dcbe95e6711807261850108d6390ce708cdac0e72cb261d1d",
+          "size": 44762642
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "9cb546e4f29389e3b7d768becc34a18cf2aaa6635610459fa65a7ea32a6c8bec",
+          "size": 45584546
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "ad949f5dcff8b6645c5c3d47d05b5812959bd10505c44ffe41c7d559a8fecaa3",
+          "size": 42991778
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "911cd8ba3780218728feb211f2712a364fce47b184b8282a1ceabdde0690d3eb",
+          "size": 46815744
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "49b291b06fbcd66461343d1ce7cdb54c5e2e6da799ca2daba8a7862ab1185220",
+          "size": 43609600
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "4d5b642bef116885d9d5d35b3d59a67bb9c0e6e1825e7201a149abeaa472d33c",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.1.json",
+      "evidence_sha256": "9a72bacb850c216ea3ae0d519841856194cc64ce2032a6f3805af4c51f2bbe34",
+      "human_conclusion": "Compatible after adjacent qualification in issue #72 and workflow run 31465539451. Viewer filtering/layout, CodeQL workflow permissions, upstream agent/retry documentation, and Anthropic cache-breakpoint optimization do not change toolkit-owned CLI, result, posting, configuration, or MCP contracts. JSON preview, full review, additive thinking, and toolkit result/posting consumer probes pass; the Go MCP SDK remains v1.6.1.",
+      "published_at": "2026-08-11T05:22:58Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.1",
+      "status": "tested",
+      "version": "1.9.1"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "836d2bbeb4aec19ce420eba5feb26e203ab751daffda7c495f60dee587c6d64a",
+          "size": 47095072
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "9f58edafcc324af53fef54b3a5a451c38aea6a073381b499be74de4b81a10024",
+          "size": 44762786
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "15ed605305fc679604ed0f5fa8715db505af81c10ecb8a7846d5642bce4b834e",
+          "size": 45584546
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "70014bd1971682e1c702de4715fcd0a9a2d0066e106e1f20c3d89f10474f889f",
+          "size": 42991778
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "a5bc4ae5c634a27b6a066121133bce602489f7ef0c6fe948b0c784610045ebac",
+          "size": 46817792
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "59409fdf2ecba31a9491992711e14b2052fff411046768fc619cae49ef8ebdf9",
+          "size": 43611136
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "c5df11b6811799fea887b40207d00d41d6036672ab66ff6a52a2ddf1a1958704",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.2.json",
+      "evidence_sha256": "1351352fa0ceafddb6bdb9104642374241eeeadd9806727332aaf6a6d60e6d2b",
+      "human_conclusion": "Compatible after human adjacent source review in issue #78 and hosted workflow run 31571999318. The release tags diverge only because the retry documentation commit was reapplied with the same stable patch-id; no 1.9.1 runtime behavior is lost. OCR directory-only gitignore matching now follows ancestor, glob, and root-anchor semantics and compatibly improves the toolkit-consumed review-selection boundary. New built-in providers, Pages/viewer, Action pinning, skill/retry/agent documentation, and upstream CI changes require no toolkit adaptation. CLI, preview, result/posting, rules/allowlist, and MCP contracts remain compatible; the Go MCP SDK remains v1.6.1.",
+      "published_at": "2026-08-12T06:51:06Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.2",
+      "status": "tested",
+      "version": "1.9.2"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "450340797c4e40b43bc04da9566c313b043b0d1134d5bca392d47b58e7e5dff0",
+          "size": 47233968
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "1a9b570ded1c510f6ab93dfd273d7892dbbf618333eca4b80eb8ae7487f5d560",
+          "size": 44898642
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "d494812b9ba316a34bb08efbaebf871ab1069e83f5892c5d87d93ab703626838",
+          "size": 45715618
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e46ad1b32af1477b7d6632e532cc184823db8213ddd8144083cd097343776e39",
+          "size": 43122850
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "5967c9b099ada93eaec390e52cf7fadad25008ea4341105848905dfe656221b0",
+          "size": 46949888
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "1eabaadef85e9e10bcd1f7b6a24911ee48cb1f68efb51c4e2bb9308e224a339c",
+          "size": 43738624
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "f1ee9c65976844a1bc71b4bb8cf0ac0fc15ed9263d6080db8bf4fbad27f1de14",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.3.json",
+      "evidence_sha256": "7f5b5f7d27afb8df53ad874b0a99ffedc2633dec355e5188cdeffab5ca972533",
+      "human_conclusion": "Compatible after human adjacent source review in issue #82 and hosted workflow run 31778152040. Required review flags, JSON result and manifest, structured comment metadata, rules/allowlist, and the Go MCP SDK v1.6.1 remain compatible. Optional retry_report is additive observability and remains private; SARIF, no-review, trusted resume lineage, session affinity, stabilized upstream item fingerprints, and argument diagnostics require no toolkit runtime adaptation. Case-insensitive user filters improve selection without changing built-in allowlist membership. The grace round can add ordinary findings without changing consumed outcome semantics. GitHub Shields badges are presentation-only; the toolkit independently projects only normalized metadata at its GitLab rendering boundary.",
+      "published_at": "2026-08-14T03:50:37Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.3",
+      "status": "tested",
+      "version": "1.9.3"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "c8f364cfb237d58206d26bc08c73ad7d92c45817580195f585458ce50dbb6964",
+          "size": 47242560
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "66a591c291947fd7036628f69698c3d240b497e8aa13c5837caae271f014414f",
+          "size": 44899042
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "fcef1060e7e9bad8300111b68784f8c81ee696ca58206f6bb739709625f6c944",
+          "size": 45727906
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "40aa941d81fdca7cd5b2dadb194821c43bff70c9f60223032ad622d954f2a4e2",
+          "size": 43122850
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "4d8b035c07eb6ad774903847e4a7b79796023267586d5ac1ef72b996707c067e",
+          "size": 46962176
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "2cc55503a056cad37744e603c727e1e964e90bb857a1993a07bcce121f239a2d",
+          "size": 43750400
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "9dc7b33dc68cb74dae7c683c4aa1a1a0a41b4e27c17f12f9054fc9db14ef7cb4",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.4.json",
+      "evidence_sha256": "d06dc8fac3071752c52d6f0f135db67b4610544d7e6f4dcb6698c4f444811a1f",
+      "human_conclusion": "Compatible after human adjacent source review in issue #90 and hosted workflow run 31868292800. Required review flags, JSON preview/result and manifest, structured comment metadata, rules/allowlist, and the Go MCP SDK v1.6.1 remain compatible. The new terminal-only session line is not emitted for JSON output and therefore does not alter toolkit result parsing, stderr diagnostics, or posting. TraceSummary is an internal upstream refactor with exact-output tests and no consumed API change. The session identifier is useful correlation evidence for BL-017, but it remains OCR-owned, high-cardinality run identity rather than a reason to add a duplicate toolkit telemetry layer. Provider presets/base URLs, resume/opencode behavior, Pages/install/docs/CI changes, and upstream tests require no toolkit adaptation.",
+      "published_at": "2026-08-15T04:52:37Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.4",
+      "status": "tested",
+      "version": "1.9.4"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "e1349da91fee8fa6cfb439c537b891ac8c56d135ac432c059932d3ec960ee948",
+          "size": 47267440
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "459d3986e59fed5ed8ad6a97bc02d2eb995a89106b3fe6a6fcf74bb69cab1b73",
+          "size": 44932370
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "864cf7e7304e37974c298eded2685ec0fb63a4ac6c518ad4524da718e3e72012",
+          "size": 45752482
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "4a7c4e08028e893f6fe7d8daa1522742863b5876ddd0a8b83d7dd3c93187b3f6",
+          "size": 43122850
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "0180796bf64ebd468a68a71ab247ffdeac41f010a28c67983aaa090f26d0fedc",
+          "size": 46987264
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "af265b4660c9a9e2deec73e424da0efb5e32f557c2b1f57765ad19d0f4174e57",
+          "size": 43772416
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "d08be583facd2479181058e5e371937be48ad644107c16d6301a551d1c48e2f4",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.5.json",
+      "evidence_sha256": "1cfc0582ab01adc63b0acc79f1ea408e3c2b15d8bb9c52fdbe4858c0941ca1a0",
+      "human_conclusion": "Compatible after human adjacent source review in issue #93 and hosted workflow run 32000131436, plus a checksum-verified local Darwin arm64 qualification. Required review flags now explicitly include --max-tokens-budget; real OCR preserves completed findings and emits a partial manifest with budget-attributed failed coverage when that cap stops dispatch. The new scan budget summary is scan-only and does not expand the toolkit review boundary. Swift built-in rules and default test exclusions change the effective recommended-OCR rules contract. Cross-file relocation and the conservative tool-based review filter improve upstream finding positioning/filtering without changing toolkit result, MCP, posting, or authority contracts. The kimi-global preset, plugin marketplaces, viewer handling, and documentation require no toolkit adaptation.",
+      "published_at": "2026-08-17T04:01:19Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.5",
+      "status": "tested",
+      "version": "1.9.5"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "6748b7cb3350696dfdcf4960cfe9ef5144dba4ae984bf32c374c004fd5e53462",
+          "size": 47366000
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "0722bf8e77832f4da68d78a1b3fb5317d786d59db57734fd2c0e682d466e8830",
+          "size": 45015202
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "6e06c17954ea3701f33ed657a9b8166632afb5427189935ce22c166ece23edcd",
+          "size": 45854882
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "57c42ab716fabcee1c5389cf33de831da13f860151474bb5510833cc37310b2b",
+          "size": 43253922
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "570ba11718b34950e47242af4da5a68c51a69ca13d6e6d0a2c166e58ed04fd72",
+          "size": 47085568
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "ecdde5df1aa04c8cfc5beed99f3af20005c4f8cc2360f692e037602ebac86e20",
+          "size": 43867136
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "874dc28cc62cea482b5548878316da3ce3ccc1ae8cd6704f5660db6ec02482cb",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.6.json",
+      "evidence_sha256": "8a85c2f150592cf7623fbbd9802fc96fa09ea3e600988f5b9f32f8e6c9f2088b",
+      "human_conclusion": "Compatible after human adjacent review in issue #105 and hosted workflow run 32144971874. Required review flags, JSON preview/result and manifest, structured comment metadata, partial budget behavior, target-rule selection, and optional provider/model capabilities remain compatible. Notebook, R, Zig, Elm, Jsonnet, Thrift, Cap’n Proto, properties, PO, and POT support extends the effective recommended-OCR rules/allowlist contract and requires a Rules changelog entry but no toolkit runtime adaptation. api_key_cmd/auth_token_cmd is an upstream operator configuration and shell-execution boundary; the toolkit neither configures nor invokes it, keeps OCR_LLM_TOKEN environment-backed, and does not adopt a second credential-command interface. Updater, CI, license, Pages, localization, and documentation changes require no toolkit adaptation.",
+      "published_at": "2026-08-18T13:08:44Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.6",
+      "status": "tested",
+      "version": "1.9.6"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "bbc641eec0ec6a6df120a4fd44da1234d57525cab66fa943adf50bba04249959",
+          "size": 54202528
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "4fa826f583d93873a426baec51a990579918461873585f366aeb2e7500fafc85",
+          "size": 51579042
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "ec7afd0bf58e36cee55dda6259200da490903a74c22c11b7550ab6b72872c377",
+          "size": 52449442
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "ee001b0286345d10433619309d899b8f9a80cf4d97d293ca364f4efb9a52251f",
+          "size": 49545378
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "c555813f30f45c8280603d920bbb3d2b7220b667e77c6a59f44d53f97f9e31bc",
+          "size": 53846016
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "561495ce3eafa51dcbfb377562fe1c8a3ce45c3643aa6b21611f34ed4a9d7fe1",
+          "size": 50222592
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "3603126c2abb7441ed753871a0e485b9005f048b0273ba0607a20ceee2f8ffc3",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.7.json",
+      "evidence_sha256": "6469a5db4699e05b58a7ad3390ac24ddb624e4ac7306859805fb7bf972e90612",
+      "human_conclusion": "Compatible after reviewed adjacent source and release comparison plus hosted checksum-verified Linux probes. Gemini provider and mirror-aware installers are additive operator/upstream boundaries; the Go MCP, review flags, result/manifest, target-rule, budget, and session contracts consumed by the toolkit remain compatible. No toolkit CI adaptation is required beyond version and checksum pins.",
+      "published_at": "2026-08-19T06:37:11Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.7",
+      "status": "tested",
+      "version": "1.9.7"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "72e05810973d00a9bda10dd1646861ab72a31fef2be6163043d34fcd76d3b0b3",
+          "size": 57483184
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "ace8544c12992cefecec7f0d22265ff5473078ea062f01d682ca1b08691ff0f9",
+          "size": 54559186
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "427f3f157d8ba5716d5e849bee34ee4b9983ce96b21e83186460f31b74ec131d",
+          "size": 55742626
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "a23c9468b85f9631b76eeb0e3ee7189d063b996f521a838b22b96a1521d04ca6",
+          "size": 52494498
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "ba195b48983e4c446172763c27ff71241853a93e9e9f627ba1b39e1bbb796c65",
+          "size": 57202688
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "ceca155dd453557f890e8b6d950f73fe5157d73563fdbaaeb3115553470ce5ce",
+          "size": 53200896
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "7cef09bdcc627e42f55d20a411d92eb09d641a9a6589b9dfe681ba189949ff2c",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.8.json",
+      "evidence_sha256": "e14f69085d0356236708c197015cc4dee73fe3c2299cb7439bd70459bb408721",
+      "human_conclusion": "Compatible after reviewed adjacent source and release comparison, hosted checksum-verified Linux probes, and checksum-verified Darwin arm64 local probes. Bedrock/SigV4 configuration is an additive upstream provider boundary not configured by the toolkit. Native severity is confined to upstream skill instructions; OCR result severity/category fields already match the tolerant toolkit contract. JSON/SARIF progress moves to stderr for human audience, while the toolkit uses agent audience and consumes the unchanged JSON result. Review flags, manifest, target-rule, budget, MCP multi-tool composition, and session contracts remain compatible. No toolkit CI adaptation is required beyond version and checksum pins.",
+      "published_at": "2026-08-20T02:46:10Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.8",
+      "status": "tested",
+      "version": "1.9.8"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "27ef6bec85dfc680c34ab5dcf04dfbc66b889899c84972da7e1a44c65fcf719d",
+          "size": 57483184
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "271daa462c46c514ac535ae48f9d840cb58e450897e4e66297294188071efefa",
+          "size": 54559186
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "52f993c615a6b456cb1c36fc135fec6b8da19cb88da7f305bd2726c3d72f1cf0",
+          "size": 55746722
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "0094ae1930ec7012927a03c73963d931b6e240b4734fe7f6ba6ca4bad9b0bb5b",
+          "size": 52494498
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "1e3457bc575e6189afe332110d22e78cbd53afd01658f226b0ed55024f943961",
+          "size": 57204736
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "c68710179a36178a3288140fa7bc20bb29da6137ce4a4843589a4484a1dfa49a",
+          "size": 53203456
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "18fb696608f0528258fdab95001deda285f7214814e1bdd00d02a96346dd3ed0",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.9.json",
+      "evidence_sha256": "b83317b72384febf62b2aa74817ecdabcd5af021a9a5036b9295478f3d5457bb",
+      "human_conclusion": "Compatible after hosted checksum-verified Linux qualification, reviewed adjacent upstream source, and checksum-verified Darwin arm64 qualification evidence. OCR 1.9.9 makes background-file take precedence over inline background, so the toolkit now rejects both caller background inputs and remains the sole background-file owner. Distinct static main-loop stop reasons remain within the existing failed-item reason contract and are covered through result retention, publication projection, DLP, and posting diagnostics. Provider tool-choice test expansion does not change a consumed wire contract.",
+      "published_at": "2026-08-21T07:49:58Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.9",
+      "status": "tested",
+      "version": "1.9.9"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "7187fc9ddde290cb02079f121a525d25c23fbc284f680422a6e76e7bea446857",
+          "size": 57496144
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "c626347bafcdbf25cf058af403d16568a3a9ffa1814046ff7c9d1e6becaf60d2",
+          "size": 54576370
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "359e5bafda1438a47ef389399f4994350e1016371eac1dc17a2c428acb228e6c",
+          "size": 55759010
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "8d28bfaaa5044c6b20fb3cdbd87f51725789f333ffa6c86588ecd280e59ae31f",
+          "size": 52494498
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "22156142747260217a992fe540dccc47786cf486be634f1e3eba3c94e1cce59c",
+          "size": 57218560
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "a33fb2836d0207e438e33e9b6f8d3ed0350fbf63110427009f1d918b57b47a4f",
+          "size": 53217280
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "24a72265a86f06108ef18fd844045c468fd1f8ee853bea6f0ac7acf9341b2fdf",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.9.10.json",
+      "evidence_sha256": "be6cee2057ed0ae4b4acca2338f019ef3137968e86ec603526d183cb22aa4ae8",
+      "human_conclusion": "Compatible after checksum-verified hosted Linux qualification and direct adjacent source review. OCR 1.9.10 changes terminal retry-report grouping only; structured ocr.llm-retry-report/v1, result, manifest, and toolkit review semantics remain unchanged and private. Background wait and safe resume checkpoint fixes apply to ocr scan, while the toolkit invokes ocr review. VS Code merge-file enumeration is outside the toolkit contract. No telemetry, receipt, DLP, severity, outcome, or approval input changes.",
+      "published_at": "2026-08-23T07:24:50Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.9.10",
+      "status": "tested",
+      "version": "1.9.10"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "6936af725318aa67bebe4486dad6fcd4fdcf7e38dccdf8415fefcd0300651a86",
+          "size": 57592192
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "c8f51b17c2be193ca178ecce6b5bcc1e38a5614629fbe81c6e1c95af5ede12e4",
+          "size": 54644290
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "f8f99ea071bed77dbcaa15fdd2083287bb8ae408d5928b3943ebe0788d191b6b",
+          "size": 55849122
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "15f6ec310103caf103aad48bb81bd1e10b1489353d4dc9a4423724d7fbe1edf8",
+          "size": 52625570
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "c355d6c5966dc7d06922c45ca8772c95ee2c781247e120520951979863249601",
+          "size": 57309184
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "09f09d7f63211c47100f340dc51ddc2856fd386fdf3f4f7daab6751103658900",
+          "size": 53292032
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "8ecdf209dd79446488dd35bab858e6b3902ebda7e82279b7a4ba3b9e5775829e",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.10.0.json",
+      "evidence_sha256": "55fe857b240df00d69a7e70c8ac2d0a0bb2c12640b72e6aa9f270fa87063f8eb",
+      "human_conclusion": "Reviewed OCR 1.9.10...1.10.0 source, hosted Linux wire evidence, and exact Darwin numeric-boundary evidence: semantic grouping, path-aware comments, default medium two-round review, private additive group metadata, output-file capability, git diagnostics, the 16384 completion cap, and template-owned max-tools behavior are compatible with toolkit boundaries; toolkit retains exclusive result-path ownership, explicit 4096 cap support, and closed normalization projection.",
+      "published_at": "2026-08-25T05:45:43Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.10.0",
+      "status": "tested",
+      "version": "1.10.0"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "259dd57e09ed326ac001ecdb0798296ac06a1ca1ebfd5a55588c4647d2eb75f0",
+          "size": 57633504
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "8fc24bd825c9d918b894be05c0cf27fac8d30bc549257c812d87337167c7563c",
+          "size": 54677666
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "8b806c221d409727a21611b4a7952d8e15edadbbc25f5affccaeb8f677e4055c",
+          "size": 55890082
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "681d9fb93352f56439b1ac9c64e2a62b1b3c20e753d6ad69dd02f4bd1baa7f3b",
+          "size": 52625570
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "66f495d48ee6fb155c9812ba8e8d650e1a8ad34be9cca174831cea1b7151f6e3",
+          "size": 57351680
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "b3b0628d61ca980705b2c6eb3166c264af3ce1eac839e1786fe5a968491abf91",
+          "size": 53334016
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "ec72bda51f1227f412ee00602d952868efc57d847cce0ae1586fb97069d4139d",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.10.1.json",
+      "evidence_sha256": "3377626cbb65f868f397c22da1f6594b13dc2a22b761ae8a2fc267fcde9b4785",
+      "human_conclusion": "Compatible after semantic review for #146. The toolkit consumes bounded private session cache keys and .m language resolution with MATLAB and Objective-C rules. Result and manifest contracts, inherited completion cap 16384, explicit cap 4096, medium effort, and max-tools semantics remain unchanged. The upstream GitHub Action, delegate skill, npm launcher, built-in provider preset, and repository-local providers.go rule are not consumed because the toolkit uses the native binary with explicit protocol and configuration.",
+      "published_at": "2026-08-26T08:51:59Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.10.1",
+      "status": "tested",
+      "version": "1.10.1"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "91d30daa43ea698775df16cb4999e69624f009c93bb7a832310d13070981303d",
+          "size": 57674784
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "74fc7bcc0e6d0790c5ca033fd82a5474b6f05d443ed51a26a6f61c0cac6589fd",
+          "size": 54711010
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "e9205614f80e009ee7b1f444c9da08486fb9ff6db022954fe9203d923ab720b2",
+          "size": 55931042
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "8ca3f4931200fbf48ff4b2045a6fb69da18246d11f74e630558a6ba5bab53ef4",
+          "size": 52691106
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "3ec56cc810500fac54d2c4c0ebe580b7841b1cd1966f2e2e86ce51d0292aa56e",
+          "size": 57393152
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "27ee3472871a32cd5d843579361db198ed10a83855fd43d26a763a0e9cd3cddd",
+          "size": 53370880
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "b5176aaa04a7f00bd84dd61556ca29e6cbdfcfe64cc50af6653163d9be4e7654",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.10.2.json",
+      "evidence_sha256": "5f37a74a412734c3ebb6846a1082c4a553c087d7d0b5221597a381ec28c16ce3",
+      "human_conclusion": "Compatible after human review in issue #151 and hosted workflow run 33055459209. OCR 1.10.2 adds tracked grouping and grace-round requests, aligns grouping with the inherited 16384 completion cap, and adds Solidity/Vyper review rules without changing toolkit result, manifest, medium-effort, max-tools, DLP, receipt, telemetry, or approval contracts. Session comparison and reusable GitHub Action checkpoint ranges are not consumed; the latter only partially overlaps BL-021. The original machine automatic-safe classification was overridden because feature-bearing release notes require human review.",
+      "published_at": "2026-08-27T05:49:24Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.10.2",
+      "status": "tested",
+      "version": "1.10.2"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "c129af341b52ead65f860831593573b11d1099b434f98cb37d2f885673592109",
+          "size": 57703712
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "ac8bf5a0fcd176bb9dcc15b169e90f4b52bf32787adef17a850489dbed97fb78",
+          "size": 54760802
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "13f68cc2eca1a36d42140e9d37797b68fea5cbbf4b6345ec01ec1b06910fab60",
+          "size": 55959714
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e2177621b967ed332240dd30841b538b38467b778245b68af37583e4c76f583e",
+          "size": 52691106
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "2809ff67e36f40c75dba756f77cb48c5fe12bc6893b0a896a51b6f1522e285a9",
+          "size": 57422336
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "c308ee95825191291b56d817681e3248bfc3380f532df679cad2236e95eb0a9c",
+          "size": 53395968
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "9dff050ec859882bef26037415b8bd9e5db70c5a7d960e5eb3989385372311ee",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.0.json",
+      "evidence_sha256": "97c56e301aab5298d5b8d2182afdda33d6cb704abf7bf476f04c668b95b61f22",
+      "human_conclusion": "Compatible after hosted checksum-verified Linux qualification in run 33158664020 and direct adjacent source review in issue #155. OCR 1.11.0 changes grouping and other-file inventory to status-first entries with churn, preserves provider-native reasoning across assistant turns, removes the filter's forced tool choice, scales subtask timeout by review rounds, improves file_find subpaths, and adds Handlebars/Mustache rules. The toolkit qualification harness consumes the inventory shape and runtime-facing boundaries while provider reasoning and native payloads remain private and unconsumed. Result/manifest schemas, inherited 16384 completion cap, operator-selected positive override support, medium effort, max-tools, receipt v5, DLP, telemetry, and approval contracts remain unchanged; the toolkit leaves the override unset and recommends no provider-specific value. Upstream action, plugin, launcher, locale, provider preset, and config-command validation changes are not consumed.",
+      "published_at": "2026-08-28T06:06:56Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.0",
+      "status": "tested",
+      "version": "1.11.0"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "53d50290903851948113910503f82f05e129087eb2c664c3b5d419b880de287b",
+          "size": 57736624
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "5fdf72e51aae021ac7bf43d7b9dcb160f04880f623c66e8ada5e6ae5a92e172c",
+          "size": 54777442
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "1cdc7d1f776f1cdb69850130b930e40f64accc86ecaf09600573b3600456322f",
+          "size": 55992482
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "a9ac65ebc4aabbc296f1ddae729ca6e553cca5040a565c002edf7d6fed597b00",
+          "size": 52691106
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "967ba90f835964051c8b89718ba0725a11725416f799401d74f0726c426e1c30",
+          "size": 57453056
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "abfec0c6c2c043f925a912a07551db51434047c0d0f074695d4903314d4dc35b",
+          "size": 53424128
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "8760d31184c12f947c182fcb00114730707892524ddf1beac78fc415cb61b37b",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.1.json",
+      "evidence_sha256": "08a125d2f10c4f99ef47a99e913408868dcd85e105c5c85c88c0abb31d0c77d2",
+      "human_conclusion": "Compatible after source and behavioral review. Toolkit consumes bounded small-change grouping, project-rule confinement, selected-file session correction, and Pug/Verilog/SystemVerilog/VHDL review coverage; .svh remains excluded. Result and manifest schemas, completion cap 16384, explicit positive completion-cap transport, medium effort, effective max-tools, private reasoning/session boundaries, receipts, DLP, and approval authority remain unchanged. The toolkit default remains unset and qualification does not recommend a provider-specific cap. Filter survivors are still labeled confirmed upstream, so toolkit treats them as unverified and requires current code, test, and trusted evidence re-checking.",
+      "published_at": "2026-08-31T10:06:30Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.1",
+      "status": "tested",
+      "version": "1.11.1"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "20bbf9ebcce58a1951068cb19fd27e012e42b24b18c4c7dff61d3d6870e3f5ea",
+          "size": 57749072
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "8c1a58cacca6d82d4616f121e07bd7c586a2e6c88d5b6688e3bfedf135d17ff4",
+          "size": 54794130
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "fad3c62314478822c1e90f858f3e06b3f8dc5ff0034933927c3ecd7faa5d3731",
+          "size": 56008866
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "3d74d764d9a94e0113791a6f8a04da7aebb225838867d8445f6331fb23e26b99",
+          "size": 52691106
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "6adfb158fbf82c2f2fed05f920b9b4eedd369a14e7f36d4f60bd08041f8248dc",
+          "size": 57467392
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "5e82df7bad7cf2f35276bc50ec0d8c4a23dedf877543a73ef4fc51ef3e237933",
+          "size": 53436928
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "1d997d5ced335750e50df8af0d8a0ec8b9978937d1f26047b0a2114b7a8fa9e1",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.2.json",
+      "evidence_sha256": "b4aabea8626cf35102c563e2eaa678e950e53f464b3a1c1032ecb55083434559",
+      "human_conclusion": "Compatible after hosted checksum-verified Linux qualification in workflow 33508349494 and direct adjacent source review. OCR 1.11.2 corrects built-in language routing so .mjs/.cjs use JavaScript Rules and .cxx/.hxx use C++ Rules; .svh remains excluded. Result and manifest schemas, completion cap 16384, explicit positive completion-cap transport, default medium effort, effective max-tools, private session/reasoning boundaries, receipt v7, DLP, telemetry ownership, and approval authority remain unchanged. Viewer URL opening is not invoked by the toolkit; remote-MCP and localization changes are documentation-only; the nested pages Go module only excludes site node_modules from upstream Go package enumeration.",
+      "published_at": "2026-09-01T13:45:04Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.2",
+      "status": "tested",
+      "version": "1.11.2"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "e2dfc9a80f2368209c0238b94aab0bb2d4d9839eb08c7fcbebb7a5897e05634c",
+          "size": 57791184
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "515cd92ce300b62dea2bcaf53e910cdf57b681e1d58bbd0a9e8e49617bca52fa",
+          "size": 54828322
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "9726204ac81baee153fd65b1ff357c380f73e9d8091c4a73c3c9fb541b5164cb",
+          "size": 56049826
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e04a44bec440c20c22141678412052e976a8bbb698824482a1f8832dfc7a0687",
+          "size": 52756642
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "d643d81f39eeba14c9439e2432ec263f9a2b90e606dd7e639eb5340dfbd3d643",
+          "size": 57510400
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "56d1a9e12dd053272649a1435484cf9c89bbdecf070a87c7c58e13dc84b9f0f9",
+          "size": 53474816
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "472a3ce64834f4909bc9fac50e6de08a3c8ef5c0489b755dd1d2b19c14c8792e",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.3.json",
+      "evidence_sha256": "6ad0e1f607b2ddcbb9e7b25e4432d6102ec22d7ef6847c2858c8fb22d38cc0f2",
+      "human_conclusion": "Compatible after hosted checksum-verified Linux qualification in workflow 33725971286, independent Darwin arm64 checksum/version readback, adjacent v1.11.2...v1.11.3 source review, and deterministic toolkit boundary tests. The toolkit removes inherited OCR_RAW_LOGGING from preview and review children. Failed-tool telemetry is bounded, credential-redacted console diagnostics only: valid review findings, summaries, manifests, and posting transactions survive absent, malformed, non-zero, hostile, or contradictory additive diagnostics, while receipt v8 keeps only a closed state and verified aggregate. Toolkit action receipt v3 remains authoritative for completed evidence. SIGTERM handling is compatible with toolkit masking and cleanup; untracked-file propagation concerns workspace mode while production uses immutable --from/--to refs; VS Code dependency updates are not consumed.",
+      "published_at": "2026-09-03T03:32:58Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.3",
+      "status": "tested",
+      "version": "1.11.3"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "09a57a9022071c19f82cec4d793bb8d93d3b308e0207bdd6b9ad823cbb1e5d17",
+          "size": 57803552
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "36a29bb525f59ad88f39f6fb4a8bd76a67df5ed95399c92f3d10143274c91b15",
+          "size": 54844930
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "7133465774aff6330fd8d25eecc57a28e5852bc55d1ae55fd00443ebc4c6b023",
+          "size": 56058018
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "981964ac4466f1ed20129ae46b63a31a929219c1228a7a94c345cb4c9b8155d3",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "e9300d32877a1512e9571a5776c9173c2f7eccee58d2f7ef4aa54011bd70b9fb",
+          "size": 57519616
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "e08fc1d3896509b1589046f6180b92b921cd540c113faff60a98d4f79198450d",
+          "size": 53482496
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "2dccf4dccaabcb0be94e43766316acbf7c8ab6f7309001575ee9e0cd4862a273",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.4.json",
+      "evidence_sha256": "0ffd6f968f27a7e67a7abf034db3689292e546866ec38949f94e11304067e3cf",
+      "human_conclusion": "Reviewed adjacent source changes and verified hosted assets plus expanded Darwin no-LLM contracts: private failure arguments require toolkit parser adaptation; lossless comment repair preserves batch fields and rejects suspect truncation; Objective-C++ uses Objective-C rules. Site and plugin changes are upstream-only. Diagnostics remain independent from publication; no LLM quality claim.",
+      "published_at": "2026-09-04T12:38:24Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.4",
+      "status": "tested",
+      "version": "1.11.4"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "4b7cde2c86d6f6967b3fd43c9401326e11c63cdb336252b2e5a528591fe474b2",
+          "size": 57815904
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "c041b03cc840957b52df28514e8dbb51f798e6cb1259d97555a41a2e3e3ccaf9",
+          "size": 54844978
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "53a4ab7c8ce6dc07d5362c7c4984bf8d98b55e4e8d4c01b9399d488a2a983d95",
+          "size": 56070306
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "ec10e788463ad405a7868d3803cb52d64fe8defb1934e70007165b3be3f222b2",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "667164fc0d58f711dbb04c4aa4f7c601174d10bb25f4041f6626e69f7e0e420e",
+          "size": 57533952
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "34c31dd218e47ba9ab8bc5d6fd57d2fa39fd70e33aa6b890ab0f38922f9ba166",
+          "size": 53496320
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "0519c13b03d69dd6c4aa5470a8eb52727f5e3fd2ce43e5887d8a67cdf107aa1a",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.5.json",
+      "evidence_sha256": "18b56303554d3d8eee89f3f8db17c3d491f5f2bb990f5ffa412d64db685d1ada",
+      "human_conclusion": "Reviewed adjacent source changes and verified hosted assets plus expanded Darwin contracts. Grouped-review renaming preserves consumed runtime behavior; grpc updates the binary dependency, while VS Code packages and browser-only viewer marks do not add toolkit surfaces. A configured model-backed review completed all 9 selected items without GitLab posting; its malformed-output findings were remediated with fail-closed shape validation and focused hostile-input regressions. Exact 1.11.5 is the deployment target.",
+      "published_at": "2026-09-05T04:23:21Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.5",
+      "status": "tested",
+      "version": "1.11.5"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "311cc54cefcd51263ba07851aa6a32f259edfcc9ec9861039eab9da274657dce",
+          "size": 57828336
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "a60f101490ba9bb88e90becf23b78c1e2fd2d98219ea36384010d488ed32d7b0",
+          "size": 54861634
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "09f30595834f8297a592b51bf4707fb24728b2826a65915f1964c5563e4fb3bd",
+          "size": 56082594
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "1e4dc70445037fd06c3bbb0a0b09944a696703937c3287083321540d880729a2",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "c2652bb4f70c8c3af38bf69656ab05f10c13cd9457da77bc374f41ab9c25de25",
+          "size": 57546240
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "a5402e6bf927c5bd042ca67a4fad41e4a92c1d3d06f1dbeee147bf66fdb5486c",
+          "size": 53508608
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "5fe2640d8b521f7ac6ff4880a5227e452226998171c49e728fb23c02d858cd52",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.6.json",
+      "evidence_sha256": "254d58aa1e516ec686a196f59948ad6d92d219cbc8a3fdd1b756a09f4bcb8c57",
+      "human_conclusion": "Compatible after adjacent eight-commit source review and complete current Linux amd64 qualification in GitHub Actions run 34218232310, with independent Darwin arm64 no-LLM qualification. OCaml/ReasonML and Kotlin script rule selection is consumed and separately classified as Rules. Native timeout changes preserve the toolkit API; Action progress, Node/editor and viewer changes are not executed by the toolkit. Reasoning wire shape is verified for unset, none and high in both OpenAI protocols; provider acceptance and application remain untested. Protected PR and stable release gates remain required.",
+      "published_at": "2026-09-07T07:22:48Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.6",
+      "status": "tested",
+      "version": "1.11.6"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "05bf946f0e79604d6e2f2c7b6e8bbe6f4383c132dc76dcd484d2ea626c416a3a",
+          "size": 57840736
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "81b0cbefd0268f465695141bafa3c3a667d4b741539ac1e1742bc9b380ca646d",
+          "size": 54878274
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "6ddb11c0d46a0f5df5742efb8f03d35a8cc7b87d7de02fccd2315eaea597b488",
+          "size": 56098978
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "2b2e0774bc1e093917d7194eadaafc6bf180cbccd4a7fcf515ab540800dcf4c0",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "31d638bfe6ebc9c6f95c423e88dd7add49d7ceb13a1ddddbd8db95d7efe28894",
+          "size": 57561088
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "3149f2d26e0c4db16f6da43767349da881bc9e340a5974930648ba17a5973251",
+          "size": 53521920
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "d33586c59183a81f4988e1a1d046bb30f896814d22f6ac55ae8c96e5ed75ea98",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.7.json",
+      "evidence_sha256": "92aaf07cce2251c9f3edde3e08cd7e904b47a835f9eaa18140fc4327bcf2f0ed",
+      "human_conclusion": "Compatible. Atomic output writes, bounded MCP shutdown, second-signal exit, timeout_sec configuration, and skill guidance do not change toolkit-consumed review, JSON, posting, receipt, or approval contracts; hosted run 34710401633 passed the frozen pre-Rego probes.",
+      "published_at": "2026-09-09T12:54:09Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.7",
+      "status": "tested",
+      "version": "1.11.7"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "c9d28ed839054fa3b0fb01c925ddd84f2d34cf4871cef833804ffa7089a754f7",
+          "size": 57853120
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "995adc01fcbab4020db06310a8ff179679c6715932cd9d365054d940d8d5db22",
+          "size": 54894882
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "d6654cc065c1e844f32e15290bcdb2fe1b7c5d5d6f46e6484987985bc5300f77",
+          "size": 56107170
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "ccc206fcb2be26a177ee665d4b768188232108b5bed978a58c5ac988ae00143e",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "0a1f3be92d239c4f8eb2a303de36fed8fd7f7e7ecb70fa460f34687f52e1c713",
+          "size": 57571840
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "11df808c86ba8bc0b965daf0b57163e2e1fbc2892e13cab5bce4dc604cb32454",
+          "size": 53531648
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "c9ccc9a9351913ea750eabd7b6dcef664c9a240c23d49177bb828ac79e128e97",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.8.json",
+      "evidence_sha256": "4eb62379ad9d51b501704975004e4deb5160ea076fef0584bb1aab6139082190",
+      "human_conclusion": "Compatible. Rego is consumed as a built-in reviewable rule and is covered by the explicit current probe. Stream-usage transport remains operator-owned through extra_body, scan-preview behavior is outside the toolkit review path, and no other runtime adaptation is required.",
+      "published_at": "2026-09-10T14:43:26Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.8",
+      "status": "tested",
+      "version": "1.11.8"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "b20b2bf3d781470bb93b0d4bb116945e222c02e3d11ed9741c779f0710e56b54",
+          "size": 57869792
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "903efbe0e75099f3ac4d4b829a0dd7e9fa2d086397a7c193fcf4f781cf389349",
+          "size": 54895154
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "427291e93934cd77e2f8082d9ef8c66a4ed9dd02fd1b441935bdb76211d22e0a",
+          "size": 56123554
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "7dd6e85407b733621f62b800da89dc6788888377b1ecc89e51a8a0202dcd879d",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "2e17415c2c9397607815d25301b574bab0c720bfc40e14ac26ed72c415a49aa5",
+          "size": 57590272
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "d39dad6149649f4f6b8b9ad93a752e7ae798e145b2249ebde95b403f56d783b1",
+          "size": 53546496
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "95393e257bc2756942b0287ff3129df9c79f1b516f7961718213bf0a626e9ae7",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.11.9.json",
+      "evidence_sha256": "c2306ec0d367b1f1938c2b3bb2e88539ebea71ae0a188c3ffc986f9a82494711",
+      "human_conclusion": "Compatible. Review preview and execution selection are aligned and preserve the toolkit range contract. The DeepSeek model addition and viewer comparison page are not consumed by the toolkit; hosted run 34710401633 passed every current probe.",
+      "published_at": "2026-09-11T11:41:27Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.11.9",
+      "status": "tested",
+      "version": "1.11.9"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "80e48f98b8b50bed4ee8b92247de8e00cf8c1189072bc22efe9e405f28e5fef2",
+          "size": 57878128
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "92601579180aacc61d2d2861773271ddd03d6d5d3a2ac2bea553d883def81cf2",
+          "size": 54911810
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "0e71d2bbea71fbc9a76a999b9ecabb2c63d1efca36ab490db727ba7450444def",
+          "size": 56135842
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e69c695c85e301b754940f743b13e9122562e17c6eaedadb9a259ec7415b7be9",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "b928663d385913dee5e7fb8df5a5d3e5ef19eb86e31fd549e8333caef37d01ce",
+          "size": 57596416
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "6fd0ee27015ac94ea8d01355f471b54742d0b926886a6572bb16bb2e1925f38e",
+          "size": 53553152
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "ee235a5bfa47d370c321eb8db57fad269a97e8fb943f69717bc52e40ec4f500f",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.0.json",
+      "evidence_sha256": "6cad7ce1d597635a12873326ae9bc6a80863f408f412389430a6d62545dc94e9",
+      "human_conclusion": "Compatible after human review. OCR grouping now exchanges integer file indices; the live parser and deterministic gateway preserve the final path membership contract, and all Linux amd64 and Darwin arm64 probes pass.",
+      "published_at": "2026-09-12T14:39:23Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.0",
+      "status": "tested",
+      "version": "1.12.0"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "a0c02c70db535d5995e991af2a8141d7af787242a557be236e233bea3333d654",
+          "size": 57890768
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "55b305965d946e3b53a701809a118d2013cd03082bd0941ffe9c974832819c1c",
+          "size": 54912178
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "5e17687c60646846cc942f7422d2ae9e7104f7315ad973505cc73bac56bd62f1",
+          "size": 56144034
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "b7b22f879048dc642f334af180d84040a1615ba912172ae242ba514851ee9cb8",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "6033c3af93a8da41ab73d6013c562b57d197bebf614e79904410c1c4359ce6a1",
+          "size": 57608192
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "a2577dd25f62d70e42d65530dbf99683922e9b63278e22ee9fb79b1bfe77561c",
+          "size": 53564416
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "effa6d562f2da4e2db81b3fd73d70d6a7d361e7c67b72616d9e6289cad21d505",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.1.json",
+      "evidence_sha256": "490c7191408d290236d281acacb22dfc114c05a438900f7730a02d148392ace4",
+      "human_conclusion": "Compatible after human review. Python stub routing and provider-directory preview visibility are qualified by exact version-selected probes; Git executable hardening and other upstream fixes preserve toolkit behavior.",
+      "published_at": "2026-09-14T11:23:26Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.1",
+      "status": "tested",
+      "version": "1.12.1"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "77790e30ae74c7a047eb542fa742e4521c1a0fb445da935e87f736003fa60132",
+          "size": 57890736
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "0099eb1f5228b1c395433d541a99bd63d36ae86349003821322b52fbd66e3538",
+          "size": 54928658
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "4ef2f2a75019bc4c996610faec09ae80b59fedd2c566e16d088433c517a90094",
+          "size": 56148130
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "b4cbd91dc6ff226fa0495ec4c00239b105fc8cb8ae0a21388c2d728475ee6d39",
+          "size": 52822178
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "51325b8294ce9f220dca424a9a44cdaf6dda51f1e4c75bcec0699f2c0cc23813",
+          "size": 57611264
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "f64a253b056207be3839d8fea7a305218510c14fb55d331f69386ec707241c23",
+          "size": 53567488
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "4e23aabe63a1e4d0b22e121a6a151c4b3e5682519ebbb5a904009fe17730943d",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.2.json",
+      "evidence_sha256": "41f3ced03764920ef44dfa6ca2d9d6c207e20b7b3a46295714b540c8d95f4041",
+      "human_conclusion": "Compatible after human review. Tracked-changeset preview totals and suggestion-diff fixes preserve the consumed preview and result contracts; viewer, OpenCode, telemetry, template, and documentation changes require no toolkit adaptation.",
+      "published_at": "2026-09-15T09:19:58Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.2",
+      "status": "tested",
+      "version": "1.12.2"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "e0dfa5a953256bfe413ea60e611cc54d6e07615098cc6b42ae69802aa8d65161",
+          "size": 57907456
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "1fc3eed59fd6eb0571beecffc48d00dd84f033944c99e70974c3fd910878b049",
+          "size": 54928978
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "37b92a9403921c335e88aaa63f298d2107215465e797f5299fc3158a1ac861fd",
+          "size": 56164514
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "b7cbb74347adb2c7319cff6d53ad51ba8e1be3d2109e32bf8ac4107aa3da36ed",
+          "size": 52887714
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "1a79895197693e2f7bdf65547292923ce7355db2dc38e848c228d3a311240577",
+          "size": 57627136
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "ae20d83d373475161da2b63c501c93c2d1d2e017d68d6ddad01af6b13b7b4cec",
+          "size": 53582336
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "640566b9024bb97f7a0e0f53e7cc9c1a83b469d5bdffa6fc645cdeded948879c",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.3.json",
+      "evidence_sha256": "40bbd3e1b5e47fefe7f3192ad578ab6edbea7e5086c608bea8cbec7d1ede373b",
+      "human_conclusion": "Compatible after human review. Secret-path exclusions, tool path normalization, tool-call recovery, and provider-directory ordering preserve the toolkit range, grouping, comment, and result contracts across both qualified platforms.",
+      "published_at": "2026-09-16T00:34:22Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.3",
+      "status": "tested",
+      "version": "1.12.3"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "654d17cf64a02917ad10a88d2a0e1649598e18d9ee0867194d186102ba1d6e4b",
+          "size": 57907472
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "b2944c8823075fd4edbedf521956d4893b4e973e5d47ed12f2f223cd21e792db",
+          "size": 54928994
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "4d2c4f39a98d3e26ac0b76d5f0af304c661f5dad12937c39b2cba4e8e92adeaf",
+          "size": 56168610
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e69fc7f27dc9a5e90fb8e39d4c87bbd128a720482d4af70f33c49744d4f1dd2d",
+          "size": 52887714
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "d06718e293e6c303dcab64caab6dbc3ac42e29978e9ffccdcf20f7a7c0ac8ee9",
+          "size": 57629184
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "a692c7f5662f89b2d6a0f9cd7f76f325852cd39756de78593fbe3714f3281d40",
+          "size": 53583872
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "82d46442d4b6d1abbfdc3d2bc31aa29366cc8274d7ad97d0e85ec5daa9db4ab3",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.4.json",
+      "evidence_sha256": "169c40010cf5747af83313dd260de4d2af74b425f929f46d9af1058ad8046dbd",
+      "human_conclusion": "Compatible after human review. Action inputs and workspace binary-file handling are outside the direct toolkit contract; the complete checksum, CLI, preview, review, grouping, and result probes pass.",
+      "published_at": "2026-09-16T10:12:20Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.4",
+      "status": "tested",
+      "version": "1.12.4"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "8801401cb101c6fbeb20b3a3813a450b8b6d75f10796b2d259ed7390ae87659f",
+          "size": 57932224
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "505bfce5c3d609efb358dfcb911b5ed6726bfcf5ee7f1ed0a57acce13bec4751",
+          "size": 54962194
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "a9c29355f4b540b809e0b032a3299b7acfc9fb7fbfdf84ef5673c8457e518f9b",
+          "size": 56189090
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "d0fcdb4f8d5764c8e0f78b8ad5fb04a1b03716edc966bec2c42dc2d6201b1a31",
+          "size": 52887714
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "30d3337c55cc15fc5dba8b88337c10126f8b872ddff5434bb3af635ba595ebb5",
+          "size": 57650688
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "9a99d5f83046446788a5e4a26afd8700fb89a6b25b6fd61f4c03ea665c07355c",
+          "size": 53604352
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "2e1450946ef4a7074da7565ffe2c369f4b9e419fb38f617282f7c5b73f782388",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.5.json",
+      "evidence_sha256": "af1ac882873cfcf3f7f4e63d700a13a62f8f8a906ce7da463a31fe0d4f008ced",
+      "human_conclusion": "Compatible after human review. The running-group token-budget fix preserves every qualified numeric CLI boundary, while comment deduplication, code-search limits, CRLF handling, viewer, plugin, and installer changes remain compatible.",
+      "published_at": "2026-09-17T13:33:32Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.5",
+      "status": "tested",
+      "version": "1.12.5"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "f980c979cb14693f6593e06ce3928f186c29795fb47ccf94eb7737b5ecde974a",
+          "size": 57952768
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "324e3c20826a9346181e203118cc4bf1e68dd926a72aa9fce3af54e1e7cf4f31",
+          "size": 54978786
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "ead086f239e650a30dca133c7dc5731d903ef0c8c473c190f7735366d13beb03",
+          "size": 56205474
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "944caa2fdd08c58cbfb15a06cdc95ba252594b09597442f6f763bdb47e48dc56",
+          "size": 52887714
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "d1fe455a196e0109fabac92b87055088144cdd5f3f73cf9b7676f9ba9234c9d7",
+          "size": 57669632
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "2fbfe62cdcebff236fb384247297698f8fdc74b629a0bee2abb76cf517111191",
+          "size": 53623296
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "d057db8eb662b4ebe9bf48e50987ee1e3a1869682921ef4de1725813d68565ba",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.6.json",
+      "evidence_sha256": "bfc3b7ee61acfa8c21a1941964d2d2f20fd189b853679b44491fa12aad8d6662",
+      "human_conclusion": "Compatible after human review. Viewer, IDE-plugin, npm, test-isolation, and repository-maintenance changes do not alter consumed OCR interfaces; the complete Linux amd64 and Darwin arm64 contract probes pass.",
+      "published_at": "2026-09-18T14:38:35Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.6",
+      "status": "tested",
+      "version": "1.12.6"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "5566e4897bc10bb9d7d147ac8665fe5e8f273f590b6906e9888b4f6b22bbc83b",
+          "size": 57961040
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "d98177ade9b3ecbd0c8a48c7fe42da821bc6c8228b0ac6c8f7c811b3d297d8d6",
+          "size": 54978866
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "56649575421b8ca3be3cfaededc0a9037ae7cc9ae560f167bf504bfb4054451a",
+          "size": 56213666
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "32c8f89453358104833df47f500132a43e2a0f7983286131d8ff8c01e81f9dd1",
+          "size": 52887714
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "7c40f72363c66bd49aa16ddde48ddb458eed6d8492c3a0c35a94d6a9bac1bb64",
+          "size": 57678336
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "57093a65434b64519dad7f5fda4a9ae0193040f644a86421a338cd19bc429ad7",
+          "size": 53630464
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "bb80bfd427080630e5e36c82e76552a5a104708744d02d291d6a7b0fab2c8632",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.7.json",
+      "evidence_sha256": "d82039776ccb0dbe2dbf2627cb100e71e24e344f34b96ce280f9de8577c60862",
+      "human_conclusion": "Compatible after human review. The new pytest-style test_*.py exclusion is qualified with exact positive and neighboring negative selection controls on Linux amd64 and Darwin arm64. Session export, IDE, viewer, documentation and translation changes are outside the toolkit runtime contract; MCP and LLM client protocols and SDK pins are unchanged.",
+      "published_at": "2026-09-19T08:59:56Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.7",
+      "status": "tested",
+      "version": "1.12.7"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "d935b6c2a0ccafdf28a263b342ddeea812f4a6a8255c79aa2f80f76ebb850119",
+          "size": 57985632
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "38fda3f7316accbb803e357dd85d77e8667307fa80730a390b366870838f3707",
+          "size": 54995394
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "6ad405ae67bed160cea1ad24dd2d65d27030e64466371a2ec20b86a0adfeb744",
+          "size": 56234146
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "08d58764a1ec81e34bb499d7959b969184dc7b26b248b838639222e0710d9def",
+          "size": 52953250
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "150812b67201e5a5fffc4acdd05a468b0737a10606ae109f0ba08541c1bc4a18",
+          "size": 57700864
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "1c345d2b584c3d59ee969544b00c947ec5e4b1e450da4a51811297a33772497b",
+          "size": 53652992
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "c1c437dc786726e1e42c769e18fb441c2e41b6d8ce6d57bd9b758ec2e8c556bb",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.8.json",
+      "evidence_sha256": "d64bcab53c834cd9608f8485f9f0911820cbfc2459690092662e17af535c2c01",
+      "human_conclusion": "Compatible after checksum-verified hosted Linux qualification in run 35831453766 and adjacent upstream source review. Built-in Rules and file selection add F# .fs/.fsi/.fsx, exclude F# *Test.fs, and broaden dependency/build-output exclusions; the toolkit live probes cover these consumed selection contracts. Quoted, NUL and non-ASCII path fixes improve reviewed-range reliability without changing toolkit invocation or result schema. Upstream GitHub Action, config CLI save, viewer and documentation are outside the toolkit execution path. Model-backed finding quality is not claimed.",
+      "published_at": "2026-09-21T12:46:24Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.8",
+      "status": "tested",
+      "version": "1.12.8"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "3b57d01a3253fb7b9793ca50474a1f9471ddaf1c25520fd81869efa071f94d95",
+          "size": 58003696
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "93a4fad7b65dd6e953d7e33d72a26b5a1799e06576cada294cf3458a346c4640",
+          "size": 55030082
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "9105c7081b8362a1cb0167f1ddfd1437e147a0e3c9a5af89c03c8859a5b0f0e8",
+          "size": 56254626
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e384ffb33af54e1f0d486312938a30f1dba29c02222b55793ec34b085b56d2b3",
+          "size": 53018786
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "ae6f4785fea34a5cfef93ad22d8e7fb8032bbd12c45f2cbcc98cbe1b38cceff1",
+          "size": 57718272
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "63c30da3695a7693f6eed38ee7e977b2e4b79664f26790c6e6841c83e07533ba",
+          "size": 53668352
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "2253bd9efe95b38165ac957c5f2d26f6fc99085a8428db6a4b269e002964ce55",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.9.json",
+      "evidence_sha256": "cb533c50843a6c0dec7a7e704a26eb93c8af4571711a048ad7a7e7b6471c6052",
+      "human_conclusion": "Compatible after checksum-verified hosted Linux qualification in run 35831453766 and adjacent upstream source review. The reviewed-range invocation, built-in rule selection and consumed result/manifest contracts remain compatible. The --commit background fix, session comparison, upstream GitLab posting example, credential-command validation, config CLI unknown-field preservation, viewer and CI changes are outside the toolkit execution path. Model-backed finding quality is not claimed.",
+      "published_at": "2026-09-22T11:17:44Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.9",
+      "status": "tested",
+      "version": "1.12.9"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "5b12511b579ff4a9c8092b043e8238fda00e61308b7e232f826a0ed8935a3025",
+          "size": 58053872
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "20d5231eecc814cef11364d97391eb26a0e741ae08b3269f505d686e0690c9e2",
+          "size": 55080690
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "4bde31b8af8a9e1136dc3416011c2ac351ef77b5039081e38da76e532b4bee02",
+          "size": 56303778
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "384840fcba0afe7e048502ba2d3df464620a1180356eb6c8232c9f47f70ea24d",
+          "size": 53018786
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "d86c6d056542f43f95760a8fbf78bfaf42949c555d485467b48ffcf527186afd",
+          "size": 57771520
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "1820f78daf2871ba62a80cf8cf03f72cacb5a050cfc38bdce163c7efb77af8ee",
+          "size": 53714944
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "23a2934e5584d0c8d01869df61acfd308a13da3075bee9f0ca7c7eaa974f067e",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.10.json",
+      "evidence_sha256": "3e0a8e6aba729b8543382b5cea38e81fbaf6c2d1410b2e272b0a2b7f1b788bd3",
+      "human_conclusion": "Compatible after checksum-verified hosted Linux qualification in run 36723483714 and adjacent upstream source review. Removed OCR_CONFIG_PATH belongs to read-only upstream commands and is not set by toolkit execution. Endpoint trimming, tool-call token accounting and opaque metadata replay preserve the consumed configured CLI and result contracts under the deterministic budget and comment probes. Session CLI, built-in file_find, provider catalogs and upstream posting changes do not alter toolkit evidence MCP or posting. Model-backed finding quality is not claimed.",
+      "published_at": "2026-09-28T07:47:36Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.10",
+      "status": "tested",
+      "version": "1.12.10"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "561d59dc929d48f6329df2f653949bd90296fc44d447a29189f2c1199e5ec535",
+          "size": 58057984
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "5580b7b2dfec9343dc34951eb185a1e7ee552061f68b06dca7de0b171e8cd204",
+          "size": 55080706
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "ae202b88fa03e16926512487bf1051d37ccb3f9690bdd74b889d11ea4dd8099b",
+          "size": 56307874
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "4db2d5c81c75a0bcbf2dd5d584cee92cfb0774989f7687891752a96c4ebd2b99",
+          "size": 53018786
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "2bb9ec31b58cea4e8e289c31b41d621ae4d3f55d941b79f14ef3c297fd7f1f5f",
+          "size": 57775616
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "e2249699367527f35017e9a7ca3e448047697bf1f755d88b356d3f70f59f9995",
+          "size": 53719040
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "b5ace83cd9830d3c1bea6c8ac0fa2bfeace52191c069b8be46b3bc1a976f596e",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.11.json",
+      "evidence_sha256": "449b1968e378115a877daba5ebf2d0292e5cde060c8e22e5e19388491e1af39e",
+      "human_conclusion": "Compatible after checksum-verified local Linux amd64 qualification in Docker with Git 2.47.3 and Darwin arm64 production-equivalent probes. Jinja .jinja2 and .j2 now enter the built-in file-selection and Jinja Rules contract; both are explicitly selected and checked by the updated deterministic suite. Prior configuration, budget, telemetry and result contracts remain valid. IDEA merge-parent, viewer pagination, provider catalog generation and Windows development build changes are outside toolkit execution. Model-backed finding quality is not claimed.",
+      "published_at": "2026-09-29T14:47:20Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.11",
+      "status": "tested",
+      "version": "1.12.11"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "a9023c8286fd00c032919d9b675aa09d2600be948bfc0d9ae8b37fc75c183cc5",
+          "size": 58062080
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "4448bb750e2d818b9b6d68c997df64191ad22bbdfc1617afb00d0f4c38f95296",
+          "size": 55080706
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "3e34d6250d27d3a75b3979752d2816a8723f0070e89662b5b953ce2c9473b233",
+          "size": 56307874
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "dc79922857f5e444f7d2754d077a7c4278f457bc393f61a907f90893b1a95f06",
+          "size": 53018786
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "c34033f9da77e65aebddd64e37e671b4dd773ad4868e4f73922d13766ee6bb82",
+          "size": 57776128
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "d848ac9db1fa3f9deca6375ba525e817615160425df4c7ace078ee5d9b8cbe05",
+          "size": 53719552
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "0f007611d5ba52ffe53561d33b5756cba8e7ffadf9931c1913199767375bee6d",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.12.json",
+      "evidence_sha256": "54ce8f9285adfe268b13437d94ab6b6436a0d3f3ab395889a6fa80fc87ef68ee",
+      "human_conclusion": "Hosted full qualification passed. Reclassified provider/model release signals with the corrected classifier without changing any binary probe observations. Source review confirms builtin provider lists are suggestions while custom constraints remain; toolkit uses isolated explicit llm config and its own model preflight. No runtime or Rules adaptation required.",
+      "published_at": "2026-10-05T06:57:25Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.12",
+      "status": "tested",
+      "version": "1.12.12"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "f49f9db4d111ecc9f1fa412001323cd5531f31fc4ce94d499259f077ccf7be98",
+          "size": 58062096
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "d973dd5926f1ac5e22e91e56780873a86a8d79cae504ae488ee03e6f7a1e80ee",
+          "size": 55080706
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "d3d69e374bd1b8c02c1269d5b9c02437632812932f92423d4468bba717c8c328",
+          "size": 56316066
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e4a9fdf35408a7fec2a5b80c4357073b808ab50c1c2260adb6be7b492a230c4f",
+          "size": 53018786
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "520b135f1e15e129643678c2f6ce1daff9e5299250b59aa849a19ad723e716a4",
+          "size": 57778176
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "9afb9872d16d2e4153b6f831daa9e4c054fdfb64f880fe32c94286d9a48e6758",
+          "size": 53721088
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "74a3914e645baa3c53fcfa04d6c8453c50db10033838a9c7a00765e6c6d9c2f0",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.12.13.json",
+      "evidence_sha256": "359d980fe733f903b896b3a6bf12e4556c7a7754816c06b3956d0c65b237bec8",
+      "human_conclusion": "Hosted full qualification passed. Reclassified timeout/deadline release signals with the corrected classifier without changing binary probe observations. Source review and focused tests preserve structured timeout and partial/failed outcomes; diagnostic reasons grant no publication or approval authority. Scan paths and README changes are unconsumed. MCP SDK and Rules unchanged.",
+      "published_at": "2026-10-08T12:05:52Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.12.13",
+      "status": "tested",
+      "version": "1.12.13"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "9bc7717b680cb1620adbf449446f51fcae74537efbf00442a235e7e62099527d",
+          "size": 58237648
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "ccc1f3c14395313332451cb1c6a7c91616a9f36058412ac502eada7394d3c5ec",
+          "size": 55249410
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "879d6eda27d136473f7af680ed5009516baf6236d8a0e5f5f14f3e6dececdd1f",
+          "size": 56479906
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "2d66c71eeea08730e1394cc39884b9644d301288443d644a02c2adebb0425b93",
+          "size": 53149858
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "595aafc7f072f1aaf531823121341886687aae9cd45a60323383c9db635d19d9",
+          "size": 57952256
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "070ecd268ce87c210f317102a597f9833a13d71de9afd28b52024e9f33358617",
+          "size": 53876224
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "bcdd7307d396ea20de2fdcf2db9a76b31daa5f33197719cad03c79e43008f7fb",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.0.json",
+      "evidence_sha256": "4847e0a1b59d300b9f2d03655ec4223e05b2384c2c2fd7e41412cb125669362a",
+      "human_conclusion": "Compatible after one local Linux amd64 Docker qualification and adjacent source review. Explicit isolated llm configuration keeps existing provider and credential selection; new ChatGPT auth and ACP are not adopted. Deleted-file diff lookup preserves reviewed path identity. Scan-only prompt overflow changes are unconsumed. New live grace evidence records the previous incomplete verdict; historical evidence remains immutable.",
+      "published_at": "2026-10-13T10:09:09Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.0",
+      "status": "tested",
+      "version": "1.13.0"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "e6542cf650c395d817a8e9d9e3fdcf15f3bad87a19e1e4d7a1fccbfddbba8050",
+          "size": 58241744
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "0813c8d41309e00018c28c94a6979280dfb53fae805cc927df0f530941d378b5",
+          "size": 55249426
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "3a8248b959177814fc38a1a6bb87742985103e839bfe4582d97ae30d969dd913",
+          "size": 56488098
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "9a847ffd8afc1b427dc7597c5804ea89d2173250d7ff4bdc58fd55cc315df35b",
+          "size": 53149858
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "a9a2b2148bd983be42b8f8fc1cd433e9100b620014408481495bf86cd64ea3ec",
+          "size": 57958912
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "0a4b06de9bab4b3944bd8b5a5a798740ad425fc6e08a2c7b1958ab5c0974578e",
+          "size": 53882368
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "0df2ece87aa8753826007a07dd5edb58617eb09847cacdde306d5cfc0dbc63aa",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.1.json",
+      "evidence_sha256": "c307a9a754a39c8a5d57c95f3a6ef1a02b31d21d464ee2e801ebf958c5f21f6e",
+      "human_conclusion": "Compatible after one local Linux amd64 Docker qualification. Shared grace-round task_done now completes coverage and retains review_limit_reached; a no-task_done negative control remains incomplete. Existing budget, schema, telemetry and numeric boundaries pass. Provider keys containing dots do not change toolkit explicit llm configuration; scan-only token-budget changes are unconsumed.",
+      "published_at": "2026-10-17T01:36:45Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.1",
+      "status": "tested",
+      "version": "1.13.1"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "68c275e99761309a602edfc0b1275f52c7bd2100473ad219c6344aa8c353cd1a",
+          "size": 58274544
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "097911c7181cb2ede7c6ae1eb0e706458b1ad89e06ae8a0591d783b221dce5e5",
+          "size": 55282482
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "c3c24f35bcc6544de7939c82559187f0aa2cc905c2e07eb24ef55239e7c1bc1a",
+          "size": 56524962
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "bd288b1f875b6cc737bf131400f82f77e9dba5432164dc362da2a9e762bc9274",
+          "size": 53215394
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "6b932a7ec7aa91cbb7725ebb8f082504e82824b2616cff42aaaf62a6fec5fe6b",
+          "size": 57991680
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "5eb7a574791784c89491dffca28c1eb2f8d7c6ca9d1a0582f73d6b0d436a95bf",
+          "size": 53914112
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "162188b690589925808ea406837078f23d05159853d120270d55524a6869febe",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.2.json",
+      "evidence_sha256": "e6e49ace7e96c9a7e0556b339ebf8d307034d6f21737e58acf113bda85428de7",
+      "human_conclusion": "Compatible after one local Linux amd64 Docker qualification. PowerShell, Nushell, shader and OpenTofu file selection and built-in Rules patterns pass with shared epoch validation. Existing review, provider, numeric, telemetry and MCP boundaries remain compatible. A separate real toolkit local review verifies optional native ChatGPT authentication with OCR 1.13.2, reconciled mandatory evidence use and DLP admission; default API and GitLab paths remain unchanged. Scan path normalization is unconsumed.",
+      "published_at": "2026-10-20T03:17:00Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.2",
+      "status": "tested",
+      "version": "1.13.2"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "093d0a402aff9715c31c02903268fb73880f8a9350cc2a5813a939ee186e5545",
+          "size": 58278640
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "fa9b8530c0a35e6106a9ab2e81c21d98ef26d3f31c1f39ad3ef4c2528047c4f4",
+          "size": 55282482
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "843be0e56fdff0a5ca6f86c5866f942d6a372dff1c0ca19e7893d72495abf45c",
+          "size": 56524962
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "d9934312a629438d7517a250c8cb739b96282c8e7d04fc75e5b2e5931807318c",
+          "size": 53215394
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "09bf6d1b8a24859fcc88f7bab1576a290a074f147655b860be4e766b568c3809",
+          "size": 57993728
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "d9f5b40f36df5eb1e1c7ba6188a1a68c080bc43742c6043f5d9a8bcdf830f48c",
+          "size": 53916160
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "cad50b879b18ca9882d6c44d5374387f7b5de3da19af9f374431198f94c6b8ec",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.3.json",
+      "evidence_sha256": "69648197a06b75233b7aabdec0da241649c514791b1b01a8ab97da7228da2b89",
+      "human_conclusion": "Hosted Linux amd64 qualification passed the consumed review, preview, MCP, numeric, provider, and result contracts. Source review confirms full MCP tools/list pagination and explicit failure for empty code_comment batches; both preserve toolkit authority and publication parsing. NixPkgs provider-directory detection is upstream selection behavior, while PR policy checkout changes are upstream CI only. No toolkit CI adaptation beyond exact version and checksum pins is required.",
+      "published_at": "2026-10-22T04:38:25Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.3",
+      "status": "tested",
+      "version": "1.13.3"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "795f8ed4b8555b245a6a1d3db4739ec0bd3778cc650843f784c1edd019edaabb",
+          "size": 58286832
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "59053183e8059588b3e5b7a5faa56c5c4c8dd5147ef8e55af647860c49ae12d5",
+          "size": 55298994
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "70415c919901bdf7c54779d5c212442a351deca3473a111034ec0d05f4466ea6",
+          "size": 56533154
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "163b84d2432c8b394ea9342155a22d43dcee89969511e4ef1ca064eadf581e15",
+          "size": 53215394
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "250f33c282bcf74bea1e70ba07049f38c300ff19a18400388d3aff4e04024f65",
+          "size": 58001408
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "587be96694e72409045216e9bd34521cd7a23a626e0a64a8d961ce723113ed85",
+          "size": 53922816
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "ecd8e31676c8e8b92e788ce3a188cf7822b5f8c30644f22cedb9fc0872c2a5d7",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.4.json",
+      "evidence_sha256": "bf9289c90bc196a845567823abcdf05f52f47bb64f1d4614d2525e38002578cb",
+      "human_conclusion": "Adjacent source review and checksum-verified Linux amd64 and Darwin arm64 contract probes passed. Real controlled-peer diagram variants, group/round context, federation routing and partial gitlink consumers passed; missing and mixed diff reads preserve available content and name missing paths. Native authentication ownership and provider resolution are unchanged; upstream workspace-only and GitHub Action changes do not alter toolkit immutable range authority.",
+      "published_at": "2026-11-02T15:19:48Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.4",
+      "status": "tested",
+      "version": "1.13.4"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "521676efd8189f595f03162a3e6d584f99f95be0e1f6285e96ea6da590cd4446",
+          "size": 58319728
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "539e7b6477b676b38f07038751ee3660d96e23d5a4a86c219a0fc33b77efb13d",
+          "size": 55332146
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "f9d918dd8b461719be975430e0f7396b4e642b465ffa490d651ace0d8c989171",
+          "size": 56565922
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "fe10babbd1e30c6fad2b3d33381de034c6b1bc67ed046e15f18782ad22e0d8ad",
+          "size": 53215394
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "3e3530f0fd754fe23f71945fecbbd97b7bfe92bbcc8edf06038324f64ba96be5",
+          "size": 58035200
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "d728937efd3094d85ab24021bb50f630a3e3c365b793673409fe1ec456a2855a",
+          "size": 53956608
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "71a3260b7ab9ed5d20db3790e44294be15944e07e39625dc8da20881c42eccc7",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.5.json",
+      "evidence_sha256": "2068f744cfb1ed1091dec598298848bbaf44ff5837641d8106fdb99a20301e3d",
+      "human_conclusion": "Adjacent source review and checksum-verified Linux amd64 and Darwin arm64 probes passed. Omitted and zero max-tools use 100, 49 normalizes to 50, and exact 50/75/100/125 overrides agree with native manifest limits and grace verdicts. Expanded JSONC, Scala and template Rules passed. Real diagram variants/grouping, federation and partial gitlink handoffs passed; ambiguous delimiter paths, rename/copy output paths and new-side blank-line anchors were exercised against real Git and OCR. Native authentication boundaries are unchanged; no configured-model quality claim is made.",
+      "published_at": "2026-11-03T14:43:14Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.5",
+      "status": "tested",
+      "version": "1.13.5"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "1bda69fddc88a57a4d9177adb0b15b5a7470645f0c4b05fd474c57b26d4abf54",
+          "size": 58336144
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "6d1e6bb73d1f14b2c03d7456c016c5b553b13d25931cf154605732304c6b367a",
+          "size": 55348674
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "cb1330516431dea980c75497fa2bc46ad5fe5a4f3d35e947ab5af4a1742cae92",
+          "size": 56582306
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "d6ff0735b817a636e6727ffbb2555868929b3607c070feba7bda3aaa0f81eb60",
+          "size": 53215394
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "ecbe8eb15cc63190eb9e9d6b478d45313c8b6f6374aea7db2da1ed3b9ea134e6",
+          "size": 58051072
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "4593572d9717b4fa552f09cddc97e1a29b98478305f4cf32e43f8a85e7d80e18",
+          "size": 53971968
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "58755741cf62e3d4046415c8ee8e14dff364fc43ecbd36254fb7792adb529fb1",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.6.json",
+      "evidence_sha256": "1ba682dba1f8bfc7fcbdc967fc4d60a4f0f7b71b4c9dc684b7ea4eb2c5ff8120",
+      "human_conclusion": "Reviewed every adjacent source change. Official Linux amd64 and independently checksum-verified Darwin arm64 pass identical current contract probes, including actual C# Rules in main requests, unchanged project-context file reads, Starlark paths and default-rule negative controls, and explicit false streaming across OpenAI, Responses and Anthropic. Actual toolkit consumers qualify diagrams, grouped context, federation MCP and partial gitlinks while preserving local checkout state. Native provider/auth-store/locking ownership is unchanged in the adjacent diff; provider-mandated streaming remains its own contract. Upstream Action and site changes are not toolkit execution paths. No model-quality claim is inferred from deterministic peers; own-tool acceptance and protected hosted delivery remain required.",
+      "published_at": "2026-11-05T11:49:27Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.6",
+      "status": "tested",
+      "version": "1.13.6"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "fa7b63f25e7002aec38e6980b071d1b53e6681aeb9e144b7bfe84833de5e3de6",
+          "size": 58361600
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "ce2eab495483f9b119992b48253a4e2f6969c27c3b02514350d9e7aa0083b4e8",
+          "size": 55366066
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "8c1ff786161b6dc0e8dcb06107f18bda8b6181b39ce573400add4a39f90cf19d",
+          "size": 56606882
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "f18be0e467aa23a5d9966b38fc0f89144b932970a2082800eacd4062b9257ffa",
+          "size": 53280930
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "b637d002471056c57f50c947583188dbeafa043aeb5875ee16ab4355b1eb2d36",
+          "size": 58079232
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "7c65e39825a169a4c6a4ddf1e163a0888843d5b338b72ed77e892095e6c8042d",
+          "size": 53999616
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "bca0acc284cb4e0904022235429b3d473b1e4c04e4f962cf67353e27539953d4",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.7.json",
+      "evidence_sha256": "c0a759cf2bebe294122685220940aed001500a073a6c7077ddde1449b753c50e",
+      "human_conclusion": "Reviewed adjacent upstream source and official Linux amd64/Darwin arm64 assets. Identical current probes preserve immutable ranges, manifests, rounds, budgets, partial coverage and explicit streaming controls. Clojure/ClojureScript/shared/EDN selection, Rules and native unchanged EDN reads pass; new test/generated exclusions are qualified. Real consumers preserve diagrams, gitlinks and evidence/federation MCP. Default eight and explicit one/two concurrency plus restricted/global/missing/ambiguous read-only session inspection pass. Review-loop extraction preserves toolkit execution; scan-only thresholds, telemetry, test isolation, npm installer and upstream Action/site changes require no toolkit adaptation. Native auth resolution, store/refresh ownership and request controls retain their prior contract. Configured-model acceptance remains a separate release gate.",
+      "published_at": "2026-11-10T06:00:15Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.7",
+      "status": "tested",
+      "version": "1.13.7"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "a32c00865323762927468d52a1ee2714f041bd017ece1cc0c38eddd10ece0329",
+          "size": 58390720
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "21ea25d40a744b909906f316361049d174b761c111607394c7dcca4741151f64",
+          "size": 55399538
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "32187a8afa11b9c37fe549a0c879152e716496445a7eb67baa917d0103f22146",
+          "size": 56635554
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "f0417702dc1e69438f73c9fd2e5739c221d324a5e4d50cf9d6d839f05b1b7998",
+          "size": 53280930
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "b9665b4cc1a3dfa46927a385a991463972a6e2cf54fce1d80a4f02de8b4ae442",
+          "size": 58107904
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "b525828a843fffabc02673fa7bcd7ffd552d85a42dce5d02ffe1ff23be96e382",
+          "size": 54024704
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "3f1ee84fab91143db0adcd8a8acb52f369f4b98e72c13fc67bad3d2bcddc93fe",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.8.json",
+      "evidence_sha256": "4d6bd56249bc16a6c838052ef4a1f079e41124a3c622fcc0defa6fe07d2b4838",
+      "human_conclusion": "Reviewed adjacent upstream source and official Linux amd64/Darwin arm64 assets. Both platforms pass the current contract suite, including actual old/new/default file_read, file_find and code_search results bound to immutable comparison endpoints, side-relative rename/delete paths, rejected invalid side values and preserved dirty checkout state. Actual toolkit consumers preserve diagrams, grouping, federation, partial gitlinks and concurrency. Removed --tools is not consumed; comparison-side reading is additive. Native auth/provider ownership is unchanged. Copilot/plugin, ACP, viewer, MiniMax suggestions and upstream Action/site changes require no toolkit execution adaptation. Actual Responses query loss is tracked in upstream #1916; native inference-query support is not qualified. Configured-model acceptance remains a separate pre-delivery gate.",
+      "published_at": "2026-11-12T05:44:04Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.8",
+      "status": "tested",
+      "version": "1.13.8"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "2044f04f4195240ed0a70f54b8c1d5ff3a69a8ce2d14712dccffa7a4f4039e06",
+          "size": 58403280
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "a4e6fc65146475217450545d2ebc2e8ae2aab5ef0e609fc865c379235e1720c0",
+          "size": 55399826
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "2db294981624d6fae9bcfb4df7f9ebfd7f92c40b3a552873dff5887116931d3e",
+          "size": 56647842
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "76fcb0e5c6c40f5ac2c23537563de8ac3038831d5f54f800cc10896d9ee91d8c",
+          "size": 53346466
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "79bf317ea446c16a1b0bfa3fdf9725156095b8b2b7e1f538f17ab31126b02853",
+          "size": 58117632
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "323be3bf8afa90a0cef1c0ceb40e0994153c0f1b2d1b43adb8ccf16c64e31064",
+          "size": 54033408
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "494f552c00cb03d2c260bf4e34918142864d3162e578d020156f215857aa869b",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.9.json",
+      "evidence_sha256": "1943301fa8e0c2f4d6b9a79d93b54d2fbd6ad4a727bba3fb75274ad70c91dda8",
+      "human_conclusion": "Qualified official Linux amd64 and Darwin arm64 assets against the current immutable-range contracts. Excluded coverage remains outside selected terminal partitions; request-scoped tool admission rejects undeclared calls and preserves subsequent rounds. Existing MCP, diagram and federation consumer gates remain required before delivery. Upstream Action and session-list changes are not consumed.",
+      "published_at": "2026-11-13T09:47:57Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.9",
+      "status": "tested",
+      "version": "1.13.9"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "a8d1a38a6ed149201985f488ebe0707d0a503e3cc6e4eb945054452ec719760e",
+          "size": 63596096
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "d1613b376593c3dcec7fe2ea8348651fef9cb812fbcd6b69b0f3fb39212bfcbc",
+          "size": 60385506
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "8a0cbf6dfaa1d8681ad3d854971623e34b3f51c4585d2c4ae352f1ff5eee5cb8",
+          "size": 61755554
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "97c2ea9ce5afc9418cb9dc135ca42c03cedbd31d1be41318f73821d6239740ff",
+          "size": 58196130
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "7d0cf22e193ca78403426a23ef873ba22c0b8c48f627966eae312c559a6db77b",
+          "size": 63283200
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "7152849c5336e4c0e1557c1eb1b70363ab31b92fef25e26ebe20c39844f74081",
+          "size": 58924544
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "7c42e3f032256c528091abfe85590ab138593f4d31deb690922e12e47489f536",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.10.json",
+      "evidence_sha256": "247cc1a8f21f96924b0685f56eb5bed41c1536c960e9288c514cf8523fdb28cd",
+      "human_conclusion": "Qualified the adjacent release with explicit immutable from/head arguments. Native workspace, resume and default-HEAD conveniences remain unused; the toolkit retains immutable range ownership. No new public configuration or implicit worktree selection is introduced.",
+      "published_at": "2026-11-15T02:56:09Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.10",
+      "status": "tested",
+      "version": "1.13.10"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "cea0ae7ba9f93b5a2f2cbb2deca33be4c49b38cddbadc6f0d419cb6893766a2b",
+          "size": 63604304
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "ae77e6b696ba0a4ac15307bd9f04c955dba94ac23eadf319efdd406271530f13",
+          "size": 60402034
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "7347e29ea8b26a8a5ed2778e95ac3e2954cc1695d34f70dfd9a4e8c8e146f55f",
+          "size": 61767842
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "aaab77fc1825bb7de42d62bde1803ef316bd5d54c00bbed512a029c570c76180",
+          "size": 58196130
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "aa1fb88e6c8814bd903744f94f926202f5bb28d60c84051d7f07e3f518119fcf",
+          "size": 63294976
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "bda0e419d436d0ff0227742cabcb4aa46e6245a6f096b0a60b5ff20cefc4d9cf",
+          "size": 58935808
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "af7a93f0e5f1d496797ea9026ea36870c7f170864a75d00b38bad86eb6effb6f",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.11.json",
+      "evidence_sha256": "3b839958186cda3bf37f454e50444d712b9b8bd7758b157c25912985dca59498",
+      "human_conclusion": "Historical transition. Move rules and native session improvements were reviewed; Linux qualification passed in run 45148738452.",
+      "published_at": "2026-11-17T05:30:06Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.11",
+      "status": "tested",
+      "version": "1.13.11"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "e067e92e8fa7030f59490f9cec5b86f9c69dd8a13d252b979f4cd87b7f047696",
+          "size": 63629824
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "d68eadd45e57f05698373cc7115084a204798e7da37a52ce8326444a9e257a65",
+          "size": 60419474
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "673ed6bfd905bf68383269e78945b9d873a5c8c0931fce6e86374ca58df0b8b1",
+          "size": 61792418
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "178b1a926616f69522a7dc18a69513841813132f98accc35db960276cd53408d",
+          "size": 58196130
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "d84b3d10e776d00825dd27aadd2a3612a884ad276a82eb823eae62ed5a200fb9",
+          "size": 63318528
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "ff65a2ae93a46dce2f5bc18c29a21c48f8eccc0b935f7fd45b99c732694e0b1b",
+          "size": 58957312
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "fd3d565a8aa07983779262b3547b6b010c5029db4191acc5a63d262141d9da1c",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.12.json",
+      "evidence_sha256": "e2b8fdf79cce07420f553184f166e5ca50cd5fa1cdb932d951f82caaecc3a6d7",
+      "human_conclusion": "Historical transition. Operational partials can exit one with completed findings. The toolkit now validates this handoff and preserves CI failure.",
+      "published_at": "2026-11-18T03:33:12Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.12",
+      "status": "tested",
+      "version": "1.13.12"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "796795fb84eac9c4ff283e1c706d606e0786949a5df238d1316b763430f545fe",
+          "size": 63642080
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "e0a1666bb00065d13da755d5c0f714d676be5087d2544c5f1348da4a205b93d6",
+          "size": 60419442
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "e3eb634c8205a120c16e9943de00aef895e2cd86d6b13c38e25427c924275ec8",
+          "size": 61804706
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "b1747dc4a41f4bc103e8bcf7a8a5c1ff551a731216b6b6326ad9b8ca2850b26e",
+          "size": 58196130
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "8580eb0661b7707831cb9bdbd3840f08ddae9e8ebc31dbdf13db51251515ac7b",
+          "size": 63329280
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "27167fbdf05923be5640bb9bc25cc292519457e06c989ff760125fe36fd62dd9",
+          "size": 58966528
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "919f7688142a592527bae084c8541ef9b81552d244dd50ec287447aee2be48dc",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.13.13.json",
+      "evidence_sha256": "d83b32b25700955143898fadac09eef5eb1a92b4a9af1b40c540bd7d7be00adc",
+      "human_conclusion": "Historical transition. Compression budget and OAuth callback cleanup are native behaviors. Recorded Linux evidence passed.",
+      "published_at": "2026-11-19T03:04:50Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.13.13",
+      "status": "tested",
+      "version": "1.13.13"
+    }
+  ],
+  "runtime_support": {
+    "deprecated_lines": [
+      "1.11"
+    ],
+    "qualified_patches_only": true,
+    "rejected_before": "1.11.0",
+    "supported_lines": [
+      "1.12",
+      "1.13"
+    ]
+  },
+  "schema_version": 2,
+  "upstream_repository": "alibaba/open-code-review"
+}

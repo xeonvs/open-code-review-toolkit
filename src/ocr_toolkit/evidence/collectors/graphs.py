@@ -183,6 +183,7 @@ def roots_reaching_graph_degradation(
 
 def read_manifest_graph(
     reader: GitRepositoryReader,
+    commit_sha: str,
     entries_by_path: Mapping[str, RepositoryObject],
     initial_paths: tuple[str, ...],
     initial_blobs: dict[str, bytes],
@@ -245,7 +246,7 @@ def read_manifest_graph(
                 to_read.append(entry)
             process_paths.append(path)
         if to_read:
-            read = reader.read_candidate_blobs(tuple(to_read))
+            read = reader.read_text_candidates(commit_sha, tuple(to_read))
             blobs.update(read.blobs)
             diagnostics.extend(read.diagnostics)
             for path in (entry.path for entry in to_read if entry.path not in read.blobs):
@@ -298,6 +299,7 @@ def read_manifest_graph(
 
 def read_python_requirement_graph(
     reader: GitRepositoryReader,
+    commit_sha: str,
     entries_by_path: Mapping[str, RepositoryObject],
     initial_paths: tuple[str, ...],
     initial_blobs: dict[str, bytes],
@@ -359,7 +361,9 @@ def read_python_requirement_graph(
                 to_read.append(entry)
             process_paths.append(path)
         if to_read:
-            read = reader.read_candidate_blobs(tuple(sorted(to_read, key=lambda item: item.path)))
+            read = reader.read_text_candidates(
+                commit_sha, tuple(sorted(to_read, key=lambda item: item.path))
+            )
             blobs.update(read.blobs)
             diagnostics.extend(read.diagnostics)
             for path in (entry.path for entry in to_read if entry.path not in read.blobs):

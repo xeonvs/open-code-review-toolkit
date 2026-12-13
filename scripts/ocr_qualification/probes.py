@@ -16,6 +16,7 @@ from . import (
 from . import (
     comparison,
     core,
+    exclusions,
     execution,
     handoffs,
     numeric,
@@ -91,6 +92,7 @@ def run_contracts(
                 f"missing CLI flags: {missing}", reason="cli-contract"
             )
     with core.probe("range-preview"):
+        exclusions.mixed_preview(binary, directory, early_patch=core._version(version) < (1, 14, 6))
         preview_home = directory / "preview-home"
         preview_env = execution._isolated_probe_environment(preview_home)
         preview_command = [str(binary), "review", "--from", base, "--to", head, "--preview"]

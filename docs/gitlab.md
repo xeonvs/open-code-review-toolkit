@@ -62,6 +62,14 @@ the toolkit does not override explicit operator intent.
 
 OCR semantically groups related changed files before review and filters candidates per group. Its private grouping and other-files prompts use status-first `STATUS   path (+N/-M)` entries; the toolkit does not parse that inventory in production. Grouping, filtering, and multiple rounds can increase provider requests, latency, and token cost, while the manifest and aggregate budget continue to report completeness. Grouping, grace-round, provider-native reasoning/thinking, and tool-choice request state are retained only inside OCR's isolated private session. Group labels, paths, reasoning, signed/encrypted native payloads, and request controls remain untrusted: the toolkit does not publish or use them for severity, fingerprints, lifecycle commands, receipts, DLP counts, telemetry, tool/token summaries, or approval. OCR's separately configured telemetry may export high-cardinality repository-derived values, so keep `OCR_TELEMETRY_ENABLED=false` unless the exporter and retention policy are approved.
 
+Binary files remain in changed-file coverage. On a mixed MR, OCR reviews
+selected text and reports binary exclusions separately. The toolkit verifies
+the Git binary patch marker, zero churn and exclusion reason before review.
+A tracked ignored file or provider directory can retain its own reason.
+Rules such as `**/*.jpg` cannot override binary detection. An all-binary
+ordinary range is skipped without a model request. If preview omits a tracked
+ignored path, use the [recommended OCR patch](compatibility.md).
+
 The summary keeps four inputs separate: OCR manifest coverage, publication integrity, published findings, and an optional OCR core advisory. Complete manifest coverage that later loses public fields keeps completed native analysis distinct from incomplete publication. It is labelled `Analysis complete; output incomplete`; it is warning-bearing and approval-ineligible, but it is not called incomplete OCR coverage and does not invent failed-file diagnostics. Actual partial, failed, waived, or budget-stopped manifest coverage keeps its stronger status. Ordinary OCR warnings retain their own complete-with-warnings state. The reviewer guide ranks bounded focus areas only when at least two findings are published; one finding remains in its inline or fallback discussion without a duplicate snippet. Security focus uses explicit published metadata, strong vulnerability terms, and closed injection classes rather than the standalone word `injection`, so neutral knowledge/dependency terminology cannot increase its count or effort estimate.
 
 The summary includes a separate effective repository-coverage line when the MR

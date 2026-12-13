@@ -114,6 +114,7 @@ class GitlinkProjection:
     environment: tuple[tuple[str, str], ...]
     input_digest: str
     git_view_digest: str | None = None
+    binary_paths: frozenset[str] = frozenset()
 
     def child_environment(self) -> dict[str, str]:
         return dict(self.environment)
@@ -816,6 +817,7 @@ def selection_from_review_proof(
         for comment in comments
     ):
         raise RepositoryEvidenceError("OCR filtered finding is outside selected files")
+    _check_binary_partition(projection, selection)
     return selection
 
 
@@ -919,11 +921,12 @@ def patch_fingerprints(
     head_sha: str,
     environment: dict[str, str],
     entries: tuple[RawDiffEntry, ...],
-) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, int, int], ...]]:
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, int, int], ...], frozenset[str]]:
     """Reproduce the qualified OCR 1.13.3 raw patch fingerprint from Git."""
 
     fingerprints: list[tuple[str, str]] = []
     line_counts: list[tuple[str, int, int]] = []
+    binary_paths: set[str] = set()
     pending = bytearray()
     entry_index = -1
     digest = hashlib.sha256()
@@ -960,6 +963,8 @@ def patch_fingerprints(
             return
         if line.startswith(b"@@"):
             in_hunk = True
+        if not in_hunk and line.startswith(b"Binary files ") and line.endswith(b" differ"):
+            binary_paths.add(entries[entry_index].path)
         if not in_hunk and line.startswith(b"index "):
             return
         if in_hunk:
@@ -1016,7 +1021,7 @@ def patch_fingerprints(
         finish_section()
     if len({item_id for item_id, _ in fingerprints}) != len(fingerprints):
         raise RepositoryEvidenceError("OCR projected patch has duplicate identities")
-    return tuple(fingerprints), tuple(line_counts)
+    return tuple(fingerprints), tuple(line_counts), frozenset(binary_paths)
 
 
 def make_gitlink_projection(
@@ -1066,7 +1071,7 @@ def make_gitlink_projection(
         for entry in ordinary
     ):
         raise RepositoryEvidenceError("OCR non-regular ordinary change is unsupported")
-    fingerprints, line_counts = patch_fingerprints(
+    fingerprints, line_counts, binary_paths = patch_fingerprints(
         root, plan.base_sha, plan.head_sha, environment, projected
     )
     if (
@@ -1084,6 +1089,7 @@ def make_gitlink_projection(
         tuple(sorted(environment.items())),
         initial_inputs.digest,
         view_digest,
+        binary_paths,
     )
 
 
@@ -1135,6 +1141,7 @@ def verify_gitlink_projection(reader: GitRepositoryReader, projection: GitlinkPr
     ) != (
         projection.fingerprints,
         projection.line_counts,
+        projection.binary_paths,
     ):
         raise RepositoryEvidenceError("OCR projected Git patch changed")
 
@@ -1196,7 +1203,8 @@ def qualify_review_preview(projection: GitlinkProjection, raw: bytes) -> ReviewS
             raise RepositoryEvidenceError("OCR gitlink preview has an unknown or duplicate path")
         seen.add(path)
         entry = expected[path]
-        if item["status"] != entry.preview_status:
+        binary = path in projection.binary_paths
+        if item["status"] != ("binary" if binary else entry.preview_status):
             raise RepositoryEvidenceError("OCR gitlink preview disagrees with Git status")
         for field in ("insertions", "deletions"):
             value = item[field]
@@ -1210,6 +1218,10 @@ def qualify_review_preview(projection: GitlinkProjection, raw: bytes) -> ReviewS
         reason = item.get("exclude_reason", "")
         if type(will_review) is not bool or not isinstance(reason, str):
             raise RepositoryEvidenceError("OCR gitlink preview has invalid selection")
+        if binary and (will_review or counts[path] != (0, 0) or reason not in BINARY_REASONS):
+            raise RepositoryEvidenceError("OCR binary preview has invalid exclusion")
+        if not binary and reason == "binary":
+            raise RepositoryEvidenceError("OCR binary exclusion lacks Git proof")
         if will_review:
             if reason:
                 raise RepositoryEvidenceError(
@@ -1258,6 +1270,21 @@ def _native_manifest_version(manifest: dict[str, object]) -> str | None:
     return version[1:] if isinstance(version, str) and version.startswith("v") else None
 
 
+BINARY_REASONS = frozenset({"binary", "gitignore", "provider_directory"})
+
+
+def _check_binary_partition(projection: GitlinkProjection, selection: ReviewSelection) -> None:
+    """Recheck the Git marker when post reconstructs selection without preview."""
+    if any(entry.path in projection.binary_paths for entry in selection.selected):
+        raise RepositoryEvidenceError("OCR selected a binary patch")
+    for item in selection.excluded:
+        if item.entry.path in projection.binary_paths:
+            if item.reason not in BINARY_REASONS:
+                raise RepositoryEvidenceError("OCR binary exclusion reason is invalid")
+        elif item.reason == "binary":
+            raise RepositoryEvidenceError("OCR binary exclusion lacks Git proof")
+
+
 def selection_from_manifest(
     projection: GitlinkProjection,
     result: dict[str, object],
@@ -1297,7 +1324,9 @@ def selection_from_manifest(
         excluded.append(PreviewExclusion(expected[item_id], reason))
     if expected.keys() != seen:
         raise RepositoryEvidenceError("OCR review manifest omitted an immutable diff item")
-    return ReviewSelection(tuple(selected), tuple(excluded))
+    selection = ReviewSelection(tuple(selected), tuple(excluded))
+    _check_binary_partition(projection, selection)
+    return selection
 
 
 def qualify_review_manifest(
@@ -1326,6 +1355,7 @@ def review_manifest_omissions(
 ) -> GitignoreOmissions | None:
     """Validate native coverage and retain exactly the omitted Git-ignore identities."""
 
+    _check_binary_partition(projection, selection)
     manifest = result.get("manifest")
     if not isinstance(manifest, dict) or manifest.get("schema_version") != "ocr.run-manifest/v1":
         raise RepositoryEvidenceError("OCR review result lacks the qualified manifest")
