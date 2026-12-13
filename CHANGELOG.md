@@ -1,3 +1,14 @@
+## 0.17.1 - 2026-12-13
+
+### 🐛 Bug Fixes
+
+- GitLab reviews now keep selected text files reviewable when a merge request also changes binary files. Binary exclusions remain visible in coverage, and binary manifests, nested includes and source excerpts no longer supply review context. ([#412](https://github.com/xeonvs/open-code-review-toolkit/issues/412))
+
+### 🛠 Maintenance
+
+- Recommend Open Code Review 1.14.12 with updated Go and x/net dependencies. Local review continues to require a commit or commit range. ([#414](https://github.com/xeonvs/open-code-review-toolkit/issues/414))
+
+
 ## 0.17.0 - 2026-12-11
 
 ### 🚀 Features

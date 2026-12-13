@@ -4,6 +4,7 @@ This page routes readers to the canonical document for each topic. It does not r
 
 <!-- engineering-workflow:index:start -->
 - [codex/README.md](codex/README.md)
+- [compatibility-archive.md](compatibility-archive.md)
 - [compatibility.md](compatibility.md)
 - [configuration.md](configuration.md)
 - [contributor-intake.md](contributor-intake.md)
