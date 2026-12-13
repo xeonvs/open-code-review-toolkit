@@ -25,15 +25,15 @@ from ocr_toolkit.reporting.dlp import admission_dlp_state, format_dlp_admission
 from ocr_toolkit.reporting.metadata import finding_metadata, format_ocr_core_advisory
 from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.reporting.outcome import FindingVisibility, review_outcome_line
-from ocr_toolkit.reporting.sections import report_sections
+from ocr_toolkit.reporting.sections import coverage_description, report_sections
 from ocr_toolkit.reporting.text import clean_text, code_text, comment_line
 from ocr_toolkit.repository_coverage import repository_coverage_summary
 
 
-def local_summary(report: ReviewReport) -> str:
+def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None) -> str:
     """Render common review facts for private Markdown."""
 
-    labels = report_labels()
+    labels = labels or report_labels()
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
     reused_paths = {file.path for file in report.incremental.files} if report.incremental else set()
@@ -57,6 +57,7 @@ def local_summary(report: ReviewReport) -> str:
         "## Open Code Review",
         "",
         review_outcome_line(
+            labels=labels,
             findings=FindingVisibility(count=len(report.comments)),
             warning_count=len(report.warnings),
             outcome_status=(
@@ -115,11 +116,12 @@ def local_summary(report: ReviewReport) -> str:
         lines.extend(
             [
                 "",
-                "Review not started: changed Git submodule pointer(s) could not be "
-                "qualified and were not reviewed.",
+                labels["gitlink_unqualified"],
             ]
         )
-    lines.extend(report_sections(report.comments, report.diagnostics, report.warnings))
+    lines.extend(
+        report_sections(report.comments, report.diagnostics, report.warnings, labels=labels)
+    )
     if report.incremental is not None:
         reuse = report.incremental
         coverage = labels["reuse_files"].format(count=len(reuse.files))
@@ -236,13 +238,14 @@ def local_summary(report: ReviewReport) -> str:
         diagram_warning()
     if section:
         lines.extend(["", section])
-    lines.extend(["", "### " + labels["details"], "", "- Output: local Markdown"])
+    lines.extend(["", "### " + labels["details"], "", "- " + labels["local_format"]])
     lines.extend(range_details(report.review_range, reviewed_sha=report.reviewed_sha))
     if diagram is not None:
         lines.append(diagram_status(diagram))
-    if report.outcome.coverage_summary:
-        scope = "Native " if report.incremental is not None else ""
-        lines.append(f"- {scope}{report.outcome.coverage_summary}")
+    if detail := coverage_description(report.outcome, labels):
+        if report.incremental is not None:
+            detail = labels["local_native"].format(coverage=detail)
+        lines.append("- " + detail)
     for detail in (
         report.mcp_usage_summary,
         report.tool_calls_summary,
@@ -262,7 +265,8 @@ def _group_paths(group: tuple[str, ...]) -> str:
 def local_report_parts(report: ReviewReport) -> Iterator[str]:
     """Yield every admitted finding without posting limits or executable markup."""
 
-    yield local_summary(report)
+    labels = report_labels()
+    yield local_summary(report, labels=labels)
     reused = {file.path: file for file in report.incremental.files} if report.incremental else {}
     unconfirmed = (
         {file.path: file for file in report.incremental.unconfirmed_files}
@@ -271,25 +275,31 @@ def local_report_parts(report: ReviewReport) -> Iterator[str]:
     )
     for ordinal, comment in enumerate(report.comments, 1):
         path = clean_text(comment.get("path"))
-        location = path or "unknown"
+        location = path or labels["unknown"]
         line = comment_line(comment)
         if line:
             location += f":L{line}"
         tags = ", ".join(part for part in finding_metadata(comment) if part)
-        header = f"### Finding {ordinal}: {inline_code(location, escape_controls=True)}"
+        header = "### " + labels["local_finding"].format(
+            ordinal=ordinal, location=inline_code(location, escape_controls=True)
+        )
         if tags:
             header += f" — {inline_code(tags)}"
         if path in reused:
-            header += f" — Reused from {inline_code(reused[path].source_head)}"
+            header += " — " + labels["local_reused"].format(
+                head=inline_code(reused[path].source_head)
+            )
         if path in unconfirmed:
-            header += f" — Prior finding from {inline_code(unconfirmed[path].source_head)}"
-        body = clean_text(comment.get("content")) or "Open Code Review reported an issue here."
+            header += " — " + labels["local_prior"].format(
+                head=inline_code(unconfirmed[path].source_head)
+            )
+        body = clean_text(comment.get("content")) or labels["finding_missing"]
         if not report.prepared_prose:
             body = markdown_code_block("", body)
         yield "\n\n" + header + "\n\n" + body
         for field, label in (
-            ("existing_code", "Existing code"),
-            ("suggestion_code", "Suggested code"),
+            ("existing_code", labels["local_existing"]),
+            ("suggestion_code", labels["local_suggested"]),
         ):
             content = code_text(comment.get(field))
             if content:

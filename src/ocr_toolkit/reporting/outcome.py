@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ocr_toolkit.common.catalogs import report_labels
+
 
 @dataclass(frozen=True, slots=True)
 class FindingVisibility:
@@ -25,9 +27,11 @@ def review_outcome_line(
     outcome_message: str,
     unreviewed_file_count: int | None = None,
     emoji: bool = False,
+    labels: dict[str, str] | None = None,
 ) -> str:
     """Render one shared decision line; publication facts belong to the adapter."""
 
+    labels = labels or report_labels()
     budget_stop = outcome_status == "budget_exceeded" or (
         outcome_status == "partial" and "budget" in outcome_message.casefold()
     )
@@ -39,61 +43,49 @@ def review_outcome_line(
         or findings.carried_forward > 0
     )
     if outcome_status == "skipped":
-        marker, status_text = "ℹ️", "Review skipped"  # noqa: RUF001
-        result_text = "no supported files changed"
+        marker, status_text = "ℹ️", labels["outcome_title_skip"]  # noqa: RUF001
+        result_text = labels["outcome_text_skip"]
     elif outcome_status == "failed":
-        marker, status_text = "❌", "Review failed"
-        result_text = "no reliable review result was produced"
+        marker, status_text = "❌", labels["outcome_title_fail"]
+        result_text = labels["outcome_text_fail"]
     else:
         if budget_stop:
-            marker, status_text = "⚠️", "Review stopped at token budget"
+            marker, status_text = "⚠️", labels["outcome_title_budget"]
         elif partial_result:
-            marker, status_text = "⚠️", "Review incomplete"
+            marker, status_text = "⚠️", labels["outcome_title_partial"]
         elif outcome_status == "publication-filtered" or outcome_status == "admission-filtered":
-            marker, status_text = "⚠️", "Analysis complete; output incomplete"
+            marker, status_text = "⚠️", labels["outcome_title_filtered"]
         elif findings.readback_omitted:
-            marker, status_text = "⚠️", "Review complete; output incomplete"
+            marker, status_text = "⚠️", labels["outcome_title_redacted"]
         elif outcome_status in {"warning", "completed_with_warnings"} or warning_count:
-            marker, status_text = "⚠️", "Review complete with warnings"
+            marker, status_text = "⚠️", labels["outcome_title_warn"]
         elif has_finding_state:
-            marker, status_text = "🔎", "Review complete"
+            marker, status_text = "🔎", labels["outcome_title_done"]
         else:
-            marker, status_text = "✅", "Review complete"
+            marker, status_text = "✅", labels["outcome_title_done"]
 
-        delivered = " published" if findings.published else ""
+        channel = "public" if findings.published else "local"
+        scope = "_partial" if partial_result else ""
         if findings.count:
-            noun = "finding" if findings.count == 1 else "findings"
-            result_text = f"{findings.count} {noun}{delivered}"
-            if partial_result:
-                result_text += " from reviewed files"
+            kind = "one" if findings.count == 1 else "many"
         elif findings.omitted or findings.readback_omitted:
-            result_text = f"no findings{delivered}"
-            if partial_result:
-                result_text += " from reviewed files"
+            kind = "none"
         elif findings.suppressed or findings.carried_forward:
-            result_text = f"no new findings{delivered}"
-            if partial_result:
-                result_text += " from reviewed files"
-        elif partial_result:
-            result_text = "no findings in reviewed files"
+            kind = "new"
         else:
-            result_text = "no findings"
-
-        if findings.omitted:
-            noun = "finding" if findings.omitted == 1 else "findings"
-            result_text += f"; {findings.omitted} {noun} omitted by posting limit"
-        if findings.readback_omitted:
-            noun = "finding" if findings.readback_omitted == 1 else "findings"
-            result_text += f"; {findings.readback_omitted} {noun} withheld after location redaction"
-        if findings.suppressed:
-            noun = "finding" if findings.suppressed == 1 else "findings"
-            result_text += f"; {findings.suppressed} {noun} matched prior reviewer decisions"
-        if findings.carried_forward:
-            noun = "finding" if findings.carried_forward == 1 else "findings"
-            result_text += f"; {findings.carried_forward} matching previous {noun} retained"
-        if partial_result and unreviewed_file_count is not None:
-            noun = "file" if unreviewed_file_count == 1 else "files"
-            result_text += f"; {unreviewed_file_count} {noun} not reviewed"
+            kind = ""
+        key = f"{channel}_{kind}" if kind else "empty"
+        result_text = labels[f"outcome_text_{key}{scope}"].format(count=findings.count)
+        for signal, count in (
+            ("omitted", findings.omitted or None),
+            ("readback", findings.readback_omitted or None),
+            ("suppressed", findings.suppressed or None),
+            ("retained", findings.carried_forward or None),
+            ("unreviewed", unreviewed_file_count if partial_result else None),
+        ):
+            if count is not None:
+                form = "one" if count == 1 else "many"
+                result_text += "; " + labels[f"outcome_text_{signal}_{form}"].format(count=count)
 
     prefix = f"{marker} " if emoji else ""
     return f"{prefix}**{status_text} — {result_text}**"

@@ -1440,6 +1440,8 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 ]
             )
         for flags in cases:
+            russian = flags == [*commit, *plan]
+            env["OCR_REVIEW_LANGUAGE"] = "ru" if russian else "English"
             events.clear()
             before = set(reports.iterdir()) if reports.exists() else set()
             process = subprocess.run(
@@ -1468,7 +1470,14 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 assert CLAIM not in file.read_text()
             report = directory / "review.md"
             assert str(report) in process.stderr
-            assert "Review complete" in process.stdout and "Review complete" in report.read_text()
+            heading = "Ревью завершено" if russian else "Review complete"
+            assert heading in process.stdout and heading in report.read_text()
+            if russian:
+                assert (
+                    "Анализ поведения и влияния изменений" in process.stdout
+                    and "Анализ поведения и влияния изменений" in report.read_text()
+                )
+                assert "Review complete" not in process.stdout + report.read_text()
             assert CLAIM not in process.stdout + process.stderr
             result = json.loads((directory / "review.json").read_text())
             if flags[0] == "workspace":

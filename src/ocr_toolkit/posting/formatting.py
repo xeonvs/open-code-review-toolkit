@@ -78,7 +78,7 @@ from ocr_toolkit.reporting.metadata import (
     normalized_ocr_metadata as normalized_ocr_metadata,
 )
 from ocr_toolkit.reporting.outcome import FindingVisibility, review_outcome_line
-from ocr_toolkit.reporting.sections import report_sections
+from ocr_toolkit.reporting.sections import coverage_description, report_sections
 from ocr_toolkit.reporting.usage import format_tool_calls_summary as format_tool_calls_summary
 from ocr_toolkit.reporting.usage import format_verified_mcp_usage
 from ocr_toolkit.reporting.usage import nonnegative_int as nonnegative_int
@@ -217,7 +217,7 @@ def format_inline_comment(
 ) -> str:
     """Format one OCR comment as Markdown for an inline GitLab discussion."""
 
-    raw_content = clean_text(comment.get("content")) or "Open Code Review reported an issue here."
+    raw_content = clean_text(comment.get("content")) or report_labels()["finding_missing"]
     content = neutralize_suggestion_fences(neutralize_quick_actions(raw_content))
     content = "\n".join(escape_control_chars(line) for line in content.split("\n"))
     tags = format_finding_tags(comment, emoji=emoji, badge_mode=badge_mode)
@@ -635,7 +635,7 @@ def guide_comment_snippet(comment: dict[str, Any]) -> str:
     )
     excerpt = compact_escaped_text(content, MAX_REVIEWER_GUIDE_TEXT_CHARS)
     if not excerpt:
-        return "Open Code Review reported an issue here."
+        return report_labels()["finding_missing"]
 
     return excerpt
 
@@ -761,6 +761,7 @@ def format_reviewer_guide(
 
 def _review_outcome_line(
     *,
+    labels: dict[str, str],
     total: int,
     omitted_count: int,
     readback_omitted_count: int,
@@ -775,6 +776,7 @@ def _review_outcome_line(
     """Combine review health and finding publication into one visible status."""
 
     return review_outcome_line(
+        labels=labels,
         findings=FindingVisibility(
             count=total,
             published=True,
@@ -838,6 +840,7 @@ def summarize_result(
         diagram_warning()
     diagnostics = coverage_diagnostics or CoverageDiagnostics((), 0, 0, 0, 0)
     outcome_line = _review_outcome_line(
+        labels=labels,
         total=total,
         omitted_count=omitted_count,
         readback_omitted_count=readback_omitted_count,
@@ -881,11 +884,13 @@ def summarize_result(
         lines.extend(
             [
                 "",
-                "Normal review comments were not published. Previous OCR review comments were preserved.",
+                labels["previous_preserved"],
             ]
         )
 
-    lines.extend(report_sections(comments, diagnostics, warnings, use_emoji=use_emoji))
+    lines.extend(
+        report_sections(comments, diagnostics, warnings, use_emoji=use_emoji, labels=labels)
+    )
 
     if reviewer_guide:
         lines.extend(["", reviewer_guide.strip()])
@@ -915,6 +920,8 @@ def summarize_result(
     if suppressed_count:
         technical.append(f"- Reviewer suppression: {suppressed_count}")
     if coverage_summary:
+        if coverage_outcome is not None and coverage_summary == coverage_outcome.coverage_summary:
+            coverage_summary = coverage_description(coverage_outcome, labels)
         technical.append(f"- {coverage_summary}")
     if fallback_reasons:
         reasons = ", ".join(
@@ -940,7 +947,7 @@ def summarize_result(
         return [
             "",
             "<details>",
-            "<summary>Technical details</summary>",
+            f"<summary>{labels['details']}</summary>",
             "",
             *technical,
             "",
@@ -954,6 +961,8 @@ def summarize_result(
         if max(len(candidate), len(candidate.encode("utf-8"))) <= FALLBACK_NOTE_CHUNK_BUDGET:
             return candidate
         if diagram_state_index is not None:
-            technical[diagram_state_index] = "- Change diagram: `omitted-invalid` (note budget)"
+            technical[diagram_state_index] = (
+                f"- {labels['diagram_status']}: `omitted-invalid` ({labels['diagram_note_limit']})"
+            )
         diagram_warning()
     return "\n".join([*lines, *technical_lines()])

@@ -1,0 +1,92 @@
+"""Recognize translated report fields independently of the observer's locale."""
+
+from __future__ import annotations
+
+import re
+from functools import cache
+
+from ocr_toolkit.common.catalogs import DEFAULT_LANGUAGE, LANGUAGES, catalog
+
+
+@cache
+def alternatives(key: str) -> str:
+    values = {catalog("reporting", code)[key] for code in LANGUAGES}
+    return "(?:" + "|".join(sorted(map(re.escape, values))) + ")"
+
+
+@cache
+def _titles() -> dict[str, tuple[str, str]]:
+    default = catalog("reporting", DEFAULT_LANGUAGE)
+    return {
+        label: (code, default[key])
+        for code in LANGUAGES
+        for key, label in catalog("reporting", code).items()
+        if key.startswith("outcome_title_")
+    }
+
+
+@cache
+def title_pattern() -> str:
+    return "|".join(map(re.escape, _titles()))
+
+
+@cache
+def _template(label: str) -> re.Pattern[str]:
+    return re.compile(re.escape(label).replace(re.escape("{count}"), r"([0-9]{1,12})"))
+
+
+def warning_overflow(line: str) -> int | None:
+    for code in LANGUAGES:
+        pattern = _template("- " + catalog("reporting", code)["section_more"])
+        if match := pattern.fullmatch(line):
+            return int(match[1])
+    return None
+
+
+@cache
+def _phrases(code: str) -> tuple[tuple[re.Pattern[str], str], ...]:
+    default = catalog("reporting", DEFAULT_LANGUAGE)
+    return tuple(
+        (_template(label), default[key])
+        for key, label in catalog("reporting", code).items()
+        if key.startswith("outcome_text_")
+    )
+
+
+def canonical_outcome_line(header: str) -> str:
+    """Map only complete, bounded producer phrases in the leading status line."""
+    before, _, line = header.partition("**")
+    title, separator, body = line.removesuffix("\n").removesuffix("**").partition(" — ")
+    if not separator or title not in _titles():
+        return header
+    code, original = _titles()[title]
+    if code == DEFAULT_LANGUAGE:
+        return header
+    parts = body.split("; ", 7)
+    for index, phrase in enumerate(parts):
+        for pattern, template in _phrases(code):
+            if match := pattern.fullmatch(phrase):
+                parts[index] = template.format(count=match[1] if match.lastindex else None)
+                break
+        else:
+            # Unknown or edited counts must not fall through to historical
+            # English heuristics or be silently replaced by technical totals.
+            return ""
+    return before + "**" + original + " — " + "; ".join(parts) + "**"
+
+
+@cache
+def coverage_patterns() -> tuple[re.Pattern[str], ...]:
+    """Bind localized counts by name even when a translator changes field order."""
+    patterns = []
+    for code in LANGUAGES:
+        if code == DEFAULT_LANGUAGE:
+            continue
+        for key in ("review_exclusions", "review_coverage"):
+            template = re.escape(catalog("reporting", code)[key])
+            for name in ("selected", "completed", "reused", "failed", "waived", "excluded"):
+                template = template.replace(
+                    re.escape("{" + name + "}"), rf"(?P<{name}>[0-9]{{1,12}})"
+                )
+            patterns.append(re.compile(r"^(?:- )?" + template + r"$", re.M))
+    return tuple(patterns)

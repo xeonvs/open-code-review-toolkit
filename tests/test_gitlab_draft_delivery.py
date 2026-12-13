@@ -11,7 +11,6 @@ import pytest
 
 from ocr_toolkit.posting import snapshot, workflow
 from ocr_toolkit.posting.draft_positions import patch_coordinate
-from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.telemetry.publications.summary import parse_publication
 from tests.support import gitlab_config, native_range_input
 from tests.test_posting_freshness import _commit, _git
@@ -66,10 +65,15 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
     monkeypatch.setenv("OCR_POST_MODE", "draft")
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
     monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
-    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
-    monkeypatch.setattr(
-        workflow, "finalize_previous_review_state", lambda *a, **kw: cleanup.append(1) or True
-    )
+    finalize = workflow.finalize_previous_review_state
+
+    def cleanup_previous(config, refs, *args, **kwargs):
+        assert 91 in refs.all_draft_note_ids and 91 not in refs.draft_note_ids
+        assert 92 in refs.all_plain_note_ids and 92 not in refs.plain_note_ids
+        cleanup.append(1)
+        return finalize(config, refs, *args, **kwargs)
+
+    monkeypatch.setattr(workflow, "finalize_previous_review_state", cleanup_previous)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -98,7 +102,7 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
                     threads.extend(
                         {"notes": [{"body": "other note"}]} for _ in range(100 - len(threads))
                     )
-                if failure == "unreadable":
+                if failure == "unreadable" and positions:
                     return self.respond({"unexpected": "page"})
                 if failure == "duplicate":
                     threads += threads[:1]

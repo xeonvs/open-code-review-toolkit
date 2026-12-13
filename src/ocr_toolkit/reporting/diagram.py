@@ -22,7 +22,7 @@ def diagram_status(result: DiagramResult) -> str:
     """Expose only the already-admitted closed optional-channel diagnosis."""
 
     suffix = f" ({result.reason})" if result.state == "omitted-invalid" else ""
-    return f"- Change diagram: {inline_code(result.state)}{suffix}"
+    return f"- {report_labels()['diagram_status']}: {inline_code(result.state)}{suffix}"
 
 
 def _label(text: str) -> str:
@@ -112,13 +112,18 @@ def diagram_section(result: DiagramResult, *, collapsed: bool = False) -> str:
 def range_details(review_range: ReviewRange | None, *, reviewed_sha: str = "") -> tuple[str, ...]:
     """Do not turn requested endpoints or legacy output into a confirmed range."""
 
-    lines = [
-        f"- Effective Git range: {inline_code(review_range.exact_range)}"
+    labels = report_labels()
+    effective = (
+        labels["range_effective"].format(revisions=inline_code(review_range.exact_range))
         if review_range is not None
-        else "- Effective Git range: unverified"
-    ]
+        else labels["range_unknown"]
+    )
+    lines = ["- " + effective]
     if reviewed_sha and (review_range is None or reviewed_sha != review_range.head):
-        lines.append(f"- Reviewed commit: {inline_code(reviewed_sha, escape_controls=True)}")
+        lines.append(
+            "- "
+            + labels["range_commit"].format(commit=inline_code(reviewed_sha, escape_controls=True))
+        )
     return tuple(lines)
 
 

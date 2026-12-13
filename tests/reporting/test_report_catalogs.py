@@ -143,3 +143,112 @@ def test_translated_explicit_zero_is_observable_and_conflicts_are_rejected(monke
     assert retained_findings(
         "**Complete; 2 matching previous findings retained**", f"- {label}: 1"
     ) == (None, True)
+
+
+@pytest.mark.parametrize("emoji", [False, True])
+@pytest.mark.parametrize(
+    "status",
+    ["skipped", "failed", "budget_exceeded", "partial", "admission-filtered", "warning", "success"],
+)
+@pytest.mark.parametrize("count", [0, 1, 3])
+def test_localized_summary_round_trips_without_changing_review_facts(
+    monkeypatch, emoji, status, count
+):
+    summaries = {}
+    for language in ("en", "ru"):
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+        summary = summarize_result(
+            count,
+            count,
+            0,
+            0,
+            outcome_status=status,
+            emoji=emoji,
+            comments=[{"severity": "high", "category": "security"}] * count,
+            carried_forward_count=2,
+            suppressed_count=3,
+            omitted_count=1,
+            warnings=["Model warning"] * 12,
+        )
+        labels = report_labels()
+        assert "### " + labels["section_warnings"] in summary
+        assert "<summary>" + labels["details"] + "</summary>" in summary
+        if count:
+            assert "### " + labels["section_findings"] in summary
+        if language == "ru":
+            assert "Review complete" not in summary and "findings published" not in summary
+            assert "Ревью" in summary or "Анализ завершён" in summary
+        summaries[language] = build_marked_note_body(summary)
+    for language in ("ru", "en"):
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+        parsed = parse_publication(summaries["ru"])
+        assert parsed and parsed["recognized"] and parsed["retained_findings"] == 2
+        assert parsed == parse_publication(summaries["en"])
+        assert parsed["warning_count"] == 12
+
+
+@pytest.mark.parametrize("count", [0, 1, 4])
+def test_localized_publication_keeps_zero_and_rejects_mismatched_retention(monkeypatch, count):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+    body = summarize_result(count, count, 0, 0, carried_forward_count=2)
+    assert "сохранено прежних замечаний — 2" in body
+    mixed = body.replace("сохранено прежних замечаний — 2", "сохранено прежних замечаний — 3")
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "en")
+    parsed = parse_publication(build_marked_note_body(body))
+    assert parsed and parsed["findings"] == count
+    conflict = parse_publication(build_marked_note_body(mixed))
+    assert (
+        conflict and conflict["retained_findings_invalid"] and conflict["retained_findings"] is None
+    )
+
+
+def test_corrupt_localized_counter_does_not_inherit_technical_totals(monkeypatch):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+    body = summarize_result(0, 0, 0, 0, carried_forward_count=2)
+    edited = body.replace("сохранено прежних замечаний — 2", "сохранено прежних замечаний — 2x")
+    row = parse_publication(build_marked_note_body(edited))
+    assert row and not row["recognized"] and "retained_findings" not in row
+
+
+def test_local_finding_ownership_and_code_survive_translation(monkeypatch):
+    from ocr_toolkit.providers.local import local_report_parts
+    from ocr_toolkit.reporting.incremental import ReusedFile
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+    comments = [
+        {
+            "path": path,
+            "start_line": 7,
+            "content": "Unchanged model text",
+            "existing_code": "old()",
+            "suggestion_code": "new()",
+        }
+        for path in ("app.py", "worker.py")
+    ]
+    report = report_from_result(
+        {"status": "success", "comments": comments, "warnings": []}, execution=execution_facts()
+    )
+    reuse = IncrementalReport(
+        (ReusedFile("app.py", "a" * 40, "unit", ()),),
+        0,
+        unconfirmed_files=(ReusedFile("worker.py", "b" * 40, "unit", ()),),
+    )
+    text = "".join(local_report_parts(replace(report, incremental=reuse)))
+    assert "### Замечание 1 — `app.py:L7` — Перенесено из" in text
+    assert "### Замечание 2 — `worker.py:L7` — Прежнее замечание из" in text
+    assert text.count("Unchanged model text") == 2
+    assert "#### Исходный код" in text and "#### Предложенный код" in text
+    assert "old()" in text and "new()" in text and "Output: local Markdown" not in text
+
+
+def test_localized_counts_reject_duplicate_observations_across_languages():
+    from ocr_toolkit.telemetry.publications.metrics import posting_counts
+
+    values = dict(selected=7, completed=2, reused=1, failed=3, waived=1, excluded=4)
+    lines = [
+        "- " + catalog("reporting", code)["review_exclusions"].format(**values)
+        for code in LANGUAGES
+    ]
+    for line in lines:
+        assert posting_counts(line, canonical_status=True)[1] == values
+    assert posting_counts("\n".join(lines), canonical_status=True)[1] == {}
