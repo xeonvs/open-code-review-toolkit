@@ -4,7 +4,7 @@ import json
 import os
 from contextlib import ExitStack
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, time_ns
 from urllib.parse import urlsplit
 
 import pytest
@@ -12,6 +12,7 @@ import pytest
 from ocr_toolkit import cli, provider_config, review_runner
 from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.workspace import capture_workspace
+from ocr_toolkit.result_usage import normalize_token_usage
 from tests.analysis_peer import source_probe
 from tests.test_ocr_compat import load_script
 
@@ -199,17 +200,23 @@ def test_native_analysis_request_delta(
         )
         monkeypatch.setenv("OCR_LLM_URL", url)
         stages = compat.peer._StubHandler.request_stages
-        for mode in ("cold", "analysis"):
+        modes = ["cold", "analysis"]
+        if source == "counter.py":
+            modes.append("exhausted")
+        for mode in modes:
             stages.clear()
+            observations.clear()
             primary_requests.clear()
             analysis_requests.clear()
             evidence_seen.clear()
             result = tmp_path / f"{mode}.json"
-            flags = (
-                ["--analysis", "--analysis-max-tokens-budget", "20000"]
-                if mode == "analysis"
-                else []
-            )
+            flags = []
+            if mode != "cold":
+                budget = "1" if mode == "exhausted" else "20000"
+                flags = ["--analysis", "--analysis-max-tokens-budget", budget]
+            # Match the exact CLI interval against a separate strace -ttt
+            # capture. Exclude fixture setup, peer initialization and assertions.
+            wall_start = time_ns()
             started = perf_counter()
             if workspace:
                 status = review_runner.run_evidence_review(
@@ -255,8 +262,9 @@ def test_native_analysis_request_delta(
                         "--no-filter",
                     ]
                 )
-            assert status == 0
             elapsed = perf_counter() - started
+            wall_end = time_ns()
+            assert status == 0
             payload = json.loads(result.read_text())
             if workspace:
                 assert payload["_ocr_toolkit_workspace"] == {
@@ -269,6 +277,7 @@ def test_native_analysis_request_delta(
             assert payload["status"] == "complete"
             assert [item["content"] for item in payload["comments"]] == [finding["content"]]
             assert stages.count("main") == 3
+            assert normalize_token_usage(payload) == {"input": 3, "output": 3, "total": 6}
             assert after in primary_requests[0]
             if workspace:
                 assert ("Verify the captured limit." in primary_requests[0]) == (policy != "new")
@@ -291,6 +300,15 @@ def test_native_analysis_request_delta(
                     and "analysis" not in stages
                     and "toolkit_analysis" not in payload
                 )
+            elif mode == "exhausted":
+                analysis = payload["toolkit_analysis"]
+                # The native soft stop allows one final submission after
+                # the source request has already exceeded the one-token cap.
+                assert stages.count("analysis") == 2
+                assert len(observations) == 1
+                assert analysis["status"] == "partial", analysis
+                assert analysis["usage"]["total_tokens"] == 4
+                assert "budget" in analysis_requests[-1].lower()
             else:
                 assert stages.count("analysis") == 2
                 (read,) = observations
@@ -306,7 +324,11 @@ def test_native_analysis_request_delta(
                     "cache_write_tokens": 0,
                 }
             # Report controlled timings only. Host load and loopback latency vary.
-            print(f"Analysis control {source} {mode} {elapsed:.3f}s requests={len(stages)}")
+            with capsys.disabled():
+                print(
+                    f"\nAnalysis control {source} {mode} {elapsed:.3f}s requests={len(stages)} "
+                    f"interval={wall_start}..{wall_end} usage={normalize_token_usage(payload)}"
+                )
 
 
 def test_native_background_reaches_both_stages(tmp_path, qualified_native_ocr):

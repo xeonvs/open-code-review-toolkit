@@ -32,7 +32,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | --- | --- | --- | --- |
 | REQ-101 | Review the design, restore report emoji and refresh the root README and guides | WQ-01 | done |
 | REQ-102 | Integrate the staged work on the published, aligned base | WQ-02 | in_progress |
-| REQ-103 | Demonstrate actual Analysis under isolated Git and measure incremental cost | WQ-03 | in_progress |
+| REQ-103 | Demonstrate actual Analysis under isolated Git and measure incremental cost | WQ-03 | done |
 | REQ-104 | Provide short local commands, private outputs and a single reuse switch | WQ-04 | pending |
 | REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | done |
 | REQ-106 | Explain impact, qualify automation and compare explicitly supplied plans | WQ-06 | in_progress |
@@ -87,7 +87,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 
 - WQ-01 / REQ-101 — `done` Reviewed the design, restored report emoji, revised the root README and verified the documentation contracts.
 - WQ-02 / REQ-102 — `in_progress` Verify the separate local draft and implementation on dev. Check the archive and indexes, isolated Git attributes on frozen and alternate objects, OCR minimum and plan qualification, installed behavior and the full test suite.
-- WQ-03 / REQ-103 — `in_progress` Verified the detached view on macOS arm64 and Linux amd64, installed delivery and five controlled request comparisons. Git operation counts and provider cost validation remain open.
+- WQ-03 / REQ-103 — `done` Verified the detached view on macOS arm64 and Linux amd64, installed delivery, Git processes and provider counters on five pairs. Billing and model quality remain unknown.
 - WQ-04 / REQ-104 — `pending` Implement local command parsing and output ownership, remove both obsolete switches and migrate all active callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
 - WQ-06 / REQ-106 — `in_progress` Verified isolated plan input with all three API protocols. Qualify advice and reuse preservation before budgeted automation.
@@ -458,6 +458,18 @@ source rejection and report delivery in the installed command work.
 | Configure | 100% → 100% | 92.86% → 92.86% |
 | Review Analysis | 100% → 100% | 100% → 100% |
 | Review runner | 85.65% → 85.59% | 80.31% → 80.02% |
+
+**WQ-03 controlled cost, 2026-12-13.** The
+[five paired measurements](docs/engineering/workspace-analysis-plan.md#measured-cost-of-the-controlled-investigation)
+used an installed Linux amd64 wheel for process counts and an independent
+macOS arm64 run for elapsed time. All five traced pairs and all nine native
+scenario tests passed. Each investigation added 42 Git processes and two
+API calls. All retained the primary finding and six synthetic primary
+tokens. The separate investigation reported four tokens, including when
+the soft budget was one. An initial expectation of immediate termination
+was incorrect. The native peer observed a final submission and partial
+status with no repeat investigation. Production code did not change in
+this measurement. The preceding full-suite coverage remains applicable.
 
 ### Risks And Recovery
 

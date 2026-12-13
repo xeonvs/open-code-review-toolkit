@@ -197,6 +197,47 @@ Inspect the request counts and timing for each pair. A skipped probe leaves
 the corresponding behavior unverified. The workspace control uses the local
 range path without reuse and has a different baseline.
 
+### Measured cost of the controlled investigation
+
+The five range cases each retained the same finding and made three primary
+requests with or without explicit Analysis. OCR reported three input and
+three output tokens for the primary review. The peer supplied no primary
+cache counter. Analysis added a source observation and a submission in
+two requests, with two input, two output and zero reported cache tokens.
+These are synthetic counters. Real provider usage, monetary cost, accuracy
+and potential savings remain unknown.
+
+| Synthetic change | Git processes, cold → Analysis | Seconds, cold → Analysis |
+| --- | ---: | ---: |
+| Internal | 78 → 120 | 2.343 → 3.086 |
+| Wire field | 78 → 120 | 2.292 → 3.131 |
+| Approval | 78 → 120 | 2.311 → 3.040 |
+| CI | 84 → 126 | 2.362 → 3.216 |
+| Component | 78 → 120 | 2.401 → 3.067 |
+
+These are single observations on OCR 1.14.12. Time comes from untraced
+macOS arm64 calls. The Linux amd64 wheel ran under emulation without
+external networking. A native host tracer followed the entire process
+tree. The Git count includes both the Toolkit and OCR, including their
+descendants. It measures launched Git processes, so an entire batch counts
+once. It does not measure work inside a single process.
+
+For replication on the synthetic suite, run the range cases under
+`strace -f -qq -ttt -e signal=none -e trace=execve -e status=successful -s 0 -o TRACE`.
+Use a private trace location. Keep successful Git executable paths, match
+the timestamps in seconds to the printed nanosecond intervals and count
+distinct Git PIDs per interval. Calibrate first with three `git version`
+commands. Here the emulator emitted two successful records for each PID.
+All 1,057 Git PIDs had exactly two records. Of these, 1,002 were inside
+the ten measured intervals and 55 belonged to setup or teardown. Exclude
+the separate exhaustion control and workspace cases from this table.
+
+The one-token control produced a partial investigation after four reported
+tokens. The first request had already spent two when OCR requested a final
+submission. The primary review retained its original three calls and
+completed. The Toolkit did not restart the investigation. A separate
+Analysis budget is a soft stop and cannot guarantee a billing ceiling.
+
 ## Freeze local changes once
 
 Compare [native workspace capture](https://github.com/alibaba/open-code-review/pull/2273),
