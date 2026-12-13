@@ -61,6 +61,8 @@ def test_future_plan_qualification_requires_all_consumer_proofs(defect):
     )
     validate = module.contracts._validate_evidence_contracts
     validate("1.14.12", evidence)
+    with pytest.raises(module.core.CompatibilityError, match="Analysis plan"):
+        validate("1.14.12", evidence, fresh=True)
     handoffs = evidence["contracts"]["native_handoffs"]
     observations = evidence["contracts"]["observations"]["native_handoffs"]
     proof = {
@@ -72,6 +74,7 @@ def test_future_plan_qualification_requires_all_consumer_proofs(defect):
     handoffs.append("analysis_plan")
     handoffs.sort()
     observations["analysis_plan"] = proof
+    validate("1.14.12", evidence, fresh=True)
     validate("1.14.13", evidence)
     if defect == "absent":
         handoffs.remove("analysis_plan")

@@ -75,7 +75,7 @@ def _candidate_record(
         evidence = _artifact_json(candidate / "evidence.json", 1_048_576)
         if any(evidence.get(key) != status[key] for key in (*entry, "version", "result")):
             core._fail("candidate evidence mismatch")
-        contracts._validate_evidence_contracts(status["version"], evidence)
+        contracts._validate_evidence_contracts(status["version"], evidence, fresh=True)
         if evidence.get("classification") not in (
             "automatic-safe",
             "human-review-required",

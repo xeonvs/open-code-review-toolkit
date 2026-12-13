@@ -11,6 +11,7 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager, suppress
+from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any
 
 import httpx2
@@ -43,6 +44,22 @@ _FRAMING = frozenset(
         "cookie",
     }
 )
+
+
+def _retry_headers(headers: httpx2.Headers) -> bytes:
+    """Forward only canonical retry controls. Drop ambiguous duplicates."""
+    fields = []
+    delay = headers.get("retry-after", "")
+    if re.fullmatch(r"[0-9]{1,9}", delay):
+        fields.append(f"Retry-After: {int(delay)}")
+    elif len(delay) == 29 and delay.isascii() and delay.endswith(" GMT"):
+        with suppress(ValueError, OverflowError, TypeError):
+            if format_datetime(parsedate_to_datetime(delay), usegmt=True) == delay:
+                fields.append(f"Retry-After: {delay}")
+    retry = headers.get("x-should-retry", "").lower()
+    if retry in ("true", "false"):
+        fields.append(f"x-should-retry: {retry}")
+    return "".join(field + "\r\n" for field in fields).encode("ascii")
 
 
 class PlanRelay:
@@ -113,7 +130,9 @@ class PlanRelay:
             raise ValueError
         return int(length)
 
-    async def _forward(self, raw: bytes, transport: httpx2.AsyncHTTPTransport) -> tuple[int, bytes]:
+    async def _forward(
+        self, raw: bytes, transport: httpx2.AsyncHTTPTransport
+    ) -> tuple[int, bytes, bytes]:
         body, analysis = project_request(
             raw, protocol=self.protocol, model=self.model, plan=self.plan
         )
@@ -130,7 +149,11 @@ class PlanRelay:
         try:
             # Never follow redirections, adopt cookies or echo remote diagnostics.
             if 400 <= response.status_code <= 599:
-                return response.status_code, b'{"error":{"message":"Provider rejected request"}}'
+                return (
+                    response.status_code,
+                    b'{"error":{"message":"Provider rejected request"}}',
+                    _retry_headers(response.headers),
+                )
             if (
                 response.status_code != 200
                 or response.headers.get("content-encoding", "identity").lower() != "identity"
@@ -144,7 +167,7 @@ class PlanRelay:
                 result.extend(chunk)
             if analysis and result:
                 self.delivered = True
-            return 200, bytes(result)
+            return 200, bytes(result), b""
         finally:
             await response.aclose()
 
@@ -160,13 +183,16 @@ class PlanRelay:
                     head = await reader.readuntil(b"\r\n\r\n")
                     raw = await reader.readexactly(self._admit(head))
                 async with asyncio.timeout(300):
-                    status, payload = await self._forward(raw, transport)
+                    status, payload, retry = await self._forward(raw, transport)
             except Exception:
                 # The native client owns retry decisions. A local rejection
                 # is terminal. Do not log request data or arbitrary exceptions.
+                retry = b""
                 status, payload = 400, b'{"error":{"message":"Plan request rejected"}}'
             writer.write(
-                f"HTTP/1.1 {status} Response\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {len(payload)}\r\n\r\n".encode()
+                f"HTTP/1.1 {status} Response\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {len(payload)}\r\n".encode()
+                + retry
+                + b"\r\n"
                 + payload
             )
             with suppress(OSError, TimeoutError):

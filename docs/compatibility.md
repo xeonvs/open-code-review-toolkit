@@ -61,7 +61,9 @@ explicit full review to use the ordinary local execution policy. A Git-ignored o
 [`--analysis --plan FILE`](local.md#optional-behaviorimpact-analysis) requires API
 authentication. OCR 1.14.12 passed the
 [initial plan qualification](../compatibility/evidence/ocr-1.14.12-analysis-plan.json)
-on Darwin arm64. For every new candidate the toolkit compares requests
+on Darwin arm64. Plan comparison is an exact-version protocol capability.
+The receipt identifies the measured asset. It does not certify a separate
+native run on every supported platform. For every new candidate the toolkit compares requests
 with and without a plan on OpenAI
 Chat Completions, OpenAI Responses and Anthropic. The plan must reach only
 Analysis and the primary review must stay unchanged. A separate Workspace

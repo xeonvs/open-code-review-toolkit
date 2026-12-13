@@ -179,6 +179,13 @@ def test_reported_requires_each_category_and_delivery():
         for name in ("Supported", "Conflicts", "Inferences", "Unknown")
     )
     assert comparison_state(body) == "reported"
+    for fence in ("~~~", "`" * 4):
+        assert comparison_state(f"{fence}md\n{body}\n{fence}") == "unavailable"
+        assert comparison_state(f"{fence}\n{body}\n{fence}\n{body}") == "reported"
+        assert (
+            comparison_state(body.replace("No evidence.", f"{fence}\nexample\n{fence}"))
+            == "unavailable"
+        )
     admitted = {"status": "completed", "markdown": body}
     plan = AnalysisPlan("Private requirement")
     plan.bind(admitted, delivered=False)
@@ -290,3 +297,21 @@ def test_wire_grammar_and_request_limits(protocol, monkeypatch):
         apply(raw)
     with pytest.raises(ValueError):
         apply(raw + b" ")
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Private requirement",
+        "first private claim has considerable length",
+        "first private\nclaim has considerable length",
+    ],
+)
+def test_plan_quotes_are_filtered_before_comparison(quote):
+    plan = AnalysisPlan(
+        "Private requirement\nThe first private claim has considerable length and more."
+    )
+    result = {"markdown": "Echo: " + quote, "status": "partial"}
+    plan.bind(result, delivered=True)
+    assert "markdown" not in result and result["report_state"] == "filtered"
+    assert result["plan"]["comparison"] == "unavailable"

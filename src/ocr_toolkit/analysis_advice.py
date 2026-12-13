@@ -74,8 +74,27 @@ def _ci(text: str, *, gitlab: bool) -> dict[tuple[str, ...], str]:
         if not value:
             parents.append(key)
     if gitlab:
+        reserved = {
+            "variables",
+            "workflow",
+            "default",
+            "include",
+            "stages",
+            "types",
+            "image",
+            "services",
+            "before_script",
+            "after_script",
+            "cache",
+            "spec",
+        }
         return {
-            k: v for k, v in result.items() if len(k) == 2 and k[-1] in {"when", "allow_failure"}
+            k: v
+            for k, v in result.items()
+            if len(k) == 2
+            and k[0] not in reserved
+            and not k[0].startswith(".")
+            and k[-1] in {"when", "allow_failure"}
         }
     return {
         k: v
@@ -122,8 +141,21 @@ def _bindings(tree: ast.Module) -> _Bindings:
         ):
             exits.append(node.exc.args[0].value)
             continue
-        else:
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                if bound == "*" or bound in seen:
+                    raise ValueError
+                seen.add(bound)
             continue
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            continue
+        else:
+            # Unsupported assignments, conditionals and dynamic statements
+            # can replace a binding. Never authorize a paid run from them.
+            raise ValueError
+        if any(isinstance(child, ast.NamedExpr) for child in ast.walk(node)):
+            raise ValueError
         if name in seen:
             raise ValueError
         seen.add(name)
@@ -149,14 +181,17 @@ def _consumer_reasons(
     module: str, changed: set[str], fields: set[str], tree: ast.Module
 ) -> set[str]:
     reasons = set()
+    linked = any(
+        isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module == module
+        and any(alias.name in changed for alias in node.names)
+        for node in tree.body
+    )
+    if not linked:
+        return reasons
+    reasons.add("consumer")
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.ImportFrom)
-            and node.level == 0
-            and node.module == module
-            and any(alias.name in changed for alias in node.names)
-        ):
-            reasons.add("consumer")
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)

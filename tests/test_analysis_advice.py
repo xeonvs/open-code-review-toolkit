@@ -41,7 +41,13 @@ def _change(tmp_path, source, before, after, context):
         ("policy.py", "approve = False", "approve = True", {}, "approval"),
         ("post.py", "publish = False", "publish = True", {}, "publication"),
         ("config.py", "DEFAULT_LIMIT = 1", "DEFAULT_LIMIT = 2", {}, "default"),
-        ("api.py", "field = 'id'", "field = 'uid'", {"client.py": "read_field('id')\n"}, "wire"),
+        (
+            "api.py",
+            "field = 'id'",
+            "field = 'uid'",
+            {"client.py": "from api import field\nread_field('id')\n"},
+            "wire",
+        ),
         ("cache.py", "ttl = 60", "ttl = 5", {"worker.py": "from cache import ttl\n"}, "consumer"),
         (
             ".gitlab-ci.yml",
@@ -72,6 +78,11 @@ def test_supported_evidence_names_an_affected_boundary(
 @pytest.mark.parametrize(
     "source,before,after,context",
     [
+        ("api.py", "field='id'", "field='uid'", {"other.py": "read_field('id')"}),
+        ("policy.py", "approve=False", "approve=True\napprove: bool=False", {}),
+        ("policy.py", "approve=False", "approve=True\nimport unrelated as approve", {}),
+        ("policy.py", "approve=False", "approve=True\nother=approve=False", {}),
+        (".gitlab-ci.yml", "variables:\n  when: manual", "variables:\n  when: always", {}),
         ("approval.md", "approve = False", "approve = True", {}),
         ("cli.py", "# raise SystemExit(0)", "# raise SystemExit(1)", {}),
         ("api.py", "def read(", "def write(", {}),

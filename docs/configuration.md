@@ -11,7 +11,11 @@ access to mutable files.
 Local [Analysis options](local.md#optional-behaviorimpact-analysis) use the
 existing `OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET` settings.
 Keep the environment switch boolean. Select advice or budgeted auto on
-the command line. A plan requires explicit `--analysis --plan FILE`.
+the command line. A plan requires explicit `--analysis --plan FILE` and API
+authentication. For this mode omit `model`, `tools`, `messages`, `system`,
+`instructions`, `input`, `tool_choice`, `functions`, `previous_response_id`
+and `conversation` from `OCR_LLM_EXTRA_BODY`. Omit `stream` or set it to
+JSON `false`. These checks apply before the provider receives a request.
 
 The local [`ocr-ci dlp-audit` commands](dlp-audit.md) operate independently of
 review/provider setup. They always enable the scanner for diagnostic evaluation

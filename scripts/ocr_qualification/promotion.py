@@ -301,7 +301,7 @@ def prepare_update(
         candidate_version = item.get("version")
         if not isinstance(candidate_version, str):
             core._fail("candidate evidence version must be a string")
-        contract_rules._validate_evidence_contracts(candidate_version, item)
+        contract_rules._validate_evidence_contracts(candidate_version, item, fresh=True)
 
     version = versions[-1]
     releases = manifest.get("releases")

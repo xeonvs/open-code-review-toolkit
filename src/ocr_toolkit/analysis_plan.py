@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
+from ocr_toolkit.common.markdown import markdown_fence_transition
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, check_text
 from ocr_toolkit.evidence.gitlink_projection import _read_input
@@ -61,12 +62,35 @@ class AnalysisPlan:
 
     def bind(self, admitted: dict[str, object], *, delivered: bool) -> None:
         """Bind only the private Analysis projection, before any job signature."""
+        report = admitted.get("markdown")
+        if isinstance(report, str) and _quotes_plan(self.text, report):
+            admitted.pop("markdown")
+            admitted["report_state"] = "filtered"
         admitted["plan"] = {
             "sha256": self.digest,
             "comparison": comparison_state(admitted.get("markdown"))
             if delivered
             else "unavailable",
         }
+
+
+def _quotes_plan(plan: str, report: str) -> bool:
+    """Catch verbatim claims and fragments. Paraphrases cannot be detected here."""
+    source = " ".join(plan.split())
+    text = " ".join(report.split())
+    # Both inputs already have fixed character and line budgets. Match a
+    # substantial passage even when the provider wraps or truncates a line.
+    width = 32
+    if source and source in text:
+        return True
+    if any(
+        16 <= len(claim) < width and claim in text
+        for line in plan.splitlines()
+        if (claim := " ".join(line.split()))
+    ):
+        return True
+    windows = {source[i : i + width] for i in range(len(source) - width + 1)}
+    return any(text[i : i + width] in windows for i in range(len(text) - width + 1))
 
 
 def _stamp(info: os.stat_result) -> tuple[int, ...]:
@@ -146,7 +170,12 @@ def comparison_state(report: object) -> str:
     """Only acknowledge a complete comparison structure in already admitted prose."""
     if not isinstance(report, str):
         return "unavailable"
-    sections = report.splitlines()
+    sections = []
+    fence = None
+    for line in report.splitlines():
+        fence, boundary = markdown_fence_transition(line, fence)
+        if not boundary and not fence:
+            sections.append(line)
     heading = "## Plan comparison"
     if sections.count(heading) != 1:
         return "unavailable"

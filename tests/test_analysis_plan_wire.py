@@ -258,6 +258,16 @@ def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, proto
 def test_plan_in_workspace_runner_preserves_primary_evidence(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
+    _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, echo=False)
+
+
+def test_native_plan_echo_stays_out_of_artifacts(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, echo=True)
+
+
+def _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, *, echo):
     import os
 
     from ocr_toolkit import cli
@@ -309,7 +319,9 @@ def test_plan_in_workspace_runner_preserves_primary_evidence(
                 "submit_analysis",
                 {
                     "declared_completion": "partial",
-                    "markdown": f"New value observed. [[{obs.group()}]]\n\n" + COMPARISON,
+                    "markdown": f"New value observed. [[{obs.group()}]]\n\n"
+                    + (CLAIM + "\n" if echo else "")
+                    + COMPARISON,
                 },
             )
         elif not called:
@@ -343,8 +355,13 @@ def test_plan_in_workspace_runner_preserves_primary_evidence(
     assert envelope["_ocr_toolkit_workspace"]["base"] == head
     payload = envelope["review"]
     assert payload["status"] == "complete"
-    assert payload["toolkit_analysis"]["plan"]["comparison"] == "reported"
-    assert COMPARISON in report.read_text()
+    if echo:
+        assert payload["toolkit_analysis"]["report_state"] == "filtered"
+        assert payload["toolkit_analysis"]["plan"]["comparison"] == "unavailable"
+        assert COMPARISON not in report.read_text()
+    else:
+        assert payload["toolkit_analysis"]["plan"]["comparison"] == "reported"
+        assert COMPARISON in report.read_text()
     assert (
         CLAIM
         not in result.read_text() + stderr.read_text() + report.read_text() + logs.err + logs.out

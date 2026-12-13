@@ -51,6 +51,10 @@ def _send(root, headers, body=BODY, target="/v1/chat/completions"):
     try:
         connection.request("POST", target, body, headers)
         response = connection.getresponse()
+        if response.status == 429:
+            assert response.headers["Retry-After"] == "15"
+            assert response.headers["X-Should-Retry"] == "false"
+            assert "Set-Cookie" not in response.headers
         return response.status, response.read()
     finally:
         connection.close()
@@ -92,6 +96,10 @@ def test_scoped_https_transport(tmp_path, monkeypatch, mode, capsys):
             return
         response = b'{"ok":true}' if mode != "error" else b'{"secret":"never echo upstream error"}'
         self.send_response({"redirect": 307, "error": 429}.get(mode, 200))
+        if mode == "error":
+            self.send_header("Retry-After", "15")
+            self.send_header("X-Should-Retry", "false")
+            self.send_header("Set-Cookie", "server=value")
         if mode == "redirect":
             self.send_header("Location", "/other-endpoint")
         if mode == "cookie":
@@ -276,3 +284,18 @@ def test_rejected_plan_preserves_existing_artifacts(tmp_path, monkeypatch, case)
     assert result.read_text() == stderr.read_text() == "unchanged"
     if case == "alias":
         assert plan.read_text() == "Review the CLI."
+
+
+@pytest.mark.parametrize(
+    ("delay", "expected"),
+    [
+        ("Wed, 21 Oct 2015 07:28:00 GMT", b"Retry-After: Wed, 21 Oct 2015 07:28:00 GMT\r\n"),
+        ("Wed, 99 Oct 2015 07:28:00 GMT", b""),
+        ("0001", b"Retry-After: 1\r\n"),
+        ("15, 20", b""),
+        ("unknown", b""),
+    ],
+)
+def test_retry_controls_are_closed(delay, expected):
+    headers = plan_relay.httpx2.Headers({"Retry-After": delay, "X-Should-Retry": "not boolean"})
+    assert plan_relay._retry_headers(headers) == expected

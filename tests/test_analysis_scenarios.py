@@ -55,7 +55,14 @@ def _workspace_control(session, compat, env, original, base, rules, new_rule):
     "source,before,after,caller,usage,policy",
     [
         ("counter.py", "limit = 3", "limit = 4", "counter.py", "limit = 4", None),
-        ("api.py", "field = 'id'", "field = 'uid'", "client.py", "read_field('id')", None),
+        (
+            "api.py",
+            "field = 'id'",
+            "field = 'uid'",
+            "client.py",
+            "from api import field\nread_field('id')",
+            None,
+        ),
         (
             "policy.py",
             "approve = False",
@@ -376,7 +383,9 @@ def test_native_analysis_request_delta(
             else:
                 assert stages.count("analysis") == 2
                 (read,) = observations
-                assert usage in read and "live sentinel" not in read
+                assert (
+                    all(line in read for line in usage.splitlines()) and "live sentinel" not in read
+                )
                 assert "late_source_sentinel" not in read
                 analysis = payload["toolkit_analysis"]
                 assert analysis["status"] == "completed"

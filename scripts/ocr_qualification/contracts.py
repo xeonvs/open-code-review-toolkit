@@ -169,7 +169,7 @@ def _validate_current_contracts(value: object, version: str) -> None:
 
 
 def _validate_contracts_for_version(
-    version: str, contracts: Any, *, archived: bool = False
+    version: str, contracts: Any, *, archived: bool = False, fresh: bool = True
 ) -> None:
     """Validate observed contracts against the epoch owned by the candidate version."""
 
@@ -192,9 +192,11 @@ def _validate_contracts_for_version(
             or not {"diagram_output", "gitlink_projection"} <= set(handoffs)
         ):
             core._fail("invalid native handoff qualification")
-        # The original 1.14.12 receipt predates the plan probe. No later
-        # candidate can be promoted by merely retaining the Analysis flag.
-        if version_tuple > settings.PLAN_BASELINE and "analysis_plan" not in handoffs:
+        # Only historical readback of the original baseline predates the probe.
+        if (
+            version_tuple > settings.PLAN_BASELINE
+            or (fresh and version_tuple == settings.PLAN_BASELINE)
+        ) and "analysis_plan" not in handoffs:
             core._fail("missing required Analysis plan qualification")
         if "analysis_plan" in handoffs and (
             "analysis" not in handoffs or version_tuple < settings.PLAN_BASELINE
@@ -248,7 +250,7 @@ def _validate_contracts_for_version(
 
 
 def _validate_evidence_contracts(
-    version: str, evidence: dict[str, Any], *, archived: bool = False
+    version: str, evidence: dict[str, Any], *, archived: bool = False, fresh: bool = False
 ) -> None:
     """Select the frozen or live qualification epoch from the candidate version."""
 
@@ -260,6 +262,7 @@ def _validate_evidence_contracts(
         version,
         evidence.get("contracts"),
         archived=archived and evidence.get("schema_version") == 4,
+        fresh=fresh,
     )
     if core._version(version) >= settings.BEHAVIORAL_EPOCH:
         _hosted_local_review_proof(evidence["contracts"], evidence.get("assets"))
