@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
+from ocr_toolkit.posting.analysis_report import render
 from ocr_toolkit.reporting.analysis_failure import AnalysisFailure, DispatchStop, PrimaryFailure
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
@@ -306,9 +307,10 @@ def test_partial_stop_is_closed_and_bound_to_report(stop, errors, code, label, m
     assert expected in review_analysis.markdown_section(admitted)
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
     digest = review_analysis.publication_digest(admitted, "revision")
-    assert expected in review_analysis.public_section(admitted, digest, "revision")
+    assert review_analysis.publication_verified(admitted, digest, "revision")
+    assert label in render(admitted, "a" * 40, emoji=True)
     del admitted["stop_reason"]
-    assert not review_analysis.public_section(admitted, digest, "revision")
+    assert not review_analysis.publication_verified(admitted, digest, "revision")
 
 
 @pytest.mark.parametrize(
@@ -416,8 +418,9 @@ def test_missing_report_does_not_invent_completion_or_token_counts(body, monkeyp
     assert payload == {"status": "complete"}
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
     digest = review_analysis.publication_digest(admitted, "revision")
-    section = review_analysis.public_section(admitted, digest, "revision")
-    assert "completed, unavailable" in section
+    assert review_analysis.publication_verified(admitted, digest, "revision")
+    section = render(admitted, "a" * 40, emoji=False)
+    assert "Completed" in section
     assert "No report text available." in section
     assert RAW_MARKER not in section
 
@@ -426,16 +429,18 @@ def test_publication_rechecks_body_and_binds_job_revision_and_content(monkeypatc
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
     value = {"status": "partial", "markdown": REPORT_TEXT}
     digest = review_analysis.publication_digest(value, "revision")
-    assert REPORT_TEXT in review_analysis.public_section(value, digest, "revision")
-    assert not review_analysis.public_section(value, digest, "different-revision")
+    assert review_analysis.publication_verified(value, digest, "revision")
+    assert REPORT_TEXT in render(value, "a" * 40, emoji=False)
+    assert not review_analysis.publication_verified(value, digest, "different-revision")
     value["markdown"] = RAW_MARKER + "x" * 64001
-    assert not review_analysis.public_section(value, digest, "revision")
+    assert not review_analysis.publication_verified(value, digest, "revision")
     oversized = review_analysis.publication_digest(value, "revision")
-    section = review_analysis.public_section(value, oversized, "revision")
+    assert review_analysis.publication_verified(value, oversized, "revision")
+    section = render(value, "a" * 40, emoji=False)
     assert "Report text filtered at publication." in section
     assert RAW_MARKER not in section
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-next-job-token")
-    assert not review_analysis.public_section(value, oversized, "revision")
+    assert not review_analysis.publication_verified(value, oversized, "revision")
 
 
 def test_unknown_status_cannot_supply_a_report_heading():

@@ -105,7 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
     post_parser.add_argument(
         "--include-analysis",
         action="store_true",
-        help="Include admitted impact analysis in the MR summary.",
+        help="Publish admitted impact analysis in a separate note for this MR revision.",
     )
     return parser
 

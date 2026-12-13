@@ -143,9 +143,13 @@ flowchart TD
     selector -- auto --> default_policy{Same-project default branch<br/>exists and is protected?}
     default_policy -- No --> preflight_error
     default_policy -- Yes --> separate_policy[Capture default policy P<br/>separate from actual target T]
-    target_policy --> acquire[Collect bounded immutable evidence<br/>and optional authorized context]
-    unprotected_rules --> acquire
-    separate_policy --> acquire
+    target_policy --> label_check
+    unprotected_rules --> label_check
+    separate_policy --> label_check
+    label_check{Serialized label request?} -- Disabled or absent --> acquire[Collect bounded immutable evidence<br/>and optional authorized context]
+    label_check -- Fresh addition --> acquire
+    label_check -- Ambiguous --> preflight_error
+    label_check -- Existing attempt --> recover_analysis[Reconcile verified report or issue a signed interruption<br/>without model calls or approval]
     acquire --> evidence_budget{Complete mandatory evidence<br/>fits hard resource bounds?}
     evidence_budget -- No --> evidence_budget_stop[Closed v7 evidence-budget status;<br/>no model; fresh diagnostic only;<br/>preserve previous review]
     evidence_budget -- Yes --> version_ok{OCR patch qualified for this toolkit<br/>and requested plan comparison?}
@@ -185,11 +189,15 @@ flowchart TD
     analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
     same_preview -- No --> preview_error
     same_preview -- Yes --> plan_input{Explicit Analysis with a plan?}
-    plan_input -- No --> review
+    plan_input -- No --> label_reserve
     plan_input -- Yes --> plan_route{Admitted input, pinned version and<br/>unchanged HTTPS API settings?}
     plan_route -- No --> preview_error
     plan_route -- Yes --> plan_transport[Bind one private listener<br/>and preserve primary request bodies]
-    plan_transport --> review
+    plan_transport --> label_reserve
+    label_reserve{Live one-shot request?} -- No --> review
+    label_reserve -- Yes --> claim{Unique bot draft reserved<br/>and read back for current event?}
+    claim -- Yes --> review
+    claim -- No --> preflight_error
     plan_transport -. Only matching Analysis tool declarations .-> plan_claims[Append untrusted claims to Analysis user input]
     plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
@@ -241,7 +249,14 @@ flowchart TD
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure
     local_output -- No --> local_handoff[Private JSON handoff only]
-    mode -. Explicit post --include-analysis .-> analysis_summary[Receipt-bound Analysis in collapsed MR section]
+    transaction -. Same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Stage new report in draft mode]
+    analysis_stage --> analysis_summary[After primary delivery, publish or update<br/>one separate report per SHA and verify its link]
+    recover_analysis --> recovery_note[Same-job post verifies status-only proof<br/>and reconciles the visible note]
+    runtime_error -. Reserved request .-> recovery_note
+    analysis_summary -. Confirmed label report .-> consume_request
+    recovery_note -. Verified label delivery .-> consume_request
+    consume_request{Same event before removal<br/>and bot removal confirmed?} -- Yes --> retire_attempt[Retire only this reservation]
+    consume_request -- No --> retain_attempt[Keep attempt and report conflict<br/>Ask to reapply a lost label]
     mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
     receipt --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]

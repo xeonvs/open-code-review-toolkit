@@ -38,7 +38,7 @@ def _check_installed_ci_selector_dlp(
     *,
     native: tuple[str, str] | None = None,
     only_binary: bool = False,
-    analysis: bool = False,
+    analysis: bool | str = False,
     runner_include: bool = False,
 ) -> None:
     """Compare the delivered GitLab review on one range with and without CI context."""
@@ -255,6 +255,29 @@ PY
     mr = "/api/v4/projects/7/merge_requests/9"
     original_get = _GitLabHandler.do_GET
     delivered: list[tuple[str, dict]] = []
+    draft_mode = analysis in ("draft", "label-draft")
+    russian = analysis == "label-draft"
+    link_title = "Анализ влияния" if russian else "Impact Analysis"
+    one_shot = analysis in ("label", "label-draft", "no-label", "recovery")
+    investigate = analysis and analysis != "no-label"
+    labels = ["ocr-analysis"] if one_shot and investigate else []
+    events = (
+        [
+            {
+                "id": 1,
+                "resource_type": "MergeRequest",
+                "resource_id": 80,
+                "label": {"name": "ocr-analysis", "id": 13},
+                "action": "add",
+                "user": {"id": 51},
+                "created_at": "2026-01-01T10:00:00Z",
+            }
+        ]
+        if labels
+        else []
+    )
+    notes: dict[int, dict] = {}
+    drafts: dict[int, dict] = {}
     with_ci = with_discussion = False
 
     def respond(peer: _GitLabHandler, payload: object, status: int = 200) -> None:
@@ -289,7 +312,15 @@ PY
         elif url.path == "/api/v4/user":
             respond(peer, {"id": 99, "username": "OCR_Bot"})
         elif url.path == f"{mr}/notes":
-            respond(peer, [])
+            respond(peer, list(notes.values()))
+        elif url.path.startswith(f"{mr}/notes/"):
+            respond(peer, notes[int(url.path.rsplit("/", 1)[1])])
+        elif url.path == f"{mr}/draft_notes":
+            respond(peer, list(drafts.values()))
+        elif url.path == f"{mr}/resource_label_events":
+            respond(peer, events)
+        elif url.path == f"{mr}/versions" and "page" in parse_qs(url.query):
+            respond(peer, [{"id": 17, "head_commit_sha": head}])
         elif url.path == f"{mr}/discussions":
             respond(
                 peer,
@@ -309,10 +340,15 @@ PY
 
     def post(peer: _GitLabHandler) -> None:
         assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
-        assert peer.path in {f"{mr}/discussions", f"{mr}/notes"}
+        assert peer.path in {f"{mr}/discussions", f"{mr}/notes", f"{mr}/draft_notes"}
         payload = json.loads(peer.rfile.read(int(peer.headers["Content-Length"])))
         delivered.append((peer.path, payload))
         new_id = len(delivered) + 1
+        if analysis and peer.path == f"{mr}/notes":
+            notes[new_id] = {"id": new_id, "author": {"id": 99}, **payload}
+        if peer.path == f"{mr}/draft_notes":
+            drafts[new_id] = {"id": new_id, "author_id": 99, "merge_request_id": 80, **payload}
+            return respond(peer, drafts[new_id], 201)
         respond(
             peer,
             {"id": f"synthetic-discussion-{new_id}", "notes": [{"id": new_id}]}
@@ -321,7 +357,52 @@ PY
             status=201,
         )
 
+    def update(peer: _GitLabHandler) -> None:
+        assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
+        data = json.loads(peer.rfile.read(int(peer.headers.get("Content-Length", "0"))) or b"{}")
+        if peer.path == mr:
+            assert data == {"remove_labels": "ocr-analysis"}
+            if analysis != "recovery":
+                assert any(f"[{link_title}](#note_" in n["body"] for n in notes.values())
+            labels.remove("ocr-analysis")
+            events.append(
+                {
+                    **events[0],
+                    "id": 2,
+                    "action": "remove",
+                    "user": {"id": 99},
+                    "created_at": "2026-01-01T11:00:00Z",
+                }
+            )
+            return respond(peer, {})
+        if peer.path.endswith("/publish"):
+            uid = int(peer.path.split("/")[-2])
+            draft = drafts.pop(uid)
+            assert "open-code-review-analysis-attempt" not in draft["note"]
+            visible_id = uid + 100
+            notes[visible_id] = {
+                "id": visible_id,
+                "body": draft["note"],
+                "author": {"id": 99},
+                "type": "DiffNote" if "position" in draft else None,
+                "position": draft.get("position"),
+                "created_at": finish,
+                "updated_at": finish,
+            }
+            return respond(peer, {})
+        uid = int(peer.path.rsplit("/", 1)[1])
+        if peer.command == "DELETE":
+            assert peer.path == f"{mr}/draft_notes/{uid}" and not labels
+            return respond(peer, drafts.pop(uid))
+        assert peer.path == f"{mr}/notes/{uid}"
+        notes[uid].update(data)
+        respond(peer, notes[uid])
+
     with monkeypatch.context() as patch:
+        if analysis:
+            patch.setattr(_GitLabHandler, "mr_labels", labels, raising=False)
+            patch.setattr(_GitLabHandler, "do_PUT", update, raising=False)
+            patch.setattr(_GitLabHandler, "do_DELETE", update, raising=False)
         patch.setattr(_GitLabHandler, "do_GET", get)
         patch.setattr(_GitLabHandler, "do_POST", post, raising=False)
         with _https_gitlab(
@@ -377,35 +458,35 @@ raise SystemExit(cli.main())
                 environment["OCR_STRICT_POSTING"] = "false"
                 if analysis:
                     environment.update(
-                        OCR_ANALYSIS="true",
+                        OCR_ANALYSIS="label" if one_shot else "true",
+                        OCR_REVIEW_LANGUAGE="Russian" if russian else "English",
+                        OCR_POST_MODE="draft" if draft_mode else "direct",
                         OCR_ANALYSIS_MAX_TOKENS_BUDGET="20000",
                         CI_JOB_TOKEN="synthetic-current-job-token",
                     )
                 result = root / "native.json"
                 outputs = ["--result", str(result), "--stderr", str(root / "native.stderr")]
-                _run(
-                    [
-                        str(python),
-                        "-I",
-                        "-c",
-                        entry,
-                        "review",
-                        *outputs,
-                        "--",
-                        "--from",
-                        base,
-                        "--to",
-                        head,
-                        "--rule",
-                        "rules.json",
-                        "--format",
-                        "json",
-                        "--audience",
-                        "agent",
-                    ],
-                    cwd=repository,
-                    env=environment,
-                )
+                review_command = [
+                    str(python),
+                    "-I",
+                    "-c",
+                    entry,
+                    "review",
+                    *outputs,
+                    *(["--plan", "unread-missing.md"] if analysis == "no-label" else []),
+                    "--",
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                    "--rule",
+                    "rules.json",
+                    "--format",
+                    "json",
+                    "--audience",
+                    "agent",
+                ]
+                _run(review_command, cwd=repository, env=environment)
                 artifact = json.loads(result.read_text())
                 coverage = artifact["_ocr_toolkit"]["review_coverage"]
                 assert coverage["changed"] == (1 if only_binary else 2)
@@ -413,7 +494,7 @@ raise SystemExit(cli.main())
                 assert artifact["status"] == ("skipped" if only_binary else "complete")
                 assert "binary-sentinel" not in result.read_text()
                 post_args = [str(cli), "post", *outputs]
-                if analysis:
+                if investigate:
                     admitted = artifact["toolkit_analysis"]
                     assert admitted["status"] == "completed"
                     assert admitted["declared_completion"] == "partial"
@@ -422,25 +503,68 @@ raise SystemExit(cli.main())
                     post_args.append("--include-analysis")
                 else:
                     assert "toolkit_analysis" not in artifact
+                if analysis == "recovery":
+                    from ocr_qualification.peer import _StubHandler
+
+                    before_recovery = tuple(_StubHandler.request_stages)
+                    assert len(drafts) == 1 and not notes
+                    retry = {**environment, "CI_JOB_ID": "12", "CI_JOB_TOKEN": "synthetic-next-job"}
+                    repeated = subprocess.run(
+                        review_command, cwd=repository, env=retry, capture_output=True, timeout=60
+                    )
+                    assert repeated.returncode == 1, repeated.stderr
+                    recovered = json.loads(result.read_text())
+                    assert (
+                        recovered["toolkit_analysis_recovery"]["analysis"]["status"]
+                        == "interrupted"
+                    )
+                    status = subprocess.run(
+                        post_args,
+                        cwd=repository,
+                        env={**retry, "OCR_EXIT_CODE": "1"},
+                        capture_output=True,
+                        timeout=60,
+                    )
+                    assert status.returncode == 1 and not drafts and not labels, status.stderr
+                    assert tuple(_StubHandler.request_stages) == before_recovery
+                    (notice,) = notes.values()
+                    assert (
+                        "Interrupted" in notice["body"] and "configured value" not in notice["body"]
+                    )
+                    return
                 _run(post_args, cwd=repository, env=environment)
                 assert "binary-sentinel" not in str(delivered)
                 if not only_binary:
-                    (summary,) = [
-                        item["body"] for route, item in delivered if route == f"{mr}/notes"
-                    ]
+                    (summary,) = (
+                        [row["body"] for row in notes.values() if "#note_" in row["body"]]
+                        if investigate
+                        else [item["body"] for route, item in delivered if route == f"{mr}/notes"]
+                    )
                     parsed = parse_publication(summary)
                     assert parsed and parsed["coverage"]["excluded"] == 1
                     assert parsed["coverage"]["completed"] == 1
-                    if analysis:
-                        assert "Behavior/Impact Analysis (completed, declared partial" in summary
-                        assert "The configured value increased." in summary
-                        assert "GIT_CONFIG_COUNT" not in summary
+                    if investigate:
+                        assert len(notes) == (3 if draft_mode else 2) and not labels and not drafts
+                        (report,) = [
+                            row
+                            for row in notes.values()
+                            if row["body"].startswith("<!-- open-code-review-analysis ")
+                        ]
+                        assert f"[{link_title}](#note_{report['id']})" in summary
+                        assert "The configured value increased." not in summary
+                        assert "The configured value increased." in report["body"]
+                        assert (
+                            "Частичная проверка" if russian else "Partial verification"
+                        ) in report["body"]
+                        assert "GIT_CONFIG_COUNT" not in report["body"]
+                        trigger = "Метка MR" if russian else "MR label"
+                        assert (trigger in report["body"]) == one_shot
                     else:
                         assert "Behavior/Impact Analysis" not in summary
                     assert any(
-                        "Check the updated value." in item["body"]
+                        "Check the updated value." in item.get("body", item.get("note", ""))
                         for route, item in delivered
-                        if route == f"{mr}/discussions"
+                        if route in {f"{mr}/discussions", f"{mr}/draft_notes"}
                     )
                 return
             for scenario in ("without-ci", "with-ci", "with-protected-discussion"):
@@ -1032,6 +1156,11 @@ def test_installed_runtime_smoke_fails_without_runtime_dependencies(
         pytest.param(False, False, False, id="mixed"),
         pytest.param(False, True, False, id="analysis"),
         pytest.param(False, True, True, id="analysis-runner-include"),
+        pytest.param(False, "label", False, id="analysis-label"),
+        pytest.param(False, "draft", False, id="analysis-draft"),
+        pytest.param(False, "label-draft", False, id="analysis-label-draft"),
+        pytest.param(False, "no-label", False, id="analysis-no-label"),
+        pytest.param(False, "recovery", False, id="analysis-recovery"),
     ],
 )
 def test_installed_native_binary_gitlab(
@@ -1090,8 +1219,10 @@ def test_installed_native_binary_gitlab(
             runner_include=runner_include,
         )
         assert (peer._StubHandler.request_count == 0) == only_binary
-        assert peer._StubHandler.request_stages.count("analysis") == (2 if analysis else 0)
-    if analysis:
+        assert peer._StubHandler.request_stages.count("analysis") == (
+            2 if analysis and analysis != "no-label" else 0
+        )
+    if analysis and analysis != "no-label":
         (observed,) = observations
         assert "VALUE = 2" in observed and "binary-sentinel" not in observed
     assert "binary-sentinel" not in str(requests)

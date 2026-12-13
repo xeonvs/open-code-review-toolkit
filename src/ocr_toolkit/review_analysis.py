@@ -10,11 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from ocr_toolkit.common.markdown import (
-    markdown_code_block,
-    neutralize_quick_actions,
-    neutralize_suggestion_fences,
-)
+from ocr_toolkit.common.catalogs import report_labels
+from ocr_toolkit.common.markdown import markdown_code_block
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, check_text
 from ocr_toolkit.result_contract import COMBINED_SCHEMA as COMBINED_SCHEMA
@@ -31,17 +28,7 @@ _USAGE_KEYS = (
     "cache_write_tokens",
 )
 _MARKDOWN_BUDGETS = TextBudgets(max_chars=64_000, max_bytes=256_000, max_lines=4096)
-_LOOP_STOPS = {
-    "token_budget": "Analysis token budget reached",
-    "max_rounds": "round limit reached",
-    "empty_rounds": "too many empty rounds",
-    "compression": "context compression limit reached",
-}
-_STOP_LABELS = {
-    **_LOOP_STOPS,
-    "timeout": "Analysis timed out",
-    "cancelled": "Analysis was cancelled",
-}
+_LOOP_STOPS = {"token_budget", "max_rounds", "empty_rounds", "compression"}
 _ERROR_STOPS = {
     "analysis timed out": "timeout",
     "analysis was canceled": "cancelled",
@@ -56,6 +43,7 @@ class AnalysisOptions:
     enabled: bool = False
     budget: int = 0
     policy: Literal["advice", "auto"] | None = None
+    label: bool = False
 
     def native_args(self) -> list[str]:
         if not self.enabled:
@@ -69,6 +57,7 @@ def extract_options(
     """Normalize toolkit environment and explicit OCR argument forms once."""
 
     enabled = environment.get("OCR_ANALYSIS", "false").strip().lower()
+    label = enabled == "label"
     budget = environment.get("OCR_ANALYSIS_MAX_TOKENS_BUDGET", "0").strip()
     remaining = []
     seen: set[str] = set()
@@ -87,6 +76,18 @@ def extract_options(
             budget = value if equals else next(iterator, "")
     if not re.fullmatch(r"[0-9]{1,19}", budget) or int(budget) > 2**63 - 1:
         raise ValueError("--analysis-max-tokens-budget requires a non-negative 64-bit integer")
+    if label:
+        if (
+            local
+            or not environment.get("CI_MERGE_REQUEST_IID")
+            or not environment.get("CI_JOB_TOKEN")
+        ):
+            raise ValueError("OCR_ANALYSIS=label requires GitLab MR CI with a job token")
+        if "--analysis" in seen or int(budget) == 0:
+            raise ValueError(
+                "OCR_ANALYSIS=label requires a positive budget and no --analysis override"
+            )
+        return remaining, AnalysisOptions(False, int(budget), label=True)
     if "--analysis" in seen:
         enabled = {"on": "true", "off": "false"}.get(enabled, enabled)
         if enabled in {"advice", "auto"}:
@@ -222,73 +223,80 @@ def publication_digest(value: object, identity: object) -> str | None:
     return hmac.digest(key.encode(), message, "sha256").hex()
 
 
-def describe(value: object) -> str:
+def stop_label(value: dict[str, object], labels: dict[str, str]) -> str:
+    if value.get("status") == "skipped" and value.get("reason") == "git_view":
+        return labels["stop_git_view"]
+    if value.get("status") != "partial":
+        return ""
+    stop = value.get("stop_reason")
+    if isinstance(stop, str) and (stop in _LOOP_STOPS or stop in _ERROR_STOPS.values()):
+        return labels["stop_" + stop]
+    return labels["stop_unknown"]
+
+
+def describe(value: object, labels: dict[str, str] | None = None) -> str:
+    labels = labels or report_labels()
     if not isinstance(value, dict):
-        return "unavailable"
+        return labels["unavailable"].lower()
     status = value.get("status")
     if status not in ("completed", "skipped", "failed", "partial", "unavailable"):
-        return "unavailable"
-    details = [str(status)]
-    if status == "partial":
-        stop = value.get("stop_reason")
-        label = _STOP_LABELS.get(stop) if isinstance(stop, str) else None
-        details.append(label or "stop reason unavailable")
-    if status == "skipped" and value.get("reason") == "git_view":
-        details.append("Git environment overrides prevent Analysis from reproducing this checkout")
+        return labels["unavailable"].lower()
+    details = [labels[status].lower()]
+    if reason := stop_label(value, labels):
+        details.append(reason)
     if value.get("declared_completion") in ("complete", "partial", "unknown"):
-        details.append("declared " + value["declared_completion"])
+        details.append(
+            labels["local_declared"].format(
+                declaration=labels[value["declared_completion"]].lower()
+            )
+        )
     if value.get("report_state") in ("filtered", "unavailable"):
-        details.append(value["report_state"])
+        details.append(
+            labels["local_filtered"]
+            if value["report_state"] == "filtered"
+            else labels["unavailable"].lower()
+        )
     plan = value.get("plan")
     if isinstance(plan, dict):
         details.append(
-            "plan comparison reported"
-            if plan.get("comparison") == "reported"
-            else "plan comparison unavailable"
+            labels[
+                "local_plan_reported"
+                if plan.get("comparison") == "reported"
+                else "local_plan_unavailable"
+            ]
         )
     return ", ".join(details)
 
 
 def markdown_section(value: object, *, budget: int | None = None) -> str:
     """Render already admitted Analysis for a private Markdown destination."""
+    labels = report_labels()
     text = value.get("markdown") if isinstance(value, dict) else None
     usage = value.get("usage") if isinstance(value, dict) else None
     total = usage.get("total_tokens") if isinstance(usage, dict) else None
     accounting = ""
     if budget is not None:
-        spent = f"{total:,}" if type(total) is int and 0 <= total < 2**63 else "unknown"
-        limit = f"{budget:,}" if budget else "unlimited"
-        accounting = f"\n\nAnalysis token usage is {spent}. The soft budget is {limit}. Provider cost is unknown."
+        spent = f"{total:,}" if type(total) is int and 0 <= total < 2**63 else labels["unknown"]
+        limit = f"{budget:,}" if budget else labels["unlimited"]
+        accounting = "\n\n" + labels["local_usage"].format(spent=spent, limit=limit)
         if budget and type(total) is int and budget < total < 2**63:
-            accounting += " Usage exceeded the soft budget."
+            accounting += " " + labels["local_overshoot"]
     return (
-        "## Behavior/Impact Analysis\n\nStatus: "
-        + describe(value)
+        "## "
+        + labels["local_title"]
+        + "\n\n"
+        + labels["local_status"].format(status=describe(value, labels))
         + accounting
         + ("\n\n" + markdown_code_block("text", text) if isinstance(text, str) and text else "")
         + "\n"
     )
 
 
-def public_section(value: object, digest: object, identity: object) -> str:
-    """Recheck the receipt-bound text before placing it inside a GitLab note."""
-    if (
-        not isinstance(value, dict)
-        or not isinstance(digest, str)
-        or not re.fullmatch(r"[0-9a-f]{64}", digest)
-        or not hmac.compare_digest(publication_digest(value, identity) or "", digest)
-    ):
-        return ""
-
-    title = "Behavior/Impact Analysis (" + describe(value) + ")"
-    body = value.get("markdown")
-    if isinstance(body, str):
-        checked = check_text(body, publication=True, enabled=True, budgets=_MARKDOWN_BUDGETS)
-        if not checked.admitted or checked.text != body:
-            body = "Report text filtered at publication."
-        body = neutralize_quick_actions(
-            neutralize_suggestion_fences(markdown_code_block("text", body))
-        )
-    else:
-        body = "No report text available."
-    return f"<details>\n<summary>{title}</summary>\n\n{body}\n\n</details>"
+def publication_verified(value: object, digest: object, identity: object) -> bool:
+    """Verify the exact job, identity and admitted value before any GitLab write."""
+    return bool(
+        isinstance(value, dict)
+        and isinstance(digest, str)
+        and re.fullmatch(r"[0-9a-f]{64}", digest)
+        and hmac.compare_digest(publication_digest(value, identity) or "", digest)
+    )

@@ -262,6 +262,16 @@ that artifact as private repository material. Only an explicit `post --include-a
 observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.
 
+In [label mode](gitlab.md#one-shot-analysis), the live event requests paid
+work. It grants no source, policy or approval authority. Before dispatch,
+`review` writes a private bot draft containing only the request and revision
+identities. Keep the bot account exclusive and serialize MR jobs. Report
+digests detect edits. They cannot authenticate authors, so the bot identity
+and current MR revision are checked separately. Recovery after job loss
+uses authenticated provider state and a fresh status-only handoff. Never
+reuse the previous job's private JSON or publish all bot drafts in bulk.
+See [label cleanup and race recovery](operations.md#recover-a-label-request).
+
 The [isolated plan input](engineering/workspace-analysis-plan.md#what-the-isolated-plan-experiment-established)
 selected with `--analysis --plan FILE` sends admitted Markdown to the configured API provider.
 Only supply material that provider may process. A model can repeat claims in

@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.markdown import (
     escape_control_chars,
     markdown_code_block,
@@ -803,7 +804,6 @@ def summarize_result(
     mcp_usage_summary: str = "",
     token_usage_summary: str = "",
     review_model: str | None = None,
-    analysis_section: str = "",
     ocr_core_advisory_summary: str = "",
     publication_dlp_details: str = "",
     reviewer_guide: str = "",
@@ -829,6 +829,7 @@ def summarize_result(
 ) -> str:
     """Build one decision-first summary for every validated OCR outcome."""
 
+    labels = report_labels()
     use_emoji = post_emoji() if emoji is None else emoji
     admitted_diagram, diagram_markdown, diagram_failed = prepare_diagram_section(
         diagram, collapsed=diagram is not None and diagram.mode == "spoiler"
@@ -870,10 +871,12 @@ def summarize_result(
         if coverage_outcome is not None and coverage_outcome.manifest_present:
             covered = coverage_outcome.completed_count + coverage_outcome.reused_count
             lines.append(
-                f"Selected review coverage: {covered} of {coverage_outcome.selected_count} items covered."
+                labels["selected_coverage"].format(
+                    covered=covered, selected=coverage_outcome.selected_count
+                )
             )
         else:
-            lines.append("Selected review coverage is unknown.")
+            lines.append(labels["selected_unknown"])
     if outcome_status == "failed":
         lines.extend(
             [
@@ -908,7 +911,7 @@ def summarize_result(
     )
     if approval_result is not None:
         technical.append(approval_summary_line(approval_result))
-    technical.append(f"- Matching previous findings retained: {carried_forward_count}")
+    technical.append(f"- {labels['retained_label']}: {carried_forward_count}")
     if suppressed_count:
         technical.append(f"- Reviewer suppression: {suppressed_count}")
     if coverage_summary:
@@ -949,22 +952,8 @@ def summarize_result(
         # Reserve the existing 1000-character/byte envelope for immutable note
         # and transaction markers. Never let the note limiter cut a condition.
         if max(len(candidate), len(candidate.encode("utf-8"))) <= FALLBACK_NOTE_CHUNK_BUDGET:
-            return _append_analysis(candidate, analysis_section)
+            return candidate
         if diagram_state_index is not None:
             technical[diagram_state_index] = "- Change diagram: `omitted-invalid` (note budget)"
         diagram_warning()
-    return _append_analysis("\n".join([*lines, *technical_lines()]), analysis_section)
-
-
-def _append_analysis(summary: str, section: str) -> str:
-    if not section:
-        return summary
-    available = FALLBACK_NOTE_CHUNK_BUDGET - len(summary.encode()) - 2
-    if len(section.encode()) > available:
-        section = (
-            section.partition("</summary>")[0]
-            + "</summary>\n\nReport omitted for space.\n\n</details>"
-        )
-    if len(section.encode()) > available:
-        return summary
-    return summary + "\n\n" + section
+    return "\n".join([*lines, *technical_lines()])

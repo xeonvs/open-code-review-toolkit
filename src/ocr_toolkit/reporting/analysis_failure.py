@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.provider_failure import ProviderFailureReason
 from ocr_toolkit.result_contract import COMBINED_SCHEMA, ReviewOutcome
 
@@ -13,20 +14,16 @@ from ocr_toolkit.result_contract import COMBINED_SCHEMA, ReviewOutcome
 class PrimaryFailure(Enum):
     """Only toolkit-authored guidance may survive a rejected combined result."""
 
-    UNAVAILABLE = (
-        "No reliable failure reason was available. Check local preflight and model access."
-    )
-    TOO_LARGE = "The native result exceeded the local size limit. Try a smaller range."
-    BUDGET = "OCR stopped at the primary review token budget."
-    TIMEOUT = "The primary review timed out. Check provider latency and the review timeout."
-    CONFIGURATION = (
-        "OCR reported a configuration failure. Check local preflight and review options."
-    )
-    INPUT = "OCR rejected review input. Check the selected range and review rules."
-    PROVIDER = "OCR reported a provider failure. Check model access and provider availability."
-    CANCELLED = "OCR reported that the primary review was cancelled."
-    INTERNAL = "OCR reported an internal review failure."
-    MIXED = "OCR reported multiple primary review failure types."
+    UNAVAILABLE = "failure_unavailable"
+    TOO_LARGE = "failure_too_large"
+    BUDGET = "failure_budget"
+    TIMEOUT = "failure_timeout"
+    CONFIGURATION = "failure_configuration"
+    INPUT = "failure_input"
+    PROVIDER = "failure_provider"
+    CANCELLED = "failure_cancelled"
+    INTERNAL = "failure_internal"
+    MIXED = "failure_mixed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,21 +108,16 @@ class AnalysisFailure:
     exit_code: int
     reason: PrimaryFailure | ProviderFailureReason | DispatchStop
 
-    def summary(self) -> str:
+    def summary(self, labels: dict[str, str] | None = None) -> str:
+        labels = labels or report_labels()
         if isinstance(self.reason, DispatchStop):
-            detail = (
-                f"OCR skipped a group estimated at {self.reason.estimate:,} tokens. "
-                f"With {self.reason.used:,} primary tokens already used, the group would "
-                f"exceed the review limit of {self.reason.limit:,} tokens. "
-                "The estimate is not a charge."
+            detail = labels["failure_dispatch"].format(
+                estimate=self.reason.estimate, used=self.reason.used, limit=self.reason.limit
             )
         elif isinstance(self.reason, ProviderFailureReason):
-            detail = f"OCR reported a provider failure (`{self.reason.value}`)."
+            detail = labels["failure_provider_code"].format(code=self.reason.value)
         else:
-            detail = self.reason.value
+            detail = labels[self.reason.value]
         if isinstance(self.reason, DispatchStop) or self.reason is PrimaryFailure.BUDGET:
-            detail += (
-                " Try a smaller range or adjust `--max-tokens-budget` after `--`. "
-                "Analysis can spend its own budget even when review cannot start."
-            )
-        return f"Exit code {self.exit_code}. {detail}"
+            detail += " " + labels["failure_guidance"]
+        return labels["failure_summary"].format(exit_code=self.exit_code, detail=detail)

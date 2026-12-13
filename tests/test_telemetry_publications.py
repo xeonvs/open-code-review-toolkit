@@ -783,22 +783,23 @@ def test_analysis_is_separate_from_public_telemetry(monkeypatch):
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-job-value")
     signature = review_analysis.publication_digest(value, {"diff_version_id": 7})
     monkeypatch.setenv("CI_JOB_TOKEN", "different-job")
-    assert not review_analysis.public_section(value, signature, {"diff_version_id": 7})
+    assert not review_analysis.publication_verified(value, signature, {"diff_version_id": 7})
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-job-value")
-    assert not review_analysis.public_section(value, signature, {"diff_version_id": 8})
-    section = review_analysis.public_section(value, signature, {"diff_version_id": 7})
-    assert "Analysis (partial, stop reason unavailable)" in section
-    assert (
-        review_analysis.public_section(
-            {**value, "markdown": "different"},
-            review_analysis.publication_digest(value, {"diff_version_id": 7}),
-            {"diff_version_id": 7},
-        )
-        == ""
+    assert not review_analysis.publication_verified(value, signature, {"diff_version_id": 8})
+    assert review_analysis.publication_verified(value, signature, {"diff_version_id": 7})
+    assert not review_analysis.publication_verified(
+        {**value, "markdown": "different"}, signature, {"diff_version_id": 7}
     )
+    from ocr_toolkit.posting.analysis import REPORT
+    from ocr_toolkit.posting.analysis_report import render
+
+    report = render(value, "a" * 40, emoji=False)
+    assert "stop reason unavailable" in report
+    assert parse_publication(REPORT + "1/2/80 -->\n" + report) is None
+    section = "\n\n[Impact Analysis](#note_45)"
 
     def publication(section):
-        summary = summarize_result(0, 0, 0, 0, analysis_section=section)
+        summary = summarize_result(0, 0, 0, 0) + section
         token = REVIEW_REVISION.set(("a" * 40, 7))
         try:
             return build_marked_note_body(summary_with_run_marker(summary, "d" * 32))

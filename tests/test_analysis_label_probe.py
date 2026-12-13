@@ -3,13 +3,16 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from tests.analysis_label_probe import ATTEMPT, LABEL, REPORT, Unconfirmed, investigate
+from ocr_toolkit.posting import gitlab
+from ocr_toolkit.posting.analysis import ATTEMPT, LABEL, REPORT, Unconfirmed
+from tests.analysis_label_probe import investigate
 from tests.support import gitlab_config
 
 HEAD = "a" * 40
@@ -99,7 +102,7 @@ class Peer:
             return send({}, 403)
         url = urlsplit(request.path)
         if url.path == "/api/v4/user":
-            return send({"id": self.identity})
+            return send({"id": self.identity, "username": "ocr_bot"})
         if not url.path.startswith(BASE):
             return send({}, 404)
         endpoint = url.path.removeprefix(BASE)
@@ -154,6 +157,10 @@ class Peer:
             return send(self.mr)
         if self.fault == "silent-drop":
             return send({})
+        if endpoint.startswith("/draft_notes/") and "note" in data:
+            draft = self.drafts[int(endpoint.split("/")[-1])]
+            draft.update(data)
+            return send(draft)
         if endpoint.endswith("/publish"):
             draft = self.drafts.pop(int(endpoint.split("/")[-2]))
             body = draft["note"]
@@ -173,7 +180,10 @@ class Peer:
 
 
 @pytest.fixture
-def peer():
+def peer(monkeypatch):
+    monkeypatch.setattr(
+        gitlab, "api_get_paginated", partial(gitlab.api_get_paginated, per_page=2, max_pages=4)
+    )
     state = Peer()
 
     class Handler(BaseHTTPRequestHandler):
@@ -334,13 +344,18 @@ def test_draft_waits_for_primary_and_post_opt_in(peer):
 @pytest.mark.parametrize("fault", ["readd", "inside-remove"])
 def test_races_before_and_inside_remove_are_distinguished(peer, fault):
     peer.fault = fault
-    with pytest.raises(Unconfirmed):
+    with pytest.raises(Unconfirmed) as error:
         peer.run()
     assert peer.calls == [(1, 3)] and 101 in peer.drafts
     assert (LABEL in peer.mr["labels"]) == (fault == "readd")
     # GitLab has no label compare-and-swap. A re-add inside PUT can be
     # detected after the loss, never claimed as a successful consumption.
     assert any(endpoint == "" for _, endpoint, _ in peer.writes) == (fault == "inside-remove")
+    if fault == "inside-remove":
+        assert "conflict" in str(error.value) and "Please reapply ocr-analysis" in str(error.value)
+        assert peer.run(job=2) == "ordinary"
+        assert peer.calls == [(1, 3)] and 101 in peer.drafts
+        assert all("add_labels" not in data for _, _, data in peer.writes)
 
 
 def test_resource_group_serializes_two_jobs(peer):
@@ -433,3 +448,209 @@ def test_unrelated_notes_and_drafts_remain_untouched(peer):
     assert peer.run() == "consumed"
     assert peer.notes[41] == human and peer.drafts == {42: other}
     assert peer.calls == [(1, 3)]
+
+
+@pytest.mark.parametrize("fault", ["boolean", "labels", "label", "action", "text", "header"])
+def test_malformed_provider_data_blocks_before_reservation(peer, fault):
+    if fault == "boolean":
+        peer.events[0]["id"] = True
+    elif fault == "labels":
+        peer.mr["labels"] = [LABEL, None]
+    elif fault == "label":
+        peer.events[0]["label"] = None
+    elif fault == "action":
+        peer.events[0]["action"] = "rename"
+    else:
+        text = None if fault == "text" else f"{REPORT}1/2/80 sha={HEAD} bad -->"
+        peer.notes[1] = {"id": 1, "author": {"id": 7}, "body": text}
+    with pytest.raises(Unconfirmed):
+        peer.run()
+    assert not peer.calls and not peer.writes
+
+
+@pytest.mark.parametrize("draft", [True, False])
+def test_unconditional_updates_by_revision_without_touching_label(peer, draft):
+    from ocr_toolkit.posting.analysis import Revision
+
+    for job, head in enumerate((HEAD, HEAD, NEW), 1):
+        peer.mr["sha"] = head
+        channel = Revision(peer.config, head, 5, "b" * 40, job, lambda: None).open(label=False)
+        assert channel is not None
+        delivery = channel.stage(f"run {job}", reservation=None, draft=draft)
+        before = dict(peer.notes)
+        if job == 2:
+            assert len(before) == 1 and next(iter(before.values()))["body"].endswith("run 1")
+        note = delivery.publish()
+        delivery.consume(note)
+        if job == 2:
+            assert note.id in before
+    assert len(peer.notes) == 2 and not peer.drafts
+    assert [row["body"].splitlines()[-1] for row in peer.notes.values()] == ["run 2", "run 3"]
+    assert LABEL in peer.mr["labels"] and not any(endpoint == "" for _, endpoint, _ in peer.writes)
+
+
+@pytest.fixture
+def job_review(peer, monkeypatch):
+    from ocr_toolkit.posting import analysis_job
+    from tests.test_posting_approval import publishable_receipt_current
+
+    monkeypatch.setenv("CI_JOB_ID", "17")
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job")
+    monkeypatch.setattr(analysis_job.gitlab, "load_gitlab_config", lambda: peer.config)
+    monkeypatch.setattr(analysis_job, "validate_review_freshness", lambda *_: None)
+    review = publishable_receipt_current()["review"]
+    return {**review, "diff_version_id": 5, "ci_job_id": "17"}
+
+
+def test_label_job_requires_live_addition_and_claims_only_once(peer, job_review, monkeypatch):
+    from ocr_toolkit.posting.analysis_job import RECOVERY_KEY, LabelJob
+    from ocr_toolkit.review_analysis import publication_digest
+
+    job = LabelJob.select(job_review)
+    assert job and not job.recovery and not peer.writes
+    job.reserve()
+    with pytest.raises(Unconfirmed):
+        job.reserve()
+    for attempt, status in ((job, "failed"), (LabelJob.select(job_review), "interrupted")):
+        data = json.loads(attempt.handoff())
+        assert data[RECOVERY_KEY]["analysis"] == {
+            "status": status,
+            "request": {"event": 3, "reservation": 101},
+        }
+        assert data["signature"] == publication_digest(data[RECOVERY_KEY], RECOVERY_KEY)
+    monkeypatch.setenv("CI_JOB_TOKEN", "other-job")
+    assert data["signature"] != publication_digest(data[RECOVERY_KEY], RECOVERY_KEY)
+    assert len(peer.writes) == 1
+    peer.label("remove")
+    assert LabelJob.select(job_review) is None
+
+
+@pytest.mark.parametrize("reason", ["missing", "token", "config", "job", "revision"])
+def test_label_job_requires_current_ci_authority(peer, job_review, monkeypatch, reason):
+    from ocr_toolkit.posting import analysis_job
+    from ocr_toolkit.posting.freshness import ReviewFreshnessStale
+
+    def stale(*_):
+        raise ReviewFreshnessStale("invocation_changed")
+
+    if reason == "missing":
+        job_review = None
+    elif reason == "token":
+        monkeypatch.delenv("CI_JOB_TOKEN")
+    elif reason == "config":
+        monkeypatch.setattr(analysis_job.gitlab, "load_gitlab_config", lambda: None)
+    elif reason == "job":
+        monkeypatch.setenv("CI_JOB_ID", "18")
+    else:
+        monkeypatch.setattr(analysis_job, "validate_review_freshness", stale)
+    with pytest.raises(Unconfirmed):
+        analysis_job.LabelJob.select(job_review)
+    assert not peer.writes
+
+
+def test_label_mode_is_a_conditional_ci_setting_only():
+    from ocr_toolkit.review_analysis import extract_options
+
+    ci = {
+        "CI_MERGE_REQUEST_IID": "1",
+        "CI_JOB_TOKEN": "synthetic",
+        "OCR_ANALYSIS": "label",
+        "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "2500",
+    }
+    args, option = extract_options(["--from", HEAD], ci)
+    assert args == ["--from", HEAD] and option.label and not option.native_args()
+    for changes, args, local in (
+        ({}, [], True),
+        ({"CI_JOB_TOKEN": ""}, [], False),
+        ({"OCR_ANALYSIS_MAX_TOKENS_BUDGET": "0"}, [], False),
+        ({}, ["--analysis"], False),
+    ):
+        with pytest.raises(ValueError, match="OCR_ANALYSIS=label"):
+            extract_options(args, {**ci, **changes}, local=local)
+
+
+def test_preserve_attempt_until_staged_interruption_is_visible(peer, job_review, monkeypatch):
+    from ocr_toolkit.posting.analysis_job import LabelJob, Publication, recover
+    from ocr_toolkit.review_analysis import publication_digest
+
+    job = LabelJob.select(job_review)
+    job.reserve()
+    value = {"status": "completed", "markdown": "Private first job result"}
+    job.bind(value)
+    publication = Publication(value, publication_digest(value, job_review), job_review)
+    publication.stage(peer.config, draft=True, emoji=False)
+    assert len(peer.drafts) == 2 and not peer.notes
+    monkeypatch.setenv("CI_JOB_ID", "18")
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-retry")
+    with pytest.raises(Unconfirmed):
+        publication.stage(peer.config, draft=True, emoji=False)
+    retry = LabelJob.select({**job_review, "ci_job_id": "18"})
+    assert retry.recovery
+    envelope = json.loads(retry.handoff())
+    peer.fault = "silent-drop"
+    with pytest.raises(Unconfirmed):
+        recover(peer.config, envelope, draft=True, emoji=False)
+    assert LABEL in peer.mr["labels"] and not peer.notes and len(peer.drafts) == 2
+    peer.fault = ""
+    recover(peer.config, envelope, draft=True, emoji=False)
+    assert not peer.drafts and LABEL not in peer.mr["labels"]
+    (visible,) = peer.notes.values()
+    assert "Interrupted" in visible["body"] and "Private first job" not in visible["body"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "signature",
+        "envelope",
+        "status",
+        "request",
+        "event",
+        "reservation",
+        "missing",
+        "replaced",
+        "unheld",
+    ],
+)
+def test_failed_job_recovery_rechecks_live_authority(peer, job_review, case):
+    from ocr_toolkit.posting.analysis_job import RECOVERY_KEY, LabelJob, recover
+    from ocr_toolkit.review_analysis import publication_digest
+
+    job = LabelJob.select(job_review)
+    job.reserve()
+    result = json.loads(job.handoff())
+    value = result[RECOVERY_KEY]["analysis"]
+    if case == "envelope":
+        result["extra"] = True
+    elif case == "status":
+        value["status"] = "completed"
+    elif case == "request":
+        value["request"] = None
+    elif case == "event":
+        value["request"]["event"] = True
+    elif case == "reservation":
+        value["request"]["reservation"] = 0
+    elif case == "missing":
+        peer.label("remove")
+    elif case == "replaced":
+        peer.label("remove")
+        peer.label("add")
+    elif case == "unheld":
+        peer.drafts.clear()
+    result["signature"] = (
+        None if case == "signature" else publication_digest(result[RECOVERY_KEY], RECOVERY_KEY)
+    )
+    with pytest.raises(Unconfirmed):
+        recover(peer.config, result, draft=False, emoji=False)
+    assert len(peer.writes) == 1 and not peer.notes
+
+
+def test_direct_job_reports_failure_without_claiming_review(peer, job_review):
+    from ocr_toolkit.posting.analysis_job import LabelJob, recover
+
+    job = LabelJob.select(job_review)
+    job.reserve()
+    recover(peer.config, json.loads(job.handoff()), draft=False, emoji=False)
+    (visible,) = peer.notes.values()
+    assert "Failed" in visible["body"] and "MR label" in visible["body"]
+    assert LABEL not in peer.mr["labels"] and not peer.drafts

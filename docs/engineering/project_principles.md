@@ -16,6 +16,21 @@ This document owns durable cross-cutting engineering invariants for Open Code Re
 10. Keep stable evidence identity tied to semantic applicability and source scope. Mutable versions and constraints remain values; alternatives that can coexist retain distinct identities.
 11. Permit a missing fact to support absence only when the applicable component, domain, and scope report complete coverage. Partial, runtime-dependent, unavailable, and absent coverage remain unknown.
 
+<!-- ew:invariant id="reporting.localization" -->
+## Report localization
+
+Keep new or changed human-facing report labels, messages and complete
+templates in packaged translation catalogs. Share locale resolution across
+report surfaces. Select a catalog once for a render. Keep language-specific
+wording and grammar out of Python branches. Preserve admitted user and model
+content, machine keys, stable markers and historical report readback.
+
+For report changes, compare catalog keys and named placeholders, render each
+supported locale and the fallback, and check the installed package. Follow
+translated fields to telemetry and other readers. Verify that changing the
+language preserves the reported facts, authorization and disclosure controls.
+The [signal map](review_signal_ownership.md) identifies consumers.
+
 ## Trust Boundary Invariants
 
 <!-- ew:invariant id="engineering.generalizable-corrections" -->
@@ -68,6 +83,14 @@ Bounded HTTP reads are diagnostic evidence until a closed endpoint allowlist, re
 ### Provider mutation identity
 
 A destructive provider mutation is automated only when the mutation request itself binds the validated immutable identity. Preflight and post-write reads may diagnose state but cannot close a mutation-time race. If the provider offers no guard, existing state is preserved for explicit provider-owned policy or operator action.
+
+The operator opt-in for [one-shot GitLab Analysis](../gitlab.md#one-shot-analysis)
+is a narrow exception for consuming the named request label. GitLab cannot
+condition removal on the addition event. Require the same bot and serialized
+MR job, verified delivery, and event checks before and after the single
+removal. Preserve the attempt on conflict and ask the operator to reapply a
+lost request. Never re-add the label or repeat paid work automatically.
+This exception grants no authority over other labels or review state.
 
 <!-- ew:invariant id="boundary.integration-proof" -->
 ### Test doubles and integration proof

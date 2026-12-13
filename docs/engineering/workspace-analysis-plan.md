@@ -534,7 +534,12 @@ survives. A remove and re-add inside the final update can be lost. GitLab's
 offers no conditional label removal by event ID. The experiment detects
 the extra events after the write, keeps the attempt and reports ambiguity.
 It never adds a replacement label, which would itself request a paid run.
-This limitation remains part of the production integration decision.
+Production uses the same protocol. On a lost re-addition the bot asks
+the operator to reapply the label and preserves the attempt. The
+[complete serialized job](../gitlab.md#one-shot-analysis) exercises both
+triggers by changing one setting. The installed tests cover the CLI,
+qualified OCR and controlled HTTP peers. Real GitLab scheduling and rendering
+remain separate acceptance checks.
 
 ### One report design
 

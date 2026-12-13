@@ -461,11 +461,9 @@ def test_no_findings_summary_uses_protected_anchor(
     if colliding_analysis_keys:
         assert "toolkit_analysis" not in loaded
     assert workflow.post_results(gitlab_config(), loaded, include_analysis=include_analysis) == 0
-    expected_analysis = include_analysis and not colliding_analysis_keys
-    assert ("The API key is required." in notes[0]) is expected_analysis
-    assert (
-        "<summary>Behavior/Impact Analysis (partial, round limit reached)</summary>" in notes[0]
-    ) is expected_analysis
+    assert "The API key is required." not in notes[0]
+    assert "round limit reached" not in notes[0]
+    assert "Impact Analysis" not in notes[0]
     assert len(notes) == 1
     assert "protected policy anchor" in notes[0]
     assert receipt["review"]["policy_sha"] in notes[0]

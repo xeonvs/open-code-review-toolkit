@@ -35,6 +35,7 @@ from ocr_toolkit import (
     workspace_review,
 )
 from ocr_toolkit.analysis_plan import AnalysisPlan, capture_plan
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.redaction import redact_sensitive
 from ocr_toolkit.config_writer import (
     OCRConfigError,
@@ -191,6 +192,8 @@ from ocr_toolkit.ocr_result import (
     toolkit_advisory_payload,
     transform_ocr_result,
 )
+from ocr_toolkit.posting import analysis_job
+from ocr_toolkit.posting.analysis import Unconfirmed
 from ocr_toolkit.posting.comments import compact_text
 from ocr_toolkit.posting.result import ocr_warning_text
 from ocr_toolkit.pre_execution import (
@@ -479,6 +482,8 @@ class ReviewRunState:
     analysis: review_analysis.AnalysisOptions = dataclass_field(
         default_factory=review_analysis.AnalysisOptions
     )
+    label_job: analysis_job.LabelJob | None = None
+    label_plan: str | None = None
     result_admitted: bool = False
     provider_failure: ProviderFailureReason | None = None
     analysis_failure: AnalysisFailure | None = None
@@ -2005,6 +2010,7 @@ def _finalize_ocr_result(
             WORKSPACE_RESULT_KEY,
             INCREMENTAL_RESULT_KEY,
             analysis_advice.RESULT_KEY,
+            analysis_job.RECOVERY_KEY,
         ):
             if reserved in payload:
                 raise OcrResultMalformed(f"OCR result contains reserved field {reserved!r}")
@@ -2179,6 +2185,10 @@ def _finalize_ocr_result(
             # Historical receipts carry no proof of the complete changed-path set.
             metadata["schema_version"] = 13
         if provider_receipt:
+            if analysis_result is not None and state is not None:
+                analysis_result["budget"] = state.analysis.budget
+                if state.label_job is not None:
+                    state.label_job.bind(analysis_result)
             if analysis_result is not None and (
                 signature := review_analysis.publication_digest(analysis_result, metadata["review"])
             ):
@@ -3007,6 +3017,11 @@ def _run_background_qualified_review(
                 session_id = None
         if session_id is None:
             with _plan_execution(state, child_options):
+                if state is not None and state.label_job is not None:
+                    try:
+                        state.label_job.reserve()
+                    except Unconfirmed as exc:
+                        raise ReviewRunnerError(str(exc)) from exc
                 code = run_review(
                     result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
                 )
@@ -3880,11 +3895,14 @@ def run_evidence_review(
                     raise ValueError("--plan requires API authentication")
                 if any(arg.partition("=")[0] in ("--model", "--provider") for arg in remaining):
                     raise ValueError("--plan requires the configured provider and model")
-                state.plan = capture_plan(
-                    plan_path,
-                    explicit_analysis=requested.enabled
-                    and any(arg.partition("=")[0] == "--analysis" for arg in ocr_args),
-                )
+                if requested.label:
+                    state.label_plan = plan_path
+                else:
+                    state.plan = capture_plan(
+                        plan_path,
+                        explicit_analysis=requested.enabled
+                        and any(arg.partition("=")[0] == "--analysis" for arg in ocr_args),
+                    )
                 if Path(plan_path).resolve() in (output.resolve() for output in output_paths):
                     raise ValueError("Analysis plan must be separate from review outputs")
             except (OSError, ValueError) as exc:
@@ -4028,7 +4046,7 @@ def run_evidence_review(
         if workspace is not None:
             execution_result = artifacts.directory / "workspace-native.json"
             execution_stderr = artifacts.directory / "workspace-stderr"
-        elif state.analysis.enabled:
+        elif state.analysis.enabled or state.analysis.label:
             formats = _review_format_values(ocr_args)
             if any(value != "json" for value in formats):
                 raise ReviewRunnerError("Analysis requires --format json")
@@ -4047,10 +4065,16 @@ def run_evidence_review(
                 dlp_enabled=dlp_enabled,
             )
         admitted: bytes | None = None
-        if (state.analysis.enabled or workspace is not None) and state.result_admitted:
+        if (
+            state.analysis.enabled or state.analysis.label or workspace is not None
+        ) and state.result_admitted:
             admitted = _read_bounded_artifact(
                 execution_result, limit=max_result_bytes(), label="admitted review result"
             )
+        elif state.label_job is not None and (
+            state.label_job.recovery or state.label_job.reservation
+        ):
+            admitted = state.label_job.handoff()
         elif (
             state.analysis.enabled or workspace is not None
         ) and state.provider_failure is not None:
@@ -4124,8 +4148,13 @@ def run_evidence_review(
             try:
                 write_local_report(report, sys.stdout)
                 if state.analysis.enabled:
+                    labels = report_labels()
                     print(
-                        f"Behavior/Impact Analysis: {review_analysis.describe(analysis_output)}; report {str(report_destination)!a}"
+                        labels["local_output"].format(
+                            title=labels["local_title"],
+                            status=review_analysis.describe(analysis_output, labels),
+                            path=ascii(str(report_destination)),
+                        )
                     )
             except (OSError, ValueError) as exc:
                 raise ReviewRunnerError("local report output failed") from exc
@@ -4219,8 +4248,15 @@ def run_evidence_review(
             try:
                 write_local_report(failure, sys.stdout)
                 if state.analysis.enabled:
-                    location = f"; report {str(report_destination)!a}" if artifact_delivered else ""
-                    print("Behavior/Impact Analysis: unavailable" + location)
+                    labels = report_labels()
+                    status = review_analysis.describe(None, labels)
+                    print(
+                        labels["local_output" if artifact_delivered else "local_no_report"].format(
+                            title=labels["local_title"],
+                            status=status,
+                            path=ascii(str(report_destination)),
+                        )
+                    )
                 console_delivered = True
             except (OSError, ValueError):
                 try:
@@ -4273,7 +4309,8 @@ def _local_review_options(args: list[str]) -> list[str]:
 def _local_analysis_section(state: ReviewRunState, output: object) -> str:
     parts = []
     if state.advice is not None:
-        parts.append("## Analysis decision\n\n" + state.advice.describe() + "\n")
+        labels = report_labels()
+        parts.append("## " + labels["advice_title"] + "\n\n" + state.advice.describe(labels) + "\n")
     if state.analysis.enabled:
         parts.append(review_analysis.markdown_section(output, budget=state.analysis.budget))
     return "\n".join(parts)
@@ -4335,6 +4372,7 @@ def _run_evidence_review(
         if (
             chatgpt
             or state.analysis.enabled
+            or state.analysis.label
             or state.continue_local
             or state.incremental
             or state.workspace is not None
@@ -4455,6 +4493,24 @@ def _run_evidence_review(
             identity, effective_ocr_args = _prepare_policy_context(
                 refs, ocr_args, artifacts, **({"local": True} if state.local else {})
             )
+            if state.analysis.label:
+                try:
+                    state.label_job = analysis_job.LabelJob.select(_status_review(identity))
+                    if state.label_job is not None:
+                        if state.label_job.recovery:
+                            raise analysis_job.RecoverAttempt
+                        if not supports_native_capability(native_version, "analysis"):
+                            raise ValueError(
+                                "installed OCR lacks qualified Behavior/Impact Analysis"
+                            )
+                        state.analysis = replace(state.analysis, enabled=True)
+                        if state.label_plan is not None:
+                            if not supports_plan(native_version):
+                                raise ValueError("--plan requires a plan-qualified OCR release")
+                            state.plan = capture_plan(state.label_plan, explicit_analysis=True)
+                            state.plan_version = native_version
+                except (ValueError, OSError) as exc:
+                    raise ReviewRunnerError(str(exc)) from exc
             if state.debug is not None and not state.analysis.enabled:
                 state.debug.bind_native_session(session_home, Path.cwd(), effective_range)
             state.observe(
@@ -4848,6 +4904,12 @@ def _run_evidence_review(
                 else {}
             ),
         )
+    except analysis_job.RecoverAttempt:
+        print(
+            "GitLab Analysis already attempted. Skipping model calls for delivery recovery.",
+            file=sys.stderr,
+        )
+        exit_code = 1
     finally:
         previous_mask = _block_termination_signals()
         try:
@@ -4863,11 +4925,15 @@ def _run_evidence_review(
                         cleanup_error = OSError("federation cleanup could not be verified")
                 if state.progress is not None:
                     state.progress.phase("cleanup")
-                partial = exit_code != 0 and _failed_review_result_is_partial(
-                    result_path,
-                    exit_code=exit_code,
-                    analysis_requested=state.analysis.enabled,
-                    state=state,
+                partial = (
+                    exit_code != 0
+                    and not (state.label_job and state.label_job.recovery)
+                    and _failed_review_result_is_partial(
+                        result_path,
+                        exit_code=exit_code,
+                        analysis_requested=state.analysis.enabled,
+                        state=state,
+                    )
                 )
                 try:
                     native_stderr = _read_bounded_artifact(
@@ -4968,7 +5034,7 @@ def _run_evidence_review(
                     **({"report_consumer": state.admit_report} if state.local else {}),
                     **(
                         {"state": state}
-                        if state.local or state.progress is not None or state.plan is not None
+                        if state.local or state.progress is not None or state.analysis.enabled
                         else {}
                     ),
                 )

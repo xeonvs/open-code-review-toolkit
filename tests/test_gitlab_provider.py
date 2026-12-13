@@ -132,6 +132,8 @@ class _GitLabHandler(BaseHTTPRequestHandler):
                     pass
                 return
             payload: object = {
+                "id": 80,
+                "project_id": 7,
                 "iid": 9,
                 "sha": type(self).source_sha,
                 "state": "opened",
@@ -152,7 +154,7 @@ class _GitLabHandler(BaseHTTPRequestHandler):
                 "author": {"id": 41},
                 "title": "Deploy synthetic service",
                 "description": "The broad rollout is intentional.",
-                "labels": ["rollout", "reviewed"],
+                "labels": getattr(type(self), "mr_labels", ["rollout", "reviewed"]),
                 "source_branch": "feature/synthetic-rollout",
             }
             if self.response_mode == "missing_author":

@@ -137,6 +137,14 @@ Check the MR summary for the reviewed revision, coverage and outcome. An
 advisory job can pass even when the model never ran. For setup-pending jobs,
 target protection and first-run checks, see the [GitLab setup guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#first-integration-sequence).
 
+### 🔎 Request an impact report
+
+Configure the [one-shot Analysis job](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis)
+once. Add `ocr-analysis` to an MR to request an investigation on its next
+review. The review summary links to a separate note with collapsible evidence,
+risks and token totals. The bot removes the label after it confirms delivery.
+Use `OCR_ANALYSIS=true` in the same job for a report on every run.
+
 ## How GitLab reviews evolve
 
 Suppose the bot flags an immediate retry after a payment timeout. You push

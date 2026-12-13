@@ -4,7 +4,7 @@
 
 plan_schema_version: 2
 Status: active
-Last Updated: 2026-12-13
+Last Updated: 2026-12-14
 Release classification: release-required
 Target release: 0.18.0
 
@@ -37,8 +37,8 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | done |
 | REQ-106 | Explain impact, qualify automation and compare explicitly supplied plans | WQ-06 | done |
 | REQ-107 | Consume a GitLab request once and recover delivery without duplicate spend | WQ-07 | in_progress |
-| REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | pending |
-| REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | pending |
+| REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | in_progress |
+| REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | in_progress |
 | REQ-110 | Prepare the signed release PR and the final site handoff | WQ-10 | pending |
 | REQ-111 | Require OCR 1.14.12 or newer and qualify plan comparison on each candidate | WQ-11 | done |
 | REQ-112 | Explain failed local Analysis safely and verify a bounded real run | WQ-12 | done |
@@ -88,6 +88,17 @@ two signed changes, pairing each diagnostic with its measurement. Preserve
 the original tip for the measured revisions and check both trees. Continue
 through WQ-09 for draft readiness. Release delivery and the site remain WQ-10.
 
+If GitLab removes a concurrent re-addition inside the label update, report
+the conflict, retain the attempt and tell the operator to reapply the label.
+Do not restore the label automatically or dispatch another investigation.
+
+Keep Analysis translations in packaged catalogs. Share locale resolution
+with telemetry, preserve model text and verify key and placeholder parity
+as well as installed report output.
+Audit 0.17.x report additions against the same rule, including reuse,
+coverage and the retained-findings telemetry reader. Keep historical note
+readback. Route report changes to the localization owner and its tests.
+
 The maintainer raised the 0.18.0 OCR runtime minimum to 1.14.12.
 Apply it to all review modes. Preserve exact patch qualification and the
 separate plan input requirement. Retain historical evidence for 0.17.x.
@@ -115,9 +126,9 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-04 / REQ-104 — `done` Verified installed local commands, private reports, plan comparisons and recovery. Removed both obsolete switches and migrated callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
 - WQ-06 / REQ-106 — `done` Verified API plan isolation, conservative advice, budgeted auto and reuse preservation. WQ-04 owns the installed command checks.
-- WQ-07 / REQ-107 — `in_progress` Research complete on a controlled HTTP peer. Production reservation, CI recipe checks, live serialization and recovery remain with GitLab integration. Preserve the documented removal race.
-- WQ-08 / REQ-108 — `pending` Integrate the common report, link, delivery readback and label cleanup across both posting modes.
-- WQ-09 / REQ-109 — `pending` Run the combined acceptance matrix, reconcile user guides, examples, diagrams, telemetry and changelog, then review the aggregate change once with both token limits disabled.
+- WQ-07 / REQ-107 — `in_progress` Production reservation, recovery and the serialized recipe pass on controlled peers. Live GitLab scheduling remains unverified.
+- WQ-08 / REQ-108 — `in_progress` Both modes use the same verified report and link. Live GitLab rendering remains unverified.
+- WQ-09 / REQ-109 — `in_progress` Run final installed checks and review the complete range once with both token limits disabled.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 - WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
@@ -217,6 +228,25 @@ identities and an explicit workspace marker, including failed runs. Verify
 that installed posting rejects success, failure and forged mixed payloads
 without writes in direct and draft modes, even with prior status present.
 
+#### WQ-07 and WQ-08 implementation — one request, delivery and recovery
+
+1. Promote the experiment to a GitLab adapter. Validate paginated events,
+   bot ownership, reviewed version and policy. Reserve by exact draft ID
+   immediately before dispatch under the existing job's MR resource group.
+   Reuse the peer matrix against the production adapter. Never repeat an
+   ambiguous write or infer successful removal from an absent label alone.
+2. Select label mode only for authenticated MR jobs with positive budgets.
+   Defer plan acquisition until a fresh request is confirmed. Bind the
+   event to the current job's admitted result. Recover an existing attempt
+   without model requests, primary approval or reuse of the lost job's JSON.
+3. Use a single revision-keyed renderer for both triggers. Verify separate
+   direct and draft notes, same-SHA updates, previous SHA retention, link
+   readback, DLP, hostile Markdown and absence from ordinary cleanup. Exercise
+   interrupted delivery and provider response loss before label cleanup.
+4. Verify the complete serialized example, installed CLI and documentation.
+   Preserve the published asset pins. Distinguish peer results from live
+   GitLab acceptance. Reconcile residual risks before WQ-09.
+
 #### WQ-07 research — one request per label addition (verified on a peer)
 
 1. Use the existing GitLab transport against a controlled HTTP peer.
@@ -308,6 +338,28 @@ visible GitLab notes and unchanged user state. Review each logical diff before
 commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
+
+**WQ-07–09, 2026-12-14.** Consolidated four local commits into 7074248 and
+f39fcc6 and retained the previous tip. The production GitLab adapter now
+reserves and verifies the live request, checks a same-job signature, stages
+new drafts independently and confirms the visible SHA-specific report and
+link before normal cleanup. A recovery handoff cannot authorize a review.
+The conflict path preserves the attempt and asks for manual reapplication.
+
+Nine installed OCR 1.14.12 cases passed with controlled GitLab and model
+peers, including a Russian draft, direct delivery, an absent label and a
+second job with no further model calls. The reporting selection passed 864
+tests and 207 subtests with 24 optional skips. An initial five-module
+coverage selection passed 310 tests with two skips. The four fully covered
+modules were Analysis admission, GitLab requests, job proof and catalogs.
+The renderer had three uncovered statements and five missing branches,
+including unclosed fences and missing usage. Added regressions for these.
+All 96 documentation, example, distribution and rendering checks passed.
+The instruction and lifecycle checks passed. Verified 22 routes and 42 test
+references against the checkout, including the new workspace, Analysis,
+GitLab and localization routes. The 0.17.x audit covered reuse, diagram
+labels, selected coverage and retained finding readback.
+
 
 On the planning base, 38 local and Analysis tests, 10 GitLab posting, metadata
 and Git projection tests and 7 environment contracts passed. These checks cover
@@ -816,9 +868,10 @@ The calibration commits b774e7a and 787f84a remain reachable through
 
 ### Resume Point
 
-Continue WQ-07 on `codex/0.18.0-analysis-execution`. Resolve the label
-removal race before enabling the trigger. Follow with the shared report
-and then the WQ-09 acceptance matrix.
+Continue WQ-09 on `codex/0.18.0-analysis-execution`. Verify the complete
+quality matrix, installed native scenarios, aggregate review and Analysis.
+WQ-07 and WQ-08 still need authorized live GitLab acceptance for concurrent
+jobs, provider readback, section expansion and narrow-screen rendering.
 Keep production delivery, the release and the site handoff separate from
 the local alignment. The planning branch is `codex/0.18.0-workspace-analysis`.
 

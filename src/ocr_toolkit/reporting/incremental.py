@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ocr_toolkit.common.catalogs import report_labels
+
 if TYPE_CHECKING:
     from ocr_toolkit.review_trace import TraceObservation
 
@@ -57,7 +59,9 @@ class BaselineGroups:
         }
 
     def lines(self) -> tuple[str, ...]:
-        summary = f"Incremental baseline: {self.total} groups, {self.qualified} qualified."
+        summary = report_labels()["reuse_baseline"].format(
+            total=self.total, qualified=self.qualified
+        )
         reason = self.reason_line()
         return (summary, reason) if reason else (summary,)
 
@@ -67,7 +71,7 @@ class BaselineGroups:
         reasons = ", ".join(f"{reason} {count}" for reason, count in self.reasons)
         if self.trace_observation is not None:
             reasons += f" ({self.trace_observation.summary()})"
-        return f"Unqualified groups by reason: {reasons}."
+        return report_labels()["reuse_reasons"].format(reasons=reasons)
 
 
 @dataclass(frozen=True, slots=True)

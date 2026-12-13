@@ -11,22 +11,10 @@ from pathlib import PurePosixPath
 from subprocess import TimeoutExpired
 from typing import Literal
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.evidence.gitlinks import GitlinkInputPlan
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryObject
 
-_REASONS = {
-    "api": "Public function parameters changed for API callers.",
-    "default": "A default changed for callers that omit an argument.",
-    "wire": "A consumer still reads a changed wire field.",
-    "exit": "A process exit status changed for scripts and CI.",
-    "approval": "An approval decision changed for merge requests.",
-    "publication": "A publication decision changed for report recipients.",
-    "consumer": "Another module imports a changed binding.",
-    "ci": "Workflow permissions or execution conditions changed for CI jobs.",
-}
-_UNKNOWN = "Evidence is incomplete or ambiguous. Keep the ordinary review."
-_LOCAL = "The change is confined to a private computation with verified local callers."
-_UNKNOWN_COST = "Estimated provider cost is unknown."
 _LIMIT = 64_000
 _MAX_FILES = 128
 _MAX_CHANGES = 24
@@ -40,10 +28,13 @@ class Advice:
     decision: Literal["recommend", "ordinary", "uncertain"] = "uncertain"
     reasons: tuple[str, ...] = ()
 
-    def explanation(self) -> str:
+    def explanation(self, labels: dict[str, str] | None = None) -> str:
+        labels = labels or report_labels()
         if self.decision == "recommend":
-            return "Analysis recommended. " + " ".join(_REASONS[key] for key in self.reasons)
-        return _LOCAL if self.decision == "ordinary" else _UNKNOWN
+            return " ".join(
+                [labels["advice_recommend"], *(labels["advice_" + key] for key in self.reasons)]
+            )
+        return labels["advice_" + self.decision]
 
 
 def _python(text: str) -> ast.Module:
@@ -354,22 +345,16 @@ class Decision:
             and self.advice.decision == "recommend"
         )
 
-    def describe(self) -> str:
-        parts = [self.advice.explanation()]
+    def describe(self, labels: dict[str, str] | None = None) -> str:
+        labels = labels or report_labels()
+        parts = [self.advice.explanation(labels)]
         if self.reuse:
-            parts.append(
-                "Keeping eligible reuse. A full investigation would review all files again."
-            )
+            parts.append(labels["advice_reuse"])
         if self.run_analysis:
-            parts.append(
-                f"Starting Analysis with a separate soft budget of {self.budget:,} tokens. "
-                "The final request can exceed it."
-            )
-        elif self.mode == "advice":
-            parts.append("Advice only. No Analysis requests.")
+            parts.append(labels["advice_start"].format(budget=self.budget))
         else:
-            parts.append("Automatic Analysis skipped.")
-        return " ".join([*parts, _UNKNOWN_COST])
+            parts.append(labels["advice_only" if self.mode == "advice" else "advice_skipped"])
+        return " ".join([*parts, labels["advice_cost"]])
 
     def payload(self) -> dict[str, object]:
         return {

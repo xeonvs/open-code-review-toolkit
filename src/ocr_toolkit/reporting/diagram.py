@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.markdown import inline_code, markdown_code_block
 from ocr_toolkit.diagrams.contracts import (
     Diagram,
@@ -15,11 +16,6 @@ from ocr_toolkit.diagrams.contracts import (
 )
 from ocr_toolkit.reporting.diagram_layout import flowchart_direction
 from ocr_toolkit.review_range import ReviewRange
-
-BOUNDED_SUMMARY = (
-    "Model-proposed summary; may omit routes and error handling. "
-    "Source locations are checked mechanically and do not prove behavior."
-)
 
 
 def diagram_status(result: DiagramResult) -> str:
@@ -100,10 +96,17 @@ def diagram_section(result: DiagramResult, *, collapsed: bool = False) -> str:
     ):
         return ""
     diagram = result.submission.diagram
-    content = f"{BOUNDED_SUMMARY}\n\n{markdown_code_block('mermaid', diagram_mermaid(diagram))}"
+    labels = report_labels()
+    content = (
+        f"{labels['diagram_notice']}\n\n{markdown_code_block('mermaid', diagram_mermaid(diagram))}"
+    )
     if collapsed:
-        return "<details><summary>Change flow</summary>\n\n" + content + "\n\n</details>"
-    return "### Change flow\n\n" + content
+        return (
+            f"<details><summary>{labels['diagram_title']}</summary>\n\n"
+            + content
+            + "\n\n</details>"
+        )
+    return f"### {labels['diagram_title']}\n\n" + content
 
 
 def range_details(review_range: ReviewRange | None, *, reviewed_sha: str = "") -> tuple[str, ...]:

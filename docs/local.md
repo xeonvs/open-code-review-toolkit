@@ -71,6 +71,10 @@ when you want to limit investigation costs.
 | `--analysis=off` | Override configured Analysis for this run. |
 
 Omitting the flag honors `OCR_ANALYSIS`, which defaults to `false`.
+The [one-shot `label` setting](gitlab.md#one-shot-analysis) is for GitLab MR CI only.
+Set `OCR_REVIEW_LANGUAGE=Russian` or `ru-RU` for Russian Analysis labels
+and diagnostics. Other languages without a catalog use English labels.
+The toolkit preserves the model's admitted text.
 The explicit forms `--analysis=true` and `--analysis=false` also work.
 Set the separate budget with `--analysis-max-tokens-budget` or
 `OCR_ANALYSIS_MAX_TOKENS_BUDGET`. The final request can exceed the

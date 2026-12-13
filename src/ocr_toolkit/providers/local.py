@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.filesystem import (
     fsync_directory,
     open_private_parent_directory,
@@ -29,6 +30,7 @@ from ocr_toolkit.repository_coverage import repository_coverage_summary
 def local_summary(report: ReviewReport) -> str:
     """Render common review facts for private Markdown."""
 
+    labels = report_labels()
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
     reused_paths = {file.path for file in report.incremental.files} if report.incremental else set()
@@ -82,23 +84,28 @@ def local_summary(report: ReviewReport) -> str:
         and admission_dlp_state(report.publication) in {"passed", "private-sanitized"}
     ):
         lines[-1] = (
-            f"**No fresh file review — {len(report.incremental.skipped_files)} unchanged "
-            f"file(s) skipped, {len(reused_paths)} carried with proof**"
+            "**"
+            + labels["reuse_no_fresh"].format(
+                skipped=len(report.incremental.skipped_files), carried=len(reused_paths)
+            )
+            + "**"
         )
     if report.workspace_base:
-        lines.extend(["", f"Private workspace snapshot based on `{report.workspace_base}`."])
+        lines.extend(["", labels["workspace_base"].format(base=report.workspace_base)])
     if report.failure_stage is not None:
         lines.extend(
-            ["", f"Stopped at: {inline_code(report.failure_stage, escape_controls=True)}."]
+            [
+                "",
+                labels["failure_stage"].format(
+                    stage=inline_code(report.failure_stage, escape_controls=True)
+                ),
+            ]
         )
         if report.analysis_failure is not None:
-            lines.append(report.analysis_failure.summary())
-            lines.append("Findings, coverage and execution usage are unavailable or untrusted.")
+            lines.append(report.analysis_failure.summary(labels))
+            lines.append(labels["failure_untrusted"])
         elif report.repository_coverage is None:
-            lines.append(
-                "Findings, coverage and execution usage are unavailable or untrusted. "
-                "See the diagnostic output for the blocking check."
-            )
+            lines.append(labels["failure_untrusted"] + " " + labels["failure_check"])
     if report.repository_coverage is not None:
         lines.extend(["", repository_coverage_summary(report.repository_coverage)])
     elif report.gitlink_unqualified:
@@ -112,78 +119,84 @@ def local_summary(report: ReviewReport) -> str:
     lines.extend(report_sections(report.comments, report.diagnostics, report.warnings))
     if report.incremental is not None:
         reuse = report.incremental
-        coverage = f"Toolkit coverage: reused {len(reuse.files)}."
+        coverage = labels["reuse_files"].format(count=len(reuse.files))
         if reuse.reused_groups is not None:
-            coverage = (
-                f"Toolkit coverage: groups reused {len(reuse.reused_groups)}, "
-                f"files reused {len(reuse.files)}."
+            coverage = labels["reuse_groups"].format(
+                groups=len(reuse.reused_groups), count=len(reuse.files)
             )
-        lines.extend(["", "### Incremental review", "", coverage])
+        lines.extend(["", "### " + labels["reuse_title"], "", coverage])
         if counts := reuse.work_counts():
-            reviewed = counts["reviewed_now"] if counts["reviewed_now"] is not None else "unknown"
-            unfinished = counts["unfinished"] if counts["unfinished"] is not None else "unknown"
             lines.append(
-                f"Reviewed now: {reviewed}; carried with proof: {len(reuse.files)}; "
-                f"not reviewed again: {len(reuse.skipped_files)}; unfinished: {unfinished}."
+                labels["reuse_counts"].format(
+                    reviewed=counts["reviewed_now"]
+                    if counts["reviewed_now"] is not None
+                    else labels["unknown"],
+                    carried=len(reuse.files),
+                    skipped=len(reuse.skipped_files),
+                    unfinished=counts["unfinished"]
+                    if counts["unfinished"] is not None
+                    else labels["unknown"],
+                )
             )
         for path, head, run in reuse.resumed_files:
             lines.append(
-                f"- Native continuation: {inline_code(path, escape_controls=True)} from OCR run "
-                f"{inline_code(run)} at {inline_code(head)}."
+                "- "
+                + labels["reuse_resumed"].format(
+                    path=inline_code(path, escape_controls=True),
+                    run=inline_code(run),
+                    head=inline_code(head),
+                )
             )
         if reuse.skipped_files:
-            lines.append(
-                "These files were not re-reviewed. Their previous findings are not current."
-            )
+            lines.append(labels["reuse_skipped"])
             if reuse.skip_reason:
                 lines.append(reuse.skip_reason)
             if reuse.carry_reason:
-                lines.append(f"Finding carry: {reuse.carry_reason}")
+                lines.append(labels["reuse_carry"].format(reason=reuse.carry_reason))
             for path, head, run in reuse.skipped_files:
                 lines.append(
-                    f"- {inline_code(path, escape_controls=True)}: last reviewed in OCR run "
-                    f"{inline_code(run)} at {inline_code(head)}."
+                    "- "
+                    + labels["reuse_previous"].format(
+                        path=inline_code(path, escape_controls=True),
+                        run=inline_code(run),
+                        head=inline_code(head),
+                    )
                 )
-        lines.append("Model requests avoided: unknown without a matching cold review.")
+        lines.append(labels["reuse_cost"])
         if reuse.full_reason and not reuse.resumed_files:
-            lines.append(f"Full review selected. {reuse.full_reason}")
+            lines.append(labels["reuse_full"].format(reason=reuse.full_reason))
         if reuse.baseline_qualified_files is not None:
-            lines.append(
-                "Files with verified dependencies for the next incremental review "
-                f"{reuse.baseline_qualified_files}."
-            )
+            lines.append(labels["reuse_next"].format(count=reuse.baseline_qualified_files))
         if reuse.baseline_groups is not None:
             lines.extend(reuse.baseline_groups.lines())
         if reuse.baseline_members:
-            lines.extend(["", "Groups eligible for the baseline:"])
+            lines.extend(["", labels["reuse_eligible"]])
             lines.extend(f"- {_group_paths(group)}" for group in reuse.baseline_members)
         if (checkpoint := reuse.checkpoint) is not None:
             completed_ineligible = checkpoint.completed_files - checkpoint.eligible_files
             lines.extend(
                 [
                     "",
-                    f"Checkpoint eligibility from this run: groups {len(checkpoint.groups)}, "
-                    f"files {checkpoint.eligible_files}.",
-                    f"Completed files outside eligible groups: {completed_ineligible}. "
-                    f"Unfinished files: {checkpoint.unfinished_files}.",
+                    labels["reuse_checkpoint"].format(
+                        groups=len(checkpoint.groups), files=checkpoint.eligible_files
+                    ),
+                    labels["reuse_outside"].format(
+                        completed=completed_ineligible, unfinished=checkpoint.unfinished_files
+                    ),
                 ]
             )
             reason = checkpoint.assessment.reason_line() if checkpoint.assessment else ""
             if checkpoint.filtered:
-                lines.append("The filtered publication result could not seed a checkpoint.")
+                lines.append(labels["reuse_filtered"])
             elif reason:
                 lines.append(reason)
             elif completed_ineligible and checkpoint.narrowed:
-                lines.append(
-                    "Narrowed review inputs require fresh group evidence to carry findings. Verified file completions may still be skipped with --reuse."
-                )
+                lines.append(labels["reuse_narrowed"])
             elif completed_ineligible:
-                lines.append("Group refusal reasons: unavailable.")
+                lines.append(labels["reuse_refusal"])
             lines.extend(f"- {_group_paths(group)}" for group in checkpoint.groups)
         if reuse.dropped_findings:
-            lines.append(
-                f"Prior findings dropped during current validation: {reuse.dropped_findings}."
-            )
+            lines.append(labels["reuse_dropped"].format(count=reuse.dropped_findings))
         if reuse.files or reuse.unconfirmed_files:
             lines.append("")
         reused_by_path = {file.path: file for file in reuse.files}
@@ -192,24 +205,35 @@ def local_summary(report: ReviewReport) -> str:
             source = reused_by_path[group[0]]
             grouped_paths.update(group)
             lines.append(
-                f"- {_group_paths(group)} from commit {inline_code(source.source_head)} "
-                f"and OCR run {inline_code(source.source_run)}."
+                "- "
+                + labels["reuse_source"].format(
+                    path=_group_paths(group),
+                    head=inline_code(source.source_head),
+                    run=inline_code(source.source_run),
+                )
             )
         for file in reuse.files:
             if file.path in grouped_paths:
                 continue
             lines.append(
-                f"- {inline_code(file.path, escape_controls=True)} from commit "
-                f"{inline_code(file.source_head)} and OCR run {inline_code(file.source_run)}."
+                "- "
+                + labels["reuse_source"].format(
+                    path=inline_code(file.path, escape_controls=True),
+                    head=inline_code(file.source_head),
+                    run=inline_code(file.source_run),
+                )
             )
         for file in reuse.unconfirmed_files:
-            lines.append(f"- {inline_code(file.path, escape_controls=True)} requires fresh review.")
+            lines.append(
+                "- "
+                + labels["reuse_fresh"].format(path=inline_code(file.path, escape_controls=True))
+            )
     diagram, section, diagram_failed = prepare_diagram_section(report.diagram)
     if diagram_failed:
         diagram_warning()
     if section:
         lines.extend(["", section])
-    lines.extend(["", "### Technical details", "", "- Output: local Markdown"])
+    lines.extend(["", "### " + labels["details"], "", "- Output: local Markdown"])
     lines.extend(range_details(report.review_range, reviewed_sha=report.reviewed_sha))
     if diagram is not None:
         lines.append(diagram_status(diagram))

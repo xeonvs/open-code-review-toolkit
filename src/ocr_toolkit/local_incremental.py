@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from ocr_toolkit import __version__
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.git import isolated_git_environment
 from ocr_toolkit.config_writer import OCRConfigError, ocr_config_path, read_ocr_config
 from ocr_toolkit.context.code_text import TextSink
@@ -1396,9 +1397,7 @@ class IncrementalSession:
                 unfinished=report.outcome.failed_count + report.outcome.waived_count
                 if report.outcome.manifest_present
                 else None,
-                skip_reason="Completed file identities match the saved local review."
-                if self.skipped
-                else "",
+                skip_reason=report_labels()["reuse_match"] if self.skipped else "",
                 carry_reason=self.reason if self.skipped else "",
                 full_reason="" if self.skipped or self.resumed else incremental.full_reason,
             )

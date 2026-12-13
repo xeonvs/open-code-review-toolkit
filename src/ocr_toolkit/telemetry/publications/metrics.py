@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from ocr_toolkit.common.catalogs import LANGUAGES, catalog
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES as OCR_CATEGORIES
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 from ocr_toolkit.result_contract import MAX_COVERAGE_RECORDS
@@ -131,13 +132,10 @@ def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
     previous = re.findall(
         r"; ([1-9][0-9]{0,11}) matching previous findings? retained(?=;|\*\*)", header
     )
-    details = [
-        line
-        for line in technical.splitlines()
-        if line.startswith(
-            ("- Matching previous findings retained:", "- Retained previous findings:")
-        )
-    ]
+    names = {"Matching previous findings retained", "Retained previous findings"}
+    names.update(catalog("reporting", code)["retained_label"] for code in LANGUAGES)
+    prefixes = tuple(f"- {name}:" for name in names)
+    details = [line for line in technical.splitlines() if line.startswith(prefixes)]
     if (
         header.count(" matching previous finding") != len(previous)
         or len(previous) > 1
@@ -145,10 +143,7 @@ def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
     ):
         return None, True
     if details:
-        match = re.fullmatch(
-            r"- (?:Matching previous findings retained|Retained previous findings): ([0-9]{1,12})",
-            details[0],
-        )
+        match = re.fullmatch(r" ([0-9]{1,12})", details[0].partition(":")[2])
         if match is None or (previous and previous[0] != match[1]):
             return None, True
         number = int(match[1])

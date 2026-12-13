@@ -14,7 +14,7 @@ OCR behavior below refers to the exact recommended release in the
 
 ## How Analysis reads Git
 
-With `OCR_ANALYSIS=true`, a GitLab job compares the original review preview
+With explicit or label-triggered Analysis, a GitLab job compares the original review preview
 with a second preview in a disposable repository. Both must select the same
 files and exclusions. The toolkit verifies the commit range, patch and binary
 classification before starting the model. The extra preview makes no model
@@ -44,9 +44,30 @@ For a partial execution, `toolkit_analysis.stop_reason` can identify a
 token limit (`token_budget`), a round limit (`max_rounds`), repeated empty
 rounds (`empty_rounds`), a context compression limit (`compression`),
 a timeout (`timeout`) or cancellation (`cancelled`). The console, local
-report and collapsed GitLab section show the same explanation. Missing,
+report and separate GitLab note show the same explanation. Missing,
 unrecognized or conflicting signals leave the field absent and the reason
 unavailable. The diagnostic never includes native error text.
+
+## Recover a label request
+
+The [serialized job](gitlab.md#one-shot-analysis) reserves an addition with
+a private bot draft before dispatch. Do not bulk-publish or delete these
+drafts. Keep the same bot identity. Even direct posting needs draft access.
+
+- If publication fails, leave the label and attempt in place. Retry posting
+  in the original job while the signed result is available. A later job can
+  reconcile an existing note or report an interruption without running the
+  model again. It cannot certify the lost review or approve the MR.
+- After confirming a visible report, including a partial or failure status,
+  the bot checks the event again and removes only `ocr-analysis`. A changed
+  SHA, unclear ownership or uncertain event history stops recovery. Check
+  the MR, job output and bot drafts before requesting another run.
+- A re-addition detected before removal survives. GitLab removes labels by
+  name, so a concurrent re-addition during that write can be lost. On a
+  conflict the attempt stays and the job asks you to reapply the label.
+  **Reapply only if you want another paid run.** The bot never restores it.
+- Changing bots or losing all attempt and note evidence defeats replay
+  detection. Stop the job and reconcile provider state before resuming.
 
 ## What one review run publishes
 

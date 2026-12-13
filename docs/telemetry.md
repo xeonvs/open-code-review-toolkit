@@ -44,6 +44,12 @@ For merged MRs, compare time to the first assigned reviewer's action with time f
 
 ### Did the job deliver a review?
 
+A separate Analysis note and its link do not count as another review or
+finding. The summary reader accepts both historical English and translated
+retained-finding counts independently of the current report language.
+Analysis totals belong to that note. Do not add them to primary review
+usage from the summary.
+
 In **Technical details**, compare the job outcome, publication status and available usage. A successful CI job can publish a partial review. Look at the revision/output matrix to find checked MRs with no visible bot output. The calendar counts the bot account's visible GitLab actions across projects. Each square is one UTC day. Its shade shows activity relative to the busiest day.
 
 The technical summary counts current findings retained from earlier inline discussions or verified fallback notes separately
