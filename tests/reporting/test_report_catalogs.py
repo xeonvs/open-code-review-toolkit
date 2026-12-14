@@ -241,6 +241,27 @@ def test_local_finding_ownership_and_code_survive_translation(monkeypatch):
     assert "old()" in text and "new()" in text and "Output: local Markdown" not in text
 
 
+def test_diagnostics_distinguish_omitted_files_invalid_paths_and_empty_warnings():
+    from ocr_toolkit.reporting.result import CoverageDiagnostics
+    from ocr_toolkit.reporting.sections import report_sections
+
+    diagnostics = CoverageDiagnostics((), omitted=2, invalid=1, failed_total=3, unique_file_count=0)
+    labels = catalog("reporting", "ru")
+    lines = report_sections((), diagnostics, ["", "Visible"], labels=labels)
+    assert "- " + labels["section_invalid"].format(count=1) in lines
+    assert "- " + labels["section_omitted"].format(count=2) in lines
+    assert lines[-2:] == ["- Visible", "- Другие предупреждения — 1"]
+    assert "- " not in lines
+
+
+def test_translated_and_legacy_metrics_ignore_unknown_finding_tags():
+    from ocr_toolkit.telemetry.publications.metrics import finding_counts
+
+    visible = "\n### Замечания\n- `foreign`: 13\n- `high`: 2"
+    legacy = "- Severity tags: `foreign`: 13, `high`: 2"
+    assert finding_counts("", visible, "") == finding_counts("", "", legacy) == (None, {"high": 2})
+
+
 def test_localized_counts_reject_duplicate_observations_across_languages():
     from ocr_toolkit.telemetry.publications.metrics import posting_counts
 

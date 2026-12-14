@@ -299,6 +299,13 @@ def test_wire_grammar_and_request_limits(protocol, monkeypatch):
         apply(raw + b" ")
 
 
+def test_whole_short_plan_is_filtered_even_when_spacing_changes():
+    result = {"markdown": "Echo: Top  claim", "status": "completed"}
+    AnalysisPlan("Top claim").bind(result, delivered=True)
+    assert "markdown" not in result and result["report_state"] == "filtered"
+    assert result["plan"]["comparison"] == "unavailable"
+
+
 @pytest.mark.parametrize(
     "quote",
     [

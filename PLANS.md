@@ -127,7 +127,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-06 / REQ-106 — `done` Verified API plan isolation, conservative advice, budgeted auto and reuse preservation. WQ-04 owns the installed command checks.
 - WQ-07 / REQ-107 — `in_progress` Production reservation, recovery and the serialized recipe pass on controlled peers. Live GitLab scheduling remains unverified.
 - WQ-08 / REQ-108 — `in_progress` Both modes use the same verified report and link. Live GitLab rendering remains unverified.
-- WQ-09 / REQ-109 — `in_progress` Reconcile the one completed review attempt, corrections and final checks.
+- WQ-09 / REQ-109 — `in_progress` Local checks and finding review complete. Await live GitLab acceptance and reconcile the incomplete model run before release.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 - WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
@@ -366,6 +366,23 @@ visible GitLab notes and unchanged user state. Review each logical diff before
 commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
+
+**WQ-09 local checks, 2026-12-14.** The full quality matrix on 97567be
+passed with 7,718 tests, 154 skips and 366 passing subtests. Coverage was
+91.99% of statements, 84.94% of branches and 89.93% combined. A prior
+worker EOF in the U+2029 audit case did not recur in the focused check or
+the clean full run. Its cause is unknown. DLP policy was unchanged.
+
+The subsequent 140 focused checks include four new cases for short plan
+echoes, publication size limits, omitted diagnostics and unknown tags.
+Combining coverage on unchanged runtime code yields 92.00% of statements,
+84.98% of branches and 89.95% overall. The Analysis report reaches
+98.18% / 96.00% and delivery reaches 98.05% / 98.61% (statements / branches).
+Catalogs, shared sections, plan binding and translation readback reach
+100% on both measures. The 95% target remains open in the shared review
+runner (84.37% / 78.82%), posting workflow (86.66% / 78.88%) and local
+provider (92.24% / 86.51%). These checks do not establish that the real
+model run completed successfully.
 
 **WQ-09 corrections, 2026-12-14.** Reviewed the 51 admitted observations
 from the one model run. The local action counters agree for all 45 attributed
@@ -945,11 +962,12 @@ The calibration commits b774e7a and 787f84a remain reachable through
 
 ### Resume Point
 
-Continue WQ-09 on `codex/0.18.0-analysis-execution`. Verify the final
-quality matrix and installed scenarios after corrections. Do not repeat the
-aggregate model run.
-WQ-07 and WQ-08 still need authorized live GitLab acceptance for concurrent
-jobs, provider readback, section expansion and narrow-screen rendering.
+Resume WQ-07 and WQ-08 on `codex/0.18.0-analysis-execution` with an
+authorized isolated GitLab MR. Check concurrent jobs, direct and draft
+readback, retry without repeat spend, a re-added label, same-SHA updates,
+new-SHA separation and narrow-screen disclosure controls. Reconcile
+these results and the remaining model limitations in WQ-09. Do not
+repeat the aggregate model run.
 Keep production delivery, the release and the site handoff separate from
 the local alignment. The planning branch is `codex/0.18.0-workspace-analysis`.
 

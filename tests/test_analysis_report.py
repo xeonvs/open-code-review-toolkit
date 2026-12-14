@@ -95,6 +95,21 @@ def test_oversized_unicode_omits_whole_section_preserving_accounting():
     assert text.count("<details>") == text.count("</details>") == 1
 
 
+def test_when_accounting_cannot_fit_only_closed_labels_remain(monkeypatch):
+    from ocr_toolkit.posting import analysis_report
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "en")
+    monkeypatch.setattr(analysis_report, "_LIMIT", 128)
+    body = render(
+        {"status": "completed", "markdown": "Original report", "budget": 12}, SHA, emoji=False
+    )
+    assert len(body.encode()) <= 128
+    assert (
+        body
+        == "Open Code Review — Impact Analysis\n\nCompleted\n\nReport text filtered at publication."
+    )
+
+
 def test_russian_status_and_withheld_text_preserve_declared_verification(monkeypatch):
     monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru-RU")
     text = render(
