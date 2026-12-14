@@ -39,7 +39,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-107 | Consume a GitLab request once and recover delivery without duplicate spend | WQ-07 | done |
 | REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | done |
 | REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | done |
-| REQ-110 | Prepare the signed release PR and the final site handoff | WQ-10 | pending |
+| REQ-110 | Prepare the signed release PR and the final site handoff | WQ-10 | in_progress |
 | REQ-111 | Require OCR 1.14.12 or newer and qualify plan comparison on each candidate | WQ-11 | done |
 | REQ-112 | Explain failed local Analysis safely and verify a bounded real run | WQ-12 | done |
 | REQ-113 | Explain partial Analysis and repeat the isolated measurement after commit | WQ-13 | done |
@@ -85,7 +85,8 @@ positive Analysis limit.
 The maintainer approved consolidating the last four local commits into
 two signed changes, pairing each diagnostic with its measurement. Preserve
 the original tip for the measured revisions and check both trees. Continue
-through WQ-09 for draft readiness. Release delivery and the site remain WQ-10.
+through WQ-09 for draft readiness. The maintainer then requested WQ-10.
+Treat 95% coverage as a target. Keep the enforced CI floors unchanged.
 
 If GitLab removes a concurrent re-addition inside the label update, report
 the conflict, retain the attempt and tell the operator to reapply the label.
@@ -113,14 +114,14 @@ Release #419, annotated v0.17.1, main and dev agree at 4d2f51d.
 The [release workflow](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/49144164650)
 passed. The receipt matches the commit and tree. #415 remains open in
 v0.18.0. GitHub retargeted #416 to dev. Its original head remains on
-the old history until a separately authorized update.
+the old history at the start of WQ-10.
 The local native reuse experiment completed primary review while Analysis
 reported a skipped Git view. Installed GitLab reproduction is recorded below.
 
 ### Current Work Queue
 
 - WQ-01 / REQ-101 — `done` Reviewed the design, restored report emoji, revised the root README and verified the documentation contracts.
-- WQ-02 / REQ-102 — `done` Aligned both local branches with published dev, verified the archive, pins, installed behavior and qualification, and hardened the private attribute checks. The remote draft still points to 6222614.
+- WQ-02 / REQ-102 — `done` Aligned both local branches with published dev, verified the archive, pins, installed behavior and qualification, and hardened the private attribute checks. Retained the original draft at 6222614 for recovery.
 - WQ-03 / REQ-103 — `done` Verified the detached view on macOS arm64 and Linux amd64, installed delivery, Git processes and provider counters on five pairs. Billing and model quality remain unknown.
 - WQ-04 / REQ-104 — `done` Verified installed local commands, private reports, plan comparisons and recovery. Removed both obsolete switches and migrated callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
@@ -128,7 +129,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-07 / REQ-107 — `done` Verified serialized jobs, label consumption and interrupted delivery without repeat spend on isolated GitLab.
 - WQ-08 / REQ-108 — `done` Verified both triggers and posting modes, per-SHA updates and narrow-screen rendering on GitLab.
 - WQ-09 / REQ-109 — `done` Reviewed migration, installed behavior, coverage, admitted findings and model limitations for the local draft.
-- WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
+- WQ-10 / REQ-110 — `in_progress` Update the feature PR, verify protected checks and prepare delivery in the approved stages. Archive the reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 - WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
 - WQ-13 / REQ-113 — `done` Verified partial stop diagnostics. The isolated 100,000-token run confirmed a native budget stop with zero primary tokens. WQ-09 recorded both stages without token limits.
@@ -366,6 +367,14 @@ visible GitLab notes and unchanged user state. Review each logical diff before
 commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
+
+**WQ-10 feature handoff, 2026-12-14.** The original #416 head 6222614
+still targeted dev at 4d2f51d. Main and dev matched the released base.
+The implementation descends from that base and retains the original
+draft in a recovery ref. The last 156 documentation, CI and instruction
+checks passed on the WQ-09 documentation changes. The model-generated
+diagram in the private report covers the aggregate review through f7fb129.
+Keep that scope explicit when presenting it alongside later corrections.
 
 **WQ-07–09 local GitLab acceptance, 2026-12-14.** Two synthetic MRs on
 isolated GitLab CE 19.6.3 exercised the installed wheel from 6025b83 with
@@ -1013,12 +1022,13 @@ The calibration commits b774e7a and 787f84a remain reachable through
 
 ### Resume Point
 
-Resume WQ-10 only with authorization for remote delivery. Reconcile the
-current draft #416 head and dev with `codex/0.18.0-analysis-execution`
-before updating the draft. Preserve the recovery refs and the planning
-branch `codex/0.18.0-workspace-analysis`. Carry the model limitations into
-review and do not repeat the aggregate run. Keep protected checks, release
-authorization and the site handoff separate.
+Continue WQ-10 at [#416](https://github.com/xeonvs/open-code-review-toolkit/pull/416).
+Verify the reviewed feature tree against the live head and dev before
+integration. Finalize the description while the PR is a draft. Require
+the protected checks for the current revisions before any approved merge.
+Preserve the recovery refs and carry the model limitations into review.
+Do not repeat the aggregate run. Follow the [release sequence](docs/release.md#release-required-changes)
+for promotion, development publication and the signed release PR.
 
 ### Plan Fidelity Check
 
@@ -1046,8 +1056,9 @@ outside the closed repository plan. The site redesign follows stable delivery.
 
 ### Handoff Notes
 
-Keep both branches local during alignment. This work excludes remote
-updates, merge, publication and early site notification.
+Local alignment is complete. Updating the feature PR, merging protected
+branches and publishing a release are separate authorization boundaries.
+Do not notify the site before the release PR opens.
 The [release guide](docs/release.md) owns authorization and recovery.
 
 ## Recently Completed
