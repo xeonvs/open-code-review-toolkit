@@ -58,20 +58,20 @@ class BaselineGroups:
             "reasons": dict(self.reasons),
         }
 
-    def lines(self) -> tuple[str, ...]:
-        summary = report_labels()["reuse_baseline"].format(
-            total=self.total, qualified=self.qualified
-        )
-        reason = self.reason_line()
+    def lines(self, *, labels: dict[str, str] | None = None) -> tuple[str, ...]:
+        labels = labels or report_labels()
+        summary = labels["reuse_baseline"].format(total=self.total, qualified=self.qualified)
+        reason = self.reason_line(labels=labels)
         return (summary, reason) if reason else (summary,)
 
-    def reason_line(self) -> str:
+    def reason_line(self, *, labels: dict[str, str] | None = None) -> str:
         if not self.reasons:
             return ""
         reasons = ", ".join(f"{reason} {count}" for reason, count in self.reasons)
         if self.trace_observation is not None:
             reasons += f" ({self.trace_observation.summary()})"
-        return report_labels()["reuse_reasons"].format(reasons=reasons)
+        labels = labels or report_labels()
+        return labels["reuse_reasons"].format(reasons=reasons)
 
 
 @dataclass(frozen=True, slots=True)

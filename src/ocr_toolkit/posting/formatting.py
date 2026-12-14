@@ -834,7 +834,7 @@ def summarize_result(
     labels = report_labels()
     use_emoji = post_emoji() if emoji is None else emoji
     admitted_diagram, diagram_markdown, diagram_failed = prepare_diagram_section(
-        diagram, collapsed=diagram is not None and diagram.mode == "spoiler"
+        diagram, collapsed=diagram is not None and diagram.mode == "spoiler", labels=labels
     )
     if diagram_failed:
         diagram_warning()
@@ -899,11 +899,11 @@ def summarize_result(
         lines.extend(["", publication_dlp_details])
 
     technical: list[str] = []
-    technical.extend(range_details(review_range, reviewed_sha=reviewed_sha))
+    technical.extend(range_details(review_range, reviewed_sha=reviewed_sha, labels=labels))
     diagram_state_index = None
     if admitted_diagram is not None:
         diagram_state_index = len(technical)
-        technical.append(diagram_status(admitted_diagram))
+        technical.append(diagram_status(admitted_diagram, labels=labels))
     if mr_head_sha and mr_head_sha != reviewed_sha:
         technical.append(f"- MR head commit: {_inline_code(mr_head_sha)}")
     if merge_request_lifecycle:

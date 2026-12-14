@@ -16,7 +16,7 @@ from ocr_toolkit.posting.payloads import build_marked_note_body
 from ocr_toolkit.providers.local import local_summary
 from ocr_toolkit.reporting.analysis_failure import AnalysisFailure, DispatchStop, PrimaryFailure
 from ocr_toolkit.reporting.diagram import diagram_section
-from ocr_toolkit.reporting.incremental import IncrementalReport
+from ocr_toolkit.reporting.incremental import BaselineGroups, CheckpointReport, IncrementalReport
 from ocr_toolkit.reporting.model import report_from_result
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_analysis import markdown_section
@@ -118,6 +118,95 @@ def test_advice_translates_only_the_explanation(monkeypatch):
     explanation = russian.pop("explanation")
     assert "Рекомендуется анализ" in explanation and "5,000" in explanation
     assert russian == english
+
+
+@pytest.mark.parametrize(("code", "ambient"), [("ru", "en"), ("en", "ru")])
+def test_nested_report_sections_keep_the_catalog_selected_at_render_start(
+    monkeypatch, code, ambient
+):
+    from ocr_toolkit.posting import formatting
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", ambient)
+    labels = catalog("reporting", code)
+    monkeypatch.setattr(formatting, "report_labels", lambda: labels)
+    diagram = admitted(flow_submission())
+    report = report_from_result(
+        manifest_result("complete", selected=["one", "two"], completed=["one", "two"]),
+        execution=replace(execution_facts(), diagram=diagram),
+    )
+    assessment = BaselineGroups(2, 1, (("read_truncated", 1),))
+    groups = (("one.py",),)
+    reuse = IncrementalReport(
+        (),
+        0,
+        baseline_groups=assessment,
+        baseline_members=groups,
+        checkpoint=CheckpointReport(groups, 2, 0, assessment),
+    )
+    local = local_summary(replace(report, incremental=reuse), labels=labels)
+    public = summarize_result(0, 0, 0, 0, diagram=diagram)
+    for text in (local, public):
+        assert labels["diagram_title"] in text and labels["diagram_notice"] in text
+        assert labels["diagram_status"] + ": `generated`" in text
+        assert labels["range_unknown"] in text
+    assert labels["reuse_baseline"].format(total=2, qualified=1) in local
+    assert local.count(labels["reuse_reasons"].format(reasons="read_truncated 1")) == 2
+    assert labels["reuse_eligible"] + "\n- `one.py`" in local
+
+
+@pytest.mark.parametrize(
+    ("filtered", "narrowed", "eligible", "reason"),
+    [
+        (True, True, (), "reuse_filtered"),
+        (False, True, (), "reuse_narrowed"),
+        (False, False, (), "reuse_refusal"),
+        (False, False, (("one.py",),), None),
+    ],
+)
+def test_local_checkpoint_explains_only_the_applicable_refusal(
+    monkeypatch, filtered, narrowed, eligible, reason
+):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+    report = report_from_result(
+        manifest_result("complete", selected=["one"], completed=["one"]),
+        execution=execution_facts(),
+    )
+    reuse = IncrementalReport(
+        (),
+        0,
+        checkpoint=CheckpointReport(eligible, 1, 0, None, narrowed=narrowed, filtered=filtered),
+        resumed_files=(("one.py", "a" * 40, "unit"),),
+        reviewed_now=1,
+        unfinished=0,
+    )
+    text = local_summary(replace(report, incremental=reuse))
+    assert "Продолжена проверка `one.py`" in text
+    for key in ("reuse_filtered", "reuse_narrowed", "reuse_refusal"):
+        assert (report_labels()[key] in text) is (key == reason)
+
+
+def test_skipped_files_do_not_count_as_fresh_or_carried_review(monkeypatch):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+    labels = report_labels()
+    report = report_from_result(
+        manifest_result("skipped", selected=[]), execution=execution_facts()
+    )
+    reuse = IncrementalReport(
+        (),
+        0,
+        skipped_files=(("prior.py", "b" * 40, "previous"),),
+        skip_reason=labels["reuse_match"],
+        carry_reason=labels["reuse_unverified"],
+        reviewed_now=0,
+        unfinished=0,
+    )
+    text = local_summary(replace(report, incremental=reuse))
+    assert labels["reuse_no_fresh"].format(skipped=1, carried=0) in text
+    assert (
+        labels["reuse_match"] in text
+        and labels["reuse_carry"].format(reason=labels["reuse_unverified"]) in text
+    )
+    assert "`prior.py`" in text and "`previous`" in text
 
 
 def test_render_does_not_repeat_configuration_warnings(monkeypatch, capsys):

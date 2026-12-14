@@ -173,7 +173,7 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
         if reuse.baseline_qualified_files is not None:
             lines.append(labels["reuse_next"].format(count=reuse.baseline_qualified_files))
         if reuse.baseline_groups is not None:
-            lines.extend(reuse.baseline_groups.lines())
+            lines.extend(reuse.baseline_groups.lines(labels=labels))
         if reuse.baseline_members:
             lines.extend(["", labels["reuse_eligible"]])
             lines.extend(f"- {_group_paths(group)}" for group in reuse.baseline_members)
@@ -190,7 +190,9 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                     ),
                 ]
             )
-            reason = checkpoint.assessment.reason_line() if checkpoint.assessment else ""
+            reason = (
+                checkpoint.assessment.reason_line(labels=labels) if checkpoint.assessment else ""
+            )
             if checkpoint.filtered:
                 lines.append(labels["reuse_filtered"])
             elif reason:
@@ -233,15 +235,17 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                 "- "
                 + labels["reuse_fresh"].format(path=inline_code(file.path, escape_controls=True))
             )
-    diagram, section, diagram_failed = prepare_diagram_section(report.diagram)
+    diagram, section, diagram_failed = prepare_diagram_section(report.diagram, labels=labels)
     if diagram_failed:
         diagram_warning()
     if section:
         lines.extend(["", section])
     lines.extend(["", "### " + labels["details"], "", "- " + labels["local_format"]])
-    lines.extend(range_details(report.review_range, reviewed_sha=report.reviewed_sha))
+    lines.extend(
+        range_details(report.review_range, reviewed_sha=report.reviewed_sha, labels=labels)
+    )
     if diagram is not None:
-        lines.append(diagram_status(diagram))
+        lines.append(diagram_status(diagram, labels=labels))
     if detail := coverage_description(report.outcome, labels):
         if report.incremental is not None:
             detail = labels["local_native"].format(coverage=detail)

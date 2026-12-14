@@ -298,6 +298,29 @@ def test_safe_failure_report_is_announced_after_cleanup(checkout, monkeypatch, c
     assert str(report) in diagnostic and "Review failed safely" in diagnostic
 
 
+@pytest.mark.parametrize("kind", ["missing", "shared", "fifo"])
+def test_short_cli_refuses_incomplete_or_shared_staged_report(
+    checkout, tmp_path, monkeypatch, capsys, kind
+):
+    source = tmp_path / "staged.md"
+    original = tmp_path / "original"
+    original.write_text("caller data")
+    if kind == "shared":
+        source.hardlink_to(original)
+    elif kind == "fifo":
+        os.mkfifo(source)
+
+    def incomplete(*_args, delivery, **_kwargs):
+        delivery.publish(tmp_path / "missing.json", tmp_path / "missing.log", source)
+        return 0
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", incomplete)
+    _reject(["local", "commit", "HEAD"])
+    assert not list(checkout.glob(".ocr-toolkit/reports/*/review.md"))
+    assert "Local report saved" not in capsys.readouterr().err
+    assert original.read_text() == "caller data"
+
+
 @pytest.mark.parametrize("target", ["report", "result", "stderr", "parent", "after", "unrelated"])
 def test_short_cli_never_claims_another_writers_file(
     checkout, tmp_path, monkeypatch, capsys, target

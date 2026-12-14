@@ -18,11 +18,12 @@ from ocr_toolkit.reporting.diagram_layout import flowchart_direction
 from ocr_toolkit.review_range import ReviewRange
 
 
-def diagram_status(result: DiagramResult) -> str:
+def diagram_status(result: DiagramResult, *, labels: dict[str, str] | None = None) -> str:
     """Expose only the already-admitted closed optional-channel diagnosis."""
 
     suffix = f" ({result.reason})" if result.state == "omitted-invalid" else ""
-    return f"- {report_labels()['diagram_status']}: {inline_code(result.state)}{suffix}"
+    labels = labels or report_labels()
+    return f"- {labels['diagram_status']}: {inline_code(result.state)}{suffix}"
 
 
 def _label(text: str) -> str:
@@ -86,7 +87,9 @@ def diagram_mermaid(diagram: Diagram) -> str:
     return "\n".join(lines)
 
 
-def diagram_section(result: DiagramResult, *, collapsed: bool = False) -> str:
+def diagram_section(
+    result: DiagramResult, *, collapsed: bool = False, labels: dict[str, str] | None = None
+) -> str:
     """Apply presentation only after the adapter admits/suppresses a diagram."""
 
     if (
@@ -96,7 +99,7 @@ def diagram_section(result: DiagramResult, *, collapsed: bool = False) -> str:
     ):
         return ""
     diagram = result.submission.diagram
-    labels = report_labels()
+    labels = labels or report_labels()
     content = (
         f"{labels['diagram_notice']}\n\n{markdown_code_block('mermaid', diagram_mermaid(diagram))}"
     )
@@ -109,10 +112,15 @@ def diagram_section(result: DiagramResult, *, collapsed: bool = False) -> str:
     return f"### {labels['diagram_title']}\n\n" + content
 
 
-def range_details(review_range: ReviewRange | None, *, reviewed_sha: str = "") -> tuple[str, ...]:
+def range_details(
+    review_range: ReviewRange | None,
+    *,
+    reviewed_sha: str = "",
+    labels: dict[str, str] | None = None,
+) -> tuple[str, ...]:
     """Do not turn requested endpoints or legacy output into a confirmed range."""
 
-    labels = report_labels()
+    labels = labels or report_labels()
     effective = (
         labels["range_effective"].format(revisions=inline_code(review_range.exact_range))
         if review_range is not None
@@ -128,14 +136,14 @@ def range_details(review_range: ReviewRange | None, *, reviewed_sha: str = "") -
 
 
 def prepare_diagram_section(
-    result: DiagramResult | None, *, collapsed: bool = False
+    result: DiagramResult | None, *, collapsed: bool = False, labels: dict[str, str] | None = None
 ) -> tuple[DiagramResult | None, str, bool]:
     """Keep optional rendering failures out of provider delivery and finding health."""
 
     if result is None or result.state != "generated":
         return result, "", False
     try:
-        section = diagram_section(result, collapsed=collapsed)
+        section = diagram_section(result, collapsed=collapsed, labels=labels)
         if not section:
             raise ValueError("generated diagram has no presentation")
     except Exception:
