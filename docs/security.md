@@ -262,6 +262,41 @@ that artifact as private repository material. Only an explicit `post --include-a
 observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.
 
+In [label mode](gitlab.md#one-shot-analysis), the live event requests paid
+work. It grants no source, policy or approval authority. Before dispatch,
+`review` writes a private bot draft containing only the request and revision
+identities. Keep the bot account exclusive and serialize MR jobs. Report
+digests detect edits. They cannot authenticate authors, so the bot identity
+and current MR revision are checked separately. Recovery after job loss
+uses authenticated provider state and a fresh status-only handoff. Never
+reuse the previous job's private JSON or publish all bot drafts in bulk.
+See [label cleanup and race recovery](operations.md#recover-a-label-request).
+
+The [isolated plan input](engineering/workspace-analysis-plan.md#what-the-isolated-plan-experiment-established)
+selected with `--analysis --plan FILE` sends admitted Markdown to the configured API provider.
+Only supply material that provider may process. Before signing or saving
+Analysis, the toolkit withholds Markdown containing the entire plan, an
+exact plan line of at least 16 characters, or a matching 32-character
+passage after whitespace normalization. Short fragments and paraphrases
+can still reveal claims. Inspect admitted text before sharing it. A single-run listener
+binds to IPv4 loopback with an ephemeral credential in the private OCR home.
+As with other private session files, protect the operator account from
+untrusted processes. The transport uses verified HTTPS with the local trust
+store and ignores ambient proxies. It refuses redirects, framing overrides,
+streaming overrides and compressed responses. It suppresses remote error
+bodies and retains the HTTP error status. It forwards only canonical
+`Retry-After` delays or HTTP dates and boolean `x-should-retry` values
+from error responses. It never switches native ChatGPT
+login to an API key.
+
+Review and Analysis share one listener and its limits for the whole run.
+It permits eight active exchanges, 4,096 forwarded requests,
+16 MB per request, 8 MB per response and 512 MB in aggregate. It allows
+ten seconds to receive a request and 300 seconds for an upstream exchange.
+These limits do not replace the operator's token budget. The native client
+owns provider retries. Session exit cancels outstanding exchanges and
+restores the original isolated settings.
+
 If publication DLP removes a finding or warning, the filtered handoff omits
 the native manifest. After validating that manifest, the toolkit carries a
 path-free proof of selected work or of the full partition. `post` checks the

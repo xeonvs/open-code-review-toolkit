@@ -6,12 +6,21 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
+
 from ocr_toolkit import cli, provider_config
 from tests.test_local_incremental import _edit, load_script
 
 
+@pytest.mark.parametrize(
+    ("language", "explanation"),
+    [
+        ("English", "An edited file changed its line counts"),
+        ("Russian", "изменённом файле поменялось количество строк"),
+    ],
+)
 def test_native_mixed_files_preserve_last_actual_review(
-    tmp_path, monkeypatch, qualified_native_ocr
+    tmp_path, monkeypatch, qualified_native_ocr, language, explanation
 ):
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
@@ -23,6 +32,7 @@ def test_native_mixed_files_preserve_last_actual_review(
             monkeypatch.delenv(key)
     for key, value in environment.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
     bin_dir = Path(binary).parent
     if Path(binary).name != "ocr":
         bin_dir = tmp_path / "bin"
@@ -76,7 +86,7 @@ def test_native_mixed_files_preserve_last_actual_review(
         }.items():
             monkeypatch.setenv(key, value)
 
-        def review(head, expected, *, start=base):
+        def review(head, expected, *, start=base, check_reason=False):
             seen.clear()
             result, stderr, report = (
                 tmp_path / name for name in ("review.json", "review.stderr", "review.md")
@@ -109,17 +119,16 @@ def test_native_mixed_files_preserve_last_actual_review(
                 item["path"] for item in payload["manifest"]["coverage"]["completed"]
             } == expected
             assert payload["toolkit_incremental"]["reviewed_now"] == len(expected)
+            if check_reason:
+                assert explanation in report.read_text()
             for artifact in (result, stderr, report):
                 artifact.unlink()
             return payload
 
         original = review(first, {"app.ts", "app.sh", "App.cs"})
         second = _edit(root, environment, {"app.ts": "export const x = 3;\nexport const y = 4;\n"})
-        changed = review(second, {"app.ts"})
-        assert (
-            "An edited file changed its line counts"
-            in changed["toolkit_incremental"]["carry_reason"]
-        )
+        changed = review(second, {"app.ts"}, check_reason=True)
+        assert explanation in changed["toolkit_incremental"]["carry_reason"]
         skipped = changed["toolkit_incremental"]["skipped_files"]
         assert {file["path"] for file in skipped} == {"App.cs", "app.sh"}
         assert {file["source_run"] for file in skipped} == {original["manifest"]["run_id"]}
@@ -164,8 +173,10 @@ def test_authenticated_history_rejects_modified_and_cross_slot_records(tmp_path)
     state = LocalReuse.load(slot, key, "a" * 64)
     origin = ("b" * 40, "12345678-0000-0000-0000-123456789abc")
     state.keys = {"app.cs": "f" * 64}
-    state.persist({"app.cs": origin})
-    assert LocalReuse.load(slot, key, state.scope).known == {"f" * 64: origin}
+    state.persist({"app.cs": origin}, checkpoint_digest="a" * 64)
+    restored = LocalReuse.load(slot, key, state.scope)
+    assert restored.known == {"f" * 64: origin}
+    assert restored.checkpoint_digest == "a" * 64
     assert not LocalReuse.load(slot, key, "c" * 64).known
     second = directory / "second.json"
     copied = second.with_suffix(".reuse.json")
@@ -178,9 +189,92 @@ def test_authenticated_history_rejects_modified_and_cross_slot_records(tmp_path)
     assert not LocalReuse.load(slot, key, state.scope).known
 
 
-def test_exclusion_patterns_are_literal_and_bounded_in_utf8():
-    import pytest
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"counts": {"a" * 64: "invalid"}},
+        {"shape": "bad digest"},
+        {"files": {"b" * 64: ["incomplete"]}},
+        {"files": {"b" * 64: ["c" * 40, "invalid"]}},
+    ],
+)
+def test_authenticated_malformed_history_discards_even_valid_entries(tmp_path, change):
+    from ocr_toolkit.local_incremental_state import identity_key, write_reuse_record
+    from ocr_toolkit.local_reuse import LocalReuse
 
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o700)
+    slot = directory / "history.json"
+    key = identity_key(slot)
+    state = LocalReuse.load(slot, key, "d" * 64)
+    state.keys = {"app.py": "a" * 64}
+    state.persist(
+        {"app.py": ("b" * 40, "12345678-0000-0000-0000-123456789abc")},
+        checkpoint_digest="c" * 64,
+    )
+    record = json.loads(state.path.read_bytes())["record"]
+    if "files" in change:
+        record["files"].update(change["files"])
+    else:
+        record.update(change)
+    write_reuse_record(state.path, key, record)
+    cold = LocalReuse.load(slot, key, state.scope)
+    assert not cold.known and not cold.checkpoint_digest and not cold.previous_shape
+
+
+def test_reuse_requires_ancestry_and_the_entire_immutable_preview(tmp_path):
+    from ocr_toolkit.local_incremental import PreviewFile
+    from ocr_toolkit.local_incremental_state import IncrementalError, identity_key
+    from ocr_toolkit.local_reuse import LocalReuse
+    from ocr_toolkit.review_range import ReviewRange
+
+    execution = load_script().execution
+    environment = execution._isolated_probe_environment(tmp_path / "home")
+    root, base, head = execution._synthetic_repo(tmp_path, environment)
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o700)
+    slot = directory / "reuse.json"
+    key = identity_key(slot)
+    tracker = LocalReuse.load(slot, key, "a" * 64)
+    with pytest.raises(IncrementalError, match="merge-base"):
+        tracker.inspect(root, ReviewRange(head, base), environment, {})
+    with pytest.raises(IncrementalError, match="preview differs"):
+        tracker.inspect(root, ReviewRange(base, head), environment, {})
+    assert not tracker.keys and not tracker.path.exists()
+    preview = {"example.py": PreviewFile("modified", 1, 1, True, "")}
+    tracker.inspect(root, ReviewRange(base, head), environment, preview)
+    origin = (head, "12345678-0000-0000-0000-123456789abc")
+    tracker.persist({"example.py": origin})
+    retry = LocalReuse.load(slot, key, tracker.scope)
+    retry.inspect(root, ReviewRange(base, head), environment, preview)
+    assert retry.matching == {"example.py": origin} and not retry.counts_only()
+    retry.begin(set())
+    assert not LocalReuse.load(slot, key, tracker.scope).known
+
+
+def test_excluded_rename_keeps_origin_without_claiming_reuse(tmp_path):
+    from ocr_toolkit.local_incremental import PreviewFile
+    from ocr_toolkit.local_reuse import LocalReuse
+    from ocr_toolkit.review_range import ReviewRange
+
+    execution = load_script().execution
+    env = execution._isolated_probe_environment(tmp_path / "home")
+    root, _, first = execution._synthetic_repo(tmp_path, env)
+    execution._run(["git", "mv", "example.py", "moved.py"], cwd=root, env=env)
+    execution._run(["git", "commit", "-m", "rename"], cwd=root, env=env)
+    head = execution._run(["git", "rev-parse", "HEAD"], cwd=root, env=env).strip()
+    tracker = LocalReuse(tmp_path / "slot", b"key", "scope")
+    tracker.inspect(
+        root,
+        ReviewRange(first, head),
+        env,
+        {"moved.py": PreviewFile("renamed", 0, 0, False, "excluded")},
+    )
+    assert tracker.old_paths == {"moved.py": "example.py"}
+    assert not tracker.keys and not tracker.matching
+
+
+def test_exclusion_patterns_are_literal_and_bounded_in_utf8():
     from ocr_toolkit.local_incremental_state import IncrementalError
     from ocr_toolkit.local_reuse import exclusion_patterns
 
@@ -198,8 +292,6 @@ def test_exclusion_patterns_are_literal_and_bounded_in_utf8():
 
 
 def test_type_change_uses_only_local_git_and_declines_file_reuse(tmp_path, monkeypatch):
-    import pytest
-
     from ocr_toolkit import local_reuse
     from ocr_toolkit.local_incremental import PreviewFile
     from ocr_toolkit.local_incremental_state import IncrementalError

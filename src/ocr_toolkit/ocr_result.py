@@ -37,6 +37,8 @@ DEFAULT_MAX_RESULT_BYTES = 2_000_000
 MAX_RESULT_BYTES_HARD_LIMIT = 20_000_000
 ANALYSIS_INPUT_HEADROOM_BYTES = 2_000_000
 TOOLKIT_RESULT_KEY = "_ocr_toolkit"
+WORKSPACE_RESULT_KEY = "_ocr_toolkit_workspace"
+WORKSPACE_RESULT_SCHEMA = "ocr.workspace/v1"
 TOOLKIT_PRIVATE_DIAGNOSTIC_KEY = "_ocr_toolkit_private_diagnostic"
 TOOLKIT_GITLINK_SELECTION_KEY = "_ocr_toolkit_gitlink_selection"
 TOOLKIT_REVIEW_SELECTION_KEY = "_ocr_toolkit_review_selection"
@@ -78,6 +80,13 @@ PUBLIC_REVIEW_TOOL_CALL_NAMES = frozenset(
         "task_done",
     }
 )
+
+
+def is_workspace_result(result: object) -> bool:
+    """Even an incomplete or conflicting workspace envelope is private."""
+    return isinstance(result, dict) and (
+        WORKSPACE_RESULT_KEY in result or result.get("schema_version") == WORKSPACE_RESULT_SCHEMA
+    )
 
 
 class OcrResultMissing(Exception):
@@ -445,6 +454,10 @@ def load_ocr_result(path: Path) -> Any:
     try:
         try:
             raw = decode_ocr_json(_read_descriptor(descriptor, limit=max_result_bytes()))
+            if is_workspace_result(raw):
+                # Expose only the refusal signal to posting, even for an
+                # envelope combined with an invalid or copied CI receipt.
+                return {WORKSPACE_RESULT_KEY: None}
             metadata = raw.get(TOOLKIT_RESULT_KEY) if isinstance(raw, dict) else None
             if (
                 isinstance(metadata, dict)

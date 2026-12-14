@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from ocr_toolkit import __version__, configure, mcp_config, preflight, review_runner
+from ocr_toolkit import __version__, configure, local_cli, mcp_config, preflight, review_runner
 from ocr_toolkit.dlp_audit import cli as dlp_cli
 from ocr_toolkit.dlp_audit.state import AuditError
 from ocr_toolkit.posting.workflow import main as posting_main
@@ -48,8 +48,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers.add_parser("configure", help="Write the OCR runtime configuration.")
     subparsers.add_parser("mcp-config", help="Write OCR MCP server configuration.")
+    local_cli.configure_parser(
+        subparsers.add_parser(
+            "local",
+            help="Review workspace edits, a commit or a range with private reports.",
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+            allow_abbrev=False,
+        )
+    )
     review_parser = subparsers.add_parser(
         "review",
+        allow_abbrev=False,
         help="Run OCR with private artifacts and safe failure diagnostics.",
         epilog=(
             "Diagrams: OCR_REVIEW_DIAGRAM_MODE=local requests a standalone private diagram; "
@@ -59,14 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     review_parser.add_argument("--result", required=True, help="OCR JSON output path.")
     review_parser.add_argument("--stderr", required=True, help="Full OCR stderr artifact path.")
-    review_parser.add_argument(
-        "--analysis", action="store_true", help="Request private Behavior/Impact Analysis."
-    )
-    review_parser.add_argument(
-        "--analysis-max-tokens-budget",
-        action="append",
-        help="Separate native Analysis token budget (0 means unlimited).",
-    )
+    local_cli.add_analysis_arguments(review_parser)
     review_parser.add_argument(
         "--local", action="store_true", help="Review immutable Git refs and publish local Markdown."
     )
@@ -76,21 +78,10 @@ def build_parser() -> argparse.ArgumentParser:
     review_parser.add_argument(
         "--debug-dir", help="Fresh private diagnostic bundle directory (requires --local)."
     )
-    local_reuse = review_parser.add_mutually_exclusive_group()
-    local_reuse.add_argument(
+    review_parser.add_argument(
         "--reuse",
         action="store_true",
         help="Review changed or unfinished files and report the last review of each skipped file.",
-    )
-    local_reuse.add_argument(
-        "--continue-local",
-        action="store_true",
-        help="Deprecated alias for --reuse.",
-    )
-    local_reuse.add_argument(
-        "--incremental",
-        action="store_true",
-        help="Deprecated alias for --reuse.",
     )
     review_parser.add_argument(
         "ocr_args", nargs=argparse.REMAINDER, help="OCR review arguments after --."
@@ -114,7 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
     post_parser.add_argument(
         "--include-analysis",
         action="store_true",
-        help="Include admitted impact analysis in the MR summary.",
+        help="Publish admitted impact analysis in a separate note for this MR revision.",
     )
     return parser
 
@@ -124,6 +115,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     arguments = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
+    native: list[str] = []
+    if arguments[:1] == ["local"]:
+        if "--" in arguments:
+            separator = arguments.index("--")
+            native = arguments[separator + 1 :]
+            arguments = arguments[:separator]
+        # A bare Analysis switch must never consume the following revision.
+        arguments = ["--analysis=on" if token == "--analysis" else token for token in arguments]
     try:
         args, remaining = parser.parse_known_args(arguments)
     except (argparse.ArgumentError, AuditError) as exc:
@@ -144,30 +143,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         return configure.main()
     if args.command == "mcp-config":
         return mcp_config.configure_mcp_servers()
-    if args.command == "review":
-        ocr_args = args.ocr_args[1:] if args.ocr_args[:1] == ["--"] else args.ocr_args
-        if args.analysis:
-            ocr_args = [*ocr_args, "--analysis"]
-        for budget in args.analysis_max_tokens_budget or ():
-            ocr_args = [*ocr_args, "--analysis-max-tokens-budget", budget]
-        if args.continue_local or args.incremental:
-            alias = "--continue-local" if args.continue_local else "--incremental"
-            print(
-                f"{alias} is deprecated; use --reuse. It will be removed in the next release.",
-                file=sys.stderr,
-            )
+    if args.command in {"review", "local"}:
         try:
-            code = review_runner.run_evidence_review(
-                Path(args.result),
-                Path(args.stderr),
-                ocr_args,
-                **({"local": True} if args.local else {}),
-                **({"report_path": Path(args.report)} if args.report is not None else {}),
-                **({"debug_dir": Path(args.debug_dir)} if args.debug_dir is not None else {}),
-                **(
-                    {"reuse": True} if args.reuse or args.continue_local or args.incremental else {}
-                ),
-            )
+            if args.command == "local":
+                code = local_cli.run(args, native)
+            else:
+                tail = args.ocr_args[1:] if args.ocr_args[:1] == ["--"] else args.ocr_args
+                ocr_args, plan = local_cli.options(args, tail)
+                code = review_runner.run_evidence_review(
+                    Path(args.result),
+                    Path(args.stderr),
+                    ocr_args,
+                    **({"local": True} if args.local else {}),
+                    **({"report_path": Path(args.report)} if args.report is not None else {}),
+                    **({"debug_dir": Path(args.debug_dir)} if args.debug_dir is not None else {}),
+                    **({"reuse": True} if args.reuse else {}),
+                    **({"plan_path": plan} if plan is not None else {}),
+                )
             # Only toolkit admission can select the dedicated rejection code.
             return 2 if code == EVIDENCE_UNCONFIRMED_EXIT else code
         except review_runner.ReviewRunnerNoHandoff as exc:

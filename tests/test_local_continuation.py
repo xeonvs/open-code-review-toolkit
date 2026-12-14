@@ -173,6 +173,141 @@ def test_hostile_snapshot_starts_fresh(tmp_path, capsys, problem):
     assert "checkpoint could not be verified" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        ("identity", {}),
+        ("identity", {"model": "invalid\nmodel"}),
+        ("identity", {"source_digest": "bad digest"}),
+        ("selected", None),
+        ("selected", [FIRST, FIRST]),
+        ("selected", [FIRST, {**SECOND, "path": "x" * 1025}]),
+        ("selected", [FIRST, {**SECOND, "unexpected": True}]),
+        ("completed", []),
+        ("completed", [FIRST, SECOND]),
+        ("findings", None),
+        ("findings", [{**FINDING, "path": SECOND["path"]}]),
+        ("findings", [{**FINDING, "start_line": True}]),
+        ("findings", [{**FINDING, "start_line": 2}]),
+        ("findings", [{**FINDING, "content": "unsafe\x00text"}]),
+        ("findings", [{**FINDING, "severity": "invalid"}]),
+    ],
+)
+def test_authenticated_checkpoint_still_requires_valid_coverage_and_findings(
+    tmp_path, capsys, field, replacement
+):
+    session = _prepare(tmp_path)
+    session.admit(_payload(), forbidden=())
+    assert session.save()
+    envelope = json.loads(session.path.read_bytes())
+    document = envelope["checkpoint"]
+    if field == "identity" and replacement:
+        document[field].update(replacement)
+    else:
+        document[field] = replacement
+    raw = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+    envelope["mac"] = hmac.digest(
+        session.path.with_suffix(".key").read_bytes(), raw, "sha256"
+    ).hex()
+    session.path.write_text(json.dumps(envelope))
+    reloaded = _prepare(tmp_path)
+    assert reloaded.prior is None and not reloaded.native_session(tmp_path / "native")
+    assert "checkpoint could not be verified" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("problem", ["lost-key", "short-key", "open-parent", "linked-file"])
+def test_retry_cannot_trust_or_overwrite_unsafe_state(tmp_path, capsys, problem):
+    session = _prepare(tmp_path)
+    session.admit(_payload(), forbidden=())
+    assert session.save()
+    key = session.path.with_suffix(".key")
+    if problem == "lost-key":
+        key.unlink()
+    elif problem == "short-key":
+        key.write_bytes(b"short")
+    elif problem == "open-parent":
+        session.path.parent.chmod(0o755)
+    else:
+        (tmp_path / "alias").hardlink_to(session.path)
+    retry = _prepare(tmp_path)
+    assert retry.prior is None
+    assert "checkpoint could not be verified" in capsys.readouterr().err
+    if problem != "lost-key":
+        original = session.path.read_bytes()
+        retry.admit(_payload(), forbidden=())
+        assert not retry.save() and session.path.read_bytes() == original
+        assert "could not be updated safely" in capsys.readouterr().err
+
+
+def test_renamed_item_preserves_origin_and_limits_native_reconstruction(tmp_path, monkeypatch):
+    renamed = {**FIRST, "old_path": "prior.py"}
+    payload = _payload(
+        findings=[{"path": "one.py", "content": "Check.", "start_line": 1, "end_line": 1}]
+    )
+    coverage = payload["manifest"]["coverage"]
+    coverage["selected"] = [renamed, SECOND]
+    coverage["completed"] = [renamed]
+    session = _prepare(tmp_path)
+    session.admit(payload, forbidden=())
+    assert session.save()
+    retry = _prepare(tmp_path)
+    assert retry.prior.reusable[FIRST["item_id"]].payload() == renamed
+    with pytest.raises(local_continuation.ContinuationError, match="native coverage"):
+        retry.verify_native({})
+    with pytest.raises(local_continuation.ContinuationError, match="native identity"):
+        retry.verify_native({"manifest": {}})
+    monkeypatch.setattr(local_continuation, "MAX_BYTES", 100)
+    native = tmp_path / "native"
+    with pytest.raises(local_continuation.ContinuationError, match="reconstruction"):
+        retry.native_session(native)
+    assert not list(native.rglob("*.jsonl"))
+    session = _prepare(tmp_path, bootstrap="fresh")
+    session.admit(payload, forbidden=())
+    assert not session.pending and not session.save()
+
+
+@pytest.mark.parametrize("problem", ["no-manifest", "invalid-comments", "private-model"])
+def test_unqualified_partial_cannot_replace_a_prior_checkpoint(tmp_path, problem):
+    initial = _prepare(tmp_path)
+    initial.admit(_payload(), forbidden=())
+    assert initial.save()
+    before = initial.path.read_bytes()
+    other = _prepare(tmp_path, bootstrap="different instructions")
+    assert other.prior is None
+    payload = _payload()
+    if problem == "no-manifest":
+        payload = {"status": "success"}
+    elif problem == "invalid-comments":
+        payload["comments"] = [None]
+    other.verify_native(payload)
+    other.admit(payload, forbidden=("synthetic-model",) if problem == "private-model" else ())
+    assert not other.pending and not other.settled and not other.save()
+    assert initial.path.read_bytes() == before and _prepare(tmp_path).prior is not None
+
+
+def test_account_replacement_changes_recovery_scope_and_rejects_symlinks(tmp_path):
+    assert local_continuation.operator_auth_scope(None) is None
+    account = tmp_path / "accounts.json"
+    account.write_bytes(b"private account")
+    account.chmod(0o600)
+    before = local_continuation.operator_auth_scope(tmp_path)
+    original = tmp_path / "old"
+    account.rename(original)
+    account.write_bytes(original.read_bytes())
+    account.chmod(0o600)
+    assert before != local_continuation.operator_auth_scope(tmp_path)
+    account.unlink()
+    account.symlink_to(original)
+    with pytest.raises(local_continuation.ContinuationError, match="registration changed"):
+        local_continuation.operator_auth_scope(tmp_path)
+
+
+def test_checkpoint_cannot_be_saved_inside_another_worktree(tmp_path):
+    (tmp_path / "home" / ".git").mkdir(parents=True)
+    with pytest.raises(local_continuation.ContinuationError, match="outside Git worktrees"):
+        _prepare(tmp_path)
+
+
 def test_local_continuation_rejects_an_operator_home_inside_checkout(tmp_path):
     checkout = tmp_path / "checkout"
     home = checkout / "home"
@@ -327,7 +462,10 @@ def _native_partial_retry(
     paths = {f"module_{index:02}.py" for index in range(17)}
     succeeds = set(sorted(paths)[:3])
     baseline = "".join(f"value_{index} = 1\n" for index in range(20))
-    changed = baseline.replace("= 1", "= 2")
+    if not qualifying_candidate:
+        # Without reuse this changed public default recommends Analysis.
+        baseline += "def invoke(limit=1): return limit\n"
+    changed = baseline.replace("= 1", "= 2").replace("limit=1", "limit=2")
     first, *others = sorted(paths)
     repo, base, _ = compat.execution._synthetic_repo(
         tmp_path,
@@ -435,9 +573,17 @@ def _native_partial_retry(
             return code, result, report
         code = cli.main(
             [
-                "review",
-                "--local",
-                "--continue-local",
+                "local",
+                "range",
+                base,
+                head,
+                "--reuse",
+                *(
+                    ["--analysis=auto", "--analysis-max-tokens-budget", "100"]
+                    if label == "retry"
+                    else []
+                ),
+                *(["--analysis=advice"] if label == "changed-head" else []),
                 "--result",
                 str(result),
                 "--stderr",
@@ -445,10 +591,6 @@ def _native_partial_retry(
                 "--report",
                 str(report),
                 "--",
-                "--from",
-                base,
-                "--to",
-                head,
                 "--concurrency",
                 "2",
                 "--no-filter",
@@ -464,7 +606,8 @@ def _native_partial_retry(
         assert "selected 17; completed 3; reused 0; failed 14" in report.read_text()
         assert "http-rate-limited" in initial.err
         if not qualifying_candidate:
-            assert "rerun `ocr-ci review --local --reuse" in initial.err
+            assert "repeat the same command with --reuse" in initial.err
+            assert f"Local report saved to {str(report)!r}" in initial.err
         assert Peer.seen == paths
         [checkpoint] = list(
             (home / ".ocr-toolkit-state" / "continuation").glob("*/checkpoint.json")
@@ -489,6 +632,8 @@ def _native_partial_retry(
                 code, result, report = run("changed-head")
             assert code == 0
             payload = json.loads(result.read_text())
+            assert payload["toolkit_analysis_advice"]["mode"] == "advice"
+            assert "toolkit_analysis" not in payload
             expected_skips = succeeds - {first}
             assert Peer.seen == paths - expected_skips
             assert {
@@ -528,6 +673,12 @@ def _native_partial_retry(
         assert code == 0, retried.err
         expected = set() if change_rules else succeeds
         payload = json.loads(result.read_text())
+        if not qualifying_candidate:
+            assert payload["toolkit_analysis_advice"]["mode"] == "auto"
+            assert payload["toolkit_analysis_advice"]["decision"] == "recommend"
+            assert payload["toolkit_analysis_advice"]["reuse_requested"]
+            assert "Automatic Analysis skipped." in report.read_text()
+            assert "toolkit_analysis" not in payload
         actual_reused = {item["path"] for item in payload["manifest"]["coverage"]["reused"]}
         if (
             qualifying_candidate

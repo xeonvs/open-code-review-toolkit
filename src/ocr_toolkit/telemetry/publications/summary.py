@@ -25,6 +25,7 @@ from .status import (
     parse_status_note,
     publication_body,
 )
+from .translations import canonical_outcome_line
 from .usage import parse_ocr_token_usage, parse_review_model, parse_usage
 
 
@@ -136,7 +137,9 @@ def parse_publication(body: str) -> dict[str, Any] | None:
     visible, technical, signal_lines = metadata_sections(stripped)
     canonical_status = canonical is not None
     layout = _summary_layout(body, stripped, canonical_status)
-    status_text = canonical[0] if canonical else "\n".join(visible.splitlines()[:12])
+    status_text = (
+        canonical_outcome_line(canonical[0]) if canonical else "\n".join(visible.splitlines()[:12])
+    )
     metrics_text = visible if technical is None else technical
     outcome, shared_filtering_heading = _summary_outcome(status_text, layout)
     model_identity = (

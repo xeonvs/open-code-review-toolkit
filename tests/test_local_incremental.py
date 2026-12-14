@@ -1544,8 +1544,8 @@ def test_native_incremental_checkpoint_after_provider_failure(
 
     observe = local_incremental.IncrementalSession.observe_native_dependencies
 
-    def observe_mismatched_fingerprint(session, session_home):
-        observe(session, session_home)
+    def observe_mismatched_fingerprint(session, session_home, *, native_root=None):
+        observe(session, session_home, native_root=native_root)
         assert session.observed_dependencies is not None
         assert reader in session.observed_dependencies.done_items
         session.observed_dependencies.done_items[reader] = "f" * 64
@@ -2132,7 +2132,11 @@ def _native_incremental_case(
             name, arguments = "task_done", {}
         return {"name": name, "arguments": json.dumps(arguments)}, f"incremental-{len(names)}"
 
-    with compat.peer._stub_gateway(tool_script=tool_script) as url:
+    from tests.analysis_peer import source_probe
+
+    observations = []
+    probe = source_probe(paths[0], observations, "The return value changed.")
+    with compat.peer._stub_gateway(tool_script=tool_script, analysis_script=probe) as url:
         original_url_parser = provider_config._parse_https_url
         monkeypatch.setattr(
             provider_config,
@@ -2157,9 +2161,11 @@ def _native_incremental_case(
             )
             seen.clear()
             switches = ["--reuse"] if incremental else []
+            if label == "narrowed" and source_reads and not qualifying_candidate:
+                switches.append("--analysis=advice")
             native_flags = [] if bounded_tools else ["--no-filter"]
             if analysis:
-                switches += ["--analysis-max-tokens-budget", "2"]
+                switches += ["--analysis-max-tokens-budget", "20000"]
                 if analysis_input == "flag":
                     switches.append("--analysis")
             with monkeypatch.context() as invocation:
@@ -2215,7 +2221,13 @@ def _native_incremental_case(
 
         diagram_on = diagram
         include_analysis = not (diagnostics_only or mixed or advanced)
-        baseline, baseline_report = run("baseline", first, analysis=include_analysis)
+        if include_analysis:
+            (root / paths[0]).write_text("live_sentinel = True\n")
+        try:
+            baseline, baseline_report = run("baseline", first, analysis=include_analysis)
+        finally:
+            if include_analysis:
+                (root / paths[0]).write_text(texts[paths[0]])
         diagram_on = False
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert baseline["toolkit_incremental"]["reused_count"] == 0
@@ -2225,7 +2237,10 @@ def _native_incremental_case(
                 if diagram
                 else "Behavior/Impact Analysis requires a full review."
             ) in baseline_report
-            assert "toolkit_analysis" in baseline
+            assert baseline["toolkit_analysis"]["status"] == "completed"
+            assert "The return value changed." in baseline_report
+            (observed,) = observations
+            assert "return 2 +" in observed and "live_sentinel" not in observed
         baseline_path = cache_path_for(Path(environment["HOME"]), root)
         cache = read_cache(baseline_path)
         assert cache is not None and cache.review_range.head == first
@@ -2361,6 +2376,10 @@ def _native_incremental_case(
             override.setenv("GIT_DIR", str(alternate))
             with check_launches():
                 narrowed, markdown = run("narrowed", second, expected_exit=1 if drop else 0)
+        if source_reads and not qualifying_candidate:
+            assert narrowed["toolkit_analysis_advice"]["mode"] == "advice"
+            assert "Keeping eligible reuse" in markdown
+            assert "toolkit_analysis" not in narrowed
         expected_fresh = changed_now
         expected_skips = {direct_affected, broad} if source_reads and not mixed else set()
         if diagram:

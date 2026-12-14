@@ -6,7 +6,7 @@ GitLab is the toolkit's first forge provider. The provider layer owns GitLab API
 
 Install `open-code-review-toolkit` from PyPI and install Open Code Review separately. Use the exact recommended OCR version and asset checksum from the [compatibility manifest](../compatibility/ocr-support.json); the toolkit package never downloads OCR.
 
-Start with the [complete checksum-pinned pipeline](../examples/gitlab/ocr-review.gitlab-ci.yml), then choose a mode from the same toolkit release tag. The pipeline keeps the repository's lint/test stage ahead of AI review, verifies the release runtime lock and toolkit wheel, installs hash-locked binary dependencies followed by the wheel, checks dependency consistency, runs preflight and configuration, performs one production `ocr-ci review`, and makes `ocr-ci post` the sole GitLab write boundary. The rules pack adds Jinja, conventional Ansible-role templates, and Twig to the recommended OCR file selection; project exclusions still win.
+Start with the [complete checksum-pinned pipeline](../examples/gitlab/ocr-review.gitlab-ci.yml), then choose a mode from the same toolkit release tag. The pipeline keeps the repository's lint/test stage ahead of AI review, verifies the release runtime lock and toolkit wheel, installs hash-locked binary dependencies followed by the wheel, checks dependency consistency, runs preflight and configuration, performs one production `ocr-ci review`, and publishes via `ocr-ci post`. Only opt-in label mode also writes a private attempt draft during `review`. The rules pack adds Jinja, conventional Ansible-role templates, and Twig to the recommended OCR file selection; project exclusions still win.
 
 Use the install and mode files from the tag named by `OCR_TOOLKIT_VERSION`.
 The default identity-only mode needs no external registry. If you already use
@@ -17,19 +17,87 @@ Use a `linux/amd64` runner with an executor that honors the GitLab `image:` sett
 image at a pinned Docker Hub manifest digest and installs the Linux amd64 OCR
 binary.
 
-## Required configuration
+## One-shot Analysis
 
-Set `OCR_ANALYSIS=true` on the ordinary review job to investigate the same MR diff alongside the main review. Set `OCR_ANALYSIS_MAX_TOKENS_BUDGET` to cap the investigation separately. By default the result stays in the private job JSON. The example uploads no report artifact.
+Use the existing review job. With a [compatible release](compatibility.md), **no new CI
+variables** are needed. The two Analysis settings already exist.
 
-To show the investigation to MR readers, add one flag to the existing post command in that job:
+| `OCR_ANALYSIS` | When the investigation runs |
+| --- | --- |
+| `false` (default) | Ordinary review only |
+| `true` | Every eligible run, even on a previously reviewed SHA |
+| `label` | Once for each addition of the exact MR label `ocr-analysis` |
 
-```sh
-ocr-ci post --include-analysis --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
+After upgrading the pinned pipeline, replace **only** its `open_code_review`
+job with this example. Keep the installer, lint stage, protected credentials
+and manual self-test. A label does not start a pipeline. The next eligible
+MR job rechecks the live label and its event history, even with review
+context off. Restrict who can request paid work. The sample 20,000 tokens
+illustrate a positive soft budget. The last request can overshoot it.
+
+```yaml
+open_code_review:
+  extends: .ocr_install
+  stage: ai_review
+  resource_group: "ocr-review-$CI_MERGE_REQUEST_IID"
+  variables:
+    OCR_ANALYSIS: "label"
+    OCR_ANALYSIS_MAX_TOKENS_BUDGET: "20000"
+  rules:
+    - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)no-ai-review(,|$)/'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: on_success
+    - when: never
+  # OCR scales the 15-minute subtask base by low/medium/high rounds (15/30/45).
+  timeout: 45m
+  script:
+    - ocr-ci preflight
+    - ocr-ci configure
+    - ocr-ci review --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log" -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" --rule examples/gitlab/rules.json --format json --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}" || export OCR_EXIT_CODE=$?
+    - ocr-ci post --include-analysis --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
 ```
 
-The standard GitLab job token binds the admitted text to this job and its review identity. Both commands must run in the same job for Analysis publication. The MR displays report text literally to keep model-generated mentions and markup inert.
+The 45-minute example timeout covers the **entire job**, including setup,
+all Review subtasks, Analysis, retries and publication. A single high-effort
+subtask can use that time on its own. Adjust the job and runner limits to
+leave time for publication.
 
-The summary includes a collapsed Behavior/Impact Analysis section with its own status and completeness. DLP-filtered text stays private. If the section exceeds the remaining comment budget the summary includes a short omission notice when it fits. Without publication the private result expires with the runner. Findings and approval continue to use the main review.
+For continuous Analysis change just `label` to `true`. Zero disables the
+token limit only for explicit Analysis. Label mode requires a positive limit,
+a single bot account and the same per-MR resource group for every participating
+pipeline. Use a bot that can read label events and versions, manage its drafts
+and notes, and remove this label. Keep `review` and `post --include-analysis`
+in the same job. GitLab supplies `CI_JOB_TOKEN` to authenticate the private
+handoff. The bot token still performs API calls. Do not copy job tokens or
+private results into artifacts.
+
+Both triggers produce **one separate report per source SHA**. A repeat updates
+the verified bot note. Older revisions and human discussions stay intact.
+The summary for the job that publishes Analysis links to the confirmed note.
+A later ordinary review of the same SHA can replace that summary without
+repeating the link. The report remains in the MR activity feed.
+
+Open the sections for evidence,
+risks and token totals. A completed run can still declare partial verification.
+The execution status, stop reason and declared verification answer different
+questions. DLP can withhold text. Findings and approval come from Review.
+In `draft` mode new reports wait for the primary review to publish. In
+`direct` mode the bot verifies its write by reading the note back. Updates
+of visible reports follow primary delivery in both modes.
+
+On GitLab CE 19.6.3, publishing a new report from a draft opened a
+resolvable discussion. Direct creation produced a plain note. Updating an
+existing report preserved its type even when the posting mode changed.
+If your project requires all discussions to be resolved before merging,
+review the report and resolve its thread when appropriate.
+
+To keep continuous Analysis private, omit `--include-analysis`. For label
+mode always include it so the bot can confirm delivery and consume the
+request. See [recovery after interruption](operations.md#recover-a-label-request)
+before retrying a failed job.
+
+## Required configuration
 
 A successful rerun may replace the previous review of the same source commit. A new source commit starts a new review history entry. Human discussions and old notes lacking verifiable revision metadata are preserved.
 

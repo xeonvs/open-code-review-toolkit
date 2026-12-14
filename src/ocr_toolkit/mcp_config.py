@@ -89,6 +89,7 @@ def compose_mcp_servers(
     allow_external: bool = True,
     gateway: Any = None,
     diagram_run_id: str = "",
+    artifact_root: str = "",
 ) -> MCPComposition:
     """Expose mandatory evidence and only a ready governed federation relay."""
 
@@ -132,6 +133,10 @@ def compose_mcp_servers(
             "the running Python executable must be absolute for built-in MCP launch"
         )
     builtin_args = ["-I", "-m", "ocr_toolkit.evidence"]
+    if artifact_root:
+        if not os.path.isabs(artifact_root):
+            raise MCPConfigError("built-in artifact root must be absolute")
+        builtin_args.extend(["--artifact-root", artifact_root])
     builtin_tools = [TOOL_NAME, SEARCH_TOOL_NAME, COVERAGE_TOOL_NAME]
     if context is not None:
         if not os.path.isabs(context.store_path):
@@ -214,6 +219,7 @@ def build_mcp_composition(
     allow_external: bool = True,
     gateway: Any = None,
     diagram_run_id: str = "",
+    artifact_root: str = "",
 ) -> MCPComposition:
     return compose_mcp_servers(
         parse_mcp_servers(profile=profile),
@@ -222,6 +228,7 @@ def build_mcp_composition(
         allow_external=allow_external,
         gateway=gateway,
         diagram_run_id=diagram_run_id,
+        artifact_root=artifact_root,
     )
 
 

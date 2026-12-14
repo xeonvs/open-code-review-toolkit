@@ -10,6 +10,7 @@ This index routes maintainers to canonical engineering owners without duplicatin
 - [review_signal_ownership.md](review_signal_ownership.md)
 - [test_evidence_matrix.md](test_evidence_matrix.md)
 - [toolkit_strategy.md](toolkit_strategy.md)
+- [workspace-analysis-plan.md](workspace-analysis-plan.md)
 <!-- engineering-workflow:index:end -->
 
 ## Direction and invariants
@@ -29,5 +30,6 @@ This index routes maintainers to canonical engineering owners without duplicatin
 ## Execution state and history
 
 - [`PLANS.md`](../../PLANS.md) — active or blocked work and resume point.
+- [Toolkit 0.18.0 design](workspace-analysis-plan.md) — proposed local commands, frozen inputs and GitLab Analysis delivery.
 - [Maintenance-work index](../codex/README.md) — inactive backlog and incident catalogue.
 - [Development guide](../development.md) and [release process](../release.md) — implementation and delivery procedures.

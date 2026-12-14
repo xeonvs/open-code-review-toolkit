@@ -9,6 +9,7 @@ from typing import Any, Literal, get_args
 
 from ocr_toolkit.diagrams.contracts import DiagramResult
 from ocr_toolkit.ocr_result import OcrToolkitAdvisory
+from ocr_toolkit.reporting.analysis_failure import AnalysisFailure
 from ocr_toolkit.reporting.dlp import admission_dlp_state, admitted_outcome_for_summary
 from ocr_toolkit.reporting.incremental import IncrementalReport
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
@@ -79,6 +80,8 @@ class ReviewReport:
     diagram: DiagramResult | None = None
     prepared_prose: bool = False
     incremental: IncrementalReport | None = None
+    workspace_base: str = ""
+    analysis_failure: AnalysisFailure | None = None
 
 
 def report_from_result(
@@ -142,6 +145,7 @@ def failed_report(
     reviewed_sha: str = "",
     repository_coverage: RepositoryCoverage | None = None,
     gitlink_unqualified: bool = False,
+    analysis_failure: AnalysisFailure | None = None,
 ) -> ReviewReport:
     """Represent unavailable review data without rendering raw exceptions or output."""
 
@@ -155,6 +159,7 @@ def failed_report(
         diagnostics=CoverageDiagnostics((), 0, 0, 0, 0),
         reviewed_sha=safe_sha,
         failure_stage=stage,
+        analysis_failure=analysis_failure,
         repository_coverage=repository_coverage,
         gitlink_unqualified=gitlink_unqualified,
     )

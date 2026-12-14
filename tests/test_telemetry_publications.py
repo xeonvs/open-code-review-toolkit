@@ -779,36 +779,43 @@ def test_duplicate_summary_markers_cannot_authorize_a_model_identity():
 def test_analysis_is_separate_from_public_telemetry(monkeypatch):
     from ocr_toolkit import review_analysis
 
-    value = {"status": "partial", "markdown": "Token usage: 10000 total"}
+    value = {
+        "status": "partial",
+        "markdown": "Token usage: 10000 total",
+        "usage": {"input_tokens": 9000, "output_tokens": 1000, "total_tokens": 10000},
+    }
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-job-value")
     signature = review_analysis.publication_digest(value, {"diff_version_id": 7})
     monkeypatch.setenv("CI_JOB_TOKEN", "different-job")
-    assert not review_analysis.public_section(value, signature, {"diff_version_id": 7})
+    assert not review_analysis.publication_verified(value, signature, {"diff_version_id": 7})
     monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-job-value")
-    assert not review_analysis.public_section(value, signature, {"diff_version_id": 8})
-    section = review_analysis.public_section(value, signature, {"diff_version_id": 7})
-    assert "Analysis (partial)" in section
-    assert (
-        review_analysis.public_section(
-            {**value, "markdown": "different"},
-            review_analysis.publication_digest(value, {"diff_version_id": 7}),
-            {"diff_version_id": 7},
-        )
-        == ""
+    assert not review_analysis.publication_verified(value, signature, {"diff_version_id": 8})
+    assert review_analysis.publication_verified(value, signature, {"diff_version_id": 7})
+    assert not review_analysis.publication_verified(
+        {**value, "markdown": "different"}, signature, {"diff_version_id": 7}
     )
+    from ocr_toolkit.posting.analysis import REPORT
+    from ocr_toolkit.posting.analysis_report import render
 
-    def publication(section):
-        summary = summarize_result(0, 0, 0, 0, analysis_section=section)
+    report = render(value, "a" * 40, emoji=False)
+    assert "stop reason unavailable" in report
+    assert parse_publication(REPORT + "1/2/80 -->\n" + report) is None
+    section = "\n\n[Impact Analysis](#note_45)"
+
+    def publication(note_id):
+        summary = summarize_result(0, 0, 0, 0)
         token = REVIEW_REVISION.set(("a" * 40, 7))
         try:
-            return build_marked_note_body(summary_with_run_marker(summary, "d" * 32))
+            return build_marked_note_body(
+                summary_with_run_marker(summary, "d" * 32, analysis_note_id=note_id)
+            )
         finally:
             REVIEW_REVISION.reset(token)
 
-    visible = publication(section)
+    visible = publication(45)
     assert section in visible
     parsed = parse_publication(visible)
-    assert parsed and parsed == parse_publication(publication(""))
+    assert parsed and parsed == parse_publication(publication(None))
 
 
 def test_retained_findings_and_visible_coverage_follow_actual_summary():

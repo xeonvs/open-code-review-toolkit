@@ -14,6 +14,27 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 HELPER_DIR = PROJECT_ROOT / "examples" / "gitlab"
 
 
+def plain_draft_fields() -> dict[str, Any]:
+    """Unpositioned draft as returned by the GitLab Draft Notes list API."""
+    return {
+        "discussion_id": None,
+        "resolve_discussion": False,
+        "line_code": None,
+        "commit_id": None,
+        "position": {
+            "position_type": "text",
+            "base_sha": None,
+            "start_sha": None,
+            "head_sha": None,
+            "old_path": None,
+            "new_path": None,
+            "old_line": None,
+            "new_line": None,
+            "line_range": None,
+        },
+    }
+
+
 def native_range_input(base: str, head: str) -> dict[str, str]:
     """Native manifest input for an explicitly normalized immutable range."""
 

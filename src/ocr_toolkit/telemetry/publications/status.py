@@ -23,13 +23,14 @@ from .grammar import (
     OCR_SUMMARY_HEADINGS,
     OCR_TERMINAL_MR_MARKER,
 )
+from .translations import alternatives, title_pattern
 
 _SUMMARY_PREFIX = re.compile(
     r"\A(?:<!-- open-code-review-(?:bot|summary run=[A-Za-z0-9_-]{1,64}|write id=[0-9a-f]{32}) -->\n){0,3}"
 )
 _HISTORICAL_WRAPPER = re.compile(r"\A<p>[^<>\r\n]{1,256}</p>\n(?=<!-- open-code-review-bot -->\n)")
 _TECHNICAL = re.compile(
-    r"<details>\n<summary>Technical details</summary>\n((?:\n|- [^\n]+\n)*)</details>"
+    rf"<details>\n<summary>{alternatives('details')}</summary>\n((?:\n|- [^\n]+\n)*)</details>"
 )
 _SIGNAL_SPOILER_TITLES = {
     "<summary>DLP disabled: sensitive-data risk</summary>",
@@ -194,7 +195,7 @@ def ocr_canonical_header(body: str) -> re.Match[str] | None:
     header = re.match(
         r"\A(?:<!-- open-code-review-(?:bot|summary [^\r\n]*|write id=[0-9a-f]{32}) -->\n)*"
         r"## Open Code Review\n\n(?:✅ |🔎 |⚠️ |\N{INFORMATION SOURCE}\N{VARIATION SELECTOR-16} |❌ |⏭️ )?"
-        r"\*\*(?:Review |Analysis complete; output incomplete — )[^\n]*\*\*(?:\n|$)",
+        rf"\*\*(?:Review |(?:{title_pattern()}) — )[^\n]*\*\*(?:\n|$)",
         body.strip(),
     )
     return header

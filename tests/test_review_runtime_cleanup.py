@@ -82,6 +82,9 @@ def review_peer(tmp_path, monkeypatch) -> _ReviewPeer:
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "from pathlib import Path\n"
+        "if sys.argv[1:] == ['--version']:\n"
+        f"    print('ocr {review_runner.preflight.RECOMMENDED_OCR_VERSION}')\n"
+        "    raise SystemExit(0)\n"
         "args = sys.argv[2:]\n"
         f"with open({str(events)!r}, 'a', encoding='utf-8') as calls:\n"
         "    print(json.dumps({'args': args, 'home': os.environ['HOME'], "
@@ -122,6 +125,39 @@ def review_peer(tmp_path, monkeypatch) -> _ReviewPeer:
         home,
         native_home,
     )
+
+
+@pytest.mark.parametrize("case", ["unqualified-plan", "old-patch"])
+def test_direct_review_refuses_unqualified_dispatch(review_peer, monkeypatch, case):
+    from ocr_toolkit import native_capabilities
+
+    peer = review_peer
+    version = review_runner.preflight.RECOMMENDED_OCR_VERSION
+    monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
+    args = peer.args
+    plan = None
+    if case == "unqualified-plan":
+        monkeypatch.setitem(
+            native_capabilities._QUALIFIED_HANDOFFS, version, frozenset({"analysis"})
+        )
+        plan = "PLAN.md"
+        (peer.root / plan).write_text("Compare the public interface.")
+        args.append("--analysis")
+        expected = "plan-qualified OCR"
+    else:
+        peer.binary.write_text(peer.binary.read_text().replace(version, "1.14.11"))
+        expected = "unqualified Open Code Review version 1.14.11"
+    with pytest.raises(review_runner.ReviewRunnerError, match=expected):
+        review_runner.run_evidence_review(
+            peer.result, peer.stderr, args, local=True, plan_path=plan, report_path=peer.report
+        )
+    assert not peer.events.exists()
+    assert "Review failed" in peer.report.read_text()
+    if plan:
+        assert peer.result.read_bytes() == peer.stderr.read_bytes() == b""
+        assert "Compare the public interface." not in peer.report.read_text()
+    else:
+        assert not peer.result.exists()
 
 
 @pytest.mark.parametrize("failure", ["evidence", "session", "optional-diagram"])

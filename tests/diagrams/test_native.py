@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ocr_toolkit import cli, provider_config, review_runner
+from ocr_toolkit import cli, native_capabilities, provider_config, review_runner
 from ocr_toolkit.diagrams.mcp import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import prepare_artifact_directory, repository_artifacts
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
@@ -36,13 +36,14 @@ from tests.test_evidence_repository import git
         "call-failure",
         "startup-failure",
         "probe-failure",
+        "unqualified-diagram",
         "off",
     ),
 )
 def test_qualified_native_diagram_handoff_preserves_review_and_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, qualified_native_ocr
 ) -> None:
-    binary, _version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
     from ocr_qualification.peer import _StubHandler
 
@@ -90,7 +91,9 @@ def test_qualified_native_diagram_handoff_preserves_review_and_checkout(
 
     repath(candidate)
     submissions = (
-        [] if case in ("absent", "off", "startup-failure", "probe-failure") else [candidate]
+        []
+        if case in ("absent", "off", "startup-failure", "probe-failure", "unqualified-diagram")
+        else [candidate]
     )
     if case == "invalid":
         candidate["base_sha"] = "0" * 40
@@ -204,11 +207,14 @@ def test_qualified_native_diagram_handoff_preserves_review_and_checkout(
         nonlocal resolutions
         resolutions += 1
         if resolutions == 1:
-            raise review_runner.ReviewRunnerError("synthetic optional executable lookup failure")
+            raise review_runner.ReviewRunnerError("synthetic executable lookup failure")
         return resolve_binary()
 
     if case == "probe-failure":
         monkeypatch.setattr(review_runner, "_resolve_ocr_binary", transient_resolution)
+    if case == "unqualified-diagram":
+        handoffs = native_capabilities._QUALIFIED_HANDOFFS
+        monkeypatch.setitem(handoffs, version, handoffs[version] - {"diagram_output"})
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), DiagramPeer)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
@@ -248,6 +254,16 @@ def test_qualified_native_diagram_handoff_preserves_review_and_checkout(
         server.shutdown()
         worker.join(timeout=5)
         server.server_close()
+    assert tuple(path.read_bytes() for path in preserved) == before
+    assert not artifacts.store.exists() and not artifacts.bootstrap.exists()
+    assert not artifacts.diagram_lock.exists()
+    if case == "probe-failure":
+        # Executable qualification is mandatory even for a review with optional output.
+        assert code == 2 and resolutions == 1
+        assert DiagramPeer.stage == 0 and not artifacts.diagram.exists()
+        assert "mcp-preflight" in report.read_text()
+        assert not result.exists() or not result.read_bytes()
+        return
     assert code == 0, stderr.read_text()[-3000:]
     raw = json.loads(result.read_text())
     assert admit_native_range(raw, review_range) == review_range
@@ -266,21 +282,18 @@ def test_qualified_native_diagram_handoff_preserves_review_and_checkout(
         else "not-applicable"
         if case == "not-applicable"
         else "unsupported"
-        if case == "probe-failure"
+        if case == "unqualified-diagram"
         else "omitted-invalid"
     )
     assert f"Change diagram: `{expected}`" in markdown
     assert ("```mermaid" in markdown) == (expected == "generated")
     if case in {"sequence", "repair-sequence"}:
         assert "```mermaid\nsequenceDiagram\n" in markdown
-    assert DiagramPeer.output_visible == (case not in ("off", "startup-failure", "probe-failure"))
-    if case == "probe-failure":
-        assert resolutions >= 2
+    assert DiagramPeer.output_visible == (
+        case not in ("off", "startup-failure", "unqualified-diagram")
+    )
     if submissions:
         assert DiagramPeer.output_responses
-    assert tuple(path.read_bytes() for path in preserved) == before
-    assert not artifacts.store.exists() and not artifacts.bootstrap.exists()
-    assert not artifacts.diagram_lock.exists()
     assert (
         artifacts.diagram.is_dir()
         if case in ("startup-failure", "call-failure")

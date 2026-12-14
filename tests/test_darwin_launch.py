@@ -255,9 +255,8 @@ def test_host_control_isolated_before_native_inputs(monkeypatch, positive, negat
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires installed macOS recovery")
-@pytest.mark.parametrize("mode", ["--incremental", "--continue-local"])
 def test_cli_host_refusal_stops_before_review(
-    tmp_path, monkeypatch, capsys, mode, native_candidate_inventory
+    tmp_path, monkeypatch, capsys, native_candidate_inventory
 ):
     from ocr_toolkit import cli, review_runner
 
@@ -296,7 +295,7 @@ def test_cli_host_refusal_stops_before_review(
             [
                 "review",
                 "--local",
-                mode,
+                "--reuse",
                 "--result",
                 str(result),
                 "--stderr",

@@ -1,9 +1,21 @@
 # Environment configuration
 
-Provider selection is an explicit CLI choice: [standalone local review](local.md)
-uses `preflight --local` and `review --local`, independently of inherited CI
-identity. It preserves the configured LLM and optional external MCP inputs, but
-rejects unsupported change-request context channels.
+For [standalone local review](local.md), run `ocr-ci preflight --local`
+and choose `ocr-ci local workspace`, `ocr-ci local commit REV` or
+`ocr-ci local range BASE HEAD`.
+Existing scripts can use `ocr-ci review --local`. Both entry points ignore
+inherited CI identity and reject change-request context channels. Workspace
+review uses the configured LLM and disables external MCP servers to prevent
+access to mutable files.
+
+Local [Analysis options](local.md#optional-behaviorimpact-analysis) use the
+existing `OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET` settings.
+Keep the environment switch boolean. Select advice or budgeted auto on
+the command line. A plan requires explicit `--analysis --plan FILE` and API
+authentication. For this mode omit `model`, `tools`, `messages`, `system`,
+`instructions`, `input`, `tool_choice`, `functions`, `previous_response_id`
+and `conversation` from `OCR_LLM_EXTRA_BODY`. Omit `stream` or set it to
+JSON `false`. These checks apply before the provider receives a request.
 
 The local [`ocr-ci dlp-audit` commands](dlp-audit.md) operate independently of
 review/provider setup. They always enable the scanner for diagnostic evaluation
@@ -33,9 +45,9 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 | `OCR_LLM_MAX_COMPLETION_TOKENS` | Operator / `ocr-ci configure` | No | Unset (inherits OCR) | Positive decimal integer from `1` through `1000000`; sets the protocol-specific completion/output cap without changing prompt/context or aggregate review budgets. |
 | `OCR_LLM_REASONING_EFFORT` | Operator / configure and preflight | No | Unset (no overlay) | Case-insensitive `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`; explicit `none` is sent, not omitted. Nonempty values require an OpenAI protocol. |
 | `OCR_ANTHROPIC_DISABLE_THINKING` | Operator / `ocr-ci configure` | No | `false` | With the Anthropic protocol, exact `true` adds `thinking.type=disabled`. |
-| `OCR_REVIEW_LANGUAGE` | Operator / shared language resolver | No | `English` | Allowed language label or BCP-47 tag used for the review. |
-| `OCR_ANALYSIS` | Operator / review runner | No | `false` | Enable a separate Behavior/Impact investigation on the reviewed range in GitLab or local review. It is private by default. GitLab publication requires the explicit `ocr-ci post --include-analysis` flag. |
-| `OCR_ANALYSIS_MAX_TOKENS_BUDGET` | Operator / review runner | No | `0` | Soft token budget for the additional investigation. Supply a non-negative decimal integer up to 9223372036854775807. Zero is unlimited. An explicitly blank value fails validation, including when Analysis is off. The main review has its own budget. |
+| `OCR_REVIEW_LANGUAGE` | Operator / shared language resolver | No | `English` | Allowed language label or BCP-47 tag used for the review. Analysis labels use English or Russian catalogs with English fallback. Model text keeps its original language. |
+| `OCR_ANALYSIS` | Operator / review runner | No | `false` | `true` enables a separate investigation. GitLab MR CI also accepts [`label`](gitlab.md#one-shot-analysis) for one request per addition. Use `ocr-ci post --include-analysis` in the same job to publish. |
+| `OCR_ANALYSIS_MAX_TOKENS_BUDGET` | Operator / review runner | No | `0` | Soft token budget for the additional investigation. Supply a non-negative decimal integer up to 9223372036854775807. Zero is unlimited for explicit Analysis. Label mode and local auto require a positive limit. An explicitly blank value fails validation, including when Analysis is off. The main review has its own budget. |
 | `OCR_REVIEW_EFFORT` | Operator / `ocr-ci configure` | No | `medium` | Closed OCR quality preset: `low`, `medium`, or `high`; maps to one, two, or three review rounds. |
 | `OCR_REVIEW_DIAGRAM_MODE` | Operator / review and posting | No | `on` | Unset selects the default. Exact `on`, `off`, `spoiler`, or `local`; blank/unknown fails before acquisition. GitLab requests expanded/collapsed output with `on`/`spoiler`; standalone requests only `local`. See [optional diagrams](diagrams.md). |
 | `OCR_REVIEW_PROGRESS` | Operator / `ocr-ci review` | No | Empty / `false` | Case-insensitive `true` enables toolkit-only phase messages and a 30-second heartbeat on an interactive terminal or explicitly nonblocking embedding stream, capped at 120 messages per run. Conventional CI stderr pipes are deliberately unsupported. |
@@ -67,7 +79,7 @@ Since 0.8.0, `OCR_USE_ANTHROPIC` is not a compatibility alias. Any presence fail
 ### Optional local ChatGPT authentication
 
 `OCR_LLM_AUTH_MODE=chatgpt` is an optional alternative to API configuration for
-`preflight --local` and `review --local`, using the native-auth version qualified
+`preflight --local`, `local` and `review --local`, using the native-auth version qualified
 in the [compatibility policy](compatibility.md).
 GitLab and standalone `configure` reject this mode before native auth-store
 access. The default local API path is unchanged. Follow the
@@ -279,9 +291,8 @@ Disabled DLP can send sensitive material to an upstream MCP or the model and can
 
 `OCR_GITLAB_TARGET_PROTECTION_MODE` is operator-owned and parsed before policy acquisition or OCR execution. Missing now selects `auto`, a public behavior change from the previous strict default. An actually protected target keeps its own target commit as policy authority in all three modes. Set exact `required` to reject an unprotected target before OCR. Set exact `unprotected` to retain the earlier limited profile when the target is unprotected. Explicit empty strings and every value other than exact lowercase `auto`, `required`, or `unprotected` fail closed.
 
-Explicit `--local` continues without GitLab metadata, protection or default-branch
-reads. The new GitLab default does not turn a local review into a provider review
-or change local operator-file Rules.
+Both local entry points skip GitLab metadata, protection and default-branch
+reads. Workspace review uses repository rules from the captured base.
 
 For `auto` with an actually unprotected target T, the authenticated current MR must have matching positive source/target project IDs equal to `CI_PROJECT_ID`. The provider reads that project's default branch from authenticated project metadata, confirms that branch is protected, captures its immutable commit P, and uses P for repository-relative Rules, context policy, guidance, and accepted decisions. The code review remains the current MR's validated diff base B through source head H; B may differ from the current target head T. Code evidence keeps its actual code revisions, and policy evidence is labelled with P, never with T. An omitted `--rule` or absolute rule outside the checkout is rejected on this path because neither proves protected Rules provenance. Missing, unreadable or unprotected authority, contradictory project/diff identity, and unavailable policy objects stop with an explicit diagnostic; the toolkit does not choose another branch or promote source Rules. `off`, `metadata`, and `enriched` retain their meanings, and an existing federation configuration can run under its normal authorization, DLP, origin, and budget gates. Policy selection grants no new tool or credential authority.
 

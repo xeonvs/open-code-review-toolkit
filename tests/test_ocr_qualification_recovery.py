@@ -35,6 +35,34 @@ def test_probe_local_rejects_readback_versions_before_binary_lookup(version, tmp
     assert not (tmp_path / "evidence").exists()
 
 
+def test_local_probe_stages_ocr_and_preserves_release_asset_identity(tmp_path, monkeypatch):
+    module = load_script()
+    binary = tmp_path / "opencodereview-darwin-arm64"
+    payload = b"synthetic release asset"
+    binary.write_bytes(payload)
+    identity = {
+        "name": binary.name,
+        "size": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+    release = {"assets": [identity], "version": "1.14.13"}
+    staging = tmp_path / "probe"
+    staging.mkdir()
+    monkeypatch.setattr(module.execution, "_run", lambda *a, **kw: "--resume")
+
+    def observe(staged, version, directory, executable, *, flags):
+        assert staged == staging / "ocr"
+        assert os.access(staged, os.X_OK)
+        executable.verify_file(staged)
+        assert executable.name == binary.name
+        return module.settings.LOCAL_REVIEW_HANDOFFS, []
+
+    monkeypatch.setattr(module.handoffs, "local_review_handoffs", observe)
+    receipt = module.handoffs.local_review_receipt(binary, release, staging)
+    assert receipt["runs"][0]["executable"] == identity
+    assert binary.read_bytes() == payload
+
+
 def test_archived_evidence_cannot_add_a_schema_five_handoff():
     module = load_script()
     path = module.settings.ROOT / "compatibility" / "evidence" / "ocr-1.14.2.json"
@@ -48,6 +76,142 @@ def test_archived_evidence_cannot_add_a_schema_five_handoff():
         module.core.CompatibilityError, match="invalid native handoff qualification"
     ):
         module.contracts._validate_evidence_contracts("1.14.2", evidence, archived=True)
+
+
+@pytest.mark.parametrize(
+    "defect",
+    ["absent", "no-analysis", "missing-protocol", "changed-primary", "no-cli", "wrong-type"],
+)
+def test_future_plan_qualification_requires_all_consumer_proofs(defect):
+    module = load_script()
+    evidence = module.core.load_json(
+        module.settings.ROOT / "compatibility/evidence/ocr-1.14.12.json"
+    )
+    validate = module.contracts._validate_evidence_contracts
+    validate("1.14.12", evidence)
+    with pytest.raises(module.core.CompatibilityError, match="Analysis plan"):
+        validate("1.14.12", evidence, fresh=True)
+    handoffs = evidence["contracts"]["native_handoffs"]
+    observations = evidence["contracts"]["observations"]["native_handoffs"]
+    proof = {
+        "protocols": ["anthropic", "openai", "openai-responses"],
+        "primary_unchanged": True,
+        "claims_only_in_analysis": True,
+        "workspace_cli_comparison": "reported",
+    }
+    handoffs.append("analysis_plan")
+    handoffs.sort()
+    observations["analysis_plan"] = proof
+    validate("1.14.12", evidence, fresh=True)
+    validate("1.14.13", evidence)
+    if defect == "absent":
+        handoffs.remove("analysis_plan")
+        del observations["analysis_plan"]
+    elif defect == "no-analysis":
+        handoffs.remove("analysis")
+        del observations["analysis"]
+    elif defect == "missing-protocol":
+        proof["protocols"].pop()
+    elif defect == "changed-primary":
+        proof["primary_unchanged"] = False
+    elif defect == "wrong-type":
+        proof["claims_only_in_analysis"] = 1
+    else:
+        proof["workspace_cli_comparison"] = "unavailable"
+    with pytest.raises(module.core.CompatibilityError, match=r"Analysis plan|analysis_plan"):
+        validate("1.14.13", evidence)
+
+
+@pytest.mark.parametrize("defect", ["missing", "duplicate", "skipped", None])
+def test_plan_probe_requires_the_exact_four_completed_cases(tmp_path, monkeypatch, defect):
+    module = load_script()
+    binary = tmp_path / "ocr"
+    binary.write_bytes(b"synthetic executable")
+    asset = module.core.Asset(
+        "ocr", binary.stat().st_size, hashlib.sha256(binary.read_bytes()).hexdigest(), ""
+    )
+
+    def run(command, *, cwd, env, timeout):
+        assert env["OCR_GITLINK_QUALIFY_BINARY"] == str(binary)
+        assert json.loads(env["OCR_QUALIFY_CANDIDATE"])["version"] == "1.14.13"
+        cases = [item.split("::")[-1] for item in command if "::" in item]
+        assert set(cases) == {
+            "test_native_plan_only_reaches_analysis[openai]",
+            "test_native_plan_only_reaches_analysis[openai-responses]",
+            "test_native_plan_only_reaches_analysis[anthropic]",
+            "test_plan_in_workspace_runner_preserves_primary_evidence",
+        }
+        if defect == "duplicate":
+            cases[0] = cases[1]
+        if defect == "missing":
+            cases.pop()
+        root = ElementTree.Element("testsuites")
+        suite = ElementTree.SubElement(
+            root, "testsuite", tests=str(len(cases)), failures="0", errors="0", skipped="0"
+        )
+        for name in cases:
+            case = ElementTree.SubElement(suite, "testcase", name=name)
+        if defect == "skipped":
+            ElementTree.SubElement(case, "skipped")
+            suite.set("skipped", "1")
+        ElementTree.ElementTree(root).write(command[command.index("--junitxml") + 1])
+
+    monkeypatch.setattr(module.execution, "_run", run)
+    with pytest.raises(module.core.QualificationStageError) if defect else nullcontext() as failure:
+        module.handoffs.analysis_plan_handoff(binary, "1.14.13", tmp_path, asset)
+    if defect:
+        assert failure.value.operation == "analysis_plan"
+
+
+def test_promotion_preserves_minimum_and_requires_plan_before_writing(tmp_path):
+    module = load_script()
+    root = module.settings.ROOT
+    shutil.copytree(root / "compatibility", tmp_path / "compatibility")
+    package = tmp_path / "src/ocr_toolkit"
+    package.mkdir(parents=True)
+    for name in ("_qualified_handoffs.json", "preflight.py"):
+        shutil.copyfile(root / "src/ocr_toolkit" / name, package / name)
+    manifest_path = tmp_path / "compatibility/ocr-support.json"
+    original = manifest_path.read_bytes()
+    manifest = json.loads(original)
+    current = manifest["recommended_version"]
+    prefix, patch = current.rsplit(".", 1)
+    candidate = f"{prefix}.{int(patch) + 1}"
+    row = next(item for item in manifest["releases"] if item["version"] == current)
+    evidence = module.core.load_json(tmp_path / row["evidence"])
+    evidence.update(
+        version=candidate,
+        tag="v" + candidate,
+        comparison_version=current,
+        tested_baseline_version=current,
+        classification="human-review-required",
+    )
+    contracts = evidence["contracts"]
+    contracts["native_handoffs"] = sorted(set(contracts["native_handoffs"]) - {"analysis_plan"})
+    proofs = contracts["observations"]["native_handoffs"]
+    proofs.pop("analysis_plan", None)
+    options = dict(
+        manifest_path=manifest_path,
+        evidence=evidence,
+        root=tmp_path,
+        fragment_number=415,
+        human_conclusions={candidate: "Synthetic adjacent qualification."},
+    )
+    with pytest.raises(module.core.CompatibilityError, match="required Analysis plan"):
+        module.promotion.prepare_update(**options)
+    assert manifest_path.read_bytes() == original
+    assert not (tmp_path / f"compatibility/evidence/ocr-{candidate}.json").exists()
+    contracts["native_handoffs"].append("analysis_plan")
+    contracts["native_handoffs"].sort()
+    proofs["analysis_plan"] = module.settings.ANALYSIS_PLAN_HANDOFF
+    module.promotion.prepare_update(**options)
+    promoted = module.core.load_json(manifest_path)
+    module.contracts.validate_manifest(promoted, tmp_path)
+    supported, deprecated = module.contracts.qualified_runtime_versions(promoted)
+    assert supported[0] == "1.14.12" and supported[-1] == candidate and not deprecated
+    inventory = module.core.load_json(package / "_qualified_handoffs.json")
+    assert set(inventory) == set(supported)
+    assert "analysis_plan" in inventory[candidate]["capabilities"]
 
 
 def test_private_probe_excerpt_retains_both_streams_with_independent_bounds(tmp_path):
@@ -88,6 +252,33 @@ def test_gitignore_preview_qualification_binds_the_verified_hosted_executable():
     del evidence["contracts"]["observations"]["local_review_executable"]
     with pytest.raises(module.core.CompatibilityError, match="requires the verified executable"):
         module.contracts._validate_evidence_contracts("1.14.9", evidence)
+
+
+def test_plan_baseline_uses_verified_supplement_only_for_original_release(tmp_path):
+    module = load_script()
+    root = module.settings.ROOT
+    manifest = module.core.load_json(module.settings.DEFAULT_MANIFEST)
+    entry = next(item for item in manifest["releases"] if item["version"] == "1.14.12")
+    evidence = module.core.load_json(root / entry["evidence"])
+    effective = module.contracts.effective_native_handoffs
+    assert "analysis_plan" in effective(entry, evidence, root)["capabilities"]
+    link = entry.pop("analysis_plan_evidence")
+    assert "analysis_plan" not in effective(entry, evidence, root)["capabilities"]
+    entry["analysis_plan_evidence"] = link
+    with pytest.raises(module.core.CompatibilityError, match="invalid supplemental Analysis plan"):
+        effective({**entry, "version": "1.14.13"}, evidence, root)
+    receipt = module.core.load_json(root / link["evidence"])
+    proof = receipt["runs"][0]["native_handoffs"]["analysis_plan"]
+    proof["claims_only_in_analysis"] = False
+    destination = tmp_path / link["evidence"]
+    destination.parent.mkdir(parents=True)
+    payload = module.core.canonical_json(receipt)
+    destination.write_bytes(payload)
+    with pytest.raises(module.core.CompatibilityError, match="evidence hash mismatch"):
+        effective(entry, evidence, tmp_path)
+    link["evidence_sha256"] = hashlib.sha256(payload).hexdigest()
+    with pytest.raises(module.core.CompatibilityError, match="invalid local-review handoff"):
+        effective(entry, evidence, tmp_path)
 
 
 def test_historical_gitignore_preview_requires_its_supplemental_observation(tmp_path):
@@ -285,6 +476,7 @@ def test_fresh_unsupported_reuse_conflicts_only_with_the_same_platform(
 @pytest.mark.parametrize(
     "defect,reason,message",
     [
+        ("missing-flag", "analysis-contract", "Analysis is required for plan comparison"),
         ("metadata", "analysis-contract", "did not emit report metadata"),
         ("missing-range", "range-contract", "combined Analysis review range mismatch"),
         ("reversed-range", "range-contract", "combined Analysis review range mismatch"),
@@ -298,14 +490,17 @@ def test_analysis_contract_failure_is_seen_before_reuse_probes(
     binary = tmp_path / "candidate"
     binary.write_bytes(b"synthetic binary")
     real_run = module.execution._run
+    version = "1.14.13" if defect == "missing-flag" else "1.14.5"
 
     def candidate(command, **kwargs):
         if command[0] != str(binary):
             return real_run(command, **kwargs)
         if "--version" in command:
-            return "Open Code Review v1.14.5"
+            return f"Open Code Review v{version}"
         if "--help" in command:
             flags = module.settings.REQUIRED_REVIEW_FLAGS | {"--analysis", "--exclude"}
+            if defect == "missing-flag":
+                flags.remove("--analysis")
             return "\n".join(f"    {flag}  description" for flag in flags)
         if "--preview" in command:
             return json.dumps(
@@ -374,7 +569,7 @@ def test_analysis_contract_failure_is_seen_before_reuse_probes(
         lambda *_a, **_kw: ["diagram_output", "gitlink_projection"],
     )
     with pytest.raises(module.core.QualificationContractMismatch, match=message) as failure:
-        module.probes.run_contracts(binary, "1.14.5", tmp_path)
+        module.probes.run_contracts(binary, version, tmp_path)
     assert failure.value.reason == reason
 
 
@@ -542,8 +737,8 @@ def test_refresh_requires_same_asset_and_checkout_before_replacing_receipts(tmp_
     original = manifest_path.read_bytes()
     manifest = json.loads(original)
     # Use an already-tested patch, preserving recommendation and other receipts.
-    version = "1.14.2"
-    previous = "1.14.1"
+    version = "1.14.12"
+    previous = "1.14.11"
     head = "a" * 40
     artifacts = tmp_path / "artifacts"
     candidate = artifacts / ("ocr-compatibility-v" + version)
@@ -555,25 +750,10 @@ def test_refresh_requires_same_asset_and_checkout_before_replacing_receipts(tmp_
         tested_baseline_version=manifest["recommended_version"],
         comparison_version=previous,
     )
-    evidence["contracts"]["observations"].update(
-        comparison_sides={
-            "result": "passed",
-            "old_ref": "resolved-base",
-            "new_ref": "resolved-head",
-            "worktree": "preserved",
-            "default_side": "new",
-            "renamed_paths": "side-relative",
-            "deleted_paths": "old-only",
-            "target_tip": "not-used",
-            "invalid_sides_rejected": True,
-            "tools": ["file_read", "file_find", "code_search"],
-        },
-        native_handoffs={
-            "analysis": {"status": "completed", "citations_verified": True},
-            "chatgpt_auth": {"login_required": True, "store_admitted": True},
-            "diagram_output": {"consumer": "toolkit-local", "rendered": True},
-            "gitlink_projection": {"consumer": "toolkit-local", "immutable_range": True},
-        },
+    evidence["contracts"]["native_handoffs"].append("analysis_plan")
+    evidence["contracts"]["native_handoffs"].sort()
+    evidence["contracts"]["observations"]["native_handoffs"]["analysis_plan"] = (
+        module.settings.ANALYSIS_PLAN_HANDOFF
     )
     status = module.contracts.qualification_status(
         tag=f"v{version}",

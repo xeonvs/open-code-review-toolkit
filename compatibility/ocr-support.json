@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.12",
-  "recommended_version": "1.14.12",
+  "monitoring_floor": "1.14.13",
+  "recommended_version": "1.14.13",
   "releases": [
     {
       "assets": [
@@ -666,6 +666,10 @@
       "version": "1.14.11"
     },
     {
+      "analysis_plan_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.12-analysis-plan.json",
+        "evidence_sha256": "51eb1a4effa8822c3f4aa1a15c37c4aa1f231b08fa436337bb0a7283c93e7ed1"
+      },
       "assets": [
         {
           "name": "opencodereview-darwin-amd64",
@@ -725,12 +729,73 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.12",
       "status": "tested",
       "version": "1.14.12"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "01cf08c1c68220593315ecc36cbc5c50533f7b21a895e04873c49cb0d0df63c9",
+          "size": 64458496
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "d0bef78f25f0e072a695651918e4ab2459c5ed729ca285ae8eefb30bc770d1e8",
+          "size": 61163490
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "8ba04eb5d9028502be49b2450d835adc08a6854427bdc79c8b2e07fbecc684d4",
+          "size": 62603426
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "c00ed86723595e0151c5dfe72b2543bd539b878427cc44a84c82a7883ff0cfa0",
+          "size": 58917026
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "bc5395098bc7985933748077b30ce2c7476071da7293afc0de70cb9e52364c90",
+          "size": 64169472
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "305aa553ec2f8c0bc8b6bbd3ac16a943d10860ea18b59979125e9f11c9f19fa6",
+          "size": 59713024
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "7c40c18c01a834a298baa09b7f2cada8ea6bc0cac63cea31a24b220cf0be1cb9",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.13.json",
+      "evidence_sha256": "c1021e890f7ee85dd9da5552478098a5f58d580715fcf207209c3275cd57dc54",
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.13-gitignore-preview.json",
+        "evidence_sha256": "9489438a94c8ddf76cf3df70346a33fed8cd1f7c140c13950f75effa035234a7"
+      },
+      "human_conclusion": "Linux amd64 passed all behavioral contracts, including the three plan protocols, workspace CLI, recovery and immutable comparison tools. Native workspace reviews now share one capture and stop if it fails. Toolkit retains its private range for explicit untracked selection and MCP evidence. Native commit preview rejects hidden parents. Toolkit already requires a proven first-parent range. No change to review rules or GitLab publication is required. Darwin arm64 passed plan comparison, protected launch, reuse and Git-ignore omission checks.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.13-local-review.json",
+        "evidence_sha256": "0c683d84f36d428da33c2f26ed7cf0fcbf93ad4abb8198834d102ea9a1b22438"
+      },
+      "published_at": "2026-12-14T09:01:22Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.13",
+      "status": "tested",
+      "version": "1.14.13"
     }
   ],
   "runtime_support": {
     "deprecated_lines": [],
     "qualified_patches_only": true,
-    "rejected_before": "1.14.0",
+    "rejected_before": "1.14.12",
     "supported_lines": [
       "1.14"
     ]

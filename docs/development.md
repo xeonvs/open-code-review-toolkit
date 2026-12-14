@@ -30,6 +30,15 @@ A high combined result cannot hide a weak group. Individual DLP/audit, source
 syntax, shared credential material/completion, diagram-source metadata and orientation owners have 90% floors in the
 local and hosted coverage gates. Structural evidence sizing, bounded store
 serialization and optional target admission each have an independent 90% floor.
+
+Aim for **95% line coverage and 95% branch coverage** in each module where
+practical. For each implementation stage, compare the affected modules before
+and after with the same test selection and native prerequisites. Report the
+full-suite totals separately. Prioritize missing failure and recovery paths,
+including what a user sees after a partial run. When a path requires another
+host or provider, record the gap and the check that would close it. Keep the
+enforced CI thresholds above until the supported matrix demonstrates the margin.
+
 Ready product pull requests and manual CI runs cover all six supported
 OS/Python combinations. The expensive
 clean-install wheel/sdist behavioral test runs once in the required Ubuntu/Python
@@ -197,6 +206,21 @@ immutable range, user exclusions, result parser, partial coverage, configured
 provider controls, and advertised MCP tools. Record optional handoffs per exact
 binary. Package the validated handoff decisions with the wheel so an installed
 consumer can operate outside the source checkout.
+
+Each new OCR candidate must pass the paired API controls and the public
+`ocr-ci local workspace --analysis --plan FILE` flow in
+[`test_analysis_plan_wire.py`](../tests/test_analysis_plan_wire.py).
+For an already qualified release, set both `OCR_GITLINK_QUALIFY_BINARY`
+(plan wire and installed GitLab) and `OCR_FEDERATION_QUALIFY_BINARY`
+(local scenarios and reuse) to the absolute path of the verified executable.
+Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py`.
+For a new candidate use the qualification workflow, which binds
+`OCR_QUALIFY_CANDIDATE` to the verified asset.
+Check `contracts.observations.native_handoffs.analysis_plan` for all three
+protocols, unchanged primary review, isolated plan claims and the reported
+comparison. Treat a skipped case or changed tool schema as a qualification
+failure. Keep the original OCR 1.14.12 receipt intact. Promotion within
+1.14 must preserve the toolkit's patch minimum.
 
 For a macOS recovery or Git-ignored preview handoff, generate the launch
 requirement on a trusted macOS host with
@@ -688,8 +712,10 @@ old readback, new producer/readback, static-note handoff, normal publication,
 approval, and cross-job rejection separately. A version bump alone must fail
 closed rather than silently treating the new shape as the old one.
 
-`reporting/` owns provider-neutral report data and pure presentation: `model.py`
-snapshots admitted results and execution-owner facts, `outcome.py` describes
+`reporting/` owns provider-neutral report data and pure presentation.
+`analysis_failure.py` retains only closed local failure categories and
+consistent dispatch estimates. `model.py` snapshots admitted results and
+execution-owner facts, `outcome.py` describes
 review health separately from finding delivery, `diagram.py` renders admitted
 typed summaries without I/O, and `result.py` normalizes coverage
 and warnings, and `metadata.py`, `usage.py`, `dlp.py`, `sections.py`, and `text.py`

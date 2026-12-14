@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.evidence.gitlink_projection import (
     immutable_raw_diff,
     manifest_item_id,
@@ -50,11 +51,11 @@ def exclusion_patterns(preview: Collection[str], matches: set[str], previous: st
     if any("," in path for path in preview) or len({path.casefold() for path in preview}) != len(
         preview
     ):
-        raise IncrementalError("The native exclusion list cannot uniquely represent these paths.")
+        raise IncrementalError(report_labels()["reuse_patterns"])
     escaped = [re.sub(r"([][*?{}])", r"\\\1", path) for path in sorted(matches)]
     patterns = ",".join(([previous] if previous else []) + escaped)
     if len(patterns.encode()) > EXCLUSION_ARGUMENT_BYTES:
-        raise IncrementalError("The native exclusion argument exceeded its limit.")
+        raise IncrementalError(report_labels()["reuse_exclusion_limit"])
     return patterns
 
 

@@ -1,12 +1,83 @@
 # GitLab review operations
 
 For local Markdown artifacts and console output without forge acquisition or publication, use the
-[standalone local review](local.md) provider.
+[standalone local review](local.md) provider. After confirming delivery, `ocr-ci local` prints
+the saved report path. If automatic output setup fails, check that
+`~/.ocr-toolkit/` and its `reports/` directory are physical, owned by your
+account and mode `0700`. Keep reports outside the worktree and recovery
+state. Workspace results are private and cannot be passed to `ocr-ci post`.
 
 This guide is for developers and CI operators who connect Open Code Review Toolkit to a GitLab merge-request pipeline and need to understand what happens after the first review. Installation and the [production bot recipes](gitlab.md#production-bot-configuration) remain in `gitlab.md`; the complete environment contract is in [configuration.md](configuration.md), and enriched acquisition is in [bounded review context](review-context.md).
 
 OCR behavior below refers to the exact recommended release in the
 [compatibility manifest](../compatibility/ocr-support.json) for this toolkit revision.
+
+## How Analysis reads Git
+
+With explicit or label-triggered Analysis, a GitLab job compares the original review preview
+with a second preview in a disposable repository. Both must select the same
+files and exclusions. The toolkit verifies the commit range, patch and binary
+classification before starting the model. The extra preview makes no model
+request. Analysis itself can make several requests and has its own soft
+`OCR_ANALYSIS_MAX_TOKENS_BUDGET`. Even if the primary token budget stops
+OCR from scheduling the first review group, Analysis can still use tokens.
+Check the primary limit before retrying a failed review.
+
+The private repository reads local Git objects through a single verified
+alternate. It has a detached HEAD, its own index and a generated configuration.
+It copies bounded selection metadata and leaves the source checkout untouched.
+The built-in evidence server continues to use the original review's private
+store. The toolkit disables lazy fetching and Git transports. It removes the
+private repository with the review session.
+
+Use a checkout with a direct `.git` directory and local objects. A shared
+object store with its own alternates, a system attributes file or an unknown
+`git var GIT_ATTR_SYSTEM` location prevents isolation. A changed private view
+invalidates the result. Inspect the job diagnostic before retrying. Running
+the ordinary job with `OCR_ANALYSIS=false` keeps the standard review path.
+
+Check `toolkit_analysis.status` separately from primary coverage. The report
+is private unless the same job runs `ocr-ci post --include-analysis` with
+its job token. A completed investigation can declare partial verification.
+
+For partial or failed Analysis, `toolkit_analysis.stop_reason` can identify a
+token limit (`token_budget`), a round limit (`max_rounds`), repeated empty
+rounds (`empty_rounds`), a context compression limit (`compression`),
+a timeout (`timeout`) or cancellation (`cancelled`). It can also identify
+input or storage problems (`context_limit`, `git_read`, `preparation`,
+`artifact_location`, `result_write`) and provider responses (`provider_access`
+for 401/403, `provider_limit` for 429, `provider_request` for other 4xx,
+`provider_server` for 5xx). Check access, provider limits or service health
+before spending more tokens. On failure, `submission_status` separately
+distinguishes `not_submitted` from `rejected` when OCR confirms either state.
+The console, local report and separate GitLab note show the same explanation. Missing,
+unrecognized or conflicting signals leave the field absent and the reason
+unavailable. The diagnostic never includes native error text.
+
+## Recover a label request
+
+The [serialized job](gitlab.md#one-shot-analysis) reserves an addition with
+a private bot draft before dispatch. Do not bulk-publish or delete these
+drafts. Keep the same bot identity. Even direct posting needs draft access.
+
+- If publication fails, leave the label and attempt in place. Retry posting
+  in the original job while the signed result is available. A later job can
+  reconcile a visible note, publish the verified draft staged after primary
+  delivery, or report an interruption without running the model again. It cannot certify the lost review or approve the MR.
+- After confirming a visible report, including a partial or failure status,
+  the bot checks the event again and removes only `ocr-analysis`. A changed
+  SHA, unclear ownership or uncertain event history stops recovery. Check
+  the MR, job output and bot drafts before requesting another run.
+- A re-addition detected before removal survives. GitLab removes labels by
+  name, so a concurrent re-addition during that write can be lost. On a
+  conflict the attempt stays and the job asks you to reapply the label.
+  **Reapply only if you want another paid run.** The bot never restores it.
+- If the label is gone but deleting a draft failed, the next job has no
+  active request to clean up. Verify the event, SHA and visible note first.
+  Remove only the confirmed obsolete bot draft. A new addition ignores
+  abandoned drafts from earlier events.
+- Changing bots or losing all attempt and note evidence defeats replay
+  detection. Stop the job and reconcile provider state before resuming.
 
 ## What one review run publishes
 
@@ -315,8 +386,13 @@ in one checkout from sharing or deleting each other's fixed artifacts. If a
 review cannot claim that lock or safely clear prior status, it returns code
 `75`. The paired `post` step then stops before reading private state or GitLab
 configuration, preserving any status owned by the concurrent or earlier run.
-The ordinary receipt and note-capable status also carry GitLab's `CI_JOB_ID` when supplied;
+The ordinary receipt and note-capable status also carry GitLab's `CI_JOB_ID` when supplied.
 `post` rejects another job's result or status even if B/H/T/P are unchanged.
+
+Workspace results are private. Either the `ocr.workspace/v1` schema or the
+`_ocr_toolkit_workspace` field makes `post` refuse the result, including
+on a failed run with a pre-existing CI status.
+
 The public GitLab example uses job-specific result and stderr paths. Run one
 review/post pair per CI job; separate checkout and output paths are required for
 independent pairs in a shared workspace.

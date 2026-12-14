@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.markdown import inline_code as _inline_code
 from ocr_toolkit.common.markdown import neutralize_quick_actions
 from ocr_toolkit.common.redaction import redact_sensitive
@@ -17,6 +18,7 @@ from ocr_toolkit.reporting.metadata import (
 )
 from ocr_toolkit.reporting.result import CoverageDiagnostics, ocr_warning_text
 from ocr_toolkit.reporting.text import compact_escaped_text
+from ocr_toolkit.result_contract import ReviewOutcome
 
 
 def inline_code(value: str) -> str:
@@ -30,8 +32,10 @@ def report_sections(
     warnings: Sequence[Any],
     *,
     use_emoji: bool = False,
+    labels: dict[str, str] | None = None,
 ) -> list[str]:
     """Render the same bounded diagnostic sections for every output adapter."""
+    labels = labels or report_labels()
     lines: list[str] = []
     severity_counts: dict[str, int] = {}
     category_counts: dict[str, int] = {}
@@ -42,7 +46,7 @@ def report_sections(
         if category:
             category_counts[category] = category_counts.get(category, 0) + 1
     if severity_counts or category_counts:
-        lines.extend(["", "### Findings", ""])
+        lines.extend(["", "### " + labels["section_findings"], ""])
         for value in OCR_FINDING_SEVERITY_ORDER:
             count = severity_counts.get(value, 0)
             if count:
@@ -55,16 +59,14 @@ def report_sections(
                 lines.append(f"- {icon}{inline_code(value)}: {count}")
 
     if diagnostics.records or diagnostics.invalid or diagnostics.omitted:
-        lines.extend(["", "### Incomplete coverage", ""])
+        lines.extend(["", "### " + labels["section_incomplete"], ""])
         for diagnostic in diagnostics.records:
             detail = f" — {diagnostic.detail}" if diagnostic.detail else ""
             lines.append(f"- {inline_code(diagnostic.path)} — {diagnostic.reason}{detail}")
         if diagnostics.invalid:
-            lines.append(
-                f"- {diagnostics.invalid} failed item(s) had no safe repository-relative path"
-            )
+            lines.append("- " + labels["section_invalid"].format(count=diagnostics.invalid))
         if diagnostics.omitted:
-            lines.append(f"- ... and {diagnostics.omitted} more failed file record(s)")
+            lines.append("- " + labels["section_omitted"].format(count=diagnostics.omitted))
 
     safe_warnings = []
     for warning in warnings[:10]:
@@ -74,9 +76,25 @@ def report_sections(
         if safe:
             safe_warnings.append(safe)
     if safe_warnings:
-        lines.extend(["", "### Review warnings", ""])
+        lines.extend(["", "### " + labels["section_warnings"], ""])
         lines.extend(f"- {warning}" for warning in safe_warnings)
         if len(warnings) > len(safe_warnings):
-            lines.append(f"- ... and {len(warnings) - len(safe_warnings)} more warning(s)")
+            lines.append(
+                "- " + labels["section_more"].format(count=len(warnings) - len(safe_warnings))
+            )
 
     return lines
+
+
+def coverage_description(outcome: ReviewOutcome, labels: dict[str, str]) -> str:
+    """Present validated counts without changing the historical manifest contract."""
+    if not outcome.manifest_present:
+        return ""
+    return labels["review_exclusions" if outcome.excluded_count else "review_coverage"].format(
+        selected=outcome.selected_count,
+        completed=outcome.completed_count,
+        reused=outcome.reused_count,
+        failed=outcome.failed_count,
+        waived=outcome.waived_count,
+        excluded=outcome.excluded_count,
+    )

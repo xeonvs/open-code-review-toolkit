@@ -152,9 +152,7 @@ def test_local_incremental_uses_normal_federation_and_reports_fallback(
             return native, markdown, federation, captured.err
 
         ordinary, ordinary_report, ordinary_federation, _ = run("ordinary")
-        requested, requested_report, requested_federation, diagnostics = run(
-            "requested", "--incremental"
-        )
+        requested, requested_report, requested_federation, diagnostics = run("requested", "--reuse")
 
     assert answered == [tool, tool]
     assert requested_federation == ordinary_federation

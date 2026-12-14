@@ -152,7 +152,13 @@ class _GitInputSnapshot:
     view_files: tuple[tuple[str, bytes], ...] = dataclass_field(repr=False)
 
 
-def _read_input(root: int, path: Path, *, limit: int = _GIT_INPUT_LIMIT) -> bytes | None:
+def _read_input(
+    root: int,
+    path: Path,
+    *,
+    limit: int = _GIT_INPUT_LIMIT,
+    matches: Callable[[os.stat_result], bool] | None = None,
+) -> bytes | None:
     parent = root
     try:
         for component in path.parts[:-1]:
@@ -183,6 +189,7 @@ def _read_input(root: int, path: Path, *, limit: int = _GIT_INPUT_LIMIT) -> byte
                 not stat.S_ISREG(opened.st_mode)
                 or not same_file_identity(opened, metadata)
                 or opened.st_size > limit
+                or (matches is not None and not matches(opened))
             ):
                 raise RepositoryEvidenceError("OCR local Git input changed or is unsafe")
             with os.fdopen(descriptor, "rb", closefd=False) as stream:
@@ -191,6 +198,7 @@ def _read_input(root: int, path: Path, *, limit: int = _GIT_INPUT_LIMIT) -> byte
             named = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             if (
                 len(payload) != opened.st_size
+                or (matches is not None and not matches(after))
                 or not same_file_identity(after, named)
                 or (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
                 != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
@@ -315,7 +323,9 @@ def _private_git_view_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _direct_ignore_case(config: bytes, home: Path, environment: dict[str, str]) -> bytes:
+def _direct_ignore_case(
+    config: bytes, home: Path, environment: dict[str, str], *, timeout: float = _GIT_TIMEOUT_SECONDS
+) -> bytes:
     # Ask Git to decode only one boolean in the pinned direct config. The
     # external configuration is never opened, copied or passed to OCR.
     completed = subprocess.run(
@@ -333,7 +343,7 @@ def _direct_ignore_case(config: bytes, home: Path, environment: dict[str, str]) 
         capture_output=True,
         cwd=home,
         env=environment,
-        timeout=_GIT_TIMEOUT_SECONDS,
+        timeout=timeout,
         check=False,
     )
     if completed.returncode == 1 and not completed.stdout and not completed.stderr:
@@ -402,6 +412,8 @@ def _projection_environment(plan: GitlinkInputPlan) -> dict[str, str]:
             "GIT_PAGER": "cat",
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_ALLOW_PROTOCOL": "",
+            "GIT_NO_LAZY_FETCH": "1",
             "LC_ALL": "C",
         }
     )
@@ -434,6 +446,8 @@ def _read_git_output(
     environment: dict[str, str],
     consume: Callable[[bytes], None],
     output_limit: int,
+    *,
+    acquisition_deadline: float | None = None,
 ) -> None:
     process: subprocess.Popen[bytes] | None = None
     try:
@@ -446,6 +460,8 @@ def _read_git_output(
         assert process.stdout is not None and process.stderr is not None
         received = 0
         deadline = time.monotonic() + _GIT_TIMEOUT_SECONDS
+        if acquisition_deadline is not None:
+            deadline = min(deadline, acquisition_deadline)
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ, "stdout")
             selector.register(process.stderr, selectors.EVENT_READ, "stderr")

@@ -11,6 +11,7 @@ from ocr_toolkit.common.redaction import redact_sensitive
 from ocr_toolkit.config_writer import OCRConfigError, update_ocr_config
 from ocr_toolkit.local_chatgpt import LocalChatGPTError, auth_mode, provider_entry
 from ocr_toolkit.provider_config import (
+    ProviderConfig,
     ProviderConfigError,
     provider_config_from_environment,
     provider_url_notice,
@@ -41,6 +42,24 @@ def review_effort() -> str:
     return value
 
 
+def api_settings(provider: ProviderConfig) -> dict[str, Any]:
+    """Project the exact API settings used in an isolated native session."""
+    controls = provider.request_controls
+    settings: dict[str, Any] = {
+        "url": provider.require_inference_url(),
+        "auth_token": provider.require_token(),
+        "model": provider.require_model(),
+        "protocol": controls.protocol,
+        "use_anthropic": controls.protocol == "anthropic",
+        "auth_header": controls.auth_header,
+    }
+    if controls.extra_headers:
+        settings["extra_headers"] = controls.extra_headers
+    if controls.extra_body is not None:
+        settings["extra_body"] = controls.extra_body
+    return settings
+
+
 def build_config_updates(*, local: bool = False) -> dict[str, Any]:
     """Build OCR config updates from already-normalized CI environment."""
 
@@ -56,25 +75,9 @@ def build_config_updates(*, local: bool = False) -> dict[str, Any]:
             updates.update({"provider": "chatgpt", "providers.chatgpt": provider_entry(os.environ)})
         else:
             provider = provider_config_from_environment()
-            request_controls = provider.request_controls
-            updates.update(
-                {
-                    # Native provider selection has precedence over llm.* in OCR.
-                    # An earlier direct OCR login/configuration cannot select it
-                    # implicitly when the toolkit's API mode is in force.
-                    "provider": "",
-                    "llm.url": provider.require_inference_url(),
-                    "llm.auth_token": provider.require_token(),
-                    "llm.model": provider.require_model(),
-                    "llm.protocol": request_controls.protocol,
-                    "llm.use_anthropic": request_controls.protocol == "anthropic",
-                    "llm.auth_header": request_controls.auth_header,
-                }
-            )
-            if request_controls.extra_headers:
-                updates["llm.extra_headers"] = request_controls.extra_headers
-            if request_controls.extra_body is not None:
-                updates["llm.extra_body"] = request_controls.extra_body
+            # Native provider selection has precedence over llm.* in OCR.
+            updates["provider"] = ""
+            updates.update({f"llm.{k}": v for k, v in api_settings(provider).items()})
             notice = provider_url_notice(provider)
             if notice:
                 print(f"WARNING: {redact_sensitive(notice)}", file=sys.stderr)
