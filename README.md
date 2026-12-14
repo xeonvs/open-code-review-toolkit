@@ -67,8 +67,11 @@ ocr-ci --version
 ocr-ci --help
 ```
 
-`ocr --version` must report the manifest's exact `recommended_version`. Check that `ocr-ci --version` reports the intended toolkit release and that `ocr-ci --help` exits
-successfully. `ocr-ci preflight` is an operational configuration check, not the installation
+For a fresh install following these steps, `ocr --version` should report the
+manifest's exact `recommended_version`. Existing installations can keep a
+[supported patch](docs/compatibility.md) for their toolkit release. Check that
+`ocr-ci --version` reports the intended toolkit release and that `ocr-ci --help`
+exits successfully. `ocr-ci preflight` is an operational configuration check, not the installation
 smoke test.
 
 ## Standalone local quick start

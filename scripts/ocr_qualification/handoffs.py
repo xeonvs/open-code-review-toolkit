@@ -211,7 +211,9 @@ def local_review_receipt(
     identity = matches[0]
     executable = core.Asset(identity["name"], size, digest, "")
     executable.verify_file(binary)
-    staged = directory / executable.name
+    # Local recovery resolves "ocr" on PATH. Keep the upstream filename
+    # only in the receipt, independently of the temporary installation.
+    staged = directory / "ocr"
     shutil.copyfile(binary, staged)
     executable.verify_file(staged)
     staged.chmod(0o700)

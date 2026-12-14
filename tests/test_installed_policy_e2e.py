@@ -926,10 +926,11 @@ def test_installed_ocr_patch_floor(installed_wheel, installed_rebuilt_wheel, tmp
                 assert f"unqualified Open Code Review version {patch}" in run.stderr, run.stderr
                 assert "1.14.12" in run.stderr
                 assert not (tmp_path / "unexpected-dispatch").exists()
-        accepted = _run(
-            [str(cli), "preflight", "--local"], env={**env, "TEST_PATCH": "1.14.12"}, cwd=root
-        )
-        assert "binary validated: 1.14.12" in accepted
+        for patch in dict.fromkeys(("1.14.12", RECOMMENDED_OCR_VERSION)):
+            accepted = _run(
+                [str(cli), "preflight", "--local"], env={**env, "TEST_PATCH": patch}, cwd=root
+            )
+            assert f"binary validated: {patch}" in accepted
 
 
 def test_installed_telemetry_cli(

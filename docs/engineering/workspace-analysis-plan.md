@@ -107,7 +107,7 @@ result. They participate in its existing signature when a job key exists.
 An independent change to a tracked plan still belongs to the ordinary
 diff. Naming the file does not alter that selection or grant tool access.
 
-Toolkit 0.18.0 requires OCR 1.14.12 across all review modes. The first
+Toolkit 0.18.0 requires at least OCR 1.14.12 across all review modes. The first
 plan qualification used this patch and the configured HTTPS API. Every
 later candidate must demonstrate the `analysis_plan` handoff with the
 paired wire controls and the Workspace CLI before promotion. A temporary
@@ -246,10 +246,13 @@ Analysis budget is a soft stop and cannot guarantee a billing ceiling.
 
 ## Freeze local changes once
 
-Compare [native workspace capture](https://github.com/alibaba/open-code-review/pull/2273),
-a private Git object store and a disposable checkout. Native capture can disable
-external MCP and fall back to live review after capture failure. Native resume
-does not rerun Analysis. Neither behavior satisfies the Toolkit contract.
+In [OCR 1.14.12](https://github.com/alibaba/open-code-review/pull/2273),
+native workspace Analysis could fall back to live review on capture failure.
+[OCR 1.14.13](https://github.com/alibaba/open-code-review/pull/2282) now
+stops both tasks and shares one snapshot between them. Native workspace
+review still disables external MCP and selects untracked inputs differently.
+Toolkit retains its private range so the same explicit selection reaches
+Review, Analysis and the evidence server.
 
 Prefer a bounded private Git tree and synthetic child of the captured HEAD.
 Materialize a disposable checkout only for consumers that require physical

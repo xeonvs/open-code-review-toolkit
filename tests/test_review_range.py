@@ -122,6 +122,24 @@ def test_real_ancestor_equal_and_merge_first_parent_ranges(
     assert (resolved.base, resolved.head) == (head, merged)
 
 
+@pytest.mark.parametrize("fetch_parent", (False, True))
+def test_commit_review_refuses_a_shallow_boundary_before_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fetch_parent: bool
+) -> None:
+    root, base, head = synthetic_repository(tmp_path)
+    shallow = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth=1", f"file://{root}", str(shallow))
+    if fetch_parent:
+        GitRepositoryReader(shallow).fetch_commit(base)
+        assert git(shallow, "cat-file", "-t", base) == "commit"
+    monkeypatch.chdir(shallow)
+    with pytest.raises(review_runner.ReviewRunnerError, match="immutable review range"):
+        review_runner._resolve_review_input(["--commit", "HEAD"])
+    git(shallow, "fetch", "-q", "--unshallow")
+    resolved = review_runner._resolve_review_input(["--commit", "HEAD"])
+    assert (resolved.base, resolved.head) == (base, head)
+
+
 @pytest.mark.parametrize("topology", ("sibling", "unrelated", "reverse", "shallow"))
 @pytest.mark.parametrize("local", (False, True))
 def test_unsupported_real_range_stops_launcher_before_acquisition(

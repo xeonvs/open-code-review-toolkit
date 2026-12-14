@@ -35,6 +35,34 @@ def test_probe_local_rejects_readback_versions_before_binary_lookup(version, tmp
     assert not (tmp_path / "evidence").exists()
 
 
+def test_local_probe_stages_ocr_and_preserves_release_asset_identity(tmp_path, monkeypatch):
+    module = load_script()
+    binary = tmp_path / "opencodereview-darwin-arm64"
+    payload = b"synthetic release asset"
+    binary.write_bytes(payload)
+    identity = {
+        "name": binary.name,
+        "size": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+    release = {"assets": [identity], "version": "1.14.13"}
+    staging = tmp_path / "probe"
+    staging.mkdir()
+    monkeypatch.setattr(module.execution, "_run", lambda *a, **kw: "--resume")
+
+    def observe(staged, version, directory, executable, *, flags):
+        assert staged == staging / "ocr"
+        assert os.access(staged, os.X_OK)
+        executable.verify_file(staged)
+        assert executable.name == binary.name
+        return module.settings.LOCAL_REVIEW_HANDOFFS, []
+
+    monkeypatch.setattr(module.handoffs, "local_review_handoffs", observe)
+    receipt = module.handoffs.local_review_receipt(binary, release, staging)
+    assert receipt["runs"][0]["executable"] == identity
+    assert binary.read_bytes() == payload
+
+
 def test_archived_evidence_cannot_add_a_schema_five_handoff():
     module = load_script()
     path = module.settings.ROOT / "compatibility" / "evidence" / "ocr-1.14.2.json"

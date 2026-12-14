@@ -43,6 +43,7 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-111 | Require OCR 1.14.12 or newer and qualify plan comparison on each candidate | WQ-11 | done |
 | REQ-112 | Explain failed local Analysis safely and verify a bounded real run | WQ-12 | done |
 | REQ-113 | Explain partial Analysis and repeat the isolated measurement after commit | WQ-13 | done |
+| REQ-114 | Assess new upstream OCR releases before feature review and qualify compatible patches | WQ-14 | done |
 
 ### Explicit Non-Goals
 
@@ -87,6 +88,8 @@ two signed changes, pairing each diagnostic with its measurement. Preserve
 the original tip for the measured revisions and check both trees. Continue
 through WQ-09 for draft readiness. The maintainer then requested WQ-10.
 Treat 95% coverage as a target. Keep the enforced CI floors unchanged.
+The maintainer authorized rewriting the existing draft and requested intake
+of newly published OCR versions. Keep the feature PR open for review.
 
 If GitLab removes a concurrent re-addition inside the label update, report
 the conflict, retain the attempt and tell the operator to reapply the label.
@@ -133,6 +136,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 - WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
 - WQ-13 / REQ-113 — `done` Verified partial stop diagnostics. The isolated 100,000-token run confirmed a native budget stop with zero primary tokens. WQ-09 recorded both stages without token limits.
+- WQ-14 / REQ-114 — `done` Qualified OCR 1.14.13 on Linux amd64 and Darwin arm64. Verified the installed minimum of 1.14.12 and the new recommendation. Maintainer review remains part of WQ-10.
 
 #### WQ-13 — distinguish execution stops from declared completeness
 
@@ -367,6 +371,46 @@ visible GitLab notes and unchanged user state. Review each logical diff before
 commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
+
+**WQ-10 draft update, 2026-12-14.** Updated #416 from 6222614 to f4a7e11
+with an explicit lease. GitHub reported a clean merge against dev at
+4d2f51d. Draft quality, dependency review and secrets passed.
+
+**WQ-14 intake, 2026-12-14.** Reviewed the [80 changed paths](https://github.com/alibaba/open-code-review/compare/v1.14.12...v1.14.13)
+and both items in the [release notes](https://github.com/alibaba/open-code-review/releases/tag/v1.14.13).
+The candidate is compatible and requires maintainer review in #416.
+
+- [Shared workspace capture](https://github.com/alibaba/open-code-review/pull/2282)
+  stops both native tasks on failure. Native preview marked an oversized
+  untracked addition with `snapshot_size_limit`. Toolkit retains its private
+  Git range for explicit selection, frozen evidence and external MCP. The
+  native workspace resume format, rule loading and omitted-file reporting
+  stay outside that path. The sampled built-in selections were unchanged.
+- [Commit preview](https://github.com/alibaba/open-code-review/pull/2281)
+  rejected both missing and hidden first parents in an isolated Linux clone.
+  After deepening it showed only the changed file. Toolkit already normalizes
+  commits to immutable ranges. Added both boundary cases and recovery to
+  `test_review_range.py`. No new provider or GitLab setting is needed.
+- The [Linux amd64 receipt](compatibility/evidence/ocr-1.14.13.json)
+  comes from the local Docker qualification on f4a7e11 with controlled
+  responses. All nine checks passed, including numeric and provider controls.
+  All three protocols kept the plan out of primary review. The workspace
+  comparison was reported. Linux and Darwin also passed the missing-object
+  control. No paid model run was repeated.
+- The Darwin arm64 [reuse](compatibility/evidence/ocr-1.14.13-local-review.json)
+  and [Git-ignore](compatibility/evidence/ocr-1.14.13-gitignore-preview.json)
+  checks used the verified release image. The host enforced launch identity
+  and rejected a substitution. Fixed the local qualification command to
+  install its temporary copy as `ocr` while retaining the upstream asset
+  name in evidence. Both platforms reused 3 of 17 groups after interruption
+  and 15 of 17 after edits. Keep OCR 1.14.12 as the floor and advance the
+  GitLab example to 1.14.13 with the toolkit wheel in the release PR.
+- The full quality run passed 7,762 tests and 366 subtests with 154 skips.
+  Coverage stayed at 92.06% of statements, 85.10% of branches and 90.02%
+  combined. The focused run with OCR 1.14.13 passed 520 tests, including
+  installed wheel and rebuilt distribution checks. Its single skipped
+  background experiment was extended and passed separately on both patches.
+  The plan controls also passed again on the minimum patch.
 
 **WQ-10 feature handoff, 2026-12-14.** The original #416 head 6222614
 still targeted dev at 4d2f51d. Main and dev matched the released base.
@@ -1023,16 +1067,16 @@ The calibration commits b774e7a and 787f84a remain reachable through
 ### Resume Point
 
 Continue WQ-10 at [#416](https://github.com/xeonvs/open-code-review-toolkit/pull/416).
-Verify the reviewed feature tree against the live head and dev before
-integration. Finalize the description while the PR is a draft. Require
-the protected checks for the current revisions before any approved merge.
+Review the OCR 1.14.13 qualification and the feature changes in the draft.
+Mark it ready when approved for full CI. Verify the reviewed tree against
+the live head and dev and require protected checks before any approved merge.
 Preserve the recovery refs and carry the model limitations into review.
 Do not repeat the aggregate run. Follow the [release sequence](docs/release.md#release-required-changes)
 for promotion, development publication and the signed release PR.
 
 ### Plan Fidelity Check
 
-REQ-101 through REQ-113 cover the approved local, CI, report, documentation,
+REQ-101 through REQ-114 cover the approved local, CI, report, documentation,
 release and site outcomes. The design includes the rejected alternatives,
 cost controls, negative tests and the split between current and proposed behavior.
 
