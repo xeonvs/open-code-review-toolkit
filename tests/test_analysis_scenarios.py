@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 from contextlib import ExitStack
 from pathlib import Path
 from time import perf_counter, time_ns
@@ -159,18 +160,20 @@ def test_native_analysis_request_delta(
         changed=after + "\n",
         context_files=context,
     )
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     if workspace:
         captured = _workspace_control(
             workspace_session, compat, env, repo, head, rule, policy == "new"
         )
+        selected = shutil.which("ocr", path=captured.search_path)
+        assert selected and Path(selected).samefile(binary)
         after = usage
     monkeypatch.chdir(repo)
     for name in tuple(os.environ):
         if name.startswith(("OCR_", "GIT_")):
             monkeypatch.delenv(name)
-    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
     monkeypatch.setenv("HOME", env["HOME"])
-    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
     monkeypatch.setenv("OCR_TELEMETRY_ENABLED", "false")
     monkeypatch.setenv("OCR_LLM_MODEL", "synthetic-model")

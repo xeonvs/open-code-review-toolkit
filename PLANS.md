@@ -372,6 +372,15 @@ commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
 
+**WQ-10 ready checks, 2026-12-14.** Ubuntu 3.14 on 6dd69ce
+[reported four native test failures](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/49296453995/job/151677235883).
+All four reproduced locally without an ambient OCR command. The workspace
+controls now install and verify the selected binary before freezing PATH.
+The diagram test checks that failed runtime qualification blocks dispatch
+and that missing diagram capability alone preserves the review. Five
+targeted cases passed on 1.14.12 and seven including flow controls passed
+on 1.14.13 in that environment. No product gate changed.
+
 **WQ-12 follow-up, 2026-12-14.** The maintainer authorized protected
 delivery and requested a fix for missing Analysis failure diagnostics
 before merging #416. On OCR 1.14.12 and 1.14.13 a synthetic provider
@@ -1084,7 +1093,8 @@ The calibration commits b774e7a and 787f84a remain reachable through
 ### Resume Point
 
 Continue WQ-10 at [#416](https://github.com/xeonvs/open-code-review-toolkit/pull/416).
-Recheck the ready PR after pushing the WQ-12 fix. Verify the reviewed tree against
+Recheck the ready PR after pushing the WQ-12 fix and native test corrections.
+Verify the reviewed tree against
 the live head and dev and require protected checks before any approved merge.
 Preserve the recovery refs and carry the model limitations into review.
 Do not repeat the aggregate run. Follow the [release sequence](docs/release.md#release-required-changes)
