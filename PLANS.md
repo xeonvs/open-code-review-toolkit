@@ -36,9 +36,9 @@ release history, GitLab pins and the isolated attribute checks from #418.
 | REQ-104 | Provide short local commands, private outputs and a single reuse switch | WQ-04 | done |
 | REQ-105 | Freeze and prove the same working contents throughout review | WQ-05 | done |
 | REQ-106 | Explain impact, qualify automation and compare explicitly supplied plans | WQ-06 | done |
-| REQ-107 | Consume a GitLab request once and recover delivery without duplicate spend | WQ-07 | in_progress |
-| REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | in_progress |
-| REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | in_progress |
+| REQ-107 | Consume a GitLab request once and recover delivery without duplicate spend | WQ-07 | done |
+| REQ-108 | Deliver the same separate, collapsible report for both GitLab triggers | WQ-08 | done |
+| REQ-109 | Verify installed behavior, migration guidance and release readiness | WQ-09 | done |
 | REQ-110 | Prepare the signed release PR and the final site handoff | WQ-10 | pending |
 | REQ-111 | Require OCR 1.14.12 or newer and qualify plan comparison on each candidate | WQ-11 | done |
 | REQ-112 | Explain failed local Analysis safely and verify a bounded real run | WQ-12 | done |
@@ -125,9 +125,9 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-04 / REQ-104 — `done` Verified installed local commands, private reports, plan comparisons and recovery. Removed both obsolete switches and migrated callers and examples.
 - WQ-05 / REQ-105 — `done` Verified bounded capture, recovery after process death, base rules, restricted tools, private delivery and installed posting refusal. WQ-04 owns the public entry point.
 - WQ-06 / REQ-106 — `done` Verified API plan isolation, conservative advice, budgeted auto and reuse preservation. WQ-04 owns the installed command checks.
-- WQ-07 / REQ-107 — `in_progress` Production reservation, recovery and the serialized recipe pass on controlled peers. Live GitLab scheduling remains unverified.
-- WQ-08 / REQ-108 — `in_progress` Both modes use the same verified report and link. Live GitLab rendering remains unverified.
-- WQ-09 / REQ-109 — `in_progress` Local checks and finding review complete. Await live GitLab acceptance and reconcile the incomplete model run before release.
+- WQ-07 / REQ-107 — `done` Verified serialized jobs, label consumption and interrupted delivery without repeat spend on isolated GitLab.
+- WQ-08 / REQ-108 — `done` Verified both triggers and posting modes, per-SHA updates and narrow-screen rendering on GitLab.
+- WQ-09 / REQ-109 — `done` Reviewed migration, installed behavior, coverage, admitted findings and model limitations for the local draft.
 - WQ-10 / REQ-110 — `pending` Prepare protected delivery and archive the complete reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
 - WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
@@ -367,6 +367,32 @@ commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
 
+**WQ-07–09 local GitLab acceptance, 2026-12-14.** Two synthetic MRs on
+isolated GitLab CE 19.6.3 exercised the installed wheel from 6025b83 with
+verified OCR 1.14.12 and controlled model responses. No production project
+or paid provider was involved.
+
+- Runner 19.6.2 ran five successful shell jobs using a local checkout,
+  preinstalled tools and GitLab job tokens. Two overlapping pipelines shared
+  the MR resource group. The second job waited for the first, then ran only
+  Review. Both triggers worked with both posting modes. Reapplying the
+  label requested a new investigation. Final readback showed a single
+  report for that SHA, its linked summary and no drafts or pending label.
+- In a separate CLI run against the same server, interrupted delivery left
+  a reservation. The next job published an interrupted status without
+  approval or another model request. The earlier SHA's notes were unchanged.
+  The race inside the final label update remains a controlled-peer test.
+- Chrome displayed four report variants across English and Russian, both
+  emoji settings and both triggers. All 32 section open/close checks passed
+  at 360 and 1280 pixels without horizontal overflow. Draft publication
+  created a resolvable discussion. An ordinary rerun preserved the report
+  while replacing the linked summary. See the [operator guide](docs/gitlab.md#one-shot-analysis).
+
+The local draft is ready for owner review. The single unlimited model run
+remains incomplete. Review finished with errors, Analysis failed without a
+safe reason and all 51 admitted findings were triaged. No retry was made.
+Hosted checks and protected delivery remain separate.
+
 **WQ-07–09 follow-up, 2026-12-14.** The full quality matrix on 4d1097e
 passed with 7,758 tests, 154 skips and 366 passing subtests. Coverage is
 92.06% of statements, 85.10% of branches and 90.02% combined. The local
@@ -390,7 +416,7 @@ below the 95% target.
 - Running direct delivery before draft delivery exposed a cached mode
   crossing simulated jobs. Isolate that setting and assert the actual
   endpoint for each mode. All 145 selected posting tests passed. Real
-  scheduling, server readback and UI acceptance remain open.
+  scheduling, server readback and UI acceptance were still open at this checkpoint.
 
 **WQ-09 local checks, 2026-12-14.** The full quality matrix on 97567be
 passed with 7,718 tests, 154 skips and 366 passing subtests. Coverage was
@@ -490,7 +516,7 @@ On 2026-12-13, 147 documentation, integration, environment, Python support and
 CI classification tests passed in the activated project environment, including
 the seven environment checks above. Local Markdown rendering preserved six
 disclosures and three tables in the sample report. The README shell examples
-passed syntax checks. Actual GitLab rendering remains unverified. The lifecycle
+passed syntax checks. GitLab rendering was unverified at that point. The lifecycle
 check passed after restoring the two missing hotfix queue mappings and both
 missing documentation index entries. Navigation warnings were outside the
 changed documents. These were planning-only checks.
@@ -987,14 +1013,12 @@ The calibration commits b774e7a and 787f84a remain reachable through
 
 ### Resume Point
 
-Resume WQ-07 and WQ-08 on `codex/0.18.0-analysis-execution` with an
-authorized isolated GitLab MR. Check concurrent jobs, direct and draft
-readback, retry without repeat spend, a re-added label, same-SHA updates,
-new-SHA separation and narrow-screen disclosure controls. Reconcile
-these results and the remaining model limitations in WQ-09. Do not
-repeat the aggregate model run.
-Keep production delivery, the release and the site handoff separate from
-the local alignment. The planning branch is `codex/0.18.0-workspace-analysis`.
+Resume WQ-10 only with authorization for remote delivery. Reconcile the
+current draft #416 head and dev with `codex/0.18.0-analysis-execution`
+before updating the draft. Preserve the recovery refs and the planning
+branch `codex/0.18.0-workspace-analysis`. Carry the model limitations into
+review and do not repeat the aggregate run. Keep protected checks, release
+authorization and the site handoff separate.
 
 ### Plan Fidelity Check
 

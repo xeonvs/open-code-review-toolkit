@@ -74,13 +74,23 @@ private results into artifacts.
 
 Both triggers produce **one separate report per source SHA**. A repeat updates
 the verified bot note. Older revisions and human discussions stay intact.
-The main summary links to the confirmed note. Open the sections for evidence,
+The summary for the job that publishes Analysis links to the confirmed note.
+A later ordinary review of the same SHA can replace that summary without
+repeating the link. The report remains in the MR activity feed.
+
+Open the sections for evidence,
 risks and token totals. A completed run can still declare partial verification.
 The execution status, stop reason and declared verification answer different
 questions. DLP can withhold text. Findings and approval come from Review.
 In `draft` mode new reports wait for the primary review to publish. In
 `direct` mode the bot verifies its write by reading the note back. Updates
 of visible reports follow primary delivery in both modes.
+
+On GitLab CE 19.6.3, publishing a new report from a draft opened a
+resolvable discussion. Direct creation produced a plain note. Updating an
+existing report preserved its type even when the posting mode changed.
+If your project requires all discussions to be resolved before merging,
+review the report and resolve its thread when appropriate.
 
 To keep continuous Analysis private, omit `--include-analysis`. For label
 mode always include it so the bot can confirm delivery and consume the

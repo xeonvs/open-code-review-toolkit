@@ -541,8 +541,10 @@ Production uses the same protocol. On a lost re-addition the bot asks
 the operator to reapply the label and preserves the attempt. The
 [complete serialized job](../gitlab.md#one-shot-analysis) exercises both
 triggers by changing one setting. The installed tests cover the CLI,
-qualified OCR and controlled HTTP peers. Real GitLab scheduling and rendering
-remain separate acceptance checks.
+qualified OCR and controlled HTTP peers. A separate local GitLab CE 19.6.3
+instance with Runner 19.6.2 verified resource-group scheduling, recovery,
+report updates and browser rendering. The simultaneous re-addition inside
+the final update was tested only with a controlled peer.
 
 ### One report design
 
