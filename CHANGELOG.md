@@ -1,3 +1,40 @@
+## 0.18.0 - 2026-12-14
+
+### 🚀 Features
+
+- Review local changes with a private report in `~/.ocr-toolkit/reports/`.
+
+  - **Added** `ocr-ci local workspace` to review tracked edits before committing. Repeat `--include-untracked PATH` to include specific new files.
+  - **Added** `ocr-ci local commit REV` and `ocr-ci local range BASE HEAD`. Add `--reuse` from the first review to resume eligible work.
+  - **Added** local `--analysis=advice` and `--analysis=auto`. Auto requires a positive Analysis budget and preserves requested reuse.
+  - **Added** `--analysis --plan FILE` to compare the change with a Markdown plan using API authentication. Each new OCR release must pass the plan isolation checks before qualification. The configured provider receives the admitted plan during Analysis.
+  - **Added** one-shot GitLab Analysis with `OCR_ANALYSIS=label`. Set a positive `OCR_ANALYSIS_MAX_TOKENS_BUDGET`, serialize review jobs per MR and use `post --include-analysis` in the same job. A verified attempt prevents automatic repeat spending.
+  - **Changed** GitLab Analysis publication for both triggers. The summary links to a separate collapsible report per SHA. The same SHA updates its existing note. Russian and English catalogs supply Analysis labels and diagnostics.
+
+  ([#415](https://github.com/xeonvs/open-code-review-toolkit/issues/415))
+
+### 🐛 Bug Fixes
+
+- Review and Analysis now preserve the evidence boundary and explain failed local runs.
+
+  - **Fixed** requested Behavior/Impact Analysis for GitLab reviews, local reviews with `--reuse` and changed submodule pointers. Explicit Analysis runs a full primary review and can seed later reuse.
+  - **Fixed** text admission when Git cannot read an applicable `.gitattributes` file or its tree. Workspace also stops if local attribute overrides appear inside a private snapshot.
+  - **Fixed** missing local diagnostics when OCR fails with Analysis enabled. The console and private report distinguish a confirmed primary token budget stop from provider failures without exposing raw output.
+  - **Fixed** missing explanations for partial and failed Analysis. The console, local report and separate GitLab note show recognized stop reasons and distinguish a rejected report from a missing submission when OCR provides that information.
+
+  ([#415](https://github.com/xeonvs/open-code-review-toolkit/issues/415))
+
+### 🛠 Maintenance
+
+- Recommend Open Code Review 1.14.13 after verifying plan isolation, workspace review and reuse. OCR 1.14.12 remains supported. ([#416](https://github.com/xeonvs/open-code-review-toolkit/issues/416))
+
+### Removals
+
+- **Removed** support for OCR 1.14.0 through 1.14.11. Upgrade local and GitLab installations to OCR 1.14.12 or a later qualified patch before using Toolkit 0.18.0, even when Analysis is disabled.
+
+  **Removed** the deprecated `--continue-local` and `--incremental` switches. Replace either with `--reuse` in local commit and range reviews, including existing `ocr-ci review --local` scripts. ([#415](https://github.com/xeonvs/open-code-review-toolkit/issues/415))
+
+
 ## 0.17.1 - 2026-12-13
 
 ### 🐛 Bug Fixes

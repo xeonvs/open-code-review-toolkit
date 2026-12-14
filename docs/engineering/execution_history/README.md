@@ -14,6 +14,7 @@
 
 | Stable tag | Primary archived plan | Related context in the same archive |
 | --- | --- | --- |
+| `v0.18.0` | [Local review and impact analysis](plans/2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md) | [Promotion #420](https://github.com/xeonvs/open-code-review-toolkit/pull/420) and verified TestPyPI build `0.18.0.dev169`. Prepublication handoff for #415. |
 | `v0.17.1` | [Binary review, context admission and OCR compatibility](plans/2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md) | [Promotion #417](https://github.com/xeonvs/open-code-review-toolkit/pull/417) and verified TestPyPI build `0.18.0.dev167`. Prepublication handoff for #412 and #414. |
 | `v0.17.0` | [Local review reuse, GitLab coverage and telemetry](plans/2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md) | [Promotion #410](https://github.com/xeonvs/open-code-review-toolkit/pull/410) and verified TestPyPI build `0.17.0.dev165`. Prepublication handoff for #403–408. |
 | `v0.16.5` | [Retaining exact GitLab findings after a push](plans/2026-12-10-toolkit-0-16-5-preserve-exact-repeated-gitlab-findings.md) | [Promotion #400](https://github.com/xeonvs/open-code-review-toolkit/pull/400), missing Rules diagnostics and OCR 1.14.11 qualification. Prepublication handoff for #385, #397 and #399. |
