@@ -24,6 +24,21 @@ settings.load_profile("ocr-ci")
 
 
 @pytest.fixture
+def set_post_mode(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Callable[[str], None]:
+    """Keep the per-process CLI mode local to each simulated job."""
+    from ocr_toolkit.posting.settings import post_mode
+
+    def select(mode: str) -> None:
+        monkeypatch.setenv("OCR_POST_MODE", mode)
+        post_mode.cache_clear()
+
+    request.addfinalizer(post_mode.cache_clear)
+    return select
+
+
+@pytest.fixture
 def isolated_review_workspace(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:

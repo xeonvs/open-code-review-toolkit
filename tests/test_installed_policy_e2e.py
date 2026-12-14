@@ -20,7 +20,7 @@ import pytest
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.telemetry.publications import parse_publication
 from tests.analysis_peer import source_probe
-from tests.support import PROJECT_ROOT, native_range_input
+from tests.support import PROJECT_ROOT, native_range_input, plain_draft_fields
 from tests.test_context_policy import policy_value
 from tests.test_gitlab_discussions import note
 from tests.test_gitlab_provider import _GitLabHandler, _https_gitlab
@@ -329,7 +329,7 @@ PY
         elif url.path.startswith(f"{mr}/notes/"):
             respond(peer, notes[int(url.path.rsplit("/", 1)[1])])
         elif url.path == f"{mr}/draft_notes":
-            respond(peer, list(drafts.values()))
+            respond(peer, [{**plain_draft_fields(), **draft} for draft in drafts.values()])
         elif url.path == f"{mr}/resource_label_events":
             respond(peer, events)
         elif url.path == f"{mr}/versions" and "page" in parse_qs(url.query):

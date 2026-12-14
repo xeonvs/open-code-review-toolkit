@@ -13,7 +13,7 @@ import pytest
 from ocr_toolkit.posting import gitlab
 from ocr_toolkit.posting.analysis import ATTEMPT, LABEL, REPORT, Unconfirmed
 from tests.analysis_label_probe import investigate
-from tests.support import gitlab_config
+from tests.support import gitlab_config, plain_draft_fields
 
 HEAD = "a" * 40
 NEW = "c" * 40
@@ -37,6 +37,7 @@ class Peer:
         self.calls = []
         self.identity = 7
         self.fault = ""
+        self.draft_fields = {}
         self.sequence = 100
         self.group = Lock()
         self.label("add")
@@ -132,7 +133,7 @@ class Peer:
             attempt = data["note"].startswith(ATTEMPT)
             if attempt and self.fault == "lost-before":
                 return send({}, 503)
-            draft = {"id": uid, "author_id": 7, "merge_request_id": 80, **data}
+            draft = {"id": uid, "author_id": 7, "merge_request_id": 80, **self.draft_fields, **data}
             self.drafts[uid] = draft
             if attempt and self.fault == "lost-after":
                 return send({}, 503)
@@ -222,6 +223,40 @@ def test_one_spend_and_confirmed_removal(peer, mode, outcome):
     assert peer.writes[1][1] == ("/draft_notes" if mode == "draft" else "/notes")
     if mode == "draft":
         assert peer.writes[2] == ("PUT", "/draft_notes/102/publish", {})
+
+
+@pytest.mark.parametrize("mode", ["direct", "draft"])
+def test_plain_draft_with_null_gitlab_coordinates_can_reserve_and_recover(peer, mode):
+    peer.draft_fields = plain_draft_fields()
+    with pytest.raises(Unconfirmed):
+        peer.run(mode=mode, primary=False)
+    assert peer.calls == [(1, 3)] and LABEL in peer.mr["labels"]
+    assert peer.run(mode=mode, job=2) == "consumed"
+    assert peer.calls == [(1, 3)] and not peer.drafts and len(peer.notes) == 1
+    assert LABEL not in peer.mr["labels"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"discussion_id": "discussion"},
+        {"resolve_discussion": True},
+        {"line_code": "linked"},
+        {"commit_id": HEAD},
+        {"position": False},
+        {"position": {"position_type": "file"}},
+        {"position": {**plain_draft_fields()["position"], "new_line": 1}},
+        {"position": {**plain_draft_fields()["position"], "base_sha": HEAD}},
+        {"position": {**plain_draft_fields()["position"], "line_range": {}}},
+        {"position": {**plain_draft_fields()["position"], "unknown": None}},
+    ],
+)
+def test_ambiguous_or_positioned_reservation_cannot_authorize_spend(peer, fields):
+    peer.draft_fields = {**plain_draft_fields(), **fields}
+    with pytest.raises(Unconfirmed):
+        peer.run()
+    assert not peer.calls and not peer.notes and len(peer.writes) == 1
+    assert LABEL in peer.mr["labels"] and len(peer.drafts) == 1
 
 
 @pytest.mark.parametrize("fault", ["lost-before", "lost-after", "duplicate", "foreign", "drift"])
@@ -468,6 +503,38 @@ def test_malformed_provider_data_blocks_before_reservation(peer, fault):
     assert not peer.calls and not peer.writes
 
 
+def test_same_revision_replaces_pending_explicit_draft_before_publishing(peer):
+    from ocr_toolkit.posting.analysis import Revision
+
+    peer.draft_fields = plain_draft_fields()
+    channel = Revision(peer.config, HEAD, 5, "b" * 40, 1, lambda: None).open(label=False)
+    assert channel is not None
+    old = channel.stage("previous", reservation=None, draft=True)
+    current = channel.stage("updated", reservation=None, draft=True)
+    assert list(peer.drafts) == [101] and not peer.notes
+    assert peer.writes[-1][:2] == ("PUT", "/draft_notes/101")
+    with pytest.raises(Unconfirmed):
+        old.publish()
+    assert not peer.notes
+    note = current.publish()
+    assert note.text.endswith("\nupdated") and not peer.drafts
+    assert len(peer.notes) == 1 and LABEL in peer.mr["labels"]
+
+
+def test_placeholder_position_is_only_valid_for_drafts(peer):
+    peer.fault = "cleanup"
+    with pytest.raises(Unconfirmed):
+        peer.run(mode="direct")
+    note = next(iter(peer.notes.values()))
+    note["position"] = plain_draft_fields()["position"]
+    before = list(peer.writes)
+    peer.fault = ""
+    with pytest.raises(Unconfirmed):
+        peer.run(mode="direct", job=2)
+    assert peer.writes == before and peer.calls == [(1, 3)]
+    assert LABEL in peer.mr["labels"] and len(peer.drafts) == 1
+
+
 @pytest.mark.parametrize("draft", [True, False])
 def test_unconditional_updates_by_revision_without_touching_label(peer, draft):
     from ocr_toolkit.posting.analysis import Revision
@@ -685,8 +752,9 @@ def test_visible_report_requires_the_original_policy_after_losing_reservation(pe
 
 @pytest.mark.parametrize("failure", ["none", "summary", "stage", "publish", "link", "cleanup"])
 @pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("mode", ["direct", "draft"])
 def test_primary_survives_analysis_delivery_failures(
-    peer, job_review, monkeypatch, failure, strict
+    peer, job_review, monkeypatch, failure, strict, mode, set_post_mode
 ):
     from ocr_toolkit.posting import workflow
     from ocr_toolkit.posting.analysis_job import LabelJob, Publication, parse_identity
@@ -710,7 +778,7 @@ def test_primary_survives_analysis_delivery_failures(
         updates.append(body)
         return failure != "link"
 
-    monkeypatch.setenv("OCR_POST_MODE", "direct")
+    set_post_mode(mode)
     monkeypatch.setenv("OCR_STRICT_POSTING", str(strict).lower())
     monkeypatch.setattr(workflow, "publication_freshness_or_exit", lambda *_: None)
     monkeypatch.setattr(
@@ -741,6 +809,8 @@ def test_primary_survives_analysis_delivery_failures(
         assert len(peer.drafts) == 1 and LABEL in peer.mr["labels"]
         return
     assert result == int(strict and failure != "none")
+    if failure != "stage":
+        assert peer.writes[1][:2] == ("POST", "/draft_notes" if mode == "draft" else "/notes")
     assert (LABEL in peer.mr["labels"]) == (failure != "none")
     assert bool(updates) == (failure not in {"stage", "publish"})
     if updates:

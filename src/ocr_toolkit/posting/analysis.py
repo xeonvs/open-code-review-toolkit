@@ -19,6 +19,19 @@ from ocr_toolkit.posting.settings import MAX_NOTE_CHARS
 LABEL = "ocr-analysis"
 ATTEMPT = "<!-- open-code-review-analysis-attempt "
 REPORT = "<!-- open-code-review-analysis "
+# The Draft Notes API can serialize a plain draft as an empty text
+# position. Only this complete placeholder has no diff target.
+_PLAIN_DRAFT_POSITION = {
+    "position_type": "text",
+    "base_sha": None,
+    "start_sha": None,
+    "head_sha": None,
+    "old_path": None,
+    "new_path": None,
+    "old_line": None,
+    "new_line": None,
+    "line_range": None,
+}
 
 
 class Unconfirmed(ValueError):
@@ -226,8 +239,14 @@ class Channel:
             _require(
                 editor is None or (isinstance(editor, dict) and _number(editor.get("id")) == author)
             )
+            position = row.get("position")
             _require(
-                not row.get("discussion_id") and not row.get("system") and not row.get("position")
+                row.get("discussion_id") is None
+                and row.get("line_code") is None
+                and row.get("commit_id") is None
+                and row.get("resolve_discussion", False) is False
+                and not row.get("system")
+                and (position is None or (drafts and position == _PLAIN_DRAFT_POSITION))
             )
             result.append(Note(row["id"], text, event))
         return result

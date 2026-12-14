@@ -33,7 +33,7 @@ from tests.test_posting_v11_flow import _result
         "paginated",
     ],
 )
-def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
+def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure, set_post_mode):
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q")
     source = tmp_path / "module.py"
@@ -62,7 +62,7 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, failure):
     drafts, visible, positions = {91: reservation.copy()}, [prior.copy()], []
     cleanup = []
     draft_ids = sequence(100)
-    monkeypatch.setenv("OCR_POST_MODE", "draft")
+    set_post_mode("draft")
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
     monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
     finalize = workflow.finalize_previous_review_state
