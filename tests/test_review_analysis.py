@@ -235,13 +235,14 @@ def test_native_analysis_keeps_a_missing_promisor_blob_local(
     assert parse_result_outcome(payload).kind == "clean"
 
 
-def test_skipped_git_view_keeps_only_the_operator_explanation():
+@pytest.mark.parametrize("prefix", ["analysis ", ""])
+def test_skipped_git_view_keeps_only_the_operator_explanation(prefix):
     payload = _combined()
     payload["analysis_meta"].update(
         execution_status="skipped",
         submission_accepted=False,
         errors=[
-            "analysis cannot reproduce the active Git view: GIT_CONFIG_COUNT is set",
+            f"{prefix}cannot reproduce the active Git view: GIT_CONFIG_COUNT is set",
             RAW_MARKER,
         ],
     )
@@ -1176,3 +1177,77 @@ def test_failed_analysis_keeps_only_verified_stop_reason(stop, errors, reason):
     assert ("stop reason unavailable" in review_analysis.markdown_section(admitted)) == (
         reason is None
     )
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        ("analysis provider returned HTTP 401", "provider_access"),
+        ("analysis provider returned HTTP 403", "provider_access"),
+        ("analysis provider returned HTTP 429", "provider_limit"),
+        ("analysis provider returned HTTP 400", "provider_request"),
+        ("analysis provider returned HTTP 599", "provider_server"),
+        ("analysis provider returned HTTP 600", None),
+        ("analysis provider returned HTTP 4\u0966\u0967", None),
+        ("analysis provider returned HTTP 429\n" + RAW_MARKER, None),
+        ("analysis input or artifact preparation failed", "preparation"),
+        ("analysis preparation: could not read the Git comparison", "git_read"),
+        ("behavior artifacts must be outside the analyzed repository", "artifact_location"),
+        ("could not write analysis result", "result_write"),
+        (
+            "analysis instructions and tool definitions exceed the configured context limit",
+            "context_limit",
+        ),
+    ],
+)
+def test_failed_analysis_separates_native_errors_and_submission(error, reason, monkeypatch):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status="not_submitted",
+        stop_reason="none",
+        errors=[error],
+        declared_completion="unknown",
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert payload == {"status": "complete"}
+    assert admitted and admitted.get("stop_reason") == reason
+    assert admitted["submission_status"] == "not_submitted"
+    assert RAW_MARKER not in json.dumps(admitted)
+    for language, submission in (
+        ("en", "the model did not submit a report"),
+        ("ru", "Модель не отправила отчёт"),
+    ):
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+        description = review_analysis.describe(admitted)
+        assert submission in description and RAW_MARKER not in description
+        assert description in review_analysis.markdown_section(admitted, budget=0)
+        note = render(admitted, "a" * 40, emoji=False)
+        assert submission in note and RAW_MARKER not in note
+        assert "HTTP" not in note and "429" not in note
+        limit = "request limit" if language == "en" else "ограничении запросов"
+        assert (limit in note) == (reason == "provider_limit")
+
+
+@pytest.mark.parametrize("state", ["rejected", "accepted", RAW_MARKER, [RAW_MARKER], None])
+def test_failure_keeps_loop_limit_with_generic_error_and_only_known_submission(state, monkeypatch):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status=state,
+        stop_reason="max_rounds",
+        errors=["analysis failed; inspect the local session for diagnostics"],
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and admitted["stop_reason"] == "max_rounds"
+    assert RAW_MARKER not in json.dumps(admitted)
+    assert ("submission_status" in admitted) == (state == "rejected")
+    assert ("OCR rejected the submitted report" in render(admitted, "a" * 40, emoji=True)) == (
+        state == "rejected"
+    )
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    proof = review_analysis.publication_digest(admitted, "revision")
+    admitted["submission_status"] = "not_submitted"
+    assert not review_analysis.publication_verified(admitted, proof, "revision")

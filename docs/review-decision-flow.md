@@ -225,7 +225,8 @@ flowchart TD
     successful_run -- Yes --> finalize[Enter result finalization]
     finalize --> analysis_admit{Native Analysis fields match request and main status?}
     analysis_admit -- No --> integrity_error
-    analysis_admit -- Yes --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
+    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>Discard raw Analysis diagnostics]
+    analysis_signals --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
     core -- No --> rejection_diag[Emit closed result shape and execution facts;<br/>missing contract vs zero evidence;<br/>independent summary counts when available]
     rejection_diag --> integrity_error
     core -- Yes --> diagram_admit[Admit optional typed candidate against native range,<br/>bounded immutable text metadata and whole-unit DLP;<br/>fault, conflict or budget omits whole diagram]

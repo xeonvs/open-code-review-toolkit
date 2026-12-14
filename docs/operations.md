@@ -40,11 +40,17 @@ Check `toolkit_analysis.status` separately from primary coverage. The report
 is private unless the same job runs `ocr-ci post --include-analysis` with
 its job token. A completed investigation can declare partial verification.
 
-For a partial execution, `toolkit_analysis.stop_reason` can identify a
+For partial or failed Analysis, `toolkit_analysis.stop_reason` can identify a
 token limit (`token_budget`), a round limit (`max_rounds`), repeated empty
 rounds (`empty_rounds`), a context compression limit (`compression`),
-a timeout (`timeout`) or cancellation (`cancelled`). The console, local
-report and separate GitLab note show the same explanation. Missing,
+a timeout (`timeout`) or cancellation (`cancelled`). It can also identify
+input or storage problems (`context_limit`, `git_read`, `preparation`,
+`artifact_location`, `result_write`) and provider responses (`provider_access`
+for 401/403, `provider_limit` for 429, `provider_request` for other 4xx,
+`provider_server` for 5xx). Check access, provider limits or service health
+before spending more tokens. On failure, `submission_status` separately
+distinguishes `not_submitted` from `rejected` when OCR confirms either state.
+The console, local report and separate GitLab note show the same explanation. Missing,
 unrecognized or conflicting signals leave the field absent and the reason
 unavailable. The diagnostic never includes native error text.
 

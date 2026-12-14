@@ -33,7 +33,15 @@ _ERROR_STOPS = {
     "analysis timed out": "timeout",
     "analysis was canceled": "cancelled",
     "analysis token budget exhausted": "token_budget",
+    "analysis instructions and tool definitions exceed the configured context limit": "context_limit",
+    "analysis preparation: could not read the Git comparison": "git_read",
+    "analysis input or artifact preparation failed": "preparation",
+    "behavior artifacts must be outside the analyzed repository": "artifact_location",
+    "could not write analysis result": "result_write",
 }
+_GENERIC_ERRORS = {"analysis failed", "analysis failed; inspect the local session for diagnostics"}
+_PROVIDER_STOPS = {"provider_access", "provider_limit", "provider_request", "provider_server"}
+_SUBMISSION_STATES = ("not_submitted", "rejected")
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,11 +127,21 @@ def _execution_stop(meta: dict[str, object]) -> str | None:
     errors = meta.get("errors", [])
     if not isinstance(stop, str) or not isinstance(errors, list):
         return None
-    if not errors:
+    if not errors or (
+        len(errors) == 1 and isinstance(errors[0], str) and errors[0] in _GENERIC_ERRORS
+    ):
         return stop if stop in _LOOP_STOPS else None
     if len(errors) != 1 or not isinstance(errors[0], str):
         return None
     reason = _ERROR_STOPS.get(errors[0])
+    if match := re.fullmatch(r"analysis provider returned HTTP ([45][0-9]{2})", errors[0]):
+        code = int(match[1])
+        if code in (401, 403):
+            reason = "provider_access"
+        elif code == 429:
+            reason = "provider_limit"
+        else:
+            reason = "provider_request" if code < 500 else "provider_server"
     if stop in ("none", "preparation") or (stop in _LOOP_STOPS and stop == reason):
         return reason
     return None
@@ -169,6 +187,8 @@ def admit_analysis(
     result: dict[str, object] = {"status": status}
     if status in ("partial", "failed") and (stop := _execution_stop(meta)):
         result["stop_reason"] = stop
+    if status == "failed" and not accepted and meta.get("submission_status") in _SUBMISSION_STATES:
+        result["submission_status"] = meta["submission_status"]
     errors = meta.get("errors")
     if (
         status == "skipped"
@@ -176,7 +196,8 @@ def admit_analysis(
         and any(
             isinstance(error, str)
             and re.fullmatch(
-                r"analysis cannot reproduce the active Git view: GIT_[A-Z0-9_]{1,48} is set", error
+                r"(?:analysis )?cannot reproduce the active Git view: GIT_[A-Z0-9_]{1,48} is set",
+                error,
             )
             for error in errors
         )
@@ -229,9 +250,21 @@ def stop_label(value: dict[str, object], labels: dict[str, str]) -> str:
     if value.get("status") not in ("partial", "failed"):
         return ""
     stop = value.get("stop_reason")
-    if isinstance(stop, str) and (stop in _LOOP_STOPS or stop in _ERROR_STOPS.values()):
-        return labels["stop_" + stop]
-    return labels["stop_unknown"]
+    reason = labels["stop_unknown"]
+    if isinstance(stop, str) and (
+        stop in _LOOP_STOPS or stop in _ERROR_STOPS.values() or stop in _PROVIDER_STOPS
+    ):
+        reason = labels["stop_" + stop]
+    submission = value.get("submission_status")
+    if (
+        value["status"] == "failed"
+        and isinstance(submission, str)
+        and submission in _SUBMISSION_STATES
+    ):
+        return labels["stop_submission"].format(
+            reason=reason, submission=labels["submission_" + submission]
+        )
+    return reason
 
 
 def describe(value: object, labels: dict[str, str] | None = None) -> str:

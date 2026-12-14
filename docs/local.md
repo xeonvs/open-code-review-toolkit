@@ -111,8 +111,11 @@ Analysis token budget reached` means OCR stopped the investigation at its
 soft limit. Check the actual usage before raising the limit. A status of
 `completed, declared partial` means OCR finished and the model reported
 gaps in what it verified. Increasing the budget may leave those gaps unchanged.
-If the console says `stop reason unavailable`, usage alone cannot tell you why
-Analysis stopped.
+If Analysis fails, check whether the model submitted a report and whether
+OCR rejected it. This can happen even when Review succeeded. For example,
+`failed, round limit reached · OCR rejected the submitted report` means
+increasing the token budget alone may not help. If the console says
+`stop reason unavailable`, usage alone cannot tell you why Analysis stopped.
 
 Use `--analysis --plan FILE` with API authentication and an
 [OCR release qualified for plan comparison](compatibility.md#analysis-plan-comparison).

@@ -210,6 +210,8 @@ def test_native_analysis_request_delta(
 
     def probe(request):
         analysis_requests.append(json.dumps(request["messages"]))
+        if mode == "rejected" and len(analysis_requests) > 1:
+            return {"name": "submit_analysis", "arguments": '{"private_marker":1}'}, "rejected"
         return inspect_source(request)
 
     if workspace:
@@ -227,7 +229,7 @@ def test_native_analysis_request_delta(
         stages = compat.peer._StubHandler.request_stages
         modes = ["cold", "analysis"]
         if source == "counter.py":
-            modes.append("exhausted")
+            modes.extend(["rejected", "exhausted"])
         if source == "policy.py":
             modes.append("auto-exhausted")
         if not workspace:
@@ -256,7 +258,7 @@ def test_native_analysis_request_delta(
                     "1" if mode == "auto-exhausted" else "20000",
                 ]
             elif mode != "cold":
-                budget = "1" if mode == "exhausted" else "20000"
+                budget = "1" if mode in {"exhausted", "rejected"} else "20000"
                 flags = ["--analysis", "--analysis-max-tokens-budget", budget]
             # Match the exact CLI interval against a separate strace -ttt
             # capture. Exclude fixture setup, peer initialization and assertions.
@@ -365,6 +367,18 @@ def test_native_analysis_request_delta(
                     and "analysis" not in stages
                     and "toolkit_analysis" not in payload
                 )
+            elif mode == "rejected":
+                analysis = payload["toolkit_analysis"]
+                assert analysis["status"] == "failed"
+                assert analysis["submission_status"] == "rejected"
+                assert analysis["stop_reason"] == "token_budget"
+                report = result.with_suffix(".json.md").read_text()
+                for text in (output.out, report):
+                    assert (
+                        "failed, Analysis token budget reached · OCR rejected the submitted report"
+                        in text
+                    )
+                assert "private_marker" not in result.read_text() + report + output.out + output.err
             elif mode in {"exhausted", "auto-exhausted"}:
                 analysis = payload["toolkit_analysis"]
                 # The native soft stop allows one final submission after

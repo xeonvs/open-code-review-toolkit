@@ -134,7 +134,7 @@ reported a skipped Git view. Installed GitLab reproduction is recorded below.
 - WQ-09 / REQ-109 — `done` Reviewed migration, installed behavior, coverage, admitted findings and model limitations for the local draft.
 - WQ-10 / REQ-110 — `in_progress` Update the feature PR, verify protected checks and prepare delivery in the approved stages. Archive the reconciled plan in the release PR. Carry the site notification and publication checks into post-close delivery.
 - WQ-11 / REQ-111 — `done` Enforced OCR 1.14.12 as the release minimum. Verified installed refusal, migration and the mandatory plan comparison for each new candidate.
-- WQ-12 / REQ-112 — `done` Verified closed local diagnostics, the native scheduling boundary and a bounded real failure. No real Analysis report was admitted.
+- WQ-12 / REQ-112 — `done` Verified failed-process diagnostics and independent Analysis failures after successful primary execution.
 - WQ-13 / REQ-113 — `done` Verified partial stop diagnostics. The isolated 100,000-token run confirmed a native budget stop with zero primary tokens. WQ-09 recorded both stages without token limits.
 - WQ-14 / REQ-114 — `done` Qualified OCR 1.14.13 on Linux amd64 and Darwin arm64. Verified the installed minimum of 1.14.12 and the new recommendation. Maintainer review remains part of WQ-10.
 
@@ -371,6 +371,23 @@ visible GitLab notes and unchanged user state. Review each logical diff before
 commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
+
+**WQ-12 follow-up, 2026-12-14.** The maintainer authorized protected
+delivery and requested a fix for missing Analysis failure diagnostics
+before merging #416. On OCR 1.14.12 and 1.14.13 a synthetic provider
+submitted an invalid final report after a one-token soft limit. The CLI
+returned zero with the primary finding intact. JSON recorded the token
+stop and rejected submission separately. Console and Markdown showed both
+facts without the invalid argument. Localized GitLab rendering and proof
+tests covered absent submissions and closed provider classes. The 1.14.13
+probe exposed a changed Git override message. Both forms now produce the
+same explanation. The corrected 1.14.13 selection passed 299 tests.
+
+On the same three reporting test files with OCR 1.14.12, review_analysis.py
+line coverage rose from 96.63% to 96.91% and branch coverage from 93.33%
+to 94.00% relative to 6dd69ce. Label mode and plan rendering need the broader
+suite. The historical unlimited run lacks the discarded native metadata.
+Its cause remains unknown. No additional paid model run was made.
 
 **WQ-10 draft update, 2026-12-14.** Updated #416 from 6222614 to f4a7e11
 with an explicit lease. GitHub reported a clean merge against dev at
@@ -1067,8 +1084,7 @@ The calibration commits b774e7a and 787f84a remain reachable through
 ### Resume Point
 
 Continue WQ-10 at [#416](https://github.com/xeonvs/open-code-review-toolkit/pull/416).
-Review the OCR 1.14.13 qualification and the feature changes in the draft.
-Mark it ready when approved for full CI. Verify the reviewed tree against
+Recheck the ready PR after pushing the WQ-12 fix. Verify the reviewed tree against
 the live head and dev and require protected checks before any approved merge.
 Preserve the recovery refs and carry the model limitations into review.
 Do not repeat the aggregate run. Follow the [release sequence](docs/release.md#release-required-changes)
