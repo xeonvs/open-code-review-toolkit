@@ -367,6 +367,31 @@ commit and the entire feature before delivery. Record untested host boundaries.
 
 ### Latest Validation Results
 
+**WQ-07–09 follow-up, 2026-12-14.** The full quality matrix on 4d1097e
+passed with 7,758 tests, 154 skips and 366 passing subtests. Coverage is
+92.06% of statements, 85.10% of branches and 90.02% combined. The local
+provider now reaches 97.96% / 97.62%. The Analysis channel, its job binding
+and the diagram renderer each reach 100% / 100%. The Analysis renderer
+reaches 98.18% / 96.00%. Shared posting and review orchestration remain
+below the 95% target.
+
+- Two regressions reproduced mixed-language reports when nested sections
+  selected the environment language again. Both adapters now pass the
+  selected catalog through diagram and range rendering. Local checkpoints
+  and baseline explanations share that selection. The separate native
+  reporting selection passed 824 tests and 207 subtests with controlled
+  providers. Its incremental reporting coverage was 100% / 100% compared
+  with 98.65% / 83.33% in the default suite.
+- Reproduced a blocked reservation in both modes with the empty text
+  position shown in the [GitLab draft list](https://docs.gitlab.com/api/draft_notes/#list-all-merge-request-draft-notes).
+  Recognize that exact placeholder only for drafts. Reject replies,
+  position changes and ambiguous fields. A staged update invalidates an
+  earlier delivery. Nine installed GitLab cases passed on the updated peer.
+- Running direct delivery before draft delivery exposed a cached mode
+  crossing simulated jobs. Isolate that setting and assert the actual
+  endpoint for each mode. All 145 selected posting tests passed. Real
+  scheduling, server readback and UI acceptance remain open.
+
 **WQ-09 local checks, 2026-12-14.** The full quality matrix on 97567be
 passed with 7,718 tests, 154 skips and 366 passing subtests. Coverage was
 91.99% of statements, 84.94% of branches and 89.93% combined. A prior
