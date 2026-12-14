@@ -17,6 +17,11 @@ threads. A gitlink-only diff starts no model review and posts an advisory
 status; set the existing `OCR_STRICT_POSTING=true` only if that advisory should
 fail the job. No extra CI variable or MCP capability is needed.
 
+For a release with Analysis label support, use the [serialized Analysis job](../../docs/gitlab.md#one-shot-analysis)
+for a separate impact report on request or on every review. Keep the
+default off until the pinned installer supports this job. Changing a
+variable alone does not configure publication and recovery.
+
 An unset `OCR_REVIEW_DIAGRAM_MODE` requests one
 expanded flowchart or sequence summary in GitLab. To collapse it, add this to
 the main pipeline's variables (use `off` to suppress it):

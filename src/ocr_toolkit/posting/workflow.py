@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from ocr_toolkit import review_analysis
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.git import isolated_git_environment, read_only_git_prefix
 from ocr_toolkit.common.markdown import neutralize_quick_actions
 from ocr_toolkit.context.dlp import ForbiddenMatcher
@@ -49,11 +50,14 @@ from ocr_toolkit.ocr_result import (
     OcrResultMalformed,
     OcrResultMissing,
     OcrResultTooLarge,
+    is_workspace_result,
     load_ocr_result,
     parse_toolkit_advisory,
     readback_omitted_findings,
 )
+from ocr_toolkit.posting import analysis_job
 from ocr_toolkit.posting import gitlab as gitlab_api
+from ocr_toolkit.posting.analysis import Unconfirmed
 from ocr_toolkit.posting.approval import (
     ApprovalEligibility,
     ApprovalResult,
@@ -487,12 +491,15 @@ def gitlab_ci_profile_present() -> bool:
     )
 
 
-def summary_with_run_marker(body: str, run_id: str) -> str:
+def summary_with_run_marker(body: str, run_id: str, *, analysis_note_id: int | None = None) -> str:
     """Attach one bounded hidden transaction identity to the summary."""
 
     marker = build_summary_run_marker(run_id)
     budget = note_body_budget(MAX_NOTE_CHARS, None) - len(marker) - 1
-    return marker + "\n" + truncate_note_body(body, max_chars=budget)
+    link = ""
+    if analysis_note_id is not None:
+        link = f"\n\n[{report_labels()['analysis_title']}](#note_{analysis_note_id})"
+    return marker + "\n" + truncate_note_body(body, max_chars=budget - len(link.encode())) + link
 
 
 def find_current_summary_note(
@@ -609,6 +616,7 @@ def finalize_review_approval(
     *,
     review_identity: ReceiptReviewIdentity | None = None,
     verify_summary: bool = False,
+    analysis: analysis_job.Publication | None = None,
 ) -> int:
     """Publish notes, manage exact-SHA approval, update summary, then clean old state."""
 
@@ -668,16 +676,12 @@ def finalize_review_approval(
         render_summary(provisional_approval_result(eligibility)),
         run_id,
     )
-    if (
-        verify_summary
-        and find_current_summary_note(
-            config,
-            run_id,
-            build_marked_note_body(gitlab_api.bounded_note_text("", provisional_body)),
-        )
-        is None
-    ):
-        print("Draft summary delivery unconfirmed; previous review preserved.", file=sys.stderr)
+    if (verify_summary or analysis is not None) and find_current_summary_note(
+        config,
+        run_id,
+        build_marked_note_body(gitlab_api.bounded_note_text("", provisional_body)),
+    ) is None:
+        print("Review summary delivery unconfirmed; previous review preserved.", file=sys.stderr)
         return 1
     freshness_options = (
         {
@@ -706,9 +710,26 @@ def finalize_review_approval(
             file=sys.stderr,
         )
         return 1
+    # A staged Analysis draft is proof that primary publication passed.
+    # Recovery may safely finish this exact draft after the original job is lost.
+    delivery = None
+    analysis_failed = False
+    if analysis is not None:
+        try:
+            delivery = analysis.stage(config, draft=post_mode() == "draft", emoji=post_emoji())
+        except Unconfirmed as exc:
+            print(str(exc), file=sys.stderr)
+            analysis_failed = True
+    final_summary = render_summary(execution.result)
+    confirmed = None
+    if delivery is not None:
+        try:
+            confirmed = delivery.publish()
+        except Unconfirmed as exc:
+            print(str(exc), file=sys.stderr)
+            analysis_failed = True
     final_body = summary_with_run_marker(
-        render_summary(execution.result),
-        run_id,
+        final_summary, run_id, analysis_note_id=confirmed.id if confirmed else None
     )
     if (
         review_identity is not None
@@ -726,7 +747,14 @@ def finalize_review_approval(
         and publication_freshness_or_exit(config, review_identity) is not None
     ):
         return stop_current_review()
-    if not summary_updated:
+    if (
+        not summary_updated
+        and confirmed is not None
+        and summary_with_run_marker(final_summary, run_id) == provisional_body
+    ):
+        print("Analysis link update unconfirmed. Primary review preserved.", file=sys.stderr)
+        analysis_failed = True
+    elif not summary_updated:
         if review_identity is not None:
             print(
                 "Automatic approval summary update could not be confirmed; "
@@ -745,6 +773,12 @@ def finalize_review_approval(
             file=sys.stderr,
         )
 
+    if delivery is not None and confirmed is not None and summary_updated:
+        try:
+            delivery.consume(confirmed)
+        except Unconfirmed as exc:
+            print(str(exc), file=sys.stderr)
+            analysis_failed = True
     cleanup_options = (
         {
             "review_identity": review_identity,
@@ -762,7 +796,7 @@ def finalize_review_approval(
         )
     if cleaned is False:
         return 1
-    if execution.result.status is ApprovalStatus.FAILED and strict_posting():
+    if (analysis_failed or execution.result.status is ApprovalStatus.FAILED) and strict_posting():
         return 1
     return 0
 
@@ -1178,6 +1212,8 @@ def post_results(
     config: GitLabConfig, result: dict[str, Any], *, include_analysis: bool = False
 ) -> int:
     """Scope this publication and its cleanup to the validated GitLab diff version."""
+    if is_workspace_result(result):
+        return invalid_ocr_schema_exit(config, "workspace review is private")
     identity = validated_review_identity(result.get(TOOLKIT_RESULT_KEY))
     revision = (
         (identity.source_sha, identity.diff_version_id)
@@ -1312,9 +1348,17 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     mcp_usage_summary = format_mcp_usage_summary(result.get(TOOLKIT_RESULT_KEY))
     token_usage_summary = format_token_usage_summary(result)
     review_model = toolkit_metadata.get("review_model") if toolkit_metadata is not None else None
-    analysis_section = ""
-    if receipt_identity is not None and toolkit_metadata is not None and include_analysis:
-        analysis_section = review_analysis.public_section(
+    analysis = None
+    if (
+        receipt_identity is not None
+        and toolkit_metadata is not None
+        and include_analysis
+        and (
+            "analysis_hmac_sha256" in toolkit_metadata
+            or review_analysis.PRIVATE_RESULT_KEY in result
+        )
+    ):
+        analysis = analysis_job.Publication(
             result.get(review_analysis.PRIVATE_RESULT_KEY),
             toolkit_metadata.get("analysis_hmac_sha256"),
             toolkit_metadata["review"],
@@ -1540,7 +1584,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 mcp_usage_summary=mcp_usage_summary,
                 token_usage_summary=token_usage_summary,
                 review_model=review_model,
-                analysis_section=analysis_section,
                 ocr_core_advisory_summary=ocr_core_advisory_summary,
                 publication_dlp_details=dlp_details,
                 reviewer_guide=reviewer_guide,
@@ -1602,6 +1645,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             publication=publication,
             review_identity=receipt_identity,
             verify_summary=bool(transaction.draft_note_ids),
+            **({"analysis": analysis} if analysis is not None else {}),
         )
 
     if receipt_identity is not None:
@@ -1831,7 +1875,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             mcp_usage_summary=mcp_usage_summary,
             token_usage_summary=token_usage_summary,
             review_model=review_model,
-            analysis_section=analysis_section,
             ocr_core_advisory_summary=ocr_core_advisory_summary,
             publication_dlp_details=dlp_details,
             reviewer_guide=reviewer_guide,
@@ -1896,6 +1939,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         publication=publication,
         review_identity=receipt_identity,
         verify_summary=bool(transaction.draft_note_ids),
+        **({"analysis": analysis} if analysis is not None else {}),
     )
     if approval_exit:
         return approval_exit
@@ -2245,6 +2289,16 @@ def post_ocr_failure(
             file=sys.stderr,
         )
         return 1
+    result = None
+    if result_path is not None:
+        try:
+            result = load_ocr_result(result_path)
+        except OcrResultTooLarge as exc:
+            return invalid_ocr_schema_exit(config, str(exc))
+        except (OcrResultMalformed, OcrResultMissing):
+            pass
+        if is_workspace_result(result):
+            return invalid_ocr_schema_exit(config, "workspace review is private")
     try:
         status_path = repository_artifacts().pre_execution_status
     except (OSError, RuntimeError):
@@ -2266,12 +2320,16 @@ def post_ocr_failure(
             return 1
     if status is not None:
         return post_pre_execution_status(config, status)
-    result = None
-    if result_path is not None:
-        try:
-            result = load_ocr_result(result_path)
-        except (OcrResultMalformed, OcrResultMissing, OcrResultTooLarge):
-            pass
+    if isinstance(result, dict) and analysis_job.RECOVERY_KEY in result:
+        if include_analysis:
+            try:
+                analysis_job.recover(
+                    config, result, draft=post_mode() == "draft", emoji=post_emoji()
+                )
+            except Unconfirmed as exc:
+                print(str(exc), file=sys.stderr)
+        # Recovery never supplies primary findings, approval or a green review.
+        return 1
     if isinstance(result, dict) and INCREMENTAL_RESULT_KEY in result:
         return invalid_ocr_schema_exit(config, "incremental local review is private")
     if exit_code == 1 and _admitted_operational_partial(result):

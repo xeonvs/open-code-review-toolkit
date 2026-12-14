@@ -278,7 +278,7 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
     safe = dict(_SAFE, path=reviewed.path, line=1)
     payload["comments"] = [safe, dict(_PRIVATE, path=reviewed.path)] if filter_publication else []
     manifest = payload["manifest"]
-    manifest["execution"] = {"ocr_version": "v1.14.6"}
+    manifest["execution"] = {"ocr_version": f"v{RECOMMENDED_OCR_VERSION}"}
     manifest["coverage"].update(selected=[record], completed=[record])
     manifest["input"]["source_artifact_sha256"] = gitlink_selection_proof(projection, selected)[
         "source_artifact_sha256"
@@ -298,7 +298,11 @@ def test_preview_only_gitignore_remains_partial_on_posting_readback(
         selected_diff=selected,
         excluded_diff=(PreviewExclusion(ignored, "gitignore"),),
         omission_asset=next(
-            iter(qualified_local_review_assets("1.14.6", "gitignore_preview_exclusions"))
+            iter(
+                qualified_local_review_assets(
+                    RECOMMENDED_OCR_VERSION, "gitignore_preview_exclusions"
+                )
+            )
         ),
         ocr_exit_code=0,
     )

@@ -12,13 +12,88 @@ from pathlib import Path
 import pytest
 
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
+from ocr_toolkit.posting.analysis_report import render
+from ocr_toolkit.reporting.analysis_failure import AnalysisFailure, DispatchStop, PrimaryFailure
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
+from tests.analysis_peer import source_probe
 from tests.test_ocr_compat import load_script
 
 RAW_MARKER = "Synthetic raw Analysis trace only."
 REPORT_TEXT = "The example returns a different value."
 FORBIDDEN_REPORT = "provider credential synthetic-model-access-token"
+
+
+def test_native_analysis_distinguishes_local_config_from_process_overrides(
+    tmp_path, monkeypatch, qualified_native_ocr
+):
+    """Keep both Git settings constant and vary only how the child receives them."""
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    if not native_capabilities.supports_native_capability(version, "analysis"):
+        pytest.skip("This binary has no qualified Analysis handoff")
+    compat = load_script()
+    git_env = compat.execution._isolated_probe_environment(tmp_path / "git-home")
+    repo, base, head = compat.execution._synthetic_repo(tmp_path, git_env)
+    monkeypatch.chdir(repo)
+    settings = [("diff.ignoreSubmodules", "all"), ("core.attributesFile", os.devnull)]
+    overrides = {"GIT_CONFIG_COUNT": str(len(settings))}
+    for index, (key, value) in enumerate(settings):
+        compat.execution._run(["git", "config", "--local", key, value], cwd=repo, env=git_env)
+        overrides[f"GIT_CONFIG_KEY_{index}"] = key
+        overrides[f"GIT_CONFIG_VALUE_{index}"] = value
+    (repo / "example.py").write_text("raise RuntimeError('live workspace')\n")
+
+    observations = []
+
+    inspect_source = source_probe("example.py", observations, REPORT_TEXT)
+
+    for case, extra in (("local", {}), ("override", overrides)):
+        observations.clear()
+        child = compat.execution._isolated_probe_environment(tmp_path / case)
+        result = tmp_path / f"{case}.json"
+        stderr = tmp_path / f"{case}.stderr"
+        with compat.peer._stub_gateway(analysis_script=inspect_source) as gateway:
+            child.update(
+                OCR_LLM_URL=gateway,
+                OCR_LLM_TOKEN="synthetic-token",
+                OCR_LLM_MODEL="synthetic-model",
+                OCR_LLM_PROTOCOL="openai",
+                OCR_TELEMETRY_ENABLED="false",
+                **extra,
+            )
+            code = review_runner.run_review(
+                result,
+                stderr,
+                [
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                    "--analysis",
+                    "--format",
+                    "json",
+                    "--audience",
+                    "agent",
+                ],
+                ocr_binary=str(Path(binary).resolve(strict=True)),
+                child_environment=child,
+            )
+            stages = compat.peer._StubHandler.request_stages
+        assert code == 0, stderr.read_text()[-2000:]
+        payload = json.loads(result.read_text())
+        assert admit_native_range(payload, ReviewRange(base, head)) == ReviewRange(base, head)
+        admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+        assert admitted and "main" in stages
+        if extra:
+            assert "analysis" not in stages and not observations
+            assert admitted["status"] == "skipped" and admitted["reason"] == "git_view"
+        else:
+            assert stages.count("analysis") == 2
+            (observed,) = observations
+            assert "return 2" in observed and "live workspace" not in observed
+            assert admitted["status"] == "completed"
+            assert admitted["declared_completion"] == "partial"
+            assert REPORT_TEXT in admitted["markdown"]
 
 
 def test_native_analysis_keeps_a_missing_promisor_blob_local(
@@ -160,13 +235,14 @@ def test_native_analysis_keeps_a_missing_promisor_blob_local(
     assert parse_result_outcome(payload).kind == "clean"
 
 
-def test_skipped_git_view_keeps_only_the_operator_explanation():
+@pytest.mark.parametrize("prefix", ["analysis ", ""])
+def test_skipped_git_view_keeps_only_the_operator_explanation(prefix):
     payload = _combined()
     payload["analysis_meta"].update(
         execution_status="skipped",
         submission_accepted=False,
         errors=[
-            "analysis cannot reproduce the active Git view: GIT_CONFIG_COUNT is set",
+            f"{prefix}cannot reproduce the active Git view: GIT_CONFIG_COUNT is set",
             RAW_MARKER,
         ],
     )
@@ -197,6 +273,95 @@ def _combined(markdown: str = REPORT_TEXT) -> dict:
 
 
 @pytest.mark.parametrize(
+    ("stop", "errors", "code", "label"),
+    [
+        ("token_budget", [], "token_budget", "Analysis token budget reached"),
+        ("max_rounds", [], "max_rounds", "round limit reached"),
+        ("empty_rounds", [], "empty_rounds", "too many empty rounds"),
+        ("compression", [], "compression", "context compression limit reached"),
+        ("none", ["analysis timed out"], "timeout", "Analysis timed out"),
+        ("preparation", ["analysis was canceled"], "cancelled", "Analysis was cancelled"),
+        (
+            "none",
+            ["analysis token budget exhausted"],
+            "token_budget",
+            "Analysis token budget reached",
+        ),
+        (
+            "token_budget",
+            ["analysis token budget exhausted"],
+            "token_budget",
+            "Analysis token budget reached",
+        ),
+    ],
+)
+def test_partial_stop_is_closed_and_bound_to_report(stop, errors, code, label, monkeypatch):
+    payload = _combined()
+    payload["analysis_meta"].update(
+        execution_status="partial", stop_reason=stop, errors=errors, declared_completion="complete"
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert payload == {"status": "complete"}
+    assert admitted and admitted["stop_reason"] == code
+    assert "errors" not in admitted and RAW_MARKER not in json.dumps(admitted)
+    expected = f"partial, {label}, declared complete"
+    assert expected in review_analysis.markdown_section(admitted)
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    digest = review_analysis.publication_digest(admitted, "revision")
+    assert review_analysis.publication_verified(admitted, digest, "revision")
+    assert label in render(admitted, "a" * 40, emoji=True)
+    del admitted["stop_reason"]
+    assert not review_analysis.publication_verified(admitted, digest, "revision")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"stop_reason": RAW_MARKER},
+        {"stop_reason": [RAW_MARKER]},
+        {"stop_reason": "none"},
+        {"stop_reason": "timeout"},
+        {"errors": RAW_MARKER},
+        {"errors": [None]},
+        {"errors": ["analysis timed out " + RAW_MARKER]},
+        {"errors": ["analysis timed out", "analysis was canceled"]},
+        {"stop_reason": "max_rounds", "errors": ["analysis timed out"]},
+        {"stop_reason": RAW_MARKER, "errors": ["analysis was canceled"]},
+    ],
+)
+def test_unknown_partial_stop_never_uses_usage_or_native_prose(fields):
+    payload = _combined()
+    payload["analysis_meta"].update(execution_status="partial", **fields)
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and "stop_reason" not in admitted
+    assert RAW_MARKER not in json.dumps(admitted)
+    report = review_analysis.markdown_section(admitted, budget=1)
+    assert "Usage exceeded the soft budget" in report
+    assert "stop reason unavailable" in report
+    assert "token budget reached" not in report
+    assert RAW_MARKER not in review_analysis.describe({**admitted, **fields})
+
+
+def test_partial_stop_survives_filtered_text_but_never_follows_declared_completion():
+    payload = _combined(FORBIDDEN_REPORT)
+    payload["analysis_meta"].update(execution_status="partial", stop_reason="max_rounds")
+    admitted = review_analysis.admit_analysis(
+        payload, requested=True, forbidden=(FORBIDDEN_REPORT,)
+    )
+    assert admitted and "markdown" not in admitted
+    assert (
+        review_analysis.describe(admitted)
+        == "partial, round limit reached, declared partial, filtered"
+    )
+    payload = _combined()
+    payload["analysis_meta"]["stop_reason"] = "max_rounds"
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and "stop_reason" not in admitted
+    assert review_analysis.describe(admitted) == "completed, declared partial"
+
+
+@pytest.mark.parametrize(
     ("flag", "expected"),
     [("--analysis", True), ("--analysis=false", False)],
 )
@@ -208,6 +373,81 @@ def test_analysis_option_forms_keep_model_only_flags_out_of_review_args(flag, ex
     assert options.enabled is expected
     assert options.budget == 42
     assert review_args == ["--from", "base", "--to", "head"]
+
+
+def test_explicit_opt_out_keeps_configured_budget_out_of_native_execution():
+    remaining, options = review_analysis.extract_options(
+        ["--analysis=false", "--commit", "HEAD"],
+        {"OCR_ANALYSIS": "true", "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "20000"},
+    )
+    assert remaining == ["--commit", "HEAD"]
+    assert options.native_args() == []
+
+
+@pytest.mark.parametrize(
+    ("arguments", "environment"),
+    [(["--analysis=invalid"], {}), ([], {"OCR_ANALYSIS": "sometimes"})],
+)
+def test_unknown_analysis_modes_do_not_enable_spending(arguments, environment):
+    with pytest.raises(ValueError, match="OCR_ANALYSIS"):
+        review_analysis.extract_options(arguments, environment)
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ("toolkit_analysis", "reserved Analysis field"),
+        ("analysis_raw", "unsolicited native Analysis"),
+        ("analysis_meta", "unsolicited native Analysis"),
+    ],
+)
+def test_ordinary_review_rejects_injected_analysis_fields(field, message):
+    payload = {"status": "complete", field: RAW_MARKER}
+    with pytest.raises(ValueError, match=message):
+        review_analysis.admit_analysis(payload, requested=False, forbidden=())
+
+
+@pytest.mark.parametrize("body", [None, "", {"raw": RAW_MARKER}])
+def test_missing_report_does_not_invent_completion_or_token_counts(body, monkeypatch):
+    payload = _combined()
+    payload["analysis"] = body
+    meta = payload["analysis_meta"]
+    del meta["usage"]
+    meta["declared_completion"] = RAW_MARKER
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted == {"status": "completed", "report_state": "unavailable"}
+    assert payload == {"status": "complete"}
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    digest = review_analysis.publication_digest(admitted, "revision")
+    assert review_analysis.publication_verified(admitted, digest, "revision")
+    section = render(admitted, "a" * 40, emoji=False)
+    assert "Completed" in section
+    assert "No report text available." in section
+    assert RAW_MARKER not in section
+
+
+def test_publication_rechecks_body_and_binds_job_revision_and_content(monkeypatch):
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    value = {"status": "partial", "markdown": REPORT_TEXT}
+    digest = review_analysis.publication_digest(value, "revision")
+    assert review_analysis.publication_verified(value, digest, "revision")
+    assert REPORT_TEXT in render(value, "a" * 40, emoji=False)
+    assert not review_analysis.publication_verified(value, digest, "different-revision")
+    value["markdown"] = RAW_MARKER + "x" * 64001
+    assert not review_analysis.publication_verified(value, digest, "revision")
+    oversized = review_analysis.publication_digest(value, "revision")
+    assert review_analysis.publication_verified(value, oversized, "revision")
+    section = render(value, "a" * 40, emoji=False)
+    assert "Report text filtered at publication." in section
+    assert RAW_MARKER not in section
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-next-job-token")
+    assert not review_analysis.publication_verified(value, oversized, "revision")
+
+
+def test_unknown_status_cannot_supply_a_report_heading():
+    report = review_analysis.markdown_section({"status": RAW_MARKER})
+    assert "Status: unavailable" in report
+    assert RAW_MARKER not in report
 
 
 @pytest.mark.parametrize("value", ["", "-1", "1.5", "9223372036854775808"])
@@ -233,7 +473,15 @@ def test_analysis_review_status_mismatch_rejects_result():
         review_analysis.admit_analysis(payload, requested=True, forbidden=())
 
 
-@pytest.mark.parametrize("counts", [{"total_tokens": True}, {"input_tokens": 2**63}])
+@pytest.mark.parametrize(
+    "counts",
+    [
+        {"total_tokens": True},
+        {"input_tokens": 2**63},
+        {"input_tokens": 6, "total_tokens": 5},
+        {"input_tokens": 4, "output_tokens": 3, "total_tokens": 6},
+    ],
+)
 def test_invalid_analysis_usage_is_omitted(counts):
     payload = _combined()
     payload["analysis_meta"]["usage"] = counts
@@ -242,6 +490,54 @@ def test_invalid_analysis_usage_is_omitted(counts):
         "declared_completion": "partial",
         "markdown": REPORT_TEXT,
     }
+
+
+@pytest.mark.parametrize("count", [None, False, -1, 2**63, "100", "private text"])
+def test_missing_cost_is_never_zero_or_a_budget_exhaustion(count):
+    text = review_analysis.markdown_section(
+        {"status": "partial", "usage": {"total_tokens": count}}, budget=10
+    )
+    assert "usage is unknown" in text and "Provider cost is unknown" in text
+    assert "exceeded" not in text and "private text" not in text
+
+
+@pytest.mark.parametrize("budget", [0, 5, 6, 7])
+def test_analysis_accounting_observes_only_verified_overshoot(budget):
+    value = review_analysis.admit_analysis(_combined(), requested=True, forbidden=())
+    text = review_analysis.markdown_section(value, budget=budget)
+    assert "usage is 6" in text
+    assert ("unlimited" in text) is (budget == 0)
+    assert ("exceeded" in text) is (budget == 5)
+
+
+@pytest.mark.parametrize("mode", ["auto", "advice"])
+def test_local_policy_is_never_an_implicit_environment_trigger(mode):
+    option = "--analysis=" + mode
+    with pytest.raises(ValueError, match="local"):
+        review_analysis.extract_options([option], {})
+    with pytest.raises(ValueError, match="OCR_ANALYSIS"):
+        review_analysis.extract_options([], {"OCR_ANALYSIS": mode}, local=True)
+    with pytest.raises(ValueError, match="at most once"):
+        review_analysis.extract_options([option, "--analysis"], {}, local=True)
+    if mode == "auto":
+        with pytest.raises(ValueError, match="positive"):
+            review_analysis.extract_options([option], {}, local=True)
+    remaining, settings = review_analysis.extract_options(
+        [option, "--commit", "HEAD"],
+        {"OCR_ANALYSIS": "true", "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "1200"},
+        local=True,
+    )
+    assert settings.budget == 1200 and settings.policy == mode
+    assert remaining == ["--commit", "HEAD"] and not settings.native_args()
+
+
+@pytest.mark.parametrize("mode", ["off", "on", "true", "false"])
+def test_local_explicit_boolean_overrides_environment(mode):
+    enabled = mode in {"on", "true"}
+    _, settings = review_analysis.extract_options(
+        ["--analysis=" + mode], {"OCR_ANALYSIS": str(not enabled)}, local=True
+    )
+    assert settings.enabled is enabled and settings.policy is None
 
 
 @pytest.mark.parametrize(
@@ -287,6 +583,179 @@ def test_nonzero_handoff_requires_native_operational_partial_coverage(
     assert result.exists() is retained
 
 
+def _terminal_failure(classification="budget"):
+    payload = _combined()
+    payload.update(
+        status="failed",
+        review_status="failed",
+        message=RAW_MARKER,
+        summary={"budget_exceeded": classification == "budget"},
+        manifest={
+            "schema_version": "ocr.run-manifest/v1",
+            "operation": "review",
+            "terminal_state": "failed",
+            "coverage": {
+                "selected": [{"item_id": "a", "path": RAW_MARKER}],
+                "completed": [],
+                "failed": [
+                    {"item_id": "a", "classification": classification, "reason": RAW_MARKER}
+                ],
+                "reused": [],
+                "waived": [],
+            },
+        },
+    )
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("classification", "run", "reason"),
+    [
+        ("budget", None, PrimaryFailure.BUDGET),
+        ("budget", "timeout", PrimaryFailure.MIXED),
+        ("provider", None, PrimaryFailure.PROVIDER),
+        ("configuration", "configuration", PrimaryFailure.CONFIGURATION),
+        ("input", None, PrimaryFailure.INPUT),
+        ("timeout", None, PrimaryFailure.TIMEOUT),
+        ("panic", None, PrimaryFailure.INTERNAL),
+        ("cancelled", None, PrimaryFailure.CANCELLED),
+        ("unknown", None, PrimaryFailure.UNAVAILABLE),
+    ],
+)
+def test_local_analysis_failure_keeps_only_closed_diagnostics(
+    tmp_path, classification, run, reason
+):
+    payload = _terminal_failure(classification)
+    if run:
+        payload["manifest"]["run_failure"] = {"classification": run, "reason": RAW_MARKER}
+    result = tmp_path / "native.json"
+    result.write_text(json.dumps(payload))
+    state = review_runner.ReviewRunState(local=True)
+    assert not review_runner._failed_review_result_is_partial(
+        result, exit_code=1, analysis_requested=True, state=state
+    )
+    assert not result.exists() and not state.result_admitted
+    assert state.analysis_failure == AnalysisFailure(1, reason)
+    assert RAW_MARKER not in repr(state.analysis_failure)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing",
+        "malformed",
+        "reserved",
+        "schema",
+        "status",
+        "partition",
+        "flag",
+        "duplicate",
+        "too-large",
+        "exit",
+        "ci",
+        "ordinary",
+        "run-only",
+    ],
+)
+def test_local_analysis_does_not_infer_a_budget_stop(tmp_path, case):
+    payload = _terminal_failure()
+    result = tmp_path / "native.json"
+    if case == "reserved":
+        payload["toolkit_analysis"] = {"status": "completed"}
+    if case == "schema":
+        payload["schema_version"] = RAW_MARKER
+    if case == "status":
+        payload["review_status"] = "partial"
+    if case == "partition":
+        payload["manifest"]["coverage"]["completed"] = [{"item_id": "a"}]
+    if case == "flag":
+        payload["summary"]["budget_exceeded"] = False
+    if case == "run-only":
+        payload["manifest"]["coverage"] = {key: [] for key in payload["manifest"]["coverage"]}
+        payload["manifest"]["run_failure"] = {"classification": "internal"}
+        payload["summary"]["budget_exceeded"] = False
+    if case == "too-large":
+        with result.open("wb") as stream:
+            stream.truncate(23_000_000)
+    elif case == "malformed":
+        result.write_text(RAW_MARKER)
+    elif case == "duplicate":
+        result.write_text('{"status":"failed",' + json.dumps(payload)[1:])
+    elif case != "missing":
+        result.write_text(json.dumps(payload))
+    state = review_runner.ReviewRunState(local=case != "ci")
+    code = 2 if case == "exit" else 1
+    assert not review_runner._failed_review_result_is_partial(
+        result, exit_code=code, analysis_requested=case != "ordinary", state=state
+    )
+    assert not result.exists()
+    if case in {"ci", "ordinary"}:
+        assert state.analysis_failure is None
+    else:
+        reason = {"too-large": PrimaryFailure.TOO_LARGE, "run-only": PrimaryFailure.INTERNAL}.get(
+            case, PrimaryFailure.UNAVAILABLE
+        )
+        assert state.analysis_failure == AnalysisFailure(code, reason)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "absent",
+        "other",
+        "duplicate",
+        "mismatch",
+        "malformed",
+        "bad-sum",
+        "under",
+        "suffix",
+        "oversize",
+        "non-text",
+        "other-stop",
+    ],
+)
+def test_dispatch_estimate_requires_an_exact_consistent_budget_warning(tmp_path, case):
+    payload = _terminal_failure()
+    if case != "other-stop":
+        payload["manifest"]["coverage"]["failed"][0]["reason"] = (
+            "aggregate token budget reached before dispatch completed"
+        )
+    message = "stopped dispatch: used 10 tokens + group estimate 26000 = projected 26010 exceeds budget 25000"
+    warning = {
+        "type": "token_budget_reached",
+        "file": RAW_MARKER,
+        "message": {
+            "malformed": RAW_MARKER,
+            "bad-sum": message.replace("26010", "26011"),
+            "under": message.replace("260", "240"),
+            "suffix": message + RAW_MARKER,
+            "oversize": message.replace("26000", "1" * 1000),
+            "non-text": [RAW_MARKER],
+        }.get(case, message),
+    }
+    payload["warnings"] = {
+        "absent": None,
+        "duplicate": [warning, warning],
+        "other": [{"type": "other"}],
+    }.get(case, [warning])
+    result = tmp_path / "native.json"
+    result.write_text(json.dumps(payload))
+    state = review_runner.ReviewRunState(
+        local=True, primary_budget="5" if case == "mismatch" else "25000"
+    )
+    assert not review_runner._failed_review_result_is_partial(
+        result, exit_code=1, analysis_requested=True, state=state
+    )
+    assert not result.exists()
+    assert state.analysis_failure == AnalysisFailure(
+        1, DispatchStop(10, 26000, 25000) if case == "valid" else PrimaryFailure.BUDGET
+    )
+    text = state.analysis_failure.summary()
+    assert RAW_MARKER not in text and message not in text
+    assert ("26,000" in text and "25,000" in text) == (case == "valid")
+
+
 @pytest.mark.parametrize(
     ("markdown", "exit_code", "partial", "expected_exit"),
     [
@@ -296,6 +765,7 @@ def test_nonzero_handoff_requires_native_operational_partial_coverage(
         (REPORT_TEXT, 1, True, 1),
         (REPORT_TEXT, 0, True, 2),
         (REPORT_TEXT, 1, False, 1),
+        ("primary budget", 1, False, 1),
         ("cleanup after probe exception", 1, False, 2),
         ("process cancellation during cleanup", 0, False, 2),
         ("provider reason write failed", 1, False, 2),
@@ -382,7 +852,9 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             failed=[{"item_id": "unreviewed", "classification": "provider"}],
         )
         combined["tool_calls"] = {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
-    if exit_code == 1 and not partial:
+    if markdown == "primary budget":
+        combined = _terminal_failure()
+    elif exit_code == 1 and not partial:
         from tests.test_provider_failure import _error_attempt, _request, _result
 
         combined["retry_report"] = _result(
@@ -480,7 +952,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         "40",
     ]
     assert not (preview["leaked_env"] or review["leaked_env"])
-    assert preview["git_fetch"] == ["0", "https"]
+    assert preview["git_fetch"] == ["1", ""]
     assert review["git_fetch"] == ["1", ""]
     assert preview["home"] == review["home"] and not Path(review["home"]).exists()
     serialized = result.read_text(encoding="utf-8") if result.exists() else ""
@@ -501,6 +973,8 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         }
         assert admitted["status"] == ("partial" if partial else "skipped")
         assert not {"analysis", "analysis_raw", "analysis_meta", "session_id"} & admitted.keys()
+    elif markdown == "primary budget":
+        assert not serialized
     elif expected_exit == 1 and not partial:
         from ocr_toolkit.provider_failure import (
             CLOSED_PROVIDER_FAILURE_SCHEMA,
@@ -530,6 +1004,20 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     if expected_exit in (0, 1) and markdown == REPORT_TEXT and (exit_code == 0 or partial):
         assert REPORT_TEXT in Path(str(result) + ".md").read_text()
     output = capsys.readouterr()
+    if expected_exit == 1 and not partial:
+        for text in (
+            output.out,
+            Path(str(result) + ".md").read_text(),
+            (debug / "summary.md").read_text(),
+        ):
+            assert "Exit code 1." in text
+            assert RAW_MARKER not in text and REPORT_TEXT not in text
+            if markdown == "primary budget":
+                assert "stopped at the primary review token budget" in text
+                assert "primary budget" not in text
+                assert "--max-tokens-budget" in text
+            else:
+                assert "provider failure (`authentication`)" in text
     for text in (output.out, output.err, (debug / "summary.md").read_text()):
         assert RAW_MARKER not in text and REPORT_TEXT not in text and FORBIDDEN_REPORT not in text
 
@@ -668,3 +1156,98 @@ def test_operational_partial_analysis_native_result_has_a_separate_input_budget(
     assert review_runner._failed_review_result_is_partial(
         path, exit_code=1, analysis_requested=True
     )
+
+
+@pytest.mark.parametrize(
+    ("stop", "errors", "reason"),
+    [
+        ("max_rounds", [], "max_rounds"),
+        ("none", ["analysis timed out"], "timeout"),
+        ("none", [RAW_MARKER], None),
+    ],
+)
+def test_failed_analysis_keeps_only_verified_stop_reason(stop, errors, reason):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed", submission_accepted=False, stop_reason=stop, errors=errors
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and admitted.get("stop_reason") == reason
+    assert RAW_MARKER not in json.dumps(admitted)
+    assert ("stop reason unavailable" in review_analysis.markdown_section(admitted)) == (
+        reason is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        ("analysis provider returned HTTP 401", "provider_access"),
+        ("analysis provider returned HTTP 403", "provider_access"),
+        ("analysis provider returned HTTP 429", "provider_limit"),
+        ("analysis provider returned HTTP 400", "provider_request"),
+        ("analysis provider returned HTTP 599", "provider_server"),
+        ("analysis provider returned HTTP 600", None),
+        ("analysis provider returned HTTP 4\u0966\u0967", None),
+        ("analysis provider returned HTTP 429\n" + RAW_MARKER, None),
+        ("analysis input or artifact preparation failed", "preparation"),
+        ("analysis preparation: could not read the Git comparison", "git_read"),
+        ("behavior artifacts must be outside the analyzed repository", "artifact_location"),
+        ("could not write analysis result", "result_write"),
+        (
+            "analysis instructions and tool definitions exceed the configured context limit",
+            "context_limit",
+        ),
+    ],
+)
+def test_failed_analysis_separates_native_errors_and_submission(error, reason, monkeypatch):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status="not_submitted",
+        stop_reason="none",
+        errors=[error],
+        declared_completion="unknown",
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert payload == {"status": "complete"}
+    assert admitted and admitted.get("stop_reason") == reason
+    assert admitted["submission_status"] == "not_submitted"
+    assert RAW_MARKER not in json.dumps(admitted)
+    for language, submission in (
+        ("en", "the model did not submit a report"),
+        ("ru", "Модель не отправила отчёт"),
+    ):
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+        description = review_analysis.describe(admitted)
+        assert submission in description and RAW_MARKER not in description
+        assert description in review_analysis.markdown_section(admitted, budget=0)
+        note = render(admitted, "a" * 40, emoji=False)
+        assert submission in note and RAW_MARKER not in note
+        assert "HTTP" not in note and "429" not in note
+        limit = "request limit" if language == "en" else "ограничении запросов"
+        assert (limit in note) == (reason == "provider_limit")
+
+
+@pytest.mark.parametrize("state", ["rejected", "accepted", RAW_MARKER, [RAW_MARKER], None])
+def test_failure_keeps_loop_limit_with_generic_error_and_only_known_submission(state, monkeypatch):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status=state,
+        stop_reason="max_rounds",
+        errors=["analysis failed; inspect the local session for diagnostics"],
+    )
+    admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
+    assert admitted and admitted["stop_reason"] == "max_rounds"
+    assert RAW_MARKER not in json.dumps(admitted)
+    assert ("submission_status" in admitted) == (state == "rejected")
+    assert ("OCR rejected the submitted report" in render(admitted, "a" * 40, emoji=True)) == (
+        state == "rejected"
+    )
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-current-job-token")
+    proof = review_analysis.publication_digest(admitted, "revision")
+    admitted["submission_status"] = "not_submitted"
+    assert not review_analysis.publication_verified(admitted, proof, "revision")

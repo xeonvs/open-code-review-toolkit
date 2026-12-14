@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 NativeCapability = Literal[
     "analysis",
+    "analysis_plan",
     "chatgpt_auth",
     "diagram_output",
     "gitlink_projection",

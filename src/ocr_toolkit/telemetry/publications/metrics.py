@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from ocr_toolkit.common.catalogs import LANGUAGES, catalog
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES as OCR_CATEGORIES
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 from ocr_toolkit.result_contract import MAX_COVERAGE_RECORDS
@@ -12,6 +13,7 @@ from .grammar import (
     OCR_CORE_ADVISORY_MAX_COUNT,
     OCR_PUBLICATION_DLP_MAX_COUNT,
 )
+from .translations import alternatives, coverage_patterns, warning_overflow
 from .usage import named_counts
 
 
@@ -43,7 +45,7 @@ def finding_counts(
     ):
         findings = 0
     counts: Counter[str] = Counter()
-    findings_section = visible.split("\n### Findings\n", 1)
+    findings_section = re.split(rf"\n### {alternatives('section_findings')}\n", visible, maxsplit=1)
     if len(findings_section) == 2:
         section = re.split(r"\n(?:#{2,}\s|<details>)", findings_section[1], maxsplit=1)[0]
         for label, count in re.findall(r"-\s+[^`\n]*`([^`]+)`: ([0-9]{1,12})", section):
@@ -103,6 +105,15 @@ def posting_counts(
         metrics_text,
         re.M,
     )
+    for pattern in coverage_patterns():
+        for match in pattern.finditer(metrics_text):
+            counts = match.groupdict()
+            coverage_matches.append(
+                tuple(
+                    counts.get(key, "")
+                    for key in ("selected", "completed", "reused", "failed", "waived", "excluded")
+                )
+            )
     coverage = {}
     if len(coverage_matches) == 1:
         values = coverage_matches[0]
@@ -131,13 +142,10 @@ def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
     previous = re.findall(
         r"; ([1-9][0-9]{0,11}) matching previous findings? retained(?=;|\*\*)", header
     )
-    details = [
-        line
-        for line in technical.splitlines()
-        if line.startswith(
-            ("- Matching previous findings retained:", "- Retained previous findings:")
-        )
-    ]
+    names = {"Matching previous findings retained", "Retained previous findings"}
+    names.update(catalog("reporting", code)["retained_label"] for code in LANGUAGES)
+    prefixes = tuple(f"- {name}:" for name in names)
+    details = [line for line in technical.splitlines() if line.startswith(prefixes)]
     if (
         header.count(" matching previous finding") != len(previous)
         or len(previous) > 1
@@ -145,10 +153,7 @@ def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
     ):
         return None, True
     if details:
-        match = re.fullmatch(
-            r"- (?:Matching previous findings retained|Retained previous findings): ([0-9]{1,12})",
-            details[0],
-        )
+        match = re.fullmatch(r" ([0-9]{1,12})", details[0].partition(":")[2])
         if match is None or (previous and previous[0] != match[1]):
             return None, True
         number = int(match[1])
@@ -235,23 +240,21 @@ def operational_signals(metrics_text: str, status_text: str) -> tuple[dict[str, 
 def presentation_signals(metrics_text: str, visible: str) -> dict[str, Any]:
     """Read renderer-owned status labels, without retaining explanatory text."""
 
-    warning_section = re.search(r"(?m)^### Review warnings\n((?:\n|- [^\n]+\n?)*)", visible)
+    warning_section = re.search(
+        rf"(?m)^### {alternatives('section_warnings')}\n((?:\n|- [^\n]+\n?)*)", visible
+    )
     warning_count = None
     if warning_section:
         warning_lines = [line for line in warning_section[1].splitlines() if line.startswith("- ")]
-        more = (
-            re.fullmatch(r"- \.\.\. and ([0-9]{1,12}) more warning\(s\)", warning_lines[-1])
-            if warning_lines
-            else None
-        )
-        warning_count = len(warning_lines) - int(bool(more)) + (int(more[1]) if more else 0)
+        more = warning_overflow(warning_lines[-1]) if warning_lines else None
+        warning_count = len(warning_lines) - int(more is not None) + (more or 0)
     approval = re.findall(
         r"(?m)^- Automatic approval: `(approved|not eligible|disabled|skipped|failed)` — [^\n]+\.$",
         metrics_text,
     )
     posting_mode = re.findall(r"(?m)^- Review mode: `(draft|direct)`$", metrics_text)
     diagram_state = re.findall(
-        r"(?m)^- Change diagram: `(disabled|unsupported|not-generated|not-applicable|generated|omitted-invalid)`(?: \([^\n]+\))?$",
+        rf"(?m)^- {alternatives('diagram_status')}: `(disabled|unsupported|not-generated|not-applicable|generated|omitted-invalid)`(?: \([^\n]+\))?$",
         metrics_text,
     )
     fallback_matches = re.findall(r"(?m)^- Fallback reasons: ([^\n]+)$", metrics_text)

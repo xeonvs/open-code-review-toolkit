@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Iterator
+import shutil
+import stat
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.filesystem import (
     fsync_directory,
     open_private_parent_directory,
@@ -21,14 +25,15 @@ from ocr_toolkit.reporting.dlp import admission_dlp_state, format_dlp_admission
 from ocr_toolkit.reporting.metadata import finding_metadata, format_ocr_core_advisory
 from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.reporting.outcome import FindingVisibility, review_outcome_line
-from ocr_toolkit.reporting.sections import report_sections
+from ocr_toolkit.reporting.sections import coverage_description, report_sections
 from ocr_toolkit.reporting.text import clean_text, code_text, comment_line
 from ocr_toolkit.repository_coverage import repository_coverage_summary
 
 
-def local_summary(report: ReviewReport) -> str:
+def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None) -> str:
     """Render common review facts for private Markdown."""
 
+    labels = labels or report_labels()
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
     reused_paths = {file.path for file in report.incremental.files} if report.incremental else set()
@@ -52,6 +57,7 @@ def local_summary(report: ReviewReport) -> str:
         "## Open Code Review",
         "",
         review_outcome_line(
+            labels=labels,
             findings=FindingVisibility(count=len(report.comments)),
             warning_count=len(report.warnings),
             outcome_status=(
@@ -82,103 +88,122 @@ def local_summary(report: ReviewReport) -> str:
         and admission_dlp_state(report.publication) in {"passed", "private-sanitized"}
     ):
         lines[-1] = (
-            f"**No fresh file review — {len(report.incremental.skipped_files)} unchanged "
-            f"file(s) skipped, {len(reused_paths)} carried with proof**"
+            "**"
+            + labels["reuse_no_fresh"].format(
+                skipped=len(report.incremental.skipped_files), carried=len(reused_paths)
+            )
+            + "**"
         )
+    if report.workspace_base:
+        lines.extend(["", labels["workspace_base"].format(base=report.workspace_base)])
     if report.failure_stage is not None:
         lines.extend(
-            ["", f"Stopped at: {inline_code(report.failure_stage, escape_controls=True)}."]
+            [
+                "",
+                labels["failure_stage"].format(
+                    stage=inline_code(report.failure_stage, escape_controls=True)
+                ),
+            ]
         )
-        if report.repository_coverage is None:
-            lines.append(
-                "Findings, coverage and execution usage are unavailable or untrusted. "
-                "See the diagnostic output for the blocking check."
-            )
+        if report.analysis_failure is not None:
+            lines.append(report.analysis_failure.summary(labels))
+            lines.append(labels["failure_untrusted"])
+        elif report.repository_coverage is None:
+            lines.append(labels["failure_untrusted"] + " " + labels["failure_check"])
     if report.repository_coverage is not None:
         lines.extend(["", repository_coverage_summary(report.repository_coverage)])
     elif report.gitlink_unqualified:
         lines.extend(
             [
                 "",
-                "Review not started: changed Git submodule pointer(s) could not be "
-                "qualified and were not reviewed.",
+                labels["gitlink_unqualified"],
             ]
         )
-    lines.extend(report_sections(report.comments, report.diagnostics, report.warnings))
+    lines.extend(
+        report_sections(report.comments, report.diagnostics, report.warnings, labels=labels)
+    )
     if report.incremental is not None:
         reuse = report.incremental
-        coverage = f"Toolkit coverage: reused {len(reuse.files)}."
+        coverage = labels["reuse_files"].format(count=len(reuse.files))
         if reuse.reused_groups is not None:
-            coverage = (
-                f"Toolkit coverage: groups reused {len(reuse.reused_groups)}, "
-                f"files reused {len(reuse.files)}."
+            coverage = labels["reuse_groups"].format(
+                groups=len(reuse.reused_groups), count=len(reuse.files)
             )
-        lines.extend(["", "### Incremental review", "", coverage])
+        lines.extend(["", "### " + labels["reuse_title"], "", coverage])
         if counts := reuse.work_counts():
-            reviewed = counts["reviewed_now"] if counts["reviewed_now"] is not None else "unknown"
-            unfinished = counts["unfinished"] if counts["unfinished"] is not None else "unknown"
             lines.append(
-                f"Reviewed now: {reviewed}; carried with proof: {len(reuse.files)}; "
-                f"not reviewed again: {len(reuse.skipped_files)}; unfinished: {unfinished}."
+                labels["reuse_counts"].format(
+                    reviewed=counts["reviewed_now"]
+                    if counts["reviewed_now"] is not None
+                    else labels["unknown"],
+                    carried=len(reuse.files),
+                    skipped=len(reuse.skipped_files),
+                    unfinished=counts["unfinished"]
+                    if counts["unfinished"] is not None
+                    else labels["unknown"],
+                )
             )
         for path, head, run in reuse.resumed_files:
             lines.append(
-                f"- Native continuation: {inline_code(path, escape_controls=True)} from OCR run "
-                f"{inline_code(run)} at {inline_code(head)}."
+                "- "
+                + labels["reuse_resumed"].format(
+                    path=inline_code(path, escape_controls=True),
+                    run=inline_code(run),
+                    head=inline_code(head),
+                )
             )
         if reuse.skipped_files:
-            lines.append(
-                "These files were not re-reviewed. Their previous findings are not current."
-            )
+            lines.append(labels["reuse_skipped"])
             if reuse.skip_reason:
                 lines.append(reuse.skip_reason)
             if reuse.carry_reason:
-                lines.append(f"Finding carry: {reuse.carry_reason}")
+                lines.append(labels["reuse_carry"].format(reason=reuse.carry_reason))
             for path, head, run in reuse.skipped_files:
                 lines.append(
-                    f"- {inline_code(path, escape_controls=True)}: last reviewed in OCR run "
-                    f"{inline_code(run)} at {inline_code(head)}."
+                    "- "
+                    + labels["reuse_previous"].format(
+                        path=inline_code(path, escape_controls=True),
+                        run=inline_code(run),
+                        head=inline_code(head),
+                    )
                 )
-        lines.append("Model requests avoided: unknown without a matching cold review.")
+        lines.append(labels["reuse_cost"])
         if reuse.full_reason and not reuse.resumed_files:
-            lines.append(f"Full review selected. {reuse.full_reason}")
+            lines.append(labels["reuse_full"].format(reason=reuse.full_reason))
         if reuse.baseline_qualified_files is not None:
-            lines.append(
-                "Files with verified dependencies for the next incremental review "
-                f"{reuse.baseline_qualified_files}."
-            )
+            lines.append(labels["reuse_next"].format(count=reuse.baseline_qualified_files))
         if reuse.baseline_groups is not None:
-            lines.extend(reuse.baseline_groups.lines())
+            lines.extend(reuse.baseline_groups.lines(labels=labels))
         if reuse.baseline_members:
-            lines.extend(["", "Groups eligible for the baseline:"])
+            lines.extend(["", labels["reuse_eligible"]])
             lines.extend(f"- {_group_paths(group)}" for group in reuse.baseline_members)
         if (checkpoint := reuse.checkpoint) is not None:
             completed_ineligible = checkpoint.completed_files - checkpoint.eligible_files
             lines.extend(
                 [
                     "",
-                    f"Checkpoint eligibility from this run: groups {len(checkpoint.groups)}, "
-                    f"files {checkpoint.eligible_files}.",
-                    f"Completed files outside eligible groups: {completed_ineligible}. "
-                    f"Unfinished files: {checkpoint.unfinished_files}.",
+                    labels["reuse_checkpoint"].format(
+                        groups=len(checkpoint.groups), files=checkpoint.eligible_files
+                    ),
+                    labels["reuse_outside"].format(
+                        completed=completed_ineligible, unfinished=checkpoint.unfinished_files
+                    ),
                 ]
             )
-            reason = checkpoint.assessment.reason_line() if checkpoint.assessment else ""
+            reason = (
+                checkpoint.assessment.reason_line(labels=labels) if checkpoint.assessment else ""
+            )
             if checkpoint.filtered:
-                lines.append("The filtered publication result could not seed a checkpoint.")
+                lines.append(labels["reuse_filtered"])
             elif reason:
                 lines.append(reason)
             elif completed_ineligible and checkpoint.narrowed:
-                lines.append(
-                    "Narrowed review inputs require fresh group evidence to carry findings. Verified file completions may still be skipped with --reuse."
-                )
+                lines.append(labels["reuse_narrowed"])
             elif completed_ineligible:
-                lines.append("Group refusal reasons: unavailable.")
+                lines.append(labels["reuse_refusal"])
             lines.extend(f"- {_group_paths(group)}" for group in checkpoint.groups)
         if reuse.dropped_findings:
-            lines.append(
-                f"Prior findings dropped during current validation: {reuse.dropped_findings}."
-            )
+            lines.append(labels["reuse_dropped"].format(count=reuse.dropped_findings))
         if reuse.files or reuse.unconfirmed_files:
             lines.append("")
         reused_by_path = {file.path: file for file in reuse.files}
@@ -187,30 +212,44 @@ def local_summary(report: ReviewReport) -> str:
             source = reused_by_path[group[0]]
             grouped_paths.update(group)
             lines.append(
-                f"- {_group_paths(group)} from commit {inline_code(source.source_head)} "
-                f"and OCR run {inline_code(source.source_run)}."
+                "- "
+                + labels["reuse_source"].format(
+                    path=_group_paths(group),
+                    head=inline_code(source.source_head),
+                    run=inline_code(source.source_run),
+                )
             )
         for file in reuse.files:
             if file.path in grouped_paths:
                 continue
             lines.append(
-                f"- {inline_code(file.path, escape_controls=True)} from commit "
-                f"{inline_code(file.source_head)} and OCR run {inline_code(file.source_run)}."
+                "- "
+                + labels["reuse_source"].format(
+                    path=inline_code(file.path, escape_controls=True),
+                    head=inline_code(file.source_head),
+                    run=inline_code(file.source_run),
+                )
             )
         for file in reuse.unconfirmed_files:
-            lines.append(f"- {inline_code(file.path, escape_controls=True)} requires fresh review.")
-    diagram, section, diagram_failed = prepare_diagram_section(report.diagram)
+            lines.append(
+                "- "
+                + labels["reuse_fresh"].format(path=inline_code(file.path, escape_controls=True))
+            )
+    diagram, section, diagram_failed = prepare_diagram_section(report.diagram, labels=labels)
     if diagram_failed:
         diagram_warning()
     if section:
         lines.extend(["", section])
-    lines.extend(["", "### Technical details", "", "- Output: local Markdown"])
-    lines.extend(range_details(report.review_range, reviewed_sha=report.reviewed_sha))
+    lines.extend(["", "### " + labels["details"], "", "- " + labels["local_format"]])
+    lines.extend(
+        range_details(report.review_range, reviewed_sha=report.reviewed_sha, labels=labels)
+    )
     if diagram is not None:
-        lines.append(diagram_status(diagram))
-    if report.outcome.coverage_summary:
-        scope = "Native " if report.incremental is not None else ""
-        lines.append(f"- {scope}{report.outcome.coverage_summary}")
+        lines.append(diagram_status(diagram, labels=labels))
+    if detail := coverage_description(report.outcome, labels):
+        if report.incremental is not None:
+            detail = labels["local_native"].format(coverage=detail)
+        lines.append("- " + detail)
     for detail in (
         report.mcp_usage_summary,
         report.tool_calls_summary,
@@ -230,7 +269,8 @@ def _group_paths(group: tuple[str, ...]) -> str:
 def local_report_parts(report: ReviewReport) -> Iterator[str]:
     """Yield every admitted finding without posting limits or executable markup."""
 
-    yield local_summary(report)
+    labels = report_labels()
+    yield local_summary(report, labels=labels)
     reused = {file.path: file for file in report.incremental.files} if report.incremental else {}
     unconfirmed = (
         {file.path: file for file in report.incremental.unconfirmed_files}
@@ -239,25 +279,31 @@ def local_report_parts(report: ReviewReport) -> Iterator[str]:
     )
     for ordinal, comment in enumerate(report.comments, 1):
         path = clean_text(comment.get("path"))
-        location = path or "unknown"
+        location = path or labels["unknown"]
         line = comment_line(comment)
         if line:
             location += f":L{line}"
         tags = ", ".join(part for part in finding_metadata(comment) if part)
-        header = f"### Finding {ordinal}: {inline_code(location, escape_controls=True)}"
+        header = "### " + labels["local_finding"].format(
+            ordinal=ordinal, location=inline_code(location, escape_controls=True)
+        )
         if tags:
             header += f" — {inline_code(tags)}"
         if path in reused:
-            header += f" — Reused from {inline_code(reused[path].source_head)}"
+            header += " — " + labels["local_reused"].format(
+                head=inline_code(reused[path].source_head)
+            )
         if path in unconfirmed:
-            header += f" — Prior finding from {inline_code(unconfirmed[path].source_head)}"
-        body = clean_text(comment.get("content")) or "Open Code Review reported an issue here."
+            header += " — " + labels["local_prior"].format(
+                head=inline_code(unconfirmed[path].source_head)
+            )
+        body = clean_text(comment.get("content")) or labels["finding_missing"]
         if not report.prepared_prose:
             body = markdown_code_block("", body)
         yield "\n\n" + header + "\n\n" + body
         for field, label in (
-            ("existing_code", "Existing code"),
-            ("suggestion_code", "Suggested code"),
+            ("existing_code", labels["local_existing"]),
+            ("suggestion_code", labels["local_suggested"]),
         ):
             content = code_text(comment.get(field))
             if content:
@@ -289,8 +335,23 @@ def prepare_local_report_path(path: Path, *, other_outputs: tuple[Path, ...]) ->
 def publish_local_report(report: ReviewReport, path: Path, analysis_section: str = "") -> None:
     """Publish complete private Markdown atomically without replacing another file."""
 
-    prepare_local_report_path(path, other_outputs=())
-    parent_descriptor, destination = open_private_parent_directory(path)
+    def write(stream: TextIO) -> None:
+        write_local_report(report, stream)
+        if analysis_section:
+            stream.write("\n" + analysis_section)
+
+    publish_private_text(path, write)
+
+
+def publish_private_text(
+    path: Path, write: Callable[[TextIO], object], *, parent: int | None = None
+) -> os.stat_result:
+    """Deliver a fresh local text artifact without exposing an intermediate version."""
+    if parent is None:
+        prepare_local_report_path(path, other_outputs=())
+        parent_descriptor, destination = open_private_parent_directory(path)
+    else:
+        parent_descriptor, destination = os.dup(parent), path.name
     temporary = ".ocr-report-" + secrets.token_hex(12)
     descriptor = -1
     temporary_identity: os.stat_result | None = None
@@ -305,9 +366,7 @@ def publish_local_report(report: ReviewReport, path: Path, analysis_section: str
         temporary_identity = os.fstat(descriptor)
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             descriptor = -1
-            write_local_report(report, stream)
-            if analysis_section:
-                stream.write("\n" + analysis_section)
+            write(stream)
             stream.flush()
             os.fsync(stream.fileno())
         # Unlike replace(), link() rejects a destination created since preflight.
@@ -324,6 +383,7 @@ def publish_local_report(report: ReviewReport, path: Path, analysis_section: str
         os.unlink(temporary, dir_fd=parent_descriptor)
         temporary_identity = None
         fsync_directory(parent_descriptor)
+        return current
     finally:
         if descriptor >= 0:
             os.close(descriptor)
@@ -335,3 +395,54 @@ def publish_local_report(report: ReviewReport, path: Path, analysis_section: str
             except FileNotFoundError:
                 pass
         os.close(parent_descriptor)
+
+
+class FreshLocalOutputs:
+    """Bind the short CLI's three fresh names before execution and publish the report last."""
+
+    def __init__(self, outputs: dict[str, Path], stack: ExitStack) -> None:
+        self.outputs = outputs
+        self.parents: dict[str, int] = {}
+        self.delivered: dict[str, os.stat_result] = {}
+        for key, path in outputs.items():
+            parent, name = open_private_parent_directory(path, create=False)
+            stack.callback(os.close, parent)
+            self.parents[key] = parent
+            try:
+                os.stat(name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            raise ValueError("local output must be fresh")
+
+    def verify(self) -> None:
+        for key, path in self.outputs.items():
+            current, name = open_private_parent_directory(path, create=False)
+            try:
+                if not same_file_identity(os.fstat(current), os.fstat(self.parents[key])):
+                    raise ValueError("local output directory changed")
+                if key in self.delivered:
+                    info = os.stat(name, dir_fd=current, follow_symlinks=False)
+                    if not same_file_identity(info, self.delivered[key]) or info.st_nlink != 1:
+                        raise ValueError("local output changed")
+            finally:
+                os.close(current)
+
+    def publish(self, result: Path, stderr: Path, report: Path) -> None:
+        self.verify()
+        for key, source in (("result", result), ("stderr", stderr), ("report", report)):
+            try:
+                descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except FileNotFoundError:
+                if key == "report":
+                    raise
+                continue
+            with os.fdopen(descriptor, "rb") as stream:
+                info = os.fstat(descriptor)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("invalid private output")
+                self.delivered[key] = publish_private_text(
+                    self.outputs[key],
+                    lambda target: shutil.copyfileobj(stream, target.buffer),
+                    parent=self.parents[key],
+                )
+        self.verify()

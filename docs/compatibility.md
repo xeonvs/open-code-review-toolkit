@@ -6,11 +6,15 @@ Preflight accepts only tested patches in the recommended major/minor line.
 The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
-Toolkit 0.17.x has required OCR 1.14.0 or later since 0.17.0. The qualified
-patches currently span 1.14.0 through 1.14.12. Use **1.14.12** with toolkit 0.17.1. Keep the published GitLab example paired with its matching wheel.
-Versions 1.14.0 through 1.14.5 omit tracked ignored files in preview.
-An incomplete partition stops review before the model. The discovery floor
-of 1.14.12 does not set the runtime minimum. See the [historical index](../compatibility/archive/README.md).
+**Toolkit 0.18.0 requires OCR 1.14.12 or later** for local and GitLab reviews,
+including runs with Analysis disabled. This revision accepts 1.14.12 and
+recommends 1.14.13. Upgrade older installations before updating the wheel.
+Keep the published GitLab example paired with its matching wheel.
+
+The runtime minimum is `runtime_support.rejected_before`. Discovery has its
+own lower bound. Toolkit 0.17.x accepted qualified patches starting at 1.14.0.
+Earlier results remain available in the manifest and the
+[historical index](../compatibility/archive/README.md).
 
 ## Upgrading the toolkit and OCR
 
@@ -23,7 +27,7 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-When the installed toolkit release recommends OCR 1.14.12, verify the Linux
+When the installed toolkit release recommends OCR 1.14.13, verify the Linux
 amd64 download in a private directory before installing the executable.
 
 ```sh
@@ -32,8 +36,8 @@ amd64 download in a private directory before installing the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.12/opencodereview-linux-amd64
-  echo '233f436d90f22e5e38e01a5dc62f61516f34285a887de696253ebdff3475731f  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.13/opencodereview-linux-amd64
+  echo '8ba04eb5d9028502be49b2450d835adc08a6854427bdc79c8b2e07fbecc684d4  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -42,18 +46,43 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.14.12 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.12)
+release tag to verify the downloads in CI. [OCR 1.14.13 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.13)
 
-The continuation, incremental review and Git-ignore omission handoffs for
-OCR 1.14.7 through 1.14.9 are qualified on the official Linux amd64
-executables. Other official binaries may pass version preflight. If their
-manifest omits a Git-ignored row when the toolkit verifies projected coverage,
-the handoff fails. The registered Linux amd64 and Darwin arm64 executables listed in the [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json) under both local recovery capabilities support the local recovery handoffs used by `--reuse`
-and its deprecated aliases `--continue-local` and `--incremental`. Newer Darwin
-Apple Silicon executables with a registered launch requirement start a full review
-for these options until recovery is qualified. Protected recovery requires macOS
+The [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json)
+lists Linux amd64 and Darwin arm64 executables for the two recovery capabilities
+used by [`--reuse`](local.md#review-a-fix-after-an-earlier-review). On Apple Silicon,
+a newer executable with a registered launch requirement starts a full review
+until recovery is qualified. Protected recovery requires macOS
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy. A Git-ignored omission that needs a protected preview also requires confirmed host enforcement.
+
+### Analysis plan comparison
+
+[`--analysis --plan FILE`](local.md#optional-behaviorimpact-analysis) requires API
+authentication. OCR 1.14.12 passed the
+[initial plan qualification](../compatibility/evidence/ocr-1.14.12-analysis-plan.json)
+on Darwin arm64. Plan comparison is an exact-version protocol capability.
+The receipt identifies the measured asset. It does not certify a separate
+native run on every supported platform. For every new candidate the toolkit compares requests
+with and without a plan on OpenAI
+Chat Completions, OpenAI Responses and Anthropic. The plan must reach only
+Analysis and the primary review must stay unchanged. A separate Workspace
+run must report the comparison and preserve primary evidence. Missing,
+skipped or failed checks block promotion.
+
+### OCR 1.14.13
+
+The [Linux amd64 qualification](../compatibility/evidence/ocr-1.14.13.json)
+includes the three plan protocols, a workspace comparison and both reuse
+paths. The [native workspace command](https://github.com/alibaba/open-code-review/pull/2282)
+now shares a snapshot between Review and Analysis and stops if capture fails.
+Toolkit keeps its own private range so external evidence tools see the same
+inputs and untracked files still require explicit selection.
+
+[Native commit preview](https://github.com/alibaba/open-code-review/pull/2281)
+now rejects a missing or hidden first parent. For `ocr-ci local commit`,
+deepen a shallow clone until Git can traverse the parent. Downloading its
+object alone can leave the history boundary in place.
 
 ### OCR 1.14.12
 
@@ -61,9 +90,10 @@ The [Linux qualification](https://github.com/xeonvs/open-code-review-toolkit/act
 and the installed Darwin arm64 probes verified continuation and changed-commit reuse.
 Both platforms passed the mixed binary and text preview checks. The upstream
 [release build](https://github.com/alibaba/open-code-review/pull/2274) updates Go and x/net.
-Toolkit still requires a commit or range. Native workspace Analysis disables
-external MCP during snapshot review and may continue Review on live files if
-capture fails. Neither behavior establishes the frozen evidence required here.
+The [toolkit workspace command](local.md#review-the-workspace) freezes
+edits as a private Git range before invoking OCR. Native workspace Analysis
+disables external MCP during snapshot review and may continue Review on
+live files if capture fails. The toolkit stops on capture failure.
 
 ### OCR 1.14.11
 
@@ -218,4 +248,8 @@ Before applying a promotion patch, the maintainer records the adjacent-tag integ
 
 Promotion changes `recommended_version`, advances `monitoring_floor`, adds the tested release and evidence, and updates runtime qualification pins together. The GitLab example retains its compatible published toolkit/OCR pair until the release PR advances the toolkit version, OCR version and asset checksum together; qualification alone cannot make an older installed wheel accept the new OCR binary. Human-qualified candidates must record the compatibility conclusion and release-note impact; an automatic-safe candidate may also record a reviewed conclusion when it is delivered with a human-reviewed chain instead of using the generic machine conclusion. Conclusions may name only versions present in that promotion. A reviewed promotion may cross only one adjacent semantic-version boundary at a time: the next patch, the next minor at `.0`, or the next major at `.0.0`; minor and major transitions always require an explicit human conclusion. Automatic-safe preparation remains limited to adjacent patches in the already-tested major/minor line and retains the same protected review boundary even though the patch itself is mechanical.
 
-Rollback selects a previously tested manifest entry, restores its runtime and executable-example pins, and travels through the same release-required path. Do not delete historical evidence: it explains the prior support decision and lets future qualification distinguish a rollback from an unseen release.
+For rollback, select a tested patch supported by the installed toolkit.
+To return below its minimum, restore the matching earlier wheel and GitLab
+example together with OCR. Follow the same release-required path and retain
+historical evidence so qualification can distinguish a rollback from an
+unseen release.

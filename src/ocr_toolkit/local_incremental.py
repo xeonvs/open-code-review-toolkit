@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from ocr_toolkit import __version__
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.git import isolated_git_environment
 from ocr_toolkit.config_writer import OCRConfigError, ocr_config_path, read_ocr_config
 from ocr_toolkit.context.code_text import TextSink
@@ -807,7 +808,8 @@ class IncrementalSession:
     checkpoint: ReviewCache | None = None
     signing_key: bytes = field(default=b"", repr=False)
     allow_reuse: bool = True
-    reason: str = "No compatible prior review is available."
+    reason: str = field(default_factory=lambda: report_labels()["reuse_no_prior"])
+    _preview_changed: bool = field(default=False, init=False)
     full: dict[str, PreviewFile] | None = None
     current: dict[str, RepositoryObject] | None = None
     proposed: dict[str, CachedFile] | None = None
@@ -840,6 +842,7 @@ class IncrementalSession:
         """Combine proven whole groups with explicitly unreviewed matching files."""
         if self.reuse is None:
             return self._select_proven(preview_stdout)
+        self._preview_changed = False
         proven_args = self._select_proven(preview_stdout)
         self.strict_selection = self.full is not None
         try:
@@ -850,18 +853,14 @@ class IncrementalSession:
         except (ValueError, OSError, TimeoutExpired, RecursionError):
             self.full = None
             self.proposed = None
-            self.reason = "The file selection or immutable comparison could not be verified."
+            self.reason = report_labels()["reuse_comparison"]
             return None
         if not self.allow_reuse:
             return None
         if self.reuse.counts_only():
-            counts_reason = (
-                "An edited file changed its line counts; OCR shows those counts to every group."
-            )
+            counts_reason = report_labels()["reuse_line_counts"]
             self.reason = (
-                counts_reason
-                if self.reason == "The shared native diff preview changed."
-                else f"{counts_reason} {self.reason}".strip()
+                counts_reason if self._preview_changed else f"{counts_reason} {self.reason}".strip()
             )
         matches = self.reuse.matching
         proven = self.proposed if proven_args is not None and self.proposed else {}
@@ -878,12 +877,12 @@ class IncrementalSession:
         self.proposed_skips = set(matches) - self.proposed.keys()
         if not matches:
             if self.reuse.settings_changed:
-                self.reason = "Local rules, review settings, executable, registration or checkout scope changed."
+                self.reason = report_labels()["reuse_settings"]
             return None
         try:
             args, previous = _option(self.args, "--exclude")
         except IncrementalError:
-            self.reason = "The native exclusion arguments could not be combined unambiguously."
+            self.reason = report_labels()["reuse_arguments"]
             return None
         try:
             patterns = exclusion_patterns(self.full, set(matches), previous)
@@ -904,7 +903,7 @@ class IncrementalSession:
             except (OSError, ValueError) as exc:
                 if not self.reuse.known and not (self.carried or self.skipped or self.resumed):
                     self.reuse = None
-                    self.reason = "Local file history is unavailable; reviewing the full selection."
+                    self.reason = report_labels()["reuse_history"]
                     return
                 raise IncrementalError(
                     "Could not mark assigned local files unfinished before review."
@@ -932,7 +931,7 @@ class IncrementalSession:
                 for path in selected
             ):
                 self.full = None
-                self.reason = "The selected paths could not be qualified for incremental reuse."
+                self.reason = report_labels()["reuse_paths"]
                 return None
             if not self.allow_reuse:
                 return None
@@ -958,37 +957,32 @@ class IncrementalSession:
                 or self.prior.inputs_digest != self.digest
                 or self.prior.files.keys() != selected
             ):
-                self.reason = (
-                    "The base, selected paths, rules, runtime settings or shared evidence changed."
-                )
+                self.reason = report_labels()["reuse_inputs"]
                 return None
             if not any(file.scope is not None for file in self.prior.files.values()):
-                self.reason = "The previous baseline was saved with unverified group dependencies."
+                self.reason = report_labels()["reuse_unverified"]
                 return None
             if self.prior.preview_digest != _preview_digest(self.full):
-                self.reason = "The shared native diff preview changed."
+                self._preview_changed = True
+                self.reason = report_labels()["reuse_preview"]
                 return None
             if prior_range == self.review_range:
                 baseline_groups = self.prior.baseline_groups
                 if self.reuse is None and (
                     baseline_groups is None or "diagram" not in dict(baseline_groups.reasons)
                 ):
-                    self.reason = (
-                        "The previous baseline does not qualify for reuse on the same head."
-                    )
+                    self.reason = report_labels()["reuse_same_head"]
                     return None
                 if not _verify_origins(reader, self.prior, self.current):
-                    self.reason = "Prior file identities could not be verified."
+                    self.reason = report_labels()["reuse_identities"]
                     return None
                 candidates = self._replay_candidates(reader, self.prior, selected, set())
                 if candidates and (self.reuse is not None or candidates < selected):
                     return self._exclude(self.prior, candidates)
-                self.reason = "No partial selection qualified for reuse on the same head."
+                self.reason = report_labels()["reuse_partial"]
                 return None
             if not reader.is_ancestor(prior_range.head, self.review_range.head):
-                self.reason = (
-                    "Incremental reuse requires a new head descended from the prior review."
-                )
+                self.reason = report_labels()["reuse_ancestry"]
                 return None
             previous = {item.path: item for item in reader.list_objects(prior_range.head)}
             changes = _changed_paths(previous, self.current)
@@ -1002,10 +996,10 @@ class IncrementalSession:
                     for path in changes
                 )
             ):
-                self.reason = "A shared or unselected input changed between review heads."
+                self.reason = report_labels()["reuse_outside_change"]
                 return None
             if not _verify_origins(reader, self.prior, previous):
-                self.reason = "Prior file identities could not be verified."
+                self.reason = report_labels()["reuse_identities"]
                 return None
             candidates = _independent_paths(
                 reader,
@@ -1016,15 +1010,15 @@ class IncrementalSession:
                 current_tree=self.current,
             )
             if not candidates:
-                self.reason = "No previously reviewed files are independent of the edits."
+                self.reason = report_labels()["reuse_dependent"]
                 return None
             candidates = self._replay_candidates(reader, self.prior, candidates, changes)
             if not candidates:
-                self.reason = "No prior group has verified dependencies unaffected by the edits."
+                self.reason = report_labels()["reuse_groups_changed"]
                 return None
             return self._exclude(self.prior, candidates)
         except (ValueError, OSError, SyntaxError, TimeoutExpired, RecursionError):
-            self.reason = "The current selection or dependency inputs could not be qualified."
+            self.reason = report_labels()["reuse_dependencies"]
             return None
 
     def _replay_candidates(
@@ -1048,7 +1042,7 @@ class IncrementalSession:
         args, excluded = _option(self.args, "--exclude")
         patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
         if len(patterns) > EXCLUSION_ARGUMENT_BYTES:
-            self.reason = "The native exclusion argument exceeded its limit."
+            self.reason = report_labels()["reuse_exclusion_limit"]
             return None
         self.proposed = {path: prior.files[path] for path in sorted(candidates)}
         return [*args, "--exclude", patterns]
@@ -1077,7 +1071,7 @@ class IncrementalSession:
                 return True
         except (ValueError, OSError, RecursionError):
             pass
-        self.reason = "The narrowed native preview could not prove the intended file selection."
+        self.reason = report_labels()["reuse_selection"]
         return False
 
     def observe_rule_inputs(self) -> None:
@@ -1088,7 +1082,9 @@ class IncrementalSession:
         except (ValueError, OSError, RecursionError):
             self.rule_inputs_stable = False
 
-    def observe_native_dependencies(self, session_home: Path) -> None:
+    def observe_native_dependencies(
+        self, session_home: Path, *, native_root: Path | None = None
+    ) -> None:
         if (
             self.full is not None
             and self.carried is None
@@ -1097,7 +1093,7 @@ class IncrementalSession:
         ):
             self.observed_dependencies, self.native_trace_observation = NativeDependencies.inspect(
                 session_home,
-                self.root,
+                native_root or self.root,
                 self.review_range,
                 diagram=self.diagram_observed,
             )
@@ -1394,9 +1390,7 @@ class IncrementalSession:
                 unfinished=report.outcome.failed_count + report.outcome.waived_count
                 if report.outcome.manifest_present
                 else None,
-                skip_reason="Completed file identities match the saved local review."
-                if self.skipped
-                else "",
+                skip_reason=report_labels()["reuse_match"] if self.skipped else "",
                 carry_reason=self.reason if self.skipped else "",
                 full_reason="" if self.skipped or self.resumed else incremental.full_reason,
             )
@@ -1802,17 +1796,13 @@ def prepare(
             reuse=tracker,
         )
         if diagram:
-            session.reason = "A change diagram requires a full review."
+            session.reason = report_labels()["reuse_diagram"]
             if not matching_bootstrap:
-                session.reason += (
-                    " The bounded diagram background did not match the file-review background."
-                )
+                session.reason += " " + report_labels()["reuse_background"]
             elif not equivalent:
-                session.reason += (
-                    " File-review inputs could not be separated from diagram guidance."
-                )
+                session.reason += " " + report_labels()["reuse_guidance"]
         elif not allow_reuse:
-            session.reason = "Behavior/Impact Analysis requires a full review."
+            session.reason = report_labels()["reuse_analysis"]
         return session
     except CheckoutScopeError as exc:
         print(

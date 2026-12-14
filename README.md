@@ -7,24 +7,39 @@
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/xeonvs/open-code-review-toolkit/badge)](https://securityscorecards.dev/viewer/?uri=github.com/xeonvs/open-code-review-toolkit)
 [![CodeQL](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml)
 
-Open Code Review Toolkit is an unofficial review control and integration layer for [Alibaba Open Code Review](https://github.com/alibaba/open-code-review), with GitLab CI and standalone local providers. It provides bounded repository evidence, immutable review ranges, a compact review bootstrap, built-in evidence MCP, environment-driven OCR configuration, preflight validation, local Markdown reports, [optional change diagrams](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md), and safe GitLab merge-request posting. It does **not** bundle or download the `ocr` binary.
+**Review local edits before you commit, check a branch or bring inline feedback to a GitLab merge request.**
+The toolkit gives [Alibaba Open Code Review](https://github.com/alibaba/open-code-review)
+(OCR) the exact Git revisions, project rules and repository context for each review.
+You get a report showing what was checked, what needs attention and where coverage fell short.
 
-[Explore the toolkit site](https://open-code-review-toolkit.pages.dev/) for a quick overview, demo video, and latest release notes.
+[Watch the demo](https://open-code-review-toolkit.pages.dev/) · [Install](#install) · [Local review](#standalone-local-quick-start) · [GitLab CI](#gitlab-ci-quick-start) · [Documentation](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/README.md)
+
+| Your next step | What you get |
+| --- | --- |
+| 💻 Review local changes | Freeze tracked edits, choose extra files explicitly or compare committed revisions. Read private Markdown, JSON and terminal results. |
+| 🔁 Check a fix | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review) and see which files needed a fresh review. |
+| 🔎 Trace the impact | Ask [Analysis](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#optional-behaviorimpact-analysis) about affected callers or add a [change diagram](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md). |
+| 💬 Review a merge request | Line-level discussions, a coverage summary and continuity across pushes. |
+| 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) on review activity and delivery across a GitLab project. |
+
+This unofficial integration ships the `ocr-ci` command. Install the upstream
+`ocr` binary separately using the version and checksum below.
 
 > [!NOTE]
-> The project is under active development; the public API, CLI, environment contract, and generated schemas may evolve before 1.0.
+> The project is under active development. CLI options, environment variables,
+> APIs and generated schemas may change before 1.0.
 
 ## Install
 
 Python 3.12 through 3.15 is supported. Install the toolkit CLI in an isolated tool
-environment:
+environment.
 
 ```console
 uv tool install open-code-review-toolkit
 ```
 
-If `uv` is unavailable, use `pip` only inside an activated virtual environment; do not
-install the toolkit into a global Python environment:
+If `uv` is unavailable, use `pip` only inside an activated virtual environment. Do not
+install the toolkit into a global Python environment.
 
 ```console
 python -m venv .venv
@@ -41,8 +56,10 @@ Download its platform asset, verify it against that release entry's asset SHA-25
 and place the verified binary on `PATH`. Do not substitute the latest upstream
 release or use another toolkit revision's manifest. For an upgrade, follow
 `docs/compatibility.md` in the same tag and install the matching wheel and OCR binary.
+The [compatibility policy](docs/compatibility.md) lists the minimum OCR version
+(`runtime_support.rejected_before`) and explains how new patches qualify.
 
-Verify the installation without contacting an LLM provider:
+Verify the installation without contacting an LLM provider.
 
 ```console
 ocr --version
@@ -50,53 +67,66 @@ ocr-ci --version
 ocr-ci --help
 ```
 
-`ocr --version` must report the manifest's exact `recommended_version`. Check that `ocr-ci --version` reports the intended toolkit release and that `ocr-ci --help` exits
-successfully. `ocr-ci preflight` is an operational configuration check, not the installation
+For a fresh install following these steps, `ocr --version` should report the
+manifest's exact `recommended_version`. Existing installations can keep a
+[supported patch](docs/compatibility.md) for their toolkit release. Check that
+`ocr-ci --version` reports the intended toolkit release and that `ocr-ci --help`
+exits successfully. `ocr-ci preflight` is an operational configuration check, not the installation
 smoke test.
-
-Review output defaults to English. `OCR_REVIEW_LANGUAGE` accepts another explicit language name when a project needs localized review output; for example, `OCR_REVIEW_LANGUAGE=Russian`.
-The toolkit defaults `OCR_REVIEW_EFFORT` to `medium` for two review rounds. `low` and `high` are explicit one- and three-round alternatives; see the [configuration reference](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#review-effort) for cost, budget, and precedence boundaries.
-
-Stable distributions are published to [PyPI](https://pypi.org/project/open-code-review-toolkit/) and mirrored as checksum-listed, provenance-attested assets in the corresponding [GitHub Release](https://github.com/xeonvs/open-code-review-toolkit/releases). Development snapshots are published only to TestPyPI.
 
 ## Standalone local quick start
 
-Choose [API or native ChatGPT authentication](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#llm-authentication)
-and configure it before running preflight. In the Git repository you want to
-review, run the following to review the current commit and write a private report:
+Choose [API or native ChatGPT authentication](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#llm-authentication).
+The report stays on your machine. The selected model provider can receive
+reviewed code and context. From the worktree root, check setup once and
+review your tracked edits against `HEAD`.
 
-```console
+```sh
 ocr-ci preflight --local
-review_dir=$(mktemp -d)
-review_dir=$(cd "$review_dir" && pwd -P)
-ocr-ci review --local --result "$review_dir/review.json" --stderr "$review_dir/review.stderr" --report "$review_dir/review.md" -- --commit HEAD
+ocr-ci local workspace
 ```
 
-Local execution uses the same OCR, mandatory evidence MCP, validation and DLP
-pipeline as CI. It publishes every admitted finding to a fresh private Markdown
-file and the console, without GitLab acquisition, suppression, approval or a
-fabricated publication receipt. See [local review](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md) for ranges,
-failure behavior and optional private `--debug-dir` bundles. If a provider interrupts a review started with `--reuse`, [retry on the same commit](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit). After committing a fix, [run an incremental follow-up](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
+Open the printed `review.md` path. Each run gets a private folder under
+`~/.ocr-toolkit/reports/` with the report, JSON and diagnostics. Check
+coverage first. A review with unfinished files can have zero findings.
 
+| What to review | Command |
+| --- | --- |
+| Tracked edits plus one new file | `ocr-ci local workspace --include-untracked src/new.py` |
+| The latest commit | `ocr-ci local commit HEAD` |
+| Successive fixes against the same ancestor | `ocr-ci local range BASE HEAD --reuse` |
+| Whether a deeper investigation would help | `ocr-ci local workspace --analysis=advice` |
+| Impact on callers | `ocr-ci local commit HEAD --analysis` |
+| Implementation against a Markdown plan | `ocr-ci local workspace --analysis --plan PLANS.md` |
 
-For repeated fix rounds on releases starting with 0.17.0, use the fixed-base commands in the local guide and include `--reuse` from the first review. On eligible reuse runs, the report identifies fresh reviews, proven findings carried forward, skipped files and unfinished work. See the [local review guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
+Use the branch point as `BASE`. Keep `--reuse` from the first review to
+[continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
+Analysis can make extra model requests. Advice adds none. Plan comparison
+requires API authentication and sends the admitted plan to that provider.
+Use a plan outside the reviewed changes if it should reach only Analysis.
+A tracked edit to `PLANS.md` is also part of a normal workspace review.
+
+See the [local guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md)
+for full commands, report examples and troubleshooting.
 
 ## GitLab CI quick start
 
-Use the full pipeline from the **same toolkit release tag** as your wheel.
-The commands below are the script for a trusted, eligible detached merge-request
-job. GitLab controls which pipelines receive protected credentials and runners.
-Keep those credentials protected. The toolkit's target-policy setting grants
-no access to them.
+Start with the [example pipeline](https://github.com/xeonvs/open-code-review-toolkit/blob/main/examples/gitlab/README.md)
+from the **same release tag** as your wheel. Use a trusted detached merge-request
+job and keep bot and provider credentials protected.
 
-1. Configure protected/masked `GITLAB_API_TOKEN` and LLM variables in GitLab.
-2. Pin the toolkit package to the selected release and checksum its matching OCR binary.
-3. Leave `OCR_GITLAB_TARGET_PROTECTION_MODE` unset to use its `auto` default for a single MR targeting an unprotected branch under the same project's protected default-branch policy. Select explicit `required` to reject unprotected targets, or `unprotected` for the earlier limited profile.
-4. Commit the Rules file to the protected policy branch. The command below uses `examples/gitlab/rules.json`; copy that file from the selected tag or use your own committed path. The example excludes `tests/**`, so choose test coverage for your project explicitly.
-5. Enable the CI review job in a later merge request and install this package.
-6. Run the four public helper stages around `ocr review`:
+1. **Merge the rules first.** Commit `examples/gitlab/rules.json` or your own
+   Rules file to the policy branch. The example excludes `tests/**`. Adjust
+   coverage for your project. The review reads rules from the protected target
+   or, for an eligible unprotected target in `auto`, the protected default branch.
+2. **Configure the bot.** Protect and mask `GITLAB_API_TOKEN` and provider secrets.
+   Set `OCR_AUTO_APPROVE=false` for a comment-only bot. Auto-approval is enabled
+   by default for eligible reviews. GitLab controls access to protected variables
+   and runners.
+3. **Enable the job in a second MR.** Pin the toolkit package and verify the
+   matching OCR asset. Use these four stages in the job script.
 
-```console
+```sh
 ocr-ci preflight
 ocr-ci configure
 review_result="/tmp/ocr-result-${CI_JOB_ID}.json"
@@ -108,85 +138,63 @@ ocr-ci review --result "$review_result" --stderr "$review_stderr" -- \
 ocr-ci post --result "$review_result" --stderr "$review_stderr"
 ```
 
-See the [GitLab mode matrix](https://github.com/xeonvs/open-code-review-toolkit/blob/main/examples/gitlab/README.md), `examples/gitlab/ocr-review.gitlab-ci.yml` in your selected release tag, the [GitLab setup guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md), and [GitLab review operations](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/operations.md).
+Check the MR summary for the reviewed revision, coverage and outcome. An
+advisory job can pass even when the model never ran. For setup-pending jobs,
+target protection and first-run checks, see the [GitLab setup guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#first-integration-sequence).
 
-The two-merge-request setup is recommended because repository Rules must already exist on the captured policy commit. For a protected target that is its own authority; for an unprotected target in `auto`, it is the protected default branch. The integration MR can add Rules and CI together when it need not be reviewed: its first run may stop with setup-pending, and later MRs work after the policy change merges. Retrying the same MR cannot promote its source Rules. An unprotected target in explicit `unprotected` mode with missing target Rules fails closed. A green advisory job or pipeline does not prove that OCR or its model executed. See the [GitLab setup guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#first-integration-sequence) for the exact boundary.
+### 🔎 Request an impact report
 
-## Local diagnostics and progress
-
-For offline DLP diagnosis of this or another project, use the local
-[`ocr-ci dlp-audit` commands](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/dlp-audit.md). They provide private reports,
-exact classifications and baseline comparisons using the production scanner.
-OCR and LLM configuration are unnecessary for these commands.
-
-Optional [reasoning and progress controls](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#provider-endpoint-and-completion-cap-contract)
-do not change review rounds or budgets. Reasoning is unset by default; explicit
-`none` is a wire value whose support depends on the provider/model. Progress is
-off by default and emits only bounded toolkit phases to an interactive terminal
-or an explicitly nonblocking embedding stream; a conventional CI stderr pipe is
-intentionally not used because it can block a review.
+Configure the [one-shot Analysis job](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis)
+once. Add `ocr-analysis` to an MR to request an investigation on its next
+review. The review summary links to a separate note with collapsible evidence,
+risks and token totals. The bot removes the label after it confirms delivery.
+A confirmed partial or failure report also consumes the request.
+For a report on every run, set `OCR_ANALYSIS=true` and keep
+`ocr-ci post --include-analysis` in the review job. Omitting that flag
+keeps continuous Analysis private.
 
 ## How GitLab reviews evolve
 
-Collect GitLab review delivery and process metrics on a workstation for a single project with `ocr-ci telemetry collect --project example/service --no-costs`. Replace `example/service` with the project path. This skips the provider pricing request. Generate a private HTML report and aggregate JSON offline with `ocr-ci telemetry report`. See [local GitLab reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md).
+Suppose the bot flags an immediate retry after a payment timeout. You push
+a logging change that moves the retry to another line. If the toolkit can
+verify the same finding and location, the original discussion stays open
+and the summary counts it once. A changed suggestion or an ambiguous match
+can start a new discussion.
 
-On a complete rerun of the same GitLab diff version, the toolkit can replace
-untouched bot notes after publication succeeds. After a new push, a review with a validated receipt can retain an exact
-repeat. It stays in its original open discussion when the toolkit can verify the
-finding and its source location. The summary counts the retained finding.
-A different finding, severity or suggestion remains eligible for posting under the
-normal reviewer rules and posting limit. Older notes
-without exact-match metadata, missing lines and ambiguous locations can produce a new thread.
-
-A human reply or resolution preserves the conversation. Reply with
-`/ocr suppress` to keep it open and suppress matching findings, or `/ocr resolve`
-to request resolution after successful posting. The bot also accepts
-`@<live-bot-username> suppress` and `@<live-bot-username> resolve`.
-See [GitLab review operations](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/operations.md) for reviewer commands,
-matching rules and failure behavior.
-
-For a safely separable changed Git submodule pointer with a qualified OCR binary, the toolkit reviews selected ordinary files and labels repository
-coverage partial. It leaves the pointer and submodule contents unreviewed,
-preserves prior finding threads and cannot automatically approve. A diff with
-no selected ordinary files starts no model review and posts an advisory status.
-
-GitLab auto-approval is enabled by default. Set `OCR_AUTO_APPROVE=false`
-for a comment-only bot. The adapter checks the exact reviewed diff, target
-and policy before adding an eligible approval. GitLab approval rules, Code
-Owners and branch protection govern merging. See the [approval conditions](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/operations.md).
-
-An intentionally absent toolkit receipt retains compatible direct posting outside
-GitLab CI without automatic approval. A present v9/v10 receipt can be read for historical
-diagnostics, but cannot publish a new current MR review.
-
-Accepted tradeoffs can be recorded in `.opencodereview/accepted-decisions.md`; the evidence collector supplies only applicable decisions from the selected policy commit and never lets a source change self-authorize its review. Root and nested policy `AGENTS.md`/`CLAUDE.md` guidance is similarly exposed through the existing evidence MCP with deterministic scope and precedence, while any guidance touched by the merge request is excluded. See [Accepted project decisions](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#accepted-project-decisions) and [Target project guidance](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#target-project-guidance) for formats and trust boundaries.
-
-## Project architecture
-
-The shipped Repository Evidence Engine reads immutable base/head Git objects, stores bounded typed facts and deltas, creates the compact bootstrap used by OCR, and exposes detailed facts, literal search, scoped absence checks, and base/head changes through the mandatory built-in read-only MCP server. GitLab reviews can also expose a bounded, separately labelled actual-target snapshot for relevant code context; it does not become policy or another reviewed delta. The internal server is always present and cannot be removed or replaced by operator configuration. Protected-policy enriched reviews can also acquire stable GitLab discussions, verified remediation history, and protected same-revision CI outcomes before OCR. Optional external tools use the governed federation gateway: the toolkit freezes explicit allowlists, exposes only operator-authored closed descriptions and input schemas, validates arguments, origins, DLP and budgets, and reconciles content-free usage receipts while OCR remains the only model loop. Local review permits explicit HTTPS or stdio upstreams; GitLab permits HTTPS only.
-
-Existing registry v2 configurations require an operator-authored description and closed input schema for each tool before upgrading to v3. [Registry migration and example](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#governed-mcp-federation-and-trust-boundary).
-
-- [Toolkit strategy](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/engineering/toolkit_strategy.md) - durable product boundaries, architecture, invariants, and non-goals.
-- [Bounded review context](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-context.md) - protected policy, GitLab discussions and same-revision CI outcomes, legacy reference migration, opaque handles, DLP, receipt, and cleanup contracts.
-- [Static .NET evidence](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-context.md#static-net-evidence) - project SDK/framework settings, declared and locked packages, and source-scoped central-version provenance through the same evidence MCP.
-- [Roadmap](https://github.com/xeonvs/open-code-review-toolkit/blob/main/ROADMAP.md) - nearest and conditional outcomes with activation signals.
-- [Backlog](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/codex/TASKS_BACKLOG.md) - inactive implementation-ready work; active execution remains in `PLANS.md`.
+A human reply or resolution preserves the conversation. Reply in the thread with
+`/ocr suppress` to suppress matching findings and keep the thread open, or
+`/ocr resolve` to request resolution after successful posting.
+[Review operations](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/operations.md)
+covers matching, posting limits, partial coverage and approval checks.
 
 ## Configuration and safety
 
-Configuration is environment-driven. The [configuration reference](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md) documents supported `OCR_*`, `CI_*`, `GITLAB_*`, and MCP inputs. Posting requires `GITLAB_API_TOKEN`; job tokens and legacy aliases are deliberately unsupported.
+- **Tune the review.** English and two rounds are the defaults. Set
+  `OCR_REVIEW_LANGUAGE=Russian` to change the language or choose
+  `OCR_REVIEW_EFFORT=low` for one round. See [settings and budgets](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md).
+- **Control publication.** Analysis stays private by default. GitLab publication
+  requires `ocr-ci post --include-analysis`. Check the
+  [security model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/security.md)
+  before granting write access.
+- **Check sensitive content offline.** Use [`ocr-ci dlp-audit`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/dlp-audit.md)
+  to investigate data loss prevention decisions without OCR or model credentials.
 
-Repository content, OCR output, and provider responses are untrusted inputs. The toolkit applies bounded reads and writes, secret redaction, Unicode normalization, Markdown/quick-action neutralization, fingerprinted comments, ownership boundaries for human replies, and rollback controls. Review the [security and trust model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/security.md) before enabling write access.
+## Project architecture
+
+The toolkit reads bounded evidence from immutable Git objects. OCR can query
+that evidence through a built-in read-only MCP server. The toolkit validates
+the results before writing a local report or posting to GitLab. Changes in a
+merge request cannot authorize their own review policy.
+
+[Review context](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-context.md) · [Accepted project decisions](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#accepted-project-decisions) · [External MCP tools](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/configuration.md#governed-mcp-federation-and-trust-boundary) · [Decision flow](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-decision-flow.md)
 
 ## Development and release
 
-- [Documentation index](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/README.md)
-- [Contributing](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CONTRIBUTING.md)
-- [Code of Conduct](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CODE_OF_CONDUCT.md)
-- [Development guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/development.md)
-- [Security policy](https://github.com/xeonvs/open-code-review-toolkit/blob/main/SECURITY.md)
-- [Release process](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/release.md)
-- [Changelog](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CHANGELOG.md)
+[Roadmap](https://github.com/xeonvs/open-code-review-toolkit/blob/main/ROADMAP.md) · [Contributing](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CONTRIBUTING.md) · [Development guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/development.md) · [Code of Conduct](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CODE_OF_CONDUCT.md) · [Security policy](https://github.com/xeonvs/open-code-review-toolkit/blob/main/SECURITY.md)
+
+Stable releases are available on [PyPI](https://pypi.org/project/open-code-review-toolkit/)
+and as [GitHub release assets](https://github.com/xeonvs/open-code-review-toolkit/releases)
+with checksums and provenance. See the [changelog](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CHANGELOG.md)
+and [release process](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/release.md).
 
 Licensed under Apache-2.0.

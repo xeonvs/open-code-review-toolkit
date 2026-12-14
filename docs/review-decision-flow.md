@@ -1,12 +1,13 @@
 # Review decision flow
 
-With `review --local --debug-dir`, a private observer records these same checks;
-it does not add an execution or admission branch. Raw output is captured before
-finalization, safe output only after admission, and the journal records cleanup
+With `--debug-dir` on either local command, a private observer records these
+checks without changing execution or admission. Ordinary commit and range
+reviews can capture raw output before finalization. Workspace and Analysis
+omit raw output. The journal records cleanup
 and successful or failed report delivery. See [local debug bundles](local.md#private-debug-bundle)
 for bounds, missing artifacts and incomplete journal semantics. The actual
 bootstrap, private diagram collector and run-bound native task/tool projection
-are captured before isolated-session cleanup. Their raw content never enters
+are captured only where permitted before isolated-session cleanup. Their raw content never enters
 result admission or provider publication. Local report and
 debug delivery pin their private parent directory before creating entries, so a
 same-user replacement of a visible ancestor cannot redirect a retained artifact.
@@ -76,8 +77,8 @@ flowchart TD
 ## End-to-end control flow
 
 Local execution preserves the configured API provider by default. Optional
-`OCR_LLM_AUTH_MODE=chatgpt` selects native OCR authentication only with explicit
-`--local`; the GitLab path rejects it before native-store access. Its preflight
+`OCR_LLM_AUTH_MODE=chatgpt` selects native OCR authentication only with
+`local` or `review --local`. GitLab rejects it before native-store access. Its preflight
 checks structural readiness, while OCR owns grant/expiry validation on use.
 Neither preflight nor review initiates login or falls back to another provider.
 
@@ -93,7 +94,15 @@ owns the full endpoint contract.
 
 ```mermaid
 flowchart TD
-    start[CI or local review request] --> auth{Explicit local ChatGPT mode?}
+    start{Review command?} -- review with explicit paths --> auth{Explicit local ChatGPT mode?}
+    start -- local --> source{Source and options valid?}
+    source -- No --> preflight_error
+    source -- Workspace --> capture{Locked snapshot acquired with base rules<br/>and external MCP disabled?}
+    capture -- No --> preflight_error
+    capture -- Yes --> outputs{Fresh private outputs outside checkout<br/>and recovery state?}
+    source -- Commit or range --> outputs
+    outputs -- No --> preflight_error
+    outputs -- Yes --> auth
     auth -- No --> api[Use configured API provider]
     auth -- Yes --> local_auth{Local profile, qualified binary,<br/>native store and config valid?}
     local_auth -- No --> preflight_error[Review blocked before OCR]
@@ -102,7 +111,15 @@ flowchart TD
     native_auth --> input
     input -- No --> preflight_error
     input -- Yes --> profile{Local or GitLab MR?}
-    profile -- Local --> recovery_host{macOS reuse requested?}
+    profile -- Local --> advice_mode{Local Analysis mode?}
+    advice_mode -- Configured, enabled or off --> recovery_host{macOS reuse requested?}
+    advice_mode -- Auto without positive budget --> preflight_error
+    advice_mode -- Advice or budgeted auto --> advise[Compare immutable declarations and callers<br/>and print a local decision before dispatch]
+    advise --> auto_run{Auto with supported evidence<br/>and no reuse request?}
+    auto_run -- Yes --> opt_in[Enable full Analysis with separate soft budget]
+    auto_run -- No --> ordinary_review[Keep ordinary review and eligible reuse]
+    opt_in --> recovery_host
+    ordinary_review --> recovery_host
     recovery_host -- No --> acquire
     recovery_host -- Yes --> protected_launch{Registered image and host launch enforcement verified?}
     protected_launch -- No --> preflight_error
@@ -127,12 +144,18 @@ flowchart TD
     selector -- auto --> default_policy{Same-project default branch<br/>exists and is protected?}
     default_policy -- No --> preflight_error
     default_policy -- Yes --> separate_policy[Capture default policy P<br/>separate from actual target T]
-    target_policy --> acquire[Collect bounded immutable evidence<br/>and optional authorized context]
-    unprotected_rules --> acquire
-    separate_policy --> acquire
+    target_policy --> label_check
+    unprotected_rules --> label_check
+    separate_policy --> label_check
+    label_check{Serialized label request?} -- Disabled or absent --> acquire[Collect bounded immutable evidence<br/>and optional authorized context]
+    label_check -- Fresh addition --> acquire
+    label_check -- Ambiguous --> preflight_error
+    label_check -- Existing attempt --> recover_analysis[Reconcile verified report or issue a signed interruption<br/>without model calls or approval]
     acquire --> evidence_budget{Complete mandatory evidence<br/>fits hard resource bounds?}
     evidence_budget -- No --> evidence_budget_stop[Closed v7 evidence-budget status;<br/>no model; fresh diagnostic only;<br/>preserve previous review]
-    evidence_budget -- Yes --> diagram_setup[Prepare optional run collector by mode<br/>and qualified OCR capability;<br/>closed feedback allows bounded corrections;<br/>fault/conflict/budget omits only diagram]
+    evidence_budget -- Yes --> version_ok{OCR patch qualified for this toolkit<br/>and requested plan comparison?}
+    version_ok -- No --> preflight_error
+    version_ok -- Yes --> diagram_setup[Prepare optional run collector by mode<br/>and qualified OCR capability;<br/>closed feedback allows bounded corrections;<br/>fault/conflict/budget omits only diagram]
     diagram_setup --> registry[Parse registry; freeze operator interfaces/tools;<br/>start bounded federation gateway]
     registry --> acquire_ok{Mandatory evidence, context, and<br/>federation readiness valid?}
     acquire_ok -- No --> preflight_error
@@ -151,7 +174,7 @@ flowchart TD
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
     selected -- No --> federated_incremental{Local reuse requested with governed external MCP?}
     federated_incremental -- Yes --> incremental_federation_fallback[Use full native selection and record the reason]
-    incremental_federation_fallback --> review
+    incremental_federation_fallback --> analysis_view
     federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
     continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
@@ -161,12 +184,33 @@ flowchart TD
     incremental_preview -- Execution or artifact failure --> preview_error
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> review
-    incremental -- No --> review
+    incremental -- No --> workspace_view{Workspace Analysis?}
+    workspace_view -- Yes --> locked_view[Recheck the captured range and base rules<br/>in the locked workspace repository]
+    locked_view --> same_preview
+    workspace_view -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
+    analysis_view -- No --> plan_input
+    analysis_view -- Yes --> analysis_repo[Prepare detached GitLab or local repository<br/>and bind MCP to original review store]
+    analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
+    same_preview -- No --> preview_error
+    same_preview -- Yes --> plan_input{Explicit Analysis with a plan?}
+    plan_input -- No --> label_reserve
+    plan_input -- Yes --> plan_route{Admitted input, pinned version and<br/>unchanged HTTPS API settings?}
+    plan_route -- No --> preview_error
+    plan_route -- Yes --> plan_transport[Bind one private listener<br/>and preserve primary request bodies]
+    plan_transport --> label_reserve
+    label_reserve{Live one-shot request?} -- No --> review
+    label_reserve -- Yes --> claim{Unique bot draft reserved<br/>and read back for current event?}
+    claim -- Yes --> review
+    claim -- No --> preflight_error
+    plan_transport -. Only matching Analysis tool declarations .-> plan_claims[Append untrusted claims to Analysis user input]
+    plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     reconstruct -- Native input mismatch --> review
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
-    analysis -. returns with main review .-> exit
-    review --> exit{Review exit code}
+    analysis -. returns with main review .-> verify_view{Private view unchanged<br/>or unnecessary?}
+    verify_view -- No --> discard_view[Discard unadmitted result<br/>and clean up the session]
+    verify_view -- Yes --> exit
+    review -- Analysis disabled --> exit{Review exit code}
     exit -- No private handoff (75) --> no_handoff[Job-only failure;<br/>do not read another run's status or contact GitLab]
     exit -- Other nonzero --> execution_cleanup
     exit -- Zero or admitted exit-one operational partial --> incremental_trace[Observe bounded dependencies for opted-in full-selection<br/>incremental reviews while the native HOME is available]
@@ -177,10 +221,12 @@ flowchart TD
     cleaned -- No --> integrity_error[Delete unsafe handoff;<br/>normal publication blocked]
     cleaned -- Yes --> successful_run{Exit zero or verified operational partial?}
     successful_run -- No --> runtime_error[No normal result publication;<br/>failure remains in job without full review identity]
+    runtime_error -. Local Analysis .-> local_failure_reason[Show exit code and closed diagnostic in local report<br/>Keep an unknown cause explicit and discard raw output]
     successful_run -- Yes --> finalize[Enter result finalization]
     finalize --> analysis_admit{Native Analysis fields match request and main status?}
     analysis_admit -- No --> integrity_error
-    analysis_admit -- Yes --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
+    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>Discard raw Analysis diagnostics]
+    analysis_signals --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
     core -- No --> rejection_diag[Emit closed result shape and execution facts;<br/>missing contract vs zero evidence;<br/>independent summary counts when available]
     rejection_diag --> integrity_error
     core -- Yes --> diagram_admit[Admit optional typed candidate against native range,<br/>bounded immutable text metadata and whole-unit DLP;<br/>fault, conflict or budget omits whole diagram]
@@ -200,13 +246,23 @@ flowchart TD
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
-    local_delivery -- Yes --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a full-selection provider partial can save a checkpoint<br/>for completed groups with verified dependencies;<br/>a narrowed partial leaves the existing checkpoint unchanged]
+    local_delivery -- Yes --> workspace_local{Workspace snapshot?}
+    workspace_local -- Yes --> local_done
+    workspace_local -- No --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a full-selection provider partial can save a checkpoint<br/>for completed groups with verified dependencies;<br/>a narrowed partial leaves the existing checkpoint unchanged]
     checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure
     local_output -- No --> local_handoff[Private JSON handoff only]
-    mode -. Explicit post --include-analysis .-> analysis_summary[Receipt-bound Analysis in collapsed MR section]
+    transaction_ok -. Confirmed primary and same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Stage new report in draft mode]
+    analysis_stage --> analysis_summary[Publish or update one report per SHA<br/>and verify its link in the summary]
+    analysis_summary -. Link alone unconfirmed .-> link_pending[Keep primary review and reservation<br/>Retry delivery without new model work]
+    recover_analysis --> recovery_note[Same-job post verifies status-only proof<br/>and reconciles the visible note or verified staged draft]
+    runtime_error -. Reserved request .-> recovery_note
+    analysis_summary -. Confirmed label report .-> consume_request
+    recovery_note -. Verified label delivery .-> consume_request
+    consume_request{Same event before removal<br/>and bot removal confirmed?} -- Yes --> retire_attempt[Retire only this reservation]
+    consume_request -- No --> retain_attempt[Keep attempt and report conflict<br/>Ask to reapply a lost label]
     mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
     receipt --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
@@ -230,10 +286,10 @@ flowchart TD
     class success,local_result,terminal_note success;
     class warning warning;
     class local auxiliary;
-    class preflight_error,terminal_strict_error,preview_error,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
+    class preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
-    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
+    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or
@@ -302,8 +358,8 @@ contract; valid telemetry with no primary evidence reports zero evidence calls
 even when other calls ran. Closed result-shape and independent summary-count
 diagnostics do not change error precedence or supply admission authority.
 Result disposal and the original failure survive diagnostic output errors.
-Explicit local debug captures bounded inputs and raw output before ordinary
-cleanup; successful output always takes normal admission and atomic replacement.
+Explicit local debug can capture bounded inputs. Workspace and Analysis omit
+raw output. Successful output always takes normal admission and atomic replacement.
 Rejected handoffs are discarded. Historical private-diagnostic markers remain
 hostile readback input and cannot authorize even receipt-less posting; current
 execution does not produce those envelopes. By contrast, OCR's additive failed-tool envelope is diagnostic: it
@@ -373,7 +429,9 @@ evaluates the already-published result independently.
 
 ```mermaid
 flowchart TD
-    handoff[Finalized result handoff] --> receipt{Toolkit receipt present?}
+    handoff[Finalized result handoff] --> workspace_private{Workspace schema or marker present?}
+    workspace_private -- Yes, including failed runs --> schema_error
+    workspace_private -- No --> receipt{Toolkit receipt present?}
     receipt -- No --> ci_context{GitLab CI MR context?}
     ci_context -- Yes --> schema_error
     ci_context -- No --> direct[Standalone compatible receipt-less posting path]

@@ -383,3 +383,34 @@ def test_example_manual_self_test_inherits_install_without_model_call() -> None:
     assert self_test["script"] == ["ocr-ci preflight", "ocr-ci configure"]
     assert all("env -u" not in command for command in self_test["script"])
     assert all("ocr llm test" not in command for command in self_test["script"])
+
+
+def test_documented_analysis_job_reuses_the_pinned_pipeline_and_serializes_requests():
+    from ocr_toolkit.review_analysis import extract_options
+
+    pipeline = yaml.safe_load(
+        (PROJECT_ROOT / "examples/gitlab/ocr-review.gitlab-ci.yml").read_text()
+    )
+    guide = (PROJECT_ROOT / "docs/gitlab.md").read_text().split("## One-shot Analysis", 1)[1]
+    overlay = yaml.safe_load(guide.split("```yaml", 1)[1].split("```", 1)[0])
+    assert set(overlay) == {"open_code_review"}
+    job = overlay["open_code_review"]
+    standard = pipeline["open_code_review"]
+    assert job["resource_group"] == "ocr-review-$CI_MERGE_REQUEST_IID"
+    assert job["extends"] == standard["extends"] and job["stage"] == standard["stage"]
+    assert job["rules"][1:] == standard["rules"]
+    assert job["rules"][0]["when"] == "never" and "no-ai-review" in job["rules"][0]["if"]
+    assert set(job["variables"]) == {"OCR_ANALYSIS", "OCR_ANALYSIS_MAX_TOKENS_BUDGET"}
+    assert job["variables"]["OCR_ANALYSIS"] == "label"
+    environment = {
+        **pipeline["variables"],
+        **job["variables"],
+        "CI_MERGE_REQUEST_IID": "1",
+        "CI_JOB_TOKEN": "synthetic",
+    }
+    _, options = extract_options([], environment)
+    assert options.label and options.budget > 0
+    assert job["script"][:-1] == standard["script"][:-1]
+    assert job["script"][-1] == standard["script"][-1].replace(
+        "ocr-ci post ", "ocr-ci post --include-analysis "
+    )

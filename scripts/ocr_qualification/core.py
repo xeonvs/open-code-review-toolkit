@@ -65,7 +65,7 @@ def probe(name: str, *, operation: str | None = None) -> Iterator[None]:
         raise ValueError("unknown qualification probe")
     if operation is not None and (
         name != "native-handoffs"
-        or operation not in {"native-core", *settings.LOCAL_REVIEW_HANDOFFS}
+        or operation not in {"native-core", "analysis_plan", *settings.LOCAL_REVIEW_HANDOFFS}
     ):
         raise ValueError("unknown qualification operation")
     try:

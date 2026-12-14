@@ -50,6 +50,7 @@ MAX_ANCESTRY_FETCH_DEPTH = 128
 MAX_GITMODULES_BYTES = 128_000
 MAX_GITMODULES_ENTRIES = 256
 MAX_SUBMODULE_NAME_BYTES = 256
+_MAX_ATTRIBUTE_ARGUMENT_BYTES = 96_000
 
 
 def _git_environment(*, local_only: bool = False) -> dict[str, str]:
@@ -946,11 +947,57 @@ class GitRepositoryReader:
         except OSError as exc:
             raise RepositoryEvidenceError("cannot isolate Git attributes") from exc
 
+    def _verify_attribute_sources(self, view: Path, commit: str, paths: tuple[str, ...]) -> None:
+        """Git can silently report 'unspecified' when a tree or attribute blob is missing."""
+        policies = {".gitattributes"}
+        remaining = _MAX_ATTRIBUTE_ARGUMENT_BYTES - len(".gitattributes") - 1
+        for path in paths:
+            directory = normalize_repo_path(path).rpartition("/")[0]
+            while directory:
+                policy = directory + "/.gitattributes"
+                if policy in policies:
+                    break  # Its ancestors were included with the first occurrence.
+                remaining -= len(policy.encode()) + 1
+                if remaining < 0:
+                    raise RepositoryEvidenceError("Git attribute paths exceed the argument limit")
+                policies.add(policy)
+                directory = directory.rpartition("/")[0]
+        # An absent policy is valid. Asking for the size forces Git to look
+        # up each referenced blob even when the tree itself is available.
+        # A directory is inert. Keep refusing symlinks: check-attr --source
+        # can interpret the link target bytes themselves as attribute rules.
+        result = self._run(
+            [
+                f"--git-dir={view}",
+                "--bare",
+                "--literal-pathspecs",
+                "ls-tree",
+                "--full-tree",
+                "--format=%(objectmode) %(objectsize)",
+                commit,
+                "--",
+                *sorted(policies),
+            ],
+            text=False,
+            local_only=True,
+        )
+        if (
+            result.returncode
+            or result.stderr
+            or not isinstance(result.stdout, bytes)
+            or any(
+                not re.fullmatch(rb"(?:100(?:644|755) [0-9]+|040000 -)", row)
+                for row in result.stdout.splitlines()
+            )
+        ):
+            raise RepositoryEvidenceError("cannot verify immutable Git attributes")
+
     def _tree_attributes(self, view: Path, commit: str, paths: tuple[str, ...]) -> set[str]:
         """Check exact path identities against the private read-only Git view."""
         excluded: set[str] = set()
         for start in range(0, len(paths), 64):
             batch = paths[start : start + 64]
+            self._verify_attribute_sources(view, commit, batch)
             result = self._run(
                 [
                     "-c",
