@@ -336,6 +336,38 @@ def test_log_deletion_rechecks_latest_attempt(monkeypatch, change, exit_code):
     assert checked == ["https://api.github.com/repos/synthetic/repository/actions/runs/44"]
 
 
+@pytest.mark.parametrize("status", [404, 403, 500])
+def test_log_recheck_skips_only_a_vanished_run(monkeypatch, status):
+    module = load_script()
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-token")
+    runs = [
+        dict(id=i, name="CI", status="completed", updated_at="2020-01-01T00:00:00Z")
+        for i in (44, 45)
+    ]
+    monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *args, **kwargs: runs)
+    deleted = []
+    monkeypatch.setattr(module, "_delete", lambda url, _token: deleted.append(url) or True)
+    read = module._api_json
+
+    class AbsentRun:
+        def open(self, request, *, timeout):
+            raise urllib.error.HTTPError(request.full_url, status, "unavailable", {}, None)
+
+    monkeypatch.setattr(module, "API_OPENER", AbsentRun())
+    with pytest.raises(module.CleanupError):
+        read("https://api.github.com/repos/synthetic/repository/actions/runs", "synthetic-token")
+    monkeypatch.setattr(
+        module, "_api_json", lambda url, token: read(url, token) if url.endswith("/44") else runs[1]
+    )
+    args = ["--repository", "synthetic/repository", "--logs-only", "--include-all-old-logs"]
+    assert module.main([*args, "--execute"]) == (0 if status == 404 else 1)
+    assert deleted == (
+        ["https://api.github.com/repos/synthetic/repository/actions/runs/45/logs"]
+        if status == 404
+        else []
+    )
+
+
 def test_delete_is_idempotent_when_log_archive_is_already_absent() -> None:
     module = load_script()
 

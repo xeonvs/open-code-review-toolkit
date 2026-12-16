@@ -34,6 +34,10 @@ class CleanupError(Exception):
     """GitHub Actions cleanup could not be planned or completed safely."""
 
 
+class _NotFound(CleanupError):
+    """Only an individual recheck may tolerate a missing resource."""
+
+
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Prevent repository credentials from following an unexpected redirect."""
 
@@ -258,6 +262,10 @@ def _api_json(url: str, token: str) -> dict[str, Any]:
             if length and int(length) > MAX_RESPONSE_BYTES:
                 _fail("GitHub Actions API response exceeds the byte limit")
             data = response.read(MAX_RESPONSE_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise _NotFound("GitHub Actions API resource not found") from exc
+        raise CleanupError(f"GitHub Actions API request failed: HTTP {exc.code}") from exc
     except (OSError, urllib.error.URLError, ValueError) as exc:
         raise CleanupError(f"GitHub Actions API request failed: {exc}") from exc
     if len(data) > MAX_RESPONSE_BYTES:
@@ -444,7 +452,13 @@ def main(argv: list[str] | None = None) -> int:
                 url = cleanup_url(args.repository, candidate)
                 if candidate.kind == "log":
                     # The same run ID may have been rerun since the inventory.
-                    current = _api_json(url.removesuffix("/logs"), token)
+                    try:
+                        current = _api_json(url.removesuffix("/logs"), token)
+                    except _NotFound:
+                        # The run may have expired since the inventory. No
+                        # deletion is authorized without a current record.
+                        skipped += 1
+                        continue
                     if _positive_id(current.get("id"), "run.id") != candidate.object_id:
                         _fail("GitHub Actions returned a different run")
                     if not plan_log_cleanup([current], datetime.now(UTC), include_all_old=True):

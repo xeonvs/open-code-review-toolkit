@@ -25,6 +25,7 @@ outstanding GitHub Actions updates and triage open code scanning alerts.
 Keep Actions history for 60 days and logs and artifacts for two days.
 Deliver the retention change in a separate commit on draft #428.
 Share the reviewed MCP vocabulary with a private audit diagnostic in #429.
+Self-review the complete draft and resolve discrepancies before handoff.
 
 ### Requirement Traceability
 
@@ -38,6 +39,7 @@ Share the reviewed MCP vocabulary with a private audit diagnostic in #429.
 | REQ-006 | Preserve check history and separate log and artifact cleanup | WQ-06 | done |
 | REQ-007 | Verify the new schedule on main at promotion | WQ-07 | pending |
 | REQ-008 | Package a versioned vocabulary and report offline schema overlaps | WQ-08 | done |
+| REQ-009 | Review the aggregate patch, audit parity and Actions recovery | WQ-09 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -86,6 +88,7 @@ The same structural token rule applies to returned keys.
 - WQ-05 / REQ-005 — `done` Verified action pins and workflow contracts and triaged open alerts.
 - WQ-06 / REQ-006 — `done` Replaced run deletion, verified cleanup and updated GitHub retention.
 - WQ-08 / REQ-008 — `done` Shared the vocabulary and verified private audit, replay and installation.
+- WQ-09 / REQ-009 — `in_progress` Check audit parity, release notes, workflow transition and draft checks.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -117,6 +120,11 @@ and absence of run deletion. Read back repository settings and inspect
 a live dry run without deleting any data during validation.
 Test all vocabulary entries, invalid resources, installed artifacts,
 localized reports, private replay, older runs and bounded worker results.
+Compare overlap counts with actual synthetic publication, including original
+and prepared prose, encoded destinations and punctuation. Verify source-free
+output, independent rejections and the final changed range.
+Simulate a run disappearing during cleanup and distinguish it from
+inventory, authorization and server failures.
 
 ### Latest Validation Results
 
@@ -163,6 +171,10 @@ and new history retention was set to 60 days. All five artifact uploads
 explicitly request two days. The retention checks passed 147 tests.
 A live log-only dry run selected 26 candidates and no other objects.
 No log archive was deleted during validation.
+During self-review a missing run stopped the entire cleanup queue.
+The final recheck now skips only that run on HTTP 404. The next eligible
+log is still processed. Failed inventories and HTTP 403 or 500 abort
+the operation. The live dry run again selected only 26 log archives.
 
 The vocabulary matches the original 52 names exactly. Every entry passed
 prose, reference, returned data and independent secret controls. Both
@@ -186,13 +198,11 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-07 — when actions-storage.yml lands on main, verify its active state,
-log-only catch-up and preservation of check records on older PR heads.
-Use manual catch-up on main if the first automatic pass was missed.
+WQ-09 — complete audit parity validation and review the final draft checks.
 
 ### Plan Fidelity Check
 
-All eight outcomes have owners, verification and explicit limits.
+All nine outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 
