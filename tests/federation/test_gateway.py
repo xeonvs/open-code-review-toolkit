@@ -300,6 +300,54 @@ def test_queued_call_rechecks_result_provenance_before_peer_dispatch() -> None:
     assert destination["dlp_gates"]["arguments"]["forbidden"] == 1
 
 
+@pytest.mark.parametrize("key", ["revision", "version", "comments", "status"])
+def test_unused_input_schema_preserves_unrelated_review(key: str) -> None:
+    value = registry_value()
+    schema = value["servers"]["synthetic"]["tools"]["echo"]["input_schema"]
+    schema["properties"] = {key: {"type": "string"}}
+    schema["required"] = [key]
+    gateway = start_gateway(parse_registry(json.dumps(value)), environment={}, run_id="a" * 32)
+    assert gateway.close()["tools"]["synthetic__echo"]["attempted"] == 0
+
+    payload = {
+        "status": "success",
+        "comments": [{"content": "The version is wrong."}],
+        "warnings": [],
+    }
+    projected, receipt, filtered = review_runner._publication_projection(
+        payload, forbidden=gateway.forbidden_publication, allowed_tools=frozenset()
+    )
+    assert projected == payload
+    assert not filtered and receipt == {"schema": "ocr.publication/v2", "state": "passed"}
+
+
+def test_delivered_text_protects_a_word_previously_seen_only_in_the_schema() -> None:
+    gateway = start_gateway(
+        parse_registry(json.dumps(registry_value())), environment={}, run_id="a" * 32
+    )
+    payload = {"status": "success", "comments": [{"content": "The text is truncated."}]}
+
+    async def exercise() -> None:
+        async with relay_client(gateway) as client:
+            for value in ("unrelated result", "text", "text"):
+                response = await client.call_tool("synthetic__echo", {"text": value})
+                assert response.content[0].text == value
+                projected, receipt, filtered = review_runner._publication_projection(
+                    payload, forbidden=gateway.forbidden_publication, allowed_tools=frozenset()
+                )
+                if value == "text":
+                    assert filtered and projected["comments"] == []
+                    assert receipt["source_attribution"]["counts"]["external_context"] == 1
+                else:
+                    assert not filtered and projected == payload
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        counts = gateway.close()["tools"]["synthetic__echo"]
+    assert counts["completed"] == 3 and counts["cache_hits"] == 1
+
+
 def test_publication_dlp_protects_short_schema_keys_as_tokens() -> None:
     value = registry_value()
     schema = value["servers"]["synthetic"]["tools"]["echo"]["input_schema"]

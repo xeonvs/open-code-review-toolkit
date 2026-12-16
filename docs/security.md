@@ -384,7 +384,13 @@ excerpts cannot be sent as model-selected values to a different configured serve
 The operator schema authorizes the keys in destination arguments. Same-server reuse
 remains available. This isolation also applies when generic DLP is explicitly
 disabled and follows cache hits and shared-flight delivery. Publication DLP checks
-short external structural keys at token boundaries.
+short external structural keys at token boundaries. An operator input schema
+may use a common field name such as `version`. That declaration alone no
+longer hides a review sentence containing the ordinary word. The
+[schema matching rules](engineering/governed_federation_contracts.md#publication-of-mcp-schema-names)
+keep sensitive or unknown names, explicit field references and independently
+protected data subject to DLP. Actual tool results and registered secrets
+retain their own protection even when a spelling also appears in a schema.
 
 The official Python MCP SDK v2 is the primary integration boundary, while the
 wire protocol is negotiated independently for OCR and each upstream. Explicitly

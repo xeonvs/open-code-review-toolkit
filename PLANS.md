@@ -1,5 +1,165 @@
 # Execution Plans
 
+## Active Plan: Toolkit 0.18.2 — MCP schema names in publication DLP
+
+plan_schema_version: 2
+Status: active
+Last Updated: 2026-12-16
+Release classification: release-required
+Target release: 0.18.2
+
+### Goal
+
+Keep unrelated review prose when it shares an ordinary word with an
+operator-defined MCP input property. Preserve independent protection.
+
+### Plan Origin
+
+direct_execution
+
+### Requested Scope
+
+Investigate and correct #427, look for related false positives, test the
+publication boundary and open a draft PR to dev for 0.18.2. Include
+outstanding GitHub Actions updates and triage open code scanning alerts.
+
+### Requirement Traceability
+
+| Requirement | Outcome | Queue | Status |
+| --- | --- | --- | --- |
+| REQ-001 | Reproduce the reported pair and classify related collisions | WQ-01 | done |
+| REQ-002 | Separate generic schema names from protected material | WQ-02 | done |
+| REQ-003 | Verify publication, independent provenance, limits and recovery | WQ-03 | done |
+| REQ-004 | Update public contracts and open a draft PR | WQ-04 | in_progress |
+| REQ-005 | Refresh CI actions and assess existing code scanning alerts | WQ-05 | done |
+
+### Explicit Non-Goals
+
+No live model invocation, publication to a forge from the toolkit, weakening
+of real tool-result isolation, approval changes, release dispatch or merge.
+
+### Constraints
+
+Keep DLP on. Keep secret detection, source counts, input bounds, data
+inside schemas and independent registrations. Use synthetic fixtures only.
+
+### Inputs And Sources
+
+[#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427),
+[federation](docs/engineering/governed_federation_contracts.md),
+[security](docs/security.md), [development](docs/development.md),
+[CodeQL Action](https://github.com/github/codeql-action/releases/tag/v4.39.7)
+and [setup-uv](https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2).
+
+### User Decisions And Answers
+
+The owner assigned #427 to milestone 38 after 0.18.1 and requested a
+fix, related investigation and a draft for the next patch.
+The owner also requested routine CI updates in the same patch.
+
+### Completed Baseline State
+
+Both protected branches and v0.18.1 start at d370d93. The schema walk
+registers property names and required entries before a single tool call.
+The same structural token rule applies to returned keys.
+
+### Current Work Queue
+
+- WQ-01 / REQ-001 — `done` Reproduce the issue and inspect adjacent schema and output roles.
+- WQ-02 / REQ-002 — `done` Narrowed schema-only matches at their source.
+- WQ-03 / REQ-003 — `done` Verified gateway, projection and full quality checks.
+- WQ-04 / REQ-004 — `in_progress` Hand off the documented patch for draft review on dev.
+- WQ-05 / REQ-005 — `done` Verified action pins and workflow contracts and triaged open alerts.
+
+### Locked Decisions
+
+Classify the occurrence by its source before merging registrations. Never
+delete a protected value globally by spelling or by gateway call count.
+The implementation limits ordinary prose treatment to a closed vocabulary
+of public review and query terms. Exact spelling and schema position are
+required. Unknown names, sensitive keys, literal code, quoted names and
+independently delivered data retain strict checks.
+
+### Verification
+
+Exercise the literal issue pair with zero calls, optional and required
+nested fields, explicit references, sensitive names, defaults, examples,
+returned keys and values, and independently registered secrets. Check
+retained findings, omission attribution and unaffected siblings. Run
+focused tests, the full quality gate, secret checks and dependency audit.
+Verify pinned commits, action inputs and routing behavior. Compare existing
+alerts with the checks still available on the corresponding PR heads.
+
+### Latest Validation Results
+
+On the baseline, the unchanged comment survived with revision and was
+removed with version. Substituting other property names also reproduced
+the omission, including path, line, query and limit. A status property
+also collided with the result envelope. The previous full gate covered
+191/217 statements and 103/124 branches in federation admission and
+329/339 statements and 143/150 branches in shared DLP admission.
+
+The zero-call SDK regression failed before the change for version,
+comments and status, while the revision control passed. All four passed
+afterward. The focused run passed 198 tests with OCR 1.14.14, a controlled
+provider and both SDK generations. A separate SDK test retained unrelated
+prose, then suppressed it after an exact matching result and a cache hit.
+
+A clean wheel installation passed the installed runtime smoke and the
+original issue pair. A synthetic sweep of 52 common property names retained
+ordinary prose in every case. Quoted references, result keys and independent
+secrets still filtered the affected unit. Separate envelope and finding
+matches can legitimately count more than once.
+
+The full quality gate passed with 7,880 tests, 366 passing subtests and
+156 skips. Overall coverage was 90.18%. Statement and branch coverage
+reached 96.85% and 97.62% in federation admission, 97.30% and 96.02%
+in shared DLP admission, and 84.06% and 67.50% in federation runtime.
+
+Two of ten actions needed updates. All three CodeQL Action references
+now use v4.39.7 and all nine setup-uv references use v10.4.2. The eight
+workflow files differ only in pinned commits and version comments.
+Permissions, triggers, uv checksums and runner policy are unchanged.
+All 574 focused tests passed under uv, including workflow routing,
+release contracts and controlled native Analysis scenarios.
+
+No open CodeQL alerts were present. Scorecard CI-Tests and SAST see
+successful checks on four of the last 30 PR heads merged into main.
+The other 26 have no visible successful checks under two-day retention.
+Missing historical evidence cannot establish whether those checks ran.
+The Code-Review and Branch-Protection alerts concern independent approvals
+and repository settings. Leave all four open and preserve repository policy.
+
+### Risks And Recovery
+
+Unknown or sensitive names must stay protected. Avoid a blanket exemption
+for short keys or all schemas. Revert the scoped change if a protected
+control is disclosed. Do not disable DLP to recover a missing finding.
+
+### Resume Point
+
+WQ-04 — inspect the draft checks and review feedback before any promotion.
+
+### Plan Fidelity Check
+
+All five requested outcomes have owners, verification and explicit limits.
+
+### Reconciliation Check
+
+0.18.1 remains archived. The new patch starts from the aligned release tag.
+
+### Closure Gate
+
+Keep the plan active at draft handoff. Archive during release preparation.
+
+### Post-Close Delivery
+
+Stable delivery and branch reconciliation remain outside this draft.
+
+### Handoff Notes
+
+Work on codex/0.18.2-schema-publication against dev.
+
 ## Recently Completed
 
 - [x] 2026-12-16: Completed Toolkit 0.18.1 — evidence startup and OCR 1.14.14; [full archived plan](docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md).

@@ -229,6 +229,11 @@ most once. Classes may overlap, so source-class counts do not need to sum to the
 total omitted-item count. The toolkit never retains rejected text merely to infer
 its class later.
 
+An unused MCP tool can contribute interface metadata to `external_context`.
+Common input field names alone can occur as ordinary words in review prose.
+An independent match from a delivered result or a secret still suppresses
+the affected unit. See the [federation boundary](security.md#governed-federation-boundary).
+
 Previous review comments are preserved with the actual incomplete publication
 reason. Posting counters describe admitted findings only; DLP omissions are shown
 separately. Publication `ocr.publication/v2` separates public omitted fields and
