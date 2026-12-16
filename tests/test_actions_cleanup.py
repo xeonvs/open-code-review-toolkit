@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 import urllib.error
 from datetime import UTC, datetime
 from types import ModuleType
 
 import pytest
+import yaml
 
 from tests.support import PROJECT_ROOT, patched_attr
 
 SCRIPT = PROJECT_ROOT / "scripts" / "actions_cleanup.py"
-WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "actions-maintenance.yml"
+WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "actions-storage.yml"
 
 
 def load_script() -> ModuleType:
@@ -112,55 +114,55 @@ def test_log_plan_uses_two_days_for_every_run_and_bounds_retries() -> None:
             "id": 20,
             "name": "CI",
             "status": "completed",
-            "created_at": "2026-07-10T00:00:00Z",
+            "updated_at": "2026-07-10T00:00:00Z",
         },
         {
             "id": 21,
             "name": "Release",
             "status": "completed",
-            "created_at": "2026-07-10T00:00:00Z",
+            "updated_at": "2026-07-10T00:00:00Z",
         },
         {
             "id": 22,
             "name": "Release",
             "status": "completed",
-            "created_at": "2026-06-01T00:00:00Z",
+            "updated_at": "2026-06-01T00:00:00Z",
         },
         {
             "id": 23,
             "name": "CI",
             "status": "in_progress",
-            "created_at": "2026-06-01T00:00:00Z",
+            "updated_at": "2026-06-01T00:00:00Z",
         },
         {
             "id": 24,
             "name": "TestPyPI preview",
             "status": "completed",
-            "created_at": "2026-07-27T00:00:00Z",
+            "updated_at": "2026-07-27T00:00:00Z",
         },
         {
             "id": 25,
             "name": "TestPyPI development build",
             "status": "completed",
-            "created_at": "2026-07-20T00:00:00Z",
+            "updated_at": "2026-07-20T00:00:00Z",
         },
         {
             "id": 26,
             "name": "Release",
             "status": "completed",
-            "created_at": "2026-08-01T00:00:00Z",
+            "updated_at": "2026-08-01T00:00:00Z",
         },
         {
             "id": 27,
             "name": "TestPyPI preview",
             "status": "completed",
-            "created_at": "2026-08-01T00:00:00Z",
+            "updated_at": "2026-08-01T00:00:00Z",
         },
         {
             "id": 28,
             "name": "CI",
             "status": "completed",
-            "created_at": "2026-08-01T00:00:01Z",
+            "updated_at": "2026-08-01T00:00:01Z",
         },
     ]
 
@@ -168,100 +170,9 @@ def test_log_plan_uses_two_days_for_every_run_and_bounds_retries() -> None:
     scheduled_plan = module.plan_log_cleanup(runs, now)
 
     assert [candidate.object_id for candidate in plan] == [20, 21, 22, 24, 25, 26, 27]
-    assert [candidate.object_id for candidate in scheduled_plan] == [24, 25, 26, 27]
+    assert [candidate.object_id for candidate in scheduled_plan] == [26, 27]
     assert all(candidate.kind == "log" and candidate.size_bytes == 0 for candidate in plan)
     assert module.cleanup_url("synthetic/repository", plan[0]).endswith("/actions/runs/20/logs")
-
-
-def test_run_plan_uses_two_days_for_testpypi_ordinary_and_release_runs() -> None:
-    module = load_script()
-    now = datetime(2026, 8, 23, tzinfo=UTC)
-    runs = [
-        {
-            "id": 30,
-            "name": "TestPyPI development build",
-            "status": "completed",
-            "created_at": "2026-08-01T00:00:00Z",
-        },
-        {
-            "id": 31,
-            "name": "TestPyPI preview",
-            "status": "completed",
-            "created_at": "2026-08-08T00:00:00Z",
-        },
-        {
-            "id": 32,
-            "name": "CI",
-            "status": "completed",
-            "created_at": "2026-07-23T00:00:00Z",
-        },
-        {
-            "id": 33,
-            "name": "Release",
-            "status": "completed",
-            "created_at": "2026-06-23T00:00:00Z",
-        },
-        {
-            "id": 34,
-            "name": "CI",
-            "status": "in_progress",
-            "created_at": "2026-06-01T00:00:00Z",
-        },
-        {
-            "id": 35,
-            "name": "TestPyPI development build",
-            "status": "completed",
-            "created_at": "2026-07-23T00:00:00Z",
-        },
-        {
-            "id": 36,
-            "name": "TestPyPI preview",
-            "status": "completed",
-            "created_at": "2026-08-22T00:00:00Z",
-        },
-        {
-            "id": 37,
-            "name": "CI",
-            "status": "completed",
-            "created_at": "2026-08-10T00:00:00Z",
-        },
-        {
-            "id": 38,
-            "name": "Release",
-            "status": "completed",
-            "created_at": "2026-07-25T00:00:00Z",
-        },
-        {
-            "id": 39,
-            "name": "CI",
-            "status": "completed",
-            "created_at": "2026-08-21T00:00:00Z",
-        },
-        {
-            "id": 40,
-            "name": "Release",
-            "status": "completed",
-            "created_at": "2026-08-21T00:00:00Z",
-        },
-        {
-            "id": 41,
-            "name": "TestPyPI preview",
-            "status": "completed",
-            "created_at": "2026-08-21T00:00:00Z",
-        },
-        {
-            "id": 42,
-            "name": "CI",
-            "status": "completed",
-            "created_at": "2026-08-21T00:00:01Z",
-        },
-    ]
-
-    plan = module.plan_run_cleanup(runs, now)
-
-    assert [candidate.object_id for candidate in plan] == [30, 31, 32, 33, 35, 37, 38, 39, 40, 41]
-    assert all(candidate.kind == "run" for candidate in plan)
-    assert module.cleanup_url("synthetic/repository", plan[0]).endswith("/actions/runs/30")
 
 
 def test_recent_run_listing_shards_more_than_ten_aggregate_pages_by_utc_day() -> None:
@@ -325,23 +236,104 @@ def test_recent_run_listing_rejects_overlap_and_oversized_windows() -> None:
         )
 
 
-def test_collect_plan_prefers_run_deletion_over_redundant_log_deletion() -> None:
+@pytest.mark.parametrize("logs_only", [True, False])
+@pytest.mark.parametrize("catch_up", [True, False])
+def test_collect_plan_protects_recent_reruns_and_preserves_history(logs_only, catch_up):
     module = load_script()
     now = datetime(2026, 8, 23, tzinfo=UTC)
-    runs = [
-        {
-            "id": 40,
-            "name": "TestPyPI development build",
-            "status": "completed",
-            "created_at": "2026-07-20T00:00:00Z",
-        }
-    ]
+    run = {"name": "CI", "status": "completed", "created_at": "2026-07-20T00:00:00Z"}
+    calls = []
 
-    with patched_attr(module, "_list_paginated", lambda *_args: []):
-        with patched_attr(module, "_list_recent_completed_runs", lambda *_args, **_kwargs: runs):
-            plan = module.collect_plan("synthetic/repository", "synthetic-token", now)
+    def listed(_repository, endpoint, field, _token):
+        calls.append(endpoint)
+        if field == "workflow_runs":
+            if not endpoint.endswith("created=2026-07-20"):
+                return []
+            return [
+                dict(run, id=40, updated_at="2026-08-21T00:00:01Z"),
+                dict(run, id=41, updated_at="2026-08-21T00:00:00Z"),
+                dict(run, id=42, updated_at="2026-08-18T00:00:00Z"),
+                dict(run, id=43, updated_at="2026-08-18T00:00:01Z"),
+            ]
+        assert not logs_only
+        if field == "actions_caches":
+            return [cache(3, "codeql-overlay-base-database-python")]
+        assert field == "artifacts"
+        return [
+            dict(id=4, name="wheel", size_in_bytes=8, expired=False, created_at=run["created_at"])
+        ]
 
-    assert [(candidate.kind, candidate.object_id) for candidate in plan] == [("run", 40)]
+    with patched_attr(module, "_list_paginated", listed):
+        plan = module.collect_plan(
+            "synthetic/repository",
+            "synthetic-token",
+            now,
+            logs_only=logs_only,
+            include_all_old_logs=catch_up,
+        )
+    assert calls[0].endswith("created=2026-06-24")
+    assert calls[58].endswith("created=2026-08-21")
+    expected = [("log", i) for i in ([41, 42, 43] if catch_up else [41, 43])]
+    if not logs_only:
+        expected += [("cache", 3), ("artifact", 4)]
+    assert [(candidate.kind, candidate.object_id) for candidate in plan] == expected
+
+
+def test_run_deletion_is_unsupported_and_unknown_log_age_fails_closed():
+    module = load_script()
+    with pytest.raises(module.CleanupError, match="unsupported cleanup kind"):
+        module.cleanup_url("synthetic/repository", module.CleanupCandidate("run", 42, "CI", 0, ""))
+    with pytest.raises(module.CleanupError, match="updated_at"):
+        module.plan_log_cleanup(
+            [{"status": "completed", "created_at": "2026-07-20T00:00:00Z"}],
+            datetime(2026, 8, 23, tzinfo=UTC),
+            include_all_old=True,
+        )
+
+
+@pytest.mark.parametrize("execute", [True, False])
+def test_catch_up_cli_can_only_delete_log_archives(monkeypatch, execute):
+    module = load_script()
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-token")
+    deleted = []
+    runs = [dict(id=44, name="CI", status="completed", updated_at="2020-01-01T00:00:00Z")]
+    monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *args, **kwargs: runs)
+    monkeypatch.setattr(module, "_api_json", lambda url, _token: runs[0])
+    monkeypatch.setattr(
+        module, "_list_paginated", lambda *args: pytest.fail("unexpected inventory")
+    )
+    monkeypatch.setattr(module, "_delete", lambda url, _token: deleted.append(url) or True)
+    args = ["--repository", "synthetic/repository", "--logs-only", "--include-all-old-logs"]
+    assert module.main(args + (["--execute"] if execute else [])) == 0
+    expected = "https://api.github.com/repos/synthetic/repository/actions/runs/44/logs"
+    assert deleted == ([expected] if execute else [])
+
+
+@pytest.mark.parametrize(
+    ("change", "exit_code"),
+    [
+        ({"status": "in_progress"}, 0),
+        ({"updated_at": "2099-01-01T00:00:00Z"}, 0),
+        ({"id": 45}, 1),
+        ({"updated_at": None}, 1),
+    ],
+)
+def test_log_deletion_rechecks_latest_attempt(monkeypatch, change, exit_code):
+    module = load_script()
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-token")
+    run = dict(id=44, name="CI", status="completed", updated_at="2020-01-01T00:00:00Z")
+    monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *args, **kwargs: [run])
+    checked = []
+
+    def read(url, _token):
+        checked.append(url)
+        return {**run, **change}
+
+    monkeypatch.setattr(module, "_api_json", read)
+    monkeypatch.setattr(module, "_delete", lambda *_args: pytest.fail("stale deletion"))
+    args = ["--repository", "synthetic/repository", "--logs-only", "--include-all-old-logs"]
+    assert module.main([*args, "--execute"]) == exit_code
+    assert checked == ["https://api.github.com/repos/synthetic/repository/actions/runs/44"]
 
 
 def test_delete_is_idempotent_when_log_archive_is_already_absent() -> None:
@@ -382,3 +374,54 @@ def test_workflow_scopes_actions_write_to_the_cleanup_job() -> None:
     assert "actions: write" not in top_level
     assert "permissions:\n      actions: write" in cleanup_header
     assert "contents: read" in cleanup_header
+
+
+@pytest.mark.parametrize(
+    ("catch_up", "daily", "execute", "expected"),
+    [
+        (False, False, False, []),
+        (False, False, True, ["--execute"]),
+        (False, True, True, ["--logs-only", "--execute"]),
+        (True, False, False, ["--logs-only", "--include-all-old-logs"]),
+        (True, False, True, ["--logs-only", "--include-all-old-logs", "--execute"]),
+    ],
+)
+def test_workflow_routes_daily_weekly_and_catch_up(catch_up, daily, execute, expected):
+    workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+    events = workflow["on"]
+    assert events["push"] == {
+        "branches": ["main"],
+        "paths": [".github/workflows/actions-storage.yml"],
+    }
+    assert {item["cron"] for item in events["schedule"]} == {"23 6 * * 1-6", "23 6 * * 0"}
+    assert events["workflow_dispatch"]["inputs"]["execute"]["default"] == "false"
+    job = workflow["jobs"]["cleanup"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    step = job["steps"][-1]
+    assert "github.event.schedule == '23 6 * * 1-6'" in step["env"]["DAILY_LOGS"]
+    assert "github.event_name == 'push' || inputs.catch_up" in step["env"]["CATCH_UP"]
+    assert (
+        "github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute"
+        in step["env"]["EXECUTE_CLEANUP"]
+    )
+    result = subprocess.run(
+        ["bash", "-eu", "-c", 'python() { printf "%s\\n" "$@"; }\n' + step["run"]],
+        env={
+            "CATCH_UP": str(catch_up).lower(),
+            "DAILY_LOGS": str(daily).lower(),
+            "EXECUTE_CLEANUP": str(execute).lower(),
+        },
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.stdout.splitlines() == ["scripts/actions_cleanup.py", *expected]
+
+
+def test_every_workflow_artifact_sets_two_day_expiry():
+    for path in WORKFLOW.parent.glob("*.yml"):
+        for job in yaml.safe_load(path.read_text())["jobs"].values():
+            for step in job.get("steps", []):
+                if step.get("uses", "").startswith("actions/upload-artifact@"):
+                    assert step["with"]["retention-days"] == 2, path.name

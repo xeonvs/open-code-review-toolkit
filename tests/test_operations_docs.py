@@ -1048,8 +1048,8 @@ def test_numeric_ocr_controls_use_behavioral_qualification_and_template_delegati
     assert "help text\n  alone is not compatibility evidence" in development
 
 
-def test_actions_storage_maintenance_bounds_completed_run_metadata() -> None:
-    workflow = (PROJECT_ROOT / ".github" / "workflows" / "actions-maintenance.yml").read_text(
+def test_actions_storage_maintenance_preserves_completed_run_metadata() -> None:
+    workflow = (PROJECT_ROOT / ".github" / "workflows" / "actions-storage.yml").read_text(
         encoding="utf-8"
     )
     ci = (PROJECT_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -1063,8 +1063,8 @@ def test_actions_storage_maintenance_bounds_completed_run_metadata() -> None:
     assert "trap-caching: false" in codeql
     assert "CODEQL_OVERLAY_DATABASE_MODE: none" in codeql
     assert "separately controlled v4 overlay-database mode are disabled" in development
-    assert "completed runs after two days" in development
-    assert "Active and newer runs remain untouched" in development
+    assert "60 days" in development
+    assert "48 hours" in development
     assert "fail-closed ten-page limit per day" in development
 
 

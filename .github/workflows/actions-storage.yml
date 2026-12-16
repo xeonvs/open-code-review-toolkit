@@ -1,12 +1,21 @@
-name: Actions storage maintenance
+name: Actions storage cleanup
 
 on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/actions-storage.yml]
   schedule:
+    - cron: "23 6 * * 1-6"
     - cron: "23 6 * * 0"
   workflow_dispatch:
     inputs:
       execute:
         description: Delete the objects selected by the bounded cleanup plan
+        required: true
+        default: false
+        type: boolean
+      catch_up:
+        description: Include older log archives and skip caches and artifacts
         required: true
         default: false
         type: boolean
@@ -37,10 +46,17 @@ jobs:
       - name: Plan or execute bounded cleanup
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          EXECUTE_CLEANUP: ${{ github.event_name == 'schedule' || inputs.execute }}
+          EXECUTE_CLEANUP: ${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute }}
+          CATCH_UP: ${{ github.event_name == 'push' || inputs.catch_up }}
+          DAILY_LOGS: ${{ github.event.schedule == '23 6 * * 1-6' }}
         run: |
-          args=()
+          args=(scripts/actions_cleanup.py)
+          if [ "${CATCH_UP}" = "true" ]; then
+            args+=(--logs-only --include-all-old-logs)
+          elif [ "${DAILY_LOGS}" = "true" ]; then
+            args+=(--logs-only)
+          fi
           if [ "${EXECUTE_CLEANUP}" = "true" ]; then
             args+=(--execute)
           fi
-          python scripts/actions_cleanup.py "${args[@]}"
+          python "${args[@]}"

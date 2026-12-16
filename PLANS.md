@@ -22,6 +22,8 @@ direct_execution
 Investigate and correct #427, look for related false positives, test the
 publication boundary and open a draft PR to dev for 0.18.2. Include
 outstanding GitHub Actions updates and triage open code scanning alerts.
+Keep Actions history for 60 days and logs and artifacts for two days.
+Deliver the retention change in a separate commit on draft #428.
 
 ### Requirement Traceability
 
@@ -30,8 +32,10 @@ outstanding GitHub Actions updates and triage open code scanning alerts.
 | REQ-001 | Reproduce the reported pair and classify related collisions | WQ-01 | done |
 | REQ-002 | Separate generic schema names from protected material | WQ-02 | done |
 | REQ-003 | Verify publication, independent provenance, limits and recovery | WQ-03 | done |
-| REQ-004 | Update public contracts and open a draft PR | WQ-04 | in_progress |
+| REQ-004 | Update public contracts and open a draft PR | WQ-04 | done |
 | REQ-005 | Refresh CI actions and assess existing code scanning alerts | WQ-05 | done |
+| REQ-006 | Preserve check history and separate log and artifact cleanup | WQ-06 | done |
+| REQ-007 | Verify the new schedule on main at promotion | WQ-07 | pending |
 
 ### Explicit Non-Goals
 
@@ -48,6 +52,8 @@ inside schemas and independent registrations. Use synthetic fixtures only.
 [#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427),
 [federation](docs/engineering/governed_federation_contracts.md),
 [security](docs/security.md), [development](docs/development.md),
+[GitHub retention](https://docs.github.com/en/rest/actions/permissions),
+[log deletion](https://docs.github.com/en/rest/actions/workflow-runs#delete-workflow-run-logs),
 [CodeQL Action](https://github.com/github/codeql-action/releases/tag/v4.39.7)
 and [setup-uv](https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2).
 
@@ -56,6 +62,9 @@ and [setup-uv](https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2).
 The owner assigned #427 to milestone 38 after 0.18.1 and requested a
 fix, related investigation and a draft for the next patch.
 The owner also requested routine CI updates in the same patch.
+Use 60 days for new history and daily cleanup for logs after 48 hours.
+Each workflow artifact keeps its explicit two-day expiry.
+Wait for main to collect overdue logs. Do not schedule local cleanup.
 
 ### Completed Baseline State
 
@@ -68,8 +77,10 @@ The same structural token rule applies to returned keys.
 - WQ-01 / REQ-001 — `done` Reproduce the issue and inspect adjacent schema and output roles.
 - WQ-02 / REQ-002 — `done` Narrowed schema-only matches at their source.
 - WQ-03 / REQ-003 — `done` Verified gateway, projection and full quality checks.
-- WQ-04 / REQ-004 — `in_progress` Hand off the documented patch for draft review on dev.
+- WQ-04 / REQ-004 — `done` Opened draft #428 against dev for v0.18.2.
 - WQ-05 / REQ-005 — `done` Verified action pins and workflow contracts and triaged open alerts.
+- WQ-06 / REQ-006 — `done` Replaced run deletion, verified cleanup and updated GitHub retention.
+- WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
 
@@ -79,6 +90,9 @@ The implementation limits ordinary prose treatment to a closed vocabulary
 of public review and query terms. Exact spelling and schema position are
 required. Unknown names, sensitive keys, literal code, quoted names and
 independently delivered data retain strict checks.
+Only GitHub expires run metadata. Keep manual cleanup dry by default,
+the existing weekly cache policy and main-only write access. The old
+scheduled deletion must stay disabled.
 
 ### Verification
 
@@ -89,6 +103,9 @@ retained findings, omission attribution and unaffected siblings. Run
 focused tests, the full quality gate, secret checks and dependency audit.
 Verify pinned commits, action inputs and routing behavior. Compare existing
 alerts with the checks still available on the corresponding PR heads.
+Test the 48-hour boundary, retries, reruns, manual and scheduled cleanup,
+and absence of run deletion. Read back repository settings and inspect
+a live dry run without deleting any data during validation.
 
 ### Latest Validation Results
 
@@ -128,21 +145,32 @@ successful checks on four of the last 30 PR heads merged into main.
 The other 26 have no visible successful checks under two-day retention.
 Missing historical evidence cannot establish whether those checks ran.
 The Code-Review and Branch-Protection alerts concern independent approvals
-and repository settings. Leave all four open and preserve repository policy.
+and repository settings. Keep all four alerts open for automatic assessment.
+
+GitHub confirmed the old actions-maintenance.yml workflow was disabled
+and new history retention was set to 60 days. All five artifact uploads
+explicitly request two days. The retention checks passed 147 tests.
+A live log-only dry run selected 26 candidates and no other objects.
+No log archive was deleted during validation.
 
 ### Risks And Recovery
 
 Unknown or sensitive names must stay protected. Avoid a blanket exemption
 for short keys or all schemas. Revert the scoped change if a protected
 control is disclosed. Do not disable DLP to recover a missing finding.
+Never resume the old run-deleting workflow with extended retention.
+Use log-only recovery for a missed schedule. Earlier history cannot
+be recovered by extending retention.
 
 ### Resume Point
 
-WQ-04 — inspect the draft checks and review feedback before any promotion.
+WQ-07 — when actions-storage.yml lands on main, verify its active state,
+log-only catch-up and preservation of check records on older PR heads.
+Use manual catch-up on main if the first automatic pass was missed.
 
 ### Plan Fidelity Check
 
-All five requested outcomes have owners, verification and explicit limits.
+All seven outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

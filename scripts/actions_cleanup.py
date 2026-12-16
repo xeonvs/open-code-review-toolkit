@@ -23,16 +23,10 @@ PER_PAGE = 100
 MAX_RUN_SHARD_DAYS = 90
 MAX_NAME_CHARS = 512
 ARTIFACT_RETENTION_DAYS = 2
-ORDINARY_LOG_RETENTION_DAYS = 2
-RELEASE_LOG_RETENTION_DAYS = 2
-LOG_RETRY_WINDOW_DAYS = 14
-TESTPYPI_PREVIEW_RETENTION_DAYS = 2
-ORDINARY_RUN_RETENTION_DAYS = 2
-RELEASE_RUN_RETENTION_DAYS = 2
-RUN_LIST_GRACE_DAYS = 14
+LOG_RETENTION_DAYS = 2
+LOG_RETRY_WINDOW_DAYS = 3
+HISTORY_DAYS = 60
 MAIN_REF = "refs/heads/main"
-RELEASE_WORKFLOWS = {"Release"}
-TESTPYPI_PREVIEW_WORKFLOWS = {"TestPyPI preview"}
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -222,58 +216,22 @@ def plan_log_cleanup(
     for run in runs:
         if run.get("status") != "completed":
             continue
-        name = _bounded_name(run.get("name"), "run.name")
-        if name in TESTPYPI_PREVIEW_WORKFLOWS:
-            retention_days = TESTPYPI_PREVIEW_RETENTION_DAYS
-        elif name in RELEASE_WORKFLOWS:
-            retention_days = RELEASE_LOG_RETENTION_DAYS
-        else:
-            retention_days = ORDINARY_LOG_RETENTION_DAYS
-        created_at = _timestamp(run.get("created_at"), "run.created_at")
-        age = now_utc - created_at
-        if age < timedelta(days=retention_days):
+        # A rerun reuses the original creation date and can have fresh logs.
+        age = now_utc - _timestamp(run.get("updated_at"), "run.updated_at")
+        if age < timedelta(days=LOG_RETENTION_DAYS):
             continue
-        # Scheduled runs get two weekly opportunities, then stop re-requesting
-        # deletion for immutable run metadata whose log archive is already gone.
-        if not include_all_old and age >= timedelta(days=retention_days + LOG_RETRY_WINDOW_DAYS):
+        # Stop requesting already absent archives after three daily opportunities.
+        if not include_all_old and age >= timedelta(
+            days=LOG_RETENTION_DAYS + LOG_RETRY_WINDOW_DAYS
+        ):
             continue
         candidates.append(
             CleanupCandidate(
                 kind="log",
                 object_id=_positive_id(run.get("id"), "run.id"),
-                name=name,
+                name=_bounded_name(run.get("name"), "run.name"),
                 size_bytes=0,
-                reason=f"run logs are older than {retention_days} days",
-            )
-        )
-    return sorted(candidates, key=lambda item: item.object_id)
-
-
-def plan_run_cleanup(runs: list[dict[str, Any]], now: datetime) -> list[CleanupCandidate]:
-    """Remove completed run metadata only after its class-specific retention window."""
-
-    now_utc = now.astimezone(UTC)
-    candidates: list[CleanupCandidate] = []
-    for run in runs:
-        if run.get("status") != "completed":
-            continue
-        name = _bounded_name(run.get("name"), "run.name")
-        if name == "Release":
-            retention_days = RELEASE_RUN_RETENTION_DAYS
-        elif name in TESTPYPI_PREVIEW_WORKFLOWS:
-            retention_days = TESTPYPI_PREVIEW_RETENTION_DAYS
-        else:
-            retention_days = ORDINARY_RUN_RETENTION_DAYS
-        created_at = _timestamp(run.get("created_at"), "run.created_at")
-        if now_utc - created_at < timedelta(days=retention_days):
-            continue
-        candidates.append(
-            CleanupCandidate(
-                kind="run",
-                object_id=_positive_id(run.get("id"), "run.id"),
-                name=name,
-                size_bytes=0,
-                reason=f"completed run is older than {retention_days} days",
+                reason=f"run logs are at least {LOG_RETENTION_DAYS} days old",
             )
         )
     return sorted(candidates, key=lambda item: item.object_id)
@@ -366,7 +324,8 @@ def _list_recent_completed_runs(
             if run_id in seen:
                 _fail("GitHub Actions daily run shards overlap")
             seen.add(run_id)
-            values.append(item)
+            # Keep only the fields needed for planning across the full history.
+            values.append({key: item.get(key) for key in ("id", "status", "name", "updated_at")})
     return values
 
 
@@ -410,8 +369,6 @@ def cleanup_url(repository: str, candidate: CleanupCandidate) -> str:
         suffix = f"actions/artifacts/{candidate.object_id}"
     elif candidate.kind == "log":
         suffix = f"actions/runs/{candidate.object_id}/logs"
-    elif candidate.kind == "run":
-        suffix = f"actions/runs/{candidate.object_id}"
     else:
         _fail(f"unsupported cleanup kind: {candidate.kind}")
     return f"https://api.github.com/repos/{repository}/{suffix}"
@@ -423,37 +380,24 @@ def collect_plan(
     now: datetime,
     *,
     include_all_old_logs: bool = False,
+    logs_only: bool = False,
 ) -> list[CleanupCandidate]:
     """Collect one deterministic cleanup plan from current repository state."""
 
+    # GitHub filters by creation date. Include old runs with recent attempts.
+    now_utc = now.astimezone(UTC)
+    runs = _list_recent_completed_runs(
+        repository,
+        token,
+        start=now_utc - timedelta(days=HISTORY_DAYS),
+        end=now_utc - timedelta(days=LOG_RETENTION_DAYS),
+    )
+    logs = plan_log_cleanup(runs, now, include_all_old=include_all_old_logs)
+    if logs_only:
+        return logs
     caches = _list_paginated(repository, "actions/caches", "actions_caches", token)
     artifacts = _list_paginated(repository, "actions/artifacts", "artifacts", token)
-    if include_all_old_logs:
-        runs = _list_paginated(repository, "actions/runs?status=completed", "workflow_runs", token)
-    else:
-        lookback_days = max(
-            RELEASE_LOG_RETENTION_DAYS + LOG_RETRY_WINDOW_DAYS,
-            RELEASE_RUN_RETENTION_DAYS + RUN_LIST_GRACE_DAYS,
-        )
-        runs = _list_recent_completed_runs(
-            repository,
-            token,
-            start=now.astimezone(UTC) - timedelta(days=lookback_days),
-            end=now,
-        )
-    run_candidates = plan_run_cleanup(runs, now)
-    run_candidate_ids = {candidate.object_id for candidate in run_candidates}
-    log_candidates = [
-        candidate
-        for candidate in plan_log_cleanup(runs, now, include_all_old=include_all_old_logs)
-        if candidate.object_id not in run_candidate_ids
-    ]
-    return [
-        *plan_cache_cleanup(caches),
-        *plan_artifact_cleanup(artifacts, now),
-        *log_candidates,
-        *run_candidates,
-    ]
+    return [*logs, *plan_cache_cleanup(caches), *plan_artifact_cleanup(artifacts, now)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -462,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--logs-only", action="store_true", help="skip caches and artifacts")
     parser.add_argument(
         "--include-all-old-logs",
         action="store_true",
@@ -479,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
             token,
             datetime.now(UTC),
             include_all_old_logs=args.include_all_old_logs,
+            logs_only=args.logs_only,
         )
         known_bytes = sum(candidate.size_bytes for candidate in plan)
         print(
@@ -493,14 +439,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.execute:
             deleted = 0
             already_absent = 0
+            skipped = 0
             for candidate in plan:
-                if _delete(cleanup_url(args.repository, candidate), token):
+                url = cleanup_url(args.repository, candidate)
+                if candidate.kind == "log":
+                    # The same run ID may have been rerun since the inventory.
+                    current = _api_json(url.removesuffix("/logs"), token)
+                    if _positive_id(current.get("id"), "run.id") != candidate.object_id:
+                        _fail("GitHub Actions returned a different run")
+                    if not plan_log_cleanup([current], datetime.now(UTC), include_all_old=True):
+                        skipped += 1
+                        continue
+                if _delete(url, token):
                     deleted += 1
                 else:
                     already_absent += 1
             print(
                 f"Deleted {deleted} Actions storage object(s); {already_absent} were already "
-                "absent; only policy-selected completed runs removed their metadata."
+                f"absent, {skipped} no longer eligible. Workflow runs and check history were preserved."
             )
         return 0
     except CleanupError as exc:
