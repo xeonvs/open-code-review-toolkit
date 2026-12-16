@@ -39,7 +39,7 @@ Self-review the complete draft and resolve discrepancies before handoff.
 | REQ-006 | Preserve check history and separate log and artifact cleanup | WQ-06 | done |
 | REQ-007 | Verify the new schedule on main at promotion | WQ-07 | pending |
 | REQ-008 | Package a versioned vocabulary and report offline schema overlaps | WQ-08 | done |
-| REQ-009 | Review the aggregate patch, audit parity and Actions recovery | WQ-09 | in_progress |
+| REQ-009 | Review the aggregate patch, audit parity and Actions recovery | WQ-09 | done |
 
 ### Explicit Non-Goals
 
@@ -88,7 +88,7 @@ The same structural token rule applies to returned keys.
 - WQ-05 / REQ-005 — `done` Verified action pins and workflow contracts and triaged open alerts.
 - WQ-06 / REQ-006 — `done` Replaced run deletion, verified cleanup and updated GitHub retention.
 - WQ-08 / REQ-008 — `done` Shared the vocabulary and verified private audit, replay and installation.
-- WQ-09 / REQ-009 — `in_progress` Check audit parity, release notes, workflow transition and draft checks.
+- WQ-09 / REQ-009 — `done` Fixed audit parity and cleanup recovery, checked release notes and draft status.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -147,7 +147,7 @@ ordinary prose in every case. Quoted references, result keys and independent
 secrets still filtered the affected unit. Separate envelope and finding
 matches can legitimately count more than once.
 
-The full quality gate passed with 7,971 tests, 366 passing subtests and
+The full quality gate passed with 7,979 tests, 366 passing subtests and
 156 skips. Overall coverage was 90.20%. Statement and branch coverage
 reached 96.85% and 97.62% in federation admission, 97.30% and 96.02%
 in shared DLP admission, and 84.06% and 67.50% in federation runtime.
@@ -168,22 +168,29 @@ and repository settings. Keep all four alerts open for automatic assessment.
 
 GitHub confirmed the old actions-maintenance.yml workflow was disabled
 and new history retention was set to 60 days. All five artifact uploads
-explicitly request two days. The retention checks passed 147 tests.
-A live log-only dry run selected 26 candidates and no other objects.
+explicitly request two days. The initial retention checks passed 147 tests.
 No log archive was deleted during validation.
 During self-review a missing run stopped the entire cleanup queue.
 The final recheck now skips only that run on HTTP 404. The next eligible
 log is still processed. Failed inventories and HTTP 403 or 500 abort
-the operation. The live dry run again selected only 26 log archives.
+the operation. The live dry run selected only 26 log archives.
 
 The vocabulary matches the original 52 names exactly. Every entry passed
 prose, reference, returned data and independent secret controls. Both
 the direct wheel and the wheel rebuilt from the sdist passed scan, replay,
-comparison and cleanup with English and Russian reports. The synthetic
-three-line example yielded one plain, two reference and one unmatched
-unit including the whole file, with zero rejections or changed decisions.
+comparison and cleanup with English and Russian reports. The three-line
+fixture with an encoded link yielded one plain and
+three reference units including the whole file, with zero rejections or
+changed decisions.
 The loader and audit report each reached 100% combined coverage.
-Audit scanner coverage reached 93.56% and audit CLI coverage reached 95.98%.
+Audit scanner coverage reached 93.67% and audit CLI coverage reached 95.98%.
+
+Self-review reproduced three disagreements between the audit and publication
+on encoded destinations and renderer-specific text. Replaying the original
+unit under the synthetic schema now preserves strict matches in those views.
+Ordinary prose and a neutral link remain distinct. All 334 focused tests
+passed. The installed English and Russian reports exclude the source URL.
+Both changelog fragments rendered and all ten upstream Action pins matched.
 
 ### Risks And Recovery
 
@@ -198,7 +205,9 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-09 — complete audit parity validation and review the final draft checks.
+WQ-07 — when actions-storage.yml lands on main, verify its active state,
+log-only catch-up and preservation of check records on older PR heads.
+Use manual catch-up on main if the first automatic pass was missed.
 
 ### Plan Fidelity Check
 

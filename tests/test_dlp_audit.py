@@ -1828,6 +1828,34 @@ def test_schema_probe_is_aggregate_and_does_not_change_replay(state, monkeypatch
         assert title in report and "version" not in report and "— 2" in report
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Check [docs](https://example.invalid/%76ersion).", "reference"),
+        ("Check https://example.invalid/%2571uery now.", "reference"),
+        ("Check the version #35; now.", "reference"),
+        ("The version is wrong!", "plain"),
+        ("Check [docs](https://example.invalid/guide).", "unmatched"),
+    ],
+)
+def test_schema_probe_agrees_with_publication_material(state, text, expected):
+    from ocr_toolkit.federation.admission import publication_values
+
+    schema = {"properties": {word: {} for word in scanner.schema_words.vocabulary().words}}
+    decision = scanner.dlp.check_text(
+        text,
+        budgets=scanner.TextBudgets(1000, 4000, 100),
+        publication=True,
+        enabled=True,
+        forbidden=tuple(publication_values(schema, schema=True)),
+    )
+    assert decision.reason == ("forbidden" if expected == "reference" else "admitted")
+    result = scanner.evaluate(request(state, captured(state, text)))
+    assert not result["hits"]
+    assert result["schema_overlap"][expected] == result["units"] == 2
+    assert "example.invalid" not in json.dumps(result)
+
+
 def test_rejected_prose_does_not_enter_the_schema_probe(state):
     result = scanner.evaluate(request(state, captured(state, 'token = "version"\n')))
     assert sum(hit["role"] == "text" for hit in result["hits"]) == 2
@@ -1851,7 +1879,9 @@ def test_schema_probe_rejects_invalid_worker_and_run_counts(state, monkeypatch, 
 
 def test_schema_probe_limits_do_not_grant_admission():
     matcher = scanner.dlp.ForbiddenMatcher(limited=True)
-    assert scanner._schema_overlap(matcher, "version") == "limited"
+    assert (
+        scanner._schema_overlap(matcher, "version", scanner.TextBudgets(100, 400, 10)) == "limited"
+    )
 
 
 def test_vocabulary_changes_bind_the_scanner_identity(monkeypatch):

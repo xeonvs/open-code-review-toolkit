@@ -144,18 +144,20 @@ The scan summary and authenticated JSON report include `schema_overlap`.
 The private Markdown report uses `OCR_REVIEW_LANGUAGE` for English or
 Russian labels, with English as the fallback. No new flag is required.
 
-For each unit admitted as text, the audit runs the production matcher as
+For each unit admitted as text, the audit repeats the publication check as
 if an MCP input schema declared every name in the
 [packaged vocabulary](../src/ocr_toolkit/context/dlp/schema_words.json).
+It checks the original and prepared prose, including the strict checks on
+decoded link destinations, hidden markup and renderer-specific text.
 It counts the whole file and each nonempty line separately. Each unit
 contributes to exactly one category.
 
 | Counter | Meaning |
 | --- | --- |
 | `plain` | A strict field-name match disappears in ordinary prose, as in “The version is wrong.” |
-| `reference` | At least one match remains in prose, as in “Read `record.version`.” This takes precedence over a plain mention. |
+| `reference` | A field reference such as `record.version` or a strict match such as a decoded link path takes precedence over a plain mention. |
 | `unmatched` | Neither mode matches a field name. |
-| `limited` | The matcher reached a representation or work limit. |
+| `limited` | The simulation could not finish the comparison, for example because it reached a work limit. |
 
 These are simulated overlaps. The audit never loads a real MCP registry or
 connects to a tool. Counts exclude rejected text, retain no words or excerpts

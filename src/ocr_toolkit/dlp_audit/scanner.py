@@ -123,15 +123,24 @@ def _empty_overlap() -> dict[str, int]:
     return {"plain": 0, "reference": 0, "unmatched": 0, "limited": 0}
 
 
-def _schema_overlap(matcher: dlp.ForbiddenMatcher, text: str) -> str:
-    """Compare matcher modes on admitted prose without changing either sink."""
-    reason, _ = matcher.match_details(text, publication_prose=True)
-    if reason:
-        return "limited" if reason == "limit" else "reference"
-    strict, _ = matcher.match_details(text)
-    if strict == "limit":
-        return "limited"
-    return "plain" if strict else "unmatched"
+def _schema_overlap(matcher: dlp.ForbiddenMatcher, original: str, budgets: TextBudgets) -> str:
+    """Replay admitted text with the synthetic schema, independent of both real sinks."""
+    probe = dlp.check_text(
+        original, budgets=budgets, publication=True, enabled=True, forbidden_matcher=matcher
+    )
+    if not probe.admitted:
+        return "reference" if probe.reason == "forbidden" else "limited"
+    # Publication already matched hidden and decoded material strictly. Only
+    # the original and the prepared prose can gain a bare-word exception.
+    normalized = dlp.normalize_text(original)
+    assert normalized is not None and probe.text is not None
+    plain = False
+    for text in dict.fromkeys((normalized, probe.text)):
+        strict, _ = matcher.match_details(text)
+        if strict == "limit":
+            return "limited"
+        plain |= strict == "forbidden"
+    return "plain" if plain else "unmatched"
 
 
 def _validate_overlap(record: dict[str, Any]) -> dict[str, int]:
@@ -173,8 +182,8 @@ def evaluate(request: dict[str, Any], *, worker_identity: str | None = None) -> 
             raw = dlp.check_text(
                 value, budgets=budgets, publication=True, allow_horizontal_tabs=False, enabled=True
             )
-            if raw.admitted and raw.text is not None:
-                overlap[_schema_overlap(probe, raw.text)] += 1
+            if raw.admitted:
+                overlap[_schema_overlap(probe, value, budgets)] += 1
             literal = dlp.check_text(
                 value,
                 budgets=budgets,
