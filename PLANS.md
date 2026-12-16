@@ -28,8 +28,9 @@ once on the checked patch before release.
 | --- | --- | --- | --- |
 | REQ-001 | Review upstream changes and verify exact OCR capabilities (#423) | WQ-01 | done |
 | REQ-002 | Lazy stores, launch check, closed causes and startup receipts (#422) | WQ-02 | done |
-| REQ-003 | Regression, installed and quality checks | WQ-03 | in_progress |
-| REQ-004 | One real Analysis and safe diagnosis | WQ-04 | pending |
+| REQ-003 | Regression, installed and quality checks | WQ-03 | done |
+| REQ-004 | One real Analysis and safe diagnosis | WQ-04 | in_progress |
+| REQ-005 | Compare the GitLab workflows in the root README | WQ-05 | done |
 
 ### Explicit Non-Goals
 
@@ -51,6 +52,8 @@ Keep the 1.14.12 minimum, published image pins, evidence admission and exit
 The owner requested local fixes and verification for 0.18.1 followed by
 one unlimited Analysis on the new OCR before release. Run the entire patch
 from v0.18.0 once with both token budgets zero and low review effort.
+The owner also requested a brief comparison with the official GitLab
+example and suggested considering other projects.
 
 ### Completed Baseline State
 
@@ -61,8 +64,9 @@ did not retain a cause. Its failure remains unexplained.
 
 - WQ-01 / REQ-001 — `done` Review the qualification and platform assets.
 - WQ-02 / REQ-002 — `done` Separate handshake and data loading, check the real command and classify failures.
-- WQ-03 / REQ-003 — `in_progress` Check installed behavior, failure cases and the aggregate diff.
-- WQ-04 / REQ-004 — `pending` Run Analysis once and review its result privately.
+- WQ-03 / REQ-003 — `done` Check installed behavior, failure cases and the aggregate diff.
+- WQ-04 / REQ-004 — `in_progress` Run Analysis once and review its result privately.
+- WQ-05 / REQ-005 — `done` Compare the shipped GitLab workflows and link the PR-Agent alternative.
 
 ### Locked Decisions
 
@@ -98,6 +102,29 @@ observed only preview on timeout and a closed cause on failed OCR exit.
 The focused server and cleanup suite passed 129 tests. The original CI
 scheduling conditions have not been reproduced.
 
+The full quality gate on 57e570e passed 7,816 tests and 366 subtests,
+with 156 skips. Coverage was 92.12% of statements, 85.17% of branches
+and 90.09% combined. Startup reached 96.04% of statements and 87.50%
+of branches. Result diagnostics reached 100% of both. The separate
+native suite passed 435 cases plus three continuation cases rerun after
+installing the same Darwin binary under its required physical name.
+The public tree and commit range passed the secret checks.
+
+A synthetic Linux amd64 run with 0.25 CPU, Python 3.14 and 2,904 records
+returned the tool list 77 ms after entering the server loop. First use
+spent 8,125 ms reading the store and returned the expected summary.
+One discovery-only comparison including container launch and shutdown
+took 13.97 s with the 0.18.0 sources and 5.23 s with the new wheel.
+These emulated timings illustrate the ordering change. No Kubernetes
+latency or failure rate is inferred.
+
+The [README comparison](README.md#compare-gitlab-options) follows the
+upstream example and posting script at v1.14.14. The PR-Agent reference
+distinguishes pipeline commands from webhook delivery. The package
+Markdown renderer preserved all six rows. Documentation checks passed
+69 tests. A defensive review traced the runtime callers, private receipt
+and platform selection. A full Codex Security scan remains outstanding.
+
 ### Risks And Recovery
 
 The first tool can still time out. Preserve the startup receipt on failure.
@@ -105,11 +132,12 @@ Stop on an ambiguous paid outcome and inspect only private local artifacts.
 
 ### Resume Point
 
-WQ-03 — finish the installed native and full quality suites, then review the committed patch.
+WQ-04 — check the installed wheel and full preview. Run the authorized
+Review and Analysis together once. Do not retry if the outcome is uncertain.
 
 ### Plan Fidelity Check
 
-Each owner request maps to one queue item. Publication remains separate.
+All five local outcomes have queue entries. Publication remains separate.
 
 ### Reconciliation Check
 
