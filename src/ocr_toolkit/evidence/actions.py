@@ -13,6 +13,7 @@ from typing import Any
 
 from ocr_toolkit.evidence.store.atomic import atomic_write
 
+PROBE_DIRECTORY_ENV = "_OCR_TOOLKIT_PROBE_DIRECTORY"
 STARTUP_SCHEMA = "ocr.evidence-action-receipt/v5"
 STORE_EVENTS = (
     "store_loaded",

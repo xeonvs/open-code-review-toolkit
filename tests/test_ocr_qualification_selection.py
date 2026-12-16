@@ -224,5 +224,6 @@ def test_tera_selection_on_reviewed_patches(tmp_path, qualified_native_ocr):
     assert {"views/page.html.tera", "test/fixtures/page.html.tera"} <= set(
         observed["fixture_paths"]
     )
+    assert "src/core.clj" in observed["selected"]
     assert ("views/page.html.tera" in observed["selected"]) == (version == "1.14.14")
     assert "test/fixtures/page.html.tera" not in observed["selected"]

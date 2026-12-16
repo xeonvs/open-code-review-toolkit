@@ -27,8 +27,10 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-When the installed toolkit release recommends OCR 1.14.14, verify the Linux
-amd64 download in a private directory before installing the executable.
+If `ocr-ci --version` reports 0.18.0, keep OCR 1.14.13. That wheel rejects
+1.14.14. Continue below only if the installed release's support manifest
+recommends 1.14.14. Verify the Linux amd64 download in a private directory
+before installing the executable.
 
 ```sh
 (
@@ -80,7 +82,11 @@ for compatibility with earlier patches. Windows glob warnings and GitHub
 Action comment handling require no GitLab configuration changes.
 
 The [Linux qualification](../compatibility/evidence/ocr-1.14.14.json)
-includes the three plan protocols. Darwin arm64 also passed the
+includes the three plan protocols. A separate
+[native preview test](../tests/test_ocr_qualification_selection.py)
+checks selection of a Tera page and exclusion of its fixture. The escaping
+guidance comes from the [upstream rules](https://github.com/alibaba/open-code-review/blob/v1.14.14/internal/config/rules/rule_docs/tera.md).
+The preview test makes no claim about finding quality. Darwin arm64 also passed the
 [recovery](../compatibility/evidence/ocr-1.14.14-local-review.json) and
 [Git-ignore](../compatibility/evidence/ocr-1.14.14-gitignore-preview.json)
 checks. Use this binary with a wheel whose support manifest includes it.

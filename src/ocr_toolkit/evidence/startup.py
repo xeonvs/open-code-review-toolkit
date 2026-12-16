@@ -7,14 +7,15 @@ import os
 import selectors
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from ocr_toolkit.evidence.actions import read_execution_receipt
-from ocr_toolkit.evidence.artifacts import EvidenceArtifacts, remove_private_artifact
+from ocr_toolkit.evidence.actions import PROBE_DIRECTORY_ENV, read_execution_receipt
+from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
 from ocr_toolkit.evidence.mcp import MAX_RESPONSE_BYTES, PROTOCOL_VERSION, SERVER_NAME
 from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER, MCPComposition
 
@@ -102,13 +103,13 @@ def _handshake(child: subprocess.Popen[bytes], deadline: float, tools: list[str]
 
 
 @contextmanager
-def _probe_receipt(artifacts: EvidenceArtifacts) -> Iterator[None]:
-    """The review lock owns these paths. Never replace a prior session."""
+def _probe_receipt(artifacts: EvidenceArtifacts) -> Iterator[str]:
+    """Reclaim even unfinished atomic writes after the probe child is reaped."""
     if os.path.lexists(artifacts.action_receipt) or os.path.lexists(artifacts.action_receipt_lock):
         raise ValueError
-    try:
-        yield
-        counts, protocol = read_execution_receipt(artifacts.action_receipt)
+    with tempfile.TemporaryDirectory(dir=artifacts.directory, prefix=".probe-") as directory:
+        yield Path(directory).name
+        counts, protocol = read_execution_receipt(Path(directory) / artifacts.action_receipt.name)
         if (
             not counts
             or any(counts["attempted"].values())
@@ -116,9 +117,6 @@ def _probe_receipt(artifacts: EvidenceArtifacts) -> Iterator[None]:
             != {"sessions_started": 1, "initialize": 1, "tools/list": 1, "closed_without_calls": 1}
         ):
             raise ValueError
-    finally:
-        remove_private_artifact(artifacts.action_receipt)
-        remove_private_artifact(artifacts.action_receipt_lock)
 
 
 def verify_startup(
@@ -131,17 +129,18 @@ def verify_startup(
     started = time.monotonic()
     deadline = started + HANDSHAKE_SECONDS
     cause = "protocol-error"
+    code = None
     try:
         server = composition.payload[BUILTIN_EVIDENCE_SERVER]
         args = server["args"]
         if server["command"] != sys.executable or args[:3] != ["-I", "-m", "ocr_toolkit.evidence"]:
             raise ValueError
         with (
-            _probe_receipt(artifacts),
+            _probe_receipt(artifacts) as probe,
             subprocess.Popen(
                 [server["command"], *args],
                 cwd=cwd,
-                env=environment,
+                env={**environment, PROBE_DIRECTORY_ENV: probe},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -154,8 +153,17 @@ def verify_startup(
                     raise TimeoutError
                 assert child.stdin is not None
                 child.stdin.close()
-                if child.wait(timeout=2) != 0:
+                code = child.wait(timeout=2)
+                if code != 0:
                     raise ChildProcessError
+            except (EOFError, BrokenPipeError):
+                # EOF can precede waitpid by a scheduling interval. Do not
+                # mistake the parent's cleanup signal for a child failure.
+                try:
+                    code = child.wait(timeout=min(0.1, max(0, deadline - time.monotonic())))
+                except subprocess.TimeoutExpired:
+                    pass
+                raise EOFError from None
             finally:
                 if child.poll() is None:
                     child.kill()
@@ -164,10 +172,14 @@ def verify_startup(
     except TimeoutError:
         cause = "init-deadline"
     except EOFError:
-        cause = "stdout-closed"
-    except (OSError, subprocess.TimeoutExpired):
+        cause = "process-exited" if code else "stdout-closed"
+    except ChildProcessError:
         cause = "process-exited"
+    except (OSError, subprocess.TimeoutExpired):
+        cause = "unknown"
     except (ValueError, KeyError, TypeError, RecursionError):
         pass
     elapsed = int((time.monotonic() - started) * 1000)
+    if cause == "process-exited" and code is not None and 1 <= code <= 255:
+        cause += f" exit_code={code}"
     raise StartupError(f"server-start-failed cause={cause} elapsed_ms={elapsed}")

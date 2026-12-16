@@ -765,6 +765,30 @@ def _error(request_id: object, code: int, message: str) -> dict[str, object]:
     return response
 
 
+def _valid_envelope(raw: dict[str, object]) -> bool:
+    if raw.get("jsonrpc") != "2.0":
+        return False
+    request_id = raw.get("id")
+    if isinstance(request_id, str):
+        try:
+            request_id.encode("utf-8")
+        except UnicodeError:
+            return False
+        return True
+    return request_id is None or type(request_id) is int
+
+
+def _known_call(params: object, *, context: bool, diagram: bool) -> bool:
+    if not isinstance(params, dict):
+        return False
+    name = params.get("name")
+    return isinstance(name, str) and (
+        name in (TOOL_NAME, SEARCH_TOOL_NAME, COVERAGE_TOOL_NAME)
+        or (context and name in (LIST_TOOL, GET_TOOL))
+        or (diagram and name == DIAGRAM_TOOL_NAME)
+    )
+
+
 def handle_request(
     store: EvidenceStore | None,
     raw: object,
@@ -778,17 +802,9 @@ def handle_request(
 ) -> dict[str, object] | None:
     """Handle one validated JSON-RPC request or notification."""
 
-    if not isinstance(raw, dict) or raw.get("jsonrpc") != "2.0":
+    if not isinstance(raw, dict) or not _valid_envelope(raw):
         return _error(None, -32600, "Invalid Request")
     request_id = raw.get("id", _MISSING_REQUEST_ID)
-    if request_id is not _MISSING_REQUEST_ID and request_id is not None:
-        if type(request_id) not in (str, int):
-            return _error(None, -32600, "Invalid Request")
-        if isinstance(request_id, str):
-            try:
-                request_id.encode("utf-8")
-            except UnicodeError:
-                return _error(None, -32600, "Invalid Request")
     method = raw.get("method")
     params = raw.get("params", {})
     if isinstance(method, str) and method.startswith("notifications/") and "id" not in raw:
@@ -820,10 +836,14 @@ def handle_request(
             tools.append(optional_diagram_tool_definition())
         return _success(request_id, {"tools": tools})
     if method == "tools/call":
+        if not _known_call(
+            params,
+            context=context_enabled or context_store is not None,
+            diagram=diagram_output_enabled or diagram_collector is not None,
+        ):
+            return _error(request_id, -32602, "Invalid tool call")
         if store is None:
             return _error(request_id, -32603, "Evidence unavailable")
-        if not isinstance(params, dict):
-            return _error(request_id, -32602, "Invalid tool call")
         name = params.get("name")
         if (diagram_output_enabled or diagram_collector is not None) and name == DIAGRAM_TOOL_NAME:
             return _success(
@@ -944,7 +964,8 @@ def _load_inputs(
                 now=int(time.time()),
             )
     except (OSError, ValueError) as exc:
-        outcome = source + ("-io" if isinstance(exc, OSError) else "-invalid")
+        io_error = isinstance(exc, OSError) or isinstance(exc.__cause__, OSError)
+        outcome = source + ("-io" if io_error else "-invalid")
     ready = time.monotonic_ns()
     if action_receipt_path is not None:
         try:
@@ -1016,7 +1037,16 @@ def serve(
                     method = request.get("method")
                     if method in ("initialize", "tools/list"):
                         protocol_event = method
-                    if method == "tools/call" and request.get("jsonrpc") == "2.0" and store is None:
+                    if (
+                        method == "tools/call"
+                        and store is None
+                        and _valid_envelope(request)
+                        and _known_call(
+                            request.get("params"),
+                            context=context_path is not None,
+                            diagram=diagram_path is not None,
+                        )
+                    ):
                         loaded = _load_inputs(
                             store_path,
                             context_path,

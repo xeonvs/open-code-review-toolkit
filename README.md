@@ -123,7 +123,7 @@ same MR across several pushes or use review results for approval.
 | Repeat findings | Optionally skip comments on overlapping lines with `OCR_INCREMENTAL`. | Match the finding and its location across pushes. Keep human replies and resolutions. |
 | Publishing | Post discussions directly and update a summary note. | Stage drafts by default, publish them in sequence and verify delivery. |
 | Team policy | Route by category or severity and optionally fail CI at a severity threshold. | Check coverage, evidence and target protection before allowing automatic approval. |
-| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.14.14/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | Add `ocr-analysis` to request a [separate impact report](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) on the next run. |
+| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.14.14/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
 
 Need a bot that also writes MR descriptions or runs commands from comments?
 [PR-Agent for GitLab](https://github.com/The-PR-Agent/pr-agent/blob/4cde855327df6ae430543c3a4f69e126844d9325/docs/docs/installation/gitlab.md)

@@ -91,7 +91,11 @@ from ocr_toolkit.diagrams.lifecycle import DiagramExecution, diagram_warning
 from ocr_toolkit.diagrams.mcp import DIAGRAM_TOOL_NAME
 from ocr_toolkit.diagrams.persistence import diagram_payload
 from ocr_toolkit.diagrams.sources import DiagramSourceReader
-from ocr_toolkit.evidence.actions import read_execution_receipt, read_receipt_snapshot
+from ocr_toolkit.evidence.actions import (
+    PROBE_DIRECTORY_ENV,
+    read_execution_receipt,
+    read_receipt_snapshot,
+)
 from ocr_toolkit.evidence.analysis_view import prepare_analysis_view
 from ocr_toolkit.evidence.artifacts import (
     LEGACY_ARTIFACT_DIRECTORY,
@@ -418,6 +422,7 @@ def _ocr_child_environment(projected: dict[str, str] | None = None) -> dict[str,
 
     environment = dict(os.environ if projected is None else projected)
     environment.pop(OCR_RAW_LOGGING_ENV, None)
+    environment.pop(PROBE_DIRECTORY_ENV, None)
     for name in review_analysis.ENVIRONMENT_OPTIONS:
         environment.pop(name, None)
     return environment
@@ -5170,9 +5175,14 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
         return ""
 
     # Go can join multiple errors with newlines and no prefix on continuations.
-    if "server-start-failed" in evidence_warnings(chunk):
-        return ""
-    chunk = b"\n".join(line for line in chunk.split(b"\n") if not evidence_warnings(line))
+    prefix = []
+    for line in chunk.split(b"\n"):
+        warnings = evidence_warnings(line)
+        if "server-start-failed" in warnings:
+            break
+        if not warnings:
+            prefix.append(line)
+    chunk = b"\n".join(prefix)
     text = chunk.decode("utf-8", errors="replace").strip()
     if not text:
         return ""

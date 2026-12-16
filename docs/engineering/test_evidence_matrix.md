@@ -6,7 +6,7 @@ This matrix records what the repository test suite proves and, equally important
 
 | Boundary | Evidence | Limit |
 | --- | --- | --- |
-| Discovery before store access | `test_evidence_startup.py` starts the composed isolated Python command from ordinary and detached directories with missing stores. The first call tests inspect flushed replies, failure classes, timing and action counts. | Timing fixtures separate reader cost from client idle time. They do not measure scheduling on a GitLab runner. |
+| Discovery before store access | `test_evidence_startup.py` reads flushed replies over real pipes with missing stores from ordinary and detached directories. In-memory sessions check first-call ordering, failure classes and action counts. Real missing and malformed context files exercise the reader. | Synthetic clock values separate reader cost from client idle time. They do not measure scheduling on a GitLab runner. |
 | Abort before dispatch | `test_review_runtime_cleanup.py` forces the real handshake deadline and observes only preview in the synthetic OCR peer. A separate failing peer emits a multiline warning. | The peer checks dispatch order and log privacy. Native installed tests exercise actual successful tool use. |
 
 ## Incremental native trace observation

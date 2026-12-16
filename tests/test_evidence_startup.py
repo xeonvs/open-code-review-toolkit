@@ -261,7 +261,7 @@ def test_legacy_protocol_and_multi_session_durations_remain_separate(tmp_path):
 
 def test_refuse_substitution_and_invalid_directory(launch, tmp_path):
     composition, artifacts = launch
-    with pytest.raises(startup.StartupError, match="process-exited"):
+    with pytest.raises(startup.StartupError, match="cause=unknown"):
         startup.verify_startup(composition, artifacts, tmp_path / "absent", {})
     composition.payload[mcp_config.BUILTIN_EVIDENCE_SERVER]["command"] = "/another/python"
     with pytest.raises(startup.StartupError, match="protocol-error"):
@@ -275,3 +275,107 @@ def test_interrupted_probe_cannot_count_as_no_model_use(launch, tmp_path, monkey
     with pytest.raises(startup.StartupError, match="protocol-error"):
         startup.verify_startup(composition, artifacts, tmp_path, {})
     assert not artifacts.action_receipt.exists() and not artifacts.action_receipt_lock.exists()
+
+
+def test_real_probe_exit_status_is_distinct_from_closed_stdout(launch, tmp_path):
+    composition, artifacts = launch
+    composition.payload[mcp_config.BUILTIN_EVIDENCE_SERVER]["args"].append("--invalid-probe-option")
+    with pytest.raises(startup.StartupError, match=r"cause=process-exited exit_code=2 elapsed_ms="):
+        startup.verify_startup(composition, artifacts, tmp_path, {})
+    assert not list(artifacts.directory.glob(".probe-*"))
+
+
+def test_aborted_probe_reclaims_only_its_own_interrupted_write(launch, tmp_path, monkeypatch):
+    composition, artifacts = launch
+    other = artifacts.directory / ".evidence-actions.json.unrelated"
+    other.write_text("keep")
+    original = subprocess.Popen
+    interrupted = []
+
+    def interrupted_server(argv, **kwargs):
+        directory = artifacts.directory / kwargs["env"][actions.PROBE_DIRECTORY_ENV]
+        interrupted.append(directory)
+        (directory / ".evidence-actions.json.partial").write_text("unfinished")
+        return original([sys.executable, "-I", "-c", "import time; time.sleep(20)"], **kwargs)
+
+    monkeypatch.setattr(startup.subprocess, "Popen", interrupted_server)
+    monkeypatch.setattr(startup, "HANDSHAKE_SECONDS", 0.25)
+    with pytest.raises(startup.StartupError, match="init-deadline"):
+        startup.verify_startup(composition, artifacts, tmp_path, {})
+    assert len(interrupted) == 1 and not interrupted[0].exists()
+    assert other.read_text() == "keep"
+    assert actions.PROBE_DIRECTORY_ENV not in review_runner._ocr_child_environment(
+        {actions.PROBE_DIRECTORY_ENV: ".probe-inherited"}
+    )
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_real_context_error_cause_remains_distinct(tmp_path, missing):
+    store = tmp_path / "store"
+    _store().write(store)
+    context = tmp_path / "context"
+    if not missing:
+        context.write_text("invalid")
+        context.chmod(0o600)
+    receipt = tmp_path / "receipt"
+    assert (
+        mcp.serve(
+            store,
+            io.StringIO(HELLO + SUMMARY),
+            io.StringIO(),
+            action_receipt_path=receipt,
+            context_path=context,
+        )
+        == 2
+    )
+    facts = actions.read_receipt_snapshot(receipt)["startup"]
+    assert facts["context-io"] == int(missing)
+    assert facts["context-invalid"] == int(not missing)
+
+
+def test_invalid_calls_do_not_load_or_terminate_missing_store_session(tmp_path):
+    invalid = _frame("tools/call", True, name=mcp.TOOL_NAME)
+    invalid += _frame("tools/call", 4, name="unknown")
+    invalid += _frame("tools/call", 5, name="context_get")
+    invalid += '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":false}\n'
+    output = io.StringIO()
+    receipt = tmp_path / "receipt"
+    assert (
+        mcp.serve(
+            tmp_path / "absent",
+            io.StringIO(HELLO + invalid + _frame("ping", 7)),
+            output,
+            action_receipt_path=receipt,
+        )
+        == 0
+    )
+    replies = [json.loads(row) for row in output.getvalue().splitlines()]
+    assert [row["error"]["code"] for row in replies[2:-1]] == [-32600, -32602, -32602, -32602]
+    assert replies[-1]["result"] == {}
+    assert actions.read_receipt_snapshot(receipt)["startup"]["evidence-io"] == 0
+
+
+def test_start_warning_retains_earlier_safe_diagnostic(tmp_path):
+    path = tmp_path / "stderr"
+    path.write_bytes(b"Provider timed out\n" + WARNING + b"EOF\nprivate continuation\n")
+    assert review_runner.read_stderr_excerpt(path) == "Provider timed out"
+
+
+@pytest.mark.parametrize(
+    "name", ["../other", ".probe-missing", ".probe-nested/child", ".probe-link"]
+)
+def test_probe_receipt_directory_cannot_escape_private_root(
+    launch, tmp_path, monkeypatch, capsys, name
+):
+    from ocr_toolkit.evidence import __main__ as server
+
+    _, artifacts = launch
+    (artifacts.directory / ".probe-link").symlink_to(tmp_path, target_is_directory=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["evidence"])
+    monkeypatch.setenv(actions.PROBE_DIRECTORY_ENV, name)
+    with pytest.raises(SystemExit) as failure:
+        server.main()
+    assert failure.value.code == 2
+    assert name not in capsys.readouterr().err
+    assert not (tmp_path / artifacts.action_receipt.name).exists()

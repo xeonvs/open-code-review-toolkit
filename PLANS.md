@@ -29,8 +29,9 @@ once on the checked patch before release.
 | REQ-001 | Review upstream changes and verify exact OCR capabilities (#423) | WQ-01 | done |
 | REQ-002 | Lazy stores, launch check, closed causes and startup receipts (#422) | WQ-02 | done |
 | REQ-003 | Regression, installed and quality checks | WQ-03 | done |
-| REQ-004 | One real Analysis and safe diagnosis | WQ-04 | in_progress |
+| REQ-004 | One real Analysis and safe diagnosis | WQ-04 | done |
 | REQ-005 | Compare the GitLab workflows in the root README | WQ-05 | done |
+| REQ-006 | Reconcile review findings and verify corrections locally | WQ-06 | done |
 
 ### Explicit Non-Goals
 
@@ -65,8 +66,9 @@ did not retain a cause. Its failure remains unexplained.
 - WQ-01 / REQ-001 — `done` Review the qualification and platform assets.
 - WQ-02 / REQ-002 — `done` Separate handshake and data loading, check the real command and classify failures.
 - WQ-03 / REQ-003 — `done` Check installed behavior, failure cases and the aggregate diff.
-- WQ-04 / REQ-004 — `in_progress` Run Analysis once and review its result privately.
+- WQ-04 / REQ-004 — `done` Run Analysis once and review its result privately.
 - WQ-05 / REQ-005 — `done` Compare the shipped GitLab workflows and link the PR-Agent alternative.
+- WQ-06 / REQ-006 — `done` Verify changes from the review without another model run.
 
 ### Locked Decisions
 
@@ -125,19 +127,60 @@ Markdown renderer preserved all six rows. Documentation checks passed
 69 tests. A defensive review traced the runtime callers, private receipt
 and platform selection. A full Codex Security scan remains outstanding.
 
+#### One authorized run, 2026-12-16
+
+The installed wheel from 32b15a3 used the verified OCR 1.14.14 Darwin
+arm64 executable with native ChatGPT authentication. The preview matched
+all 28 changed paths. The invocation used `ocr-ci review --local` with
+fresh private outputs, a debug directory, the repository review Rules
+extended to include all five changed test paths, local diagram output and
+`OCR_REVIEW_EFFORT=low`. The two independent limits were
+`--analysis --analysis-max-tokens-budget 0` before the separator and
+`--from 3a665d400a21f4813a80d4e2370dc9ac4455d310 --to 32b15a3235e7a8ae06f8596741347ad3c367acd2 --max-tokens-budget 0`
+after it. This records the completed run. The one authorized attempt is spent.
+
+Exit 0. Review completed all 28 files with no reuse, exclusions, failed
+files or waivers. All 13 findings passed DLP. OCR reported 216 tool
+calls with zero failures and generated a diagram. The primary review
+used 2,417,978 tokens. Analysis completed and declared complete with
+617,775 input tokens including 516,859 cached, and 3,630 output tokens
+(621,405 total). No stop reason was expected on success. This smaller
+range cannot explain the earlier failure or establish a universal budget.
+The 2,266-character background exceeded the 2,000-character recommendation
+and was accepted. The probe took 139 ms. The native process listed tools
+in 2 ms and spent 63 ms reading stores on demand. Five summaries completed.
+Raw auxiliary reads are unavailable under the Analysis privacy policy.
+
+The follow-up addresses five runtime findings, one test gap and seven
+documentation comments. Tests cover exit before reply, interrupted writes,
+context I/O, invalid calls and diagnostics before a multiline warning.
+The Tera control requires a supported language on earlier OCR patches.
+Documentation distinguishes CI setup from label requests, preview from
+rule behavior, and resume reconstruction from native refusal.
+
+2026-12-16 — All 13 corrections were reviewed locally. The focused suite
+passed 247 tests including installed CLI checks with OCR 1.14.14. The
+Tera selection control also passed on 1.14.12 and 1.14.13. The full gate
+passed 7,826 tests and 366 subtests with 156 skips. Coverage reached
+92.12% of statements, 85.17% of branches and 90.09% combined. Startup
+reached 93.75% of statements and 88.24% of branches. No model retry ran.
+
 ### Risks And Recovery
 
-The first tool can still time out. Preserve the startup receipt on failure.
-Stop on an ambiguous paid outcome and inspect only private local artifacts.
+The first tool can still time out. Keep the sanitized preflight diagnostic.
+Only a private `--debug-dir` requested before launch can retain the native
+receipt when one exists. The probe always removes its own receipt directory.
+The private report describes 32b15a3 and predates the follow-up fixes.
 
 ### Resume Point
 
-WQ-04 — check the installed wheel and full preview. Run the authorized
-Review and Analysis together once. Do not retry if the outcome is uncertain.
+WQ-06 is verified locally. Await owner review before remote delivery.
+Complete the outstanding security review before release. Do not repeat
+the model run.
 
 ### Plan Fidelity Check
 
-All five local outcomes have queue entries. Publication remains separate.
+All six local outcomes have queue entries. Publication remains separate.
 
 ### Reconciliation Check
 

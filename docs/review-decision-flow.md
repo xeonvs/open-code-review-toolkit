@@ -177,10 +177,9 @@ flowchart TD
     incremental_federation_fallback --> analysis_view
     federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
-    continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
+    continuation -- Yes --> handshake
     continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
     incremental_preview -- Confirmed --> handshake
-    reconstruct -- Accepted --> handshake
     incremental_preview -- Execution or artifact failure --> preview_error
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
     incremental_federation_free --> handshake
@@ -194,7 +193,13 @@ flowchart TD
     same_preview -- No --> preview_error
     same_preview -- Yes --> handshake{Built-in stdio initialize and tools/list<br/>in native directory within 25 seconds?}
     handshake -- No --> preflight_error
-    handshake -- Yes --> plan_input{Explicit Analysis with a plan?}
+    handshake -- Yes --> resume_check{Local continuation checkpoint available?}
+    resume_check -- No --> plan_input{Explicit Analysis with a plan?}
+    resume_check -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home]
+    reconstruct -- Failed --> review
+    reconstruct -- Ready --> resumed[Run native review with --resume]
+    resumed -- Confirmed pre-dispatch refusal --> review
+    resumed -- Other outcome, no retry --> exit
     plan_input -- No --> label_reserve
     plan_input -- Yes --> plan_route{Admitted input, pinned version and<br/>unchanged HTTPS API settings?}
     plan_route -- No --> preview_error
@@ -207,7 +212,6 @@ flowchart TD
     plan_transport -. Only matching Analysis tool declarations .-> plan_claims[Append untrusted claims to Analysis user input]
     plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
-    reconstruct -- Native input mismatch --> review
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
     analysis -. returns with main review .-> verify_view{Private view unchanged<br/>or unnecessary?}
     verify_view -- No --> discard_view[Discard unadmitted result<br/>and clean up the session]
