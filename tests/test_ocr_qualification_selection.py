@@ -213,3 +213,17 @@ def test_mixed_preview_partition(tmp_path, qualified_native_ocr):
     module.contracts.exclusions.mixed_preview(
         Path(binary), tmp_path, early_patch=module.core._version(_version) < (1, 14, 6)
     )
+
+
+def test_tera_selection_on_reviewed_patches(tmp_path, qualified_native_ocr):
+    """Distinguish a real Tera page from its fixture without changing frozen evidence."""
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    if version not in {"1.14.12", "1.14.13", "1.14.14"}:
+        pytest.skip("New selections need adjacent release review")
+    observed = load_script().selection._language_rule_probe(Path(binary), tmp_path)
+    assert {"views/page.html.tera", "test/fixtures/page.html.tera"} <= set(
+        observed["fixture_paths"]
+    )
+    assert "src/core.clj" in observed["selected"]
+    assert ("views/page.html.tera" in observed["selected"]) == (version == "1.14.14")
+    assert "test/fixtures/page.html.tera" not in observed["selected"]

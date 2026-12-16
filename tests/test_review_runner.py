@@ -4932,7 +4932,7 @@ def test_evidence_review_prepares_internal_context_before_ocr(
             path.write_text("evidence", encoding="utf-8")
 
     composition = MCPComposition(
-        payload={},
+        payload=review_runner.mcp_config.build_mcp_composition(profile="gitlab_mr").payload,
         capabilities=(MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, builtin=True),),
         external_servers=(),
         secret_values=(),

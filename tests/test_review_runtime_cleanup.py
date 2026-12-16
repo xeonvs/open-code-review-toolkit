@@ -384,3 +384,35 @@ def test_incremental_model_executes_only_the_confirmed_selection(
         selection == "refused"
     )
     assert not list(session_home.iterdir())
+
+
+def test_real_evidence_deadline_stops_review_before_dispatch(review_peer, monkeypatch):
+    from ocr_toolkit.evidence import startup
+
+    monkeypatch.setattr(startup, "HANDSHAKE_SECONDS", 0.000001)
+    with pytest.raises(
+        review_runner.ReviewRunnerError, match=r"cause=init-deadline elapsed_ms=\d+"
+    ):
+        review_peer.run()
+    assert [("--preview" in call["args"]) for call in review_peer.invocations()] == [True]
+    assert "mcp-preflight" in review_peer.report.read_text()
+    artifacts = review_runner.repository_artifacts(review_peer.root)
+    assert not artifacts.action_receipt.exists() and not artifacts.action_receipt_lock.exists()
+
+
+def test_native_start_warning_survives_failed_review_without_raw_detail(review_peer, capsys):
+    peer = review_peer
+    peer.binary.write_text(
+        peer.binary.read_text().replace(
+            "scenario = os.environ.get",
+            """print('[ocr] WARNING: failed to start MCP server "ocr_toolkit_evidence": connect to MCP server "ocr_toolkit_evidence": context deadline exceeded', file=sys.stderr)
+print('private continuation', file=sys.stderr)
+raise SystemExit(1)
+scenario = os.environ.get""",
+        )
+    )
+    assert peer.run() == 1
+    log = capsys.readouterr().err
+    assert "server-start-failed cause=init-deadline" in log
+    assert "private continuation" not in log + peer.report.read_text()
+    assert "OCR evidence MCP startup:" not in log
