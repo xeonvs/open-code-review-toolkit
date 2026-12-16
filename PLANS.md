@@ -27,8 +27,8 @@ once on the checked patch before release.
 | Requirement | Outcome | Queue | Status |
 | --- | --- | --- | --- |
 | REQ-001 | Review upstream changes and verify exact OCR capabilities (#423) | WQ-01 | done |
-| REQ-002 | Lazy stores, launch check, closed causes and startup receipts (#422) | WQ-02 | in_progress |
-| REQ-003 | Regression, installed and quality checks | WQ-03 | pending |
+| REQ-002 | Lazy stores, launch check, closed causes and startup receipts (#422) | WQ-02 | done |
+| REQ-003 | Regression, installed and quality checks | WQ-03 | in_progress |
 | REQ-004 | One real Analysis and safe diagnosis | WQ-04 | pending |
 
 ### Explicit Non-Goals
@@ -49,7 +49,8 @@ Keep the 1.14.12 minimum, published image pins, evidence admission and exit
 ### User Decisions And Answers
 
 The owner requested local fixes and verification for 0.18.1 followed by
-one unlimited Analysis on the new OCR before release.
+one unlimited Analysis on the new OCR before release. Run the entire patch
+from v0.18.0 once with both token budgets zero and low review effort.
 
 ### Completed Baseline State
 
@@ -59,8 +60,8 @@ did not retain a cause. Its failure remains unexplained.
 ### Current Work Queue
 
 - WQ-01 / REQ-001 — `done` Review the qualification and platform assets.
-- WQ-02 / REQ-002 — `in_progress` Separate handshake and data loading, check the real command and classify failures.
-- WQ-03 / REQ-003 — `pending` Check installed behavior, failure cases and the aggregate diff.
+- WQ-02 / REQ-002 — `done` Separate handshake and data loading, check the real command and classify failures.
+- WQ-03 / REQ-003 — `in_progress` Check installed behavior, failure cases and the aggregate diff.
 - WQ-04 / REQ-004 — `pending` Run Analysis once and review its result privately.
 
 ### Locked Decisions
@@ -87,6 +88,16 @@ passed 419 checks and six plan and Gitlink checks. The Darwin candidate
 reported omitted Git-ignore rows, reused 3/17 then 15/17 groups, and passed
 the matched and mismatched launch controls. See the [compatibility guide](docs/compatibility.md).
 
+The server now defers both stores until the first tool call. A 25-second
+probe follows the final working directory selection and precedes model
+dispatch. The [startup tests](tests/test_evidence_startup.py) observed both
+responses with missing stores, verified read order and checked that a
+malformed, incomplete or timed-out exchange fails without contributing to
+native action counts. The [runner checks](tests/test_review_runtime_cleanup.py)
+observed only preview on timeout and a closed cause on failed OCR exit.
+The focused server and cleanup suite passed 129 tests. The original CI
+scheduling conditions have not been reproduced.
+
 ### Risks And Recovery
 
 The first tool can still time out. Preserve the startup receipt on failure.
@@ -94,7 +105,7 @@ Stop on an ambiguous paid outcome and inspect only private local artifacts.
 
 ### Resume Point
 
-WQ-02 — exercise the real server before model dispatch and preserve startup facts.
+WQ-03 — finish the installed native and full quality suites, then review the committed patch.
 
 ### Plan Fidelity Check
 

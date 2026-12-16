@@ -2,6 +2,13 @@
 
 This matrix records what the repository test suite proves and, equally importantly, what it does not prove. The governing rule is [Test doubles and integration proof](project_principles.md#test-doubles-and-integration-proof): a double may replace a collaborator beyond the production owner under test, but it may not replace that owner and still be cited as integration evidence.
 
+## Evidence server startup
+
+| Boundary | Evidence | Limit |
+| --- | --- | --- |
+| Discovery before store access | `test_evidence_startup.py` starts the composed isolated Python command from ordinary and detached directories with missing stores. The first call tests inspect flushed replies, failure classes, timing and action counts. | Timing fixtures separate reader cost from client idle time. They do not measure scheduling on a GitLab runner. |
+| Abort before dispatch | `test_review_runtime_cleanup.py` forces the real handshake deadline and observes only preview in the synthetic OCR peer. A separate failing peer emits a multiline warning. | The peer checks dispatch order and log privacy. Native installed tests exercise actual successful tool use. |
+
 ## Incremental native trace observation
 
 The private JSONL fixtures in `test_review_trace.py` cross the same descriptor,

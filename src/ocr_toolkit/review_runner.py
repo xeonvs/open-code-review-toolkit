@@ -91,7 +91,7 @@ from ocr_toolkit.diagrams.lifecycle import DiagramExecution, diagram_warning
 from ocr_toolkit.diagrams.mcp import DIAGRAM_TOOL_NAME
 from ocr_toolkit.diagrams.persistence import diagram_payload
 from ocr_toolkit.diagrams.sources import DiagramSourceReader
-from ocr_toolkit.evidence.actions import read_execution_receipt
+from ocr_toolkit.evidence.actions import read_execution_receipt, read_receipt_snapshot
 from ocr_toolkit.evidence.analysis_view import prepare_analysis_view
 from ocr_toolkit.evidence.artifacts import (
     LEGACY_ARTIFACT_DIRECTORY,
@@ -157,6 +157,7 @@ from ocr_toolkit.evidence.review_context import (
 )
 from ocr_toolkit.evidence.review_range import resolve_review_range
 from ocr_toolkit.evidence.source_reader import SourceReadSession
+from ocr_toolkit.evidence.startup import StartupError, verify_startup
 from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError
 from ocr_toolkit.evidence.workspace import WorkspaceRange
 from ocr_toolkit.federation import start_gateway
@@ -274,6 +275,7 @@ from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, p
 from ocr_toolkit.result_diagnostics import (
     ResultDiagnostic,
     evidence_rejection_cause,
+    evidence_start_cause,
     evidence_warnings,
     result_diagnostic,
 )
@@ -2727,6 +2729,7 @@ def _run_background_qualified_review(
     artifacts: EvidenceArtifacts,
     refs: ReviewRefs,
     identity: ReviewIdentity,
+    composition: mcp_config.MCPComposition | None = None,
     gitlink_detected: bool = False,
     projection: GitlinkProjection | None = None,
     state: ReviewRunState | None = None,
@@ -2968,6 +2971,29 @@ def _run_background_qualified_review(
             raise ReviewRunnerError(f"Cannot isolate Analysis: {exc}") from exc
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewRunnerError("Could not verify an isolated Analysis repository") from exc
+    projected = None
+    if analysis_view is not None:
+        projected = analysis_view.environment
+    elif projection is not None:
+        projected = projection.child_environment()
+    elif incremental is not None:
+        projected = incremental.child_environment
+    if composition is not None:
+        if state is not None:
+            state.enter("mcp-preflight")
+        probe_environment = _ocr_child_environment(projected)
+        if state is not None and state.analysis.enabled:
+            probe_environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+        try:
+            elapsed = verify_startup(
+                composition,
+                artifacts,
+                analysis_view.root if analysis_view is not None else Path.cwd(),
+                probe_environment,
+            )
+        except StartupError as exc:
+            raise ReviewRunnerError(f"OCR evidence preflight failed: {exc}") from exc
+        print(f"OCR evidence preflight: ready handshake_ms={elapsed}", file=sys.stderr)
     if state is not None:
         state.enter("subprocess")
     continuation = state.continuation if state is not None else None
@@ -2995,13 +3021,10 @@ def _run_background_qualified_review(
             child_options["darwin_ocr"] = state.darwin_ocr
         if state is not None and state.local:
             child_options["provider_trace"] = (session_home, ReviewRange(refs.base, refs.head))
+        if projected is not None:
+            child_options["child_environment"] = projected
         if analysis_view is not None:
-            child_options["child_environment"] = analysis_view.environment
             child_options["native_root"] = analysis_view.root
-        elif projection is not None:
-            child_options["child_environment"] = projection.child_environment()
-        elif incremental is not None:
-            child_options["child_environment"] = incremental.child_environment
         if incremental is not None:
             incremental.begin_review()
         if session_id is not None and continuation is not None:
@@ -4744,7 +4767,7 @@ def _run_evidence_review(
             },
         )
         print(
-            "OCR evidence preflight: ready "
+            "OCR evidence store: prepared "
             f"base={summary.get('base')} head={summary.get('head')} records={records} "
             f"mcp_servers={len(composition.capabilities)} builtin_tool={TOOL_NAME}",
             file=sys.stderr,
@@ -4910,6 +4933,7 @@ def _run_evidence_review(
             artifacts=artifacts,
             refs=refs,
             identity=identity,
+            composition=composition,
             gitlink_detected=gitlink_detected,
             projection=projection,
             **(
@@ -4958,7 +4982,16 @@ def _run_evidence_review(
                     warnings = None
                 try:
                     for warning in sorted(warnings or ()):
+                        if warning == "server-start-failed":
+                            warning += f" cause={evidence_start_cause(native_stderr)}"
                         print(f"OCR evidence MCP warning: {warning}", file=sys.stderr)
+                    startup = (read_receipt_snapshot(artifacts.action_receipt) or {}).get("startup")
+                    if startup:
+                        print(
+                            "OCR evidence MCP startup: "
+                            + " ".join(f"{key}={value}" for key, value in startup.items()),
+                            file=sys.stderr,
+                        )
                 except (OSError, ValueError):
                     pass
                 if exit_code == 0 or partial:
@@ -5136,6 +5169,9 @@ def read_stderr_excerpt(stderr_path: Path, max_chars: int = DEFAULT_DIAGNOSTIC_C
     except OSError:
         return ""
 
+    # Go can join multiple errors with newlines and no prefix on continuations.
+    if "server-start-failed" in evidence_warnings(chunk):
+        return ""
     chunk = b"\n".join(line for line in chunk.split(b"\n") if not evidence_warnings(line))
     text = chunk.decode("utf-8", errors="replace").strip()
     if not text:

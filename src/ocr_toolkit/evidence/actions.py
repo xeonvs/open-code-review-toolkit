@@ -13,6 +13,16 @@ from typing import Any
 
 from ocr_toolkit.evidence.store.atomic import atomic_write
 
+STARTUP_SCHEMA = "ocr.evidence-action-receipt/v5"
+STORE_EVENTS = (
+    "store_loaded",
+    "evidence-io",
+    "evidence-invalid",
+    "context-io",
+    "context-invalid",
+)
+STARTUP_EVENTS = ("process_started", *STORE_EVENTS)
+STARTUP_TIMES = ("tools_list_ms", "store_ready_ms", "store_read_ms")
 PROTOCOL_SCHEMA = "ocr.evidence-action-receipt/v4"
 PROTOCOL_EVENTS = ("sessions_started", "initialize", "tools/list", "closed_without_calls")
 ACTION_RECEIPT_SCHEMA = "ocr.evidence-action-receipt/v3"
@@ -60,8 +70,16 @@ def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
         return None
     schema = value.get("schema_version")
     protocol = value.get("protocol")
-    if schema == PROTOCOL_SCHEMA:
-        if set(value) != {"schema_version", "actions", "protocol"}:
+    if schema in (PROTOCOL_SCHEMA, STARTUP_SCHEMA):
+        keys = {"schema_version", "actions", "protocol"}
+        if schema == STARTUP_SCHEMA:
+            keys.add("startup")
+            startup = value.get("startup")
+            if not isinstance(startup, dict) or set(startup) != {*STARTUP_EVENTS, *STARTUP_TIMES}:
+                return None
+            if any(type(n) is not int or not 0 <= n <= MAX_ACTION_CALLS for n in startup.values()):
+                return None
+        if set(value) != keys:
             return None
         if not isinstance(protocol, dict) or set(protocol) != set(PROTOCOL_EVENTS):
             return None
@@ -72,6 +90,8 @@ def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
     counts = validate_action_counts(value.get("actions"))
     if counts is not None and protocol is not None:
         counts["protocol"] = protocol
+        if schema == STARTUP_SCHEMA:
+            counts["startup"] = value["startup"]
     return counts
 
 
@@ -143,6 +163,7 @@ def read_execution_receipt(
     if snapshot is None:
         return None, None
     protocol = snapshot.pop("protocol", None)
+    snapshot.pop("startup", None)
     if protocol is not None:
         try:
             lock = _locked_receipt_path(path).lstat()
@@ -163,14 +184,31 @@ def read_action_receipt(path: Path) -> dict[str, dict[str, int]] | None:
     snapshot = read_receipt_snapshot(path)
     if snapshot is not None:
         snapshot.pop("protocol", None)
+        snapshot.pop("startup", None)
     return snapshot
 
 
-def record_action(path: Path, action: object, *, completed: bool = False) -> None:
+def record_action(
+    path: Path,
+    action: object,
+    *,
+    completed: bool = False,
+    elapsed_ms: int | None = None,
+    read_ms: int | None = None,
+) -> None:
     """Atomically increment one attempted or completed action without retaining arguments."""
 
-    if not isinstance(action, str) or action not in (*ACTION_RECEIPT_BUCKETS, *PROTOCOL_EVENTS):
+    if not isinstance(action, str) or action not in (
+        *ACTION_RECEIPT_BUCKETS,
+        *PROTOCOL_EVENTS,
+        *STORE_EVENTS,
+    ):
         raise ValueError("evidence action is outside the closed receipt enum")
+    if any(
+        n is not None and (type(n) is not int or not 0 <= n <= MAX_ACTION_CALLS)
+        for n in (elapsed_ms, read_ms)
+    ):
+        raise ValueError("invalid startup duration")
     if completed and action not in EVIDENCE_ACTIONS:
         raise ValueError("evidence action is outside the closed receipt enum")
     with _serialized_receipt_update(path):
@@ -192,6 +230,20 @@ def record_action(path: Path, action: object, *, completed: bool = False) -> Non
         if action in PROTOCOL_EVENTS:
             state = "protocol"
             counts.setdefault(state, dict.fromkeys(PROTOCOL_EVENTS, 0))
+        if action in STORE_EVENTS or action in ("sessions_started", "tools/list"):
+            startup = counts.setdefault(
+                "startup", dict.fromkeys((*STARTUP_EVENTS, *STARTUP_TIMES), 0)
+            )
+            counts.setdefault("protocol", dict.fromkeys(PROTOCOL_EVENTS, 0))
+            if action == "sessions_started":
+                startup["process_started"] = counts["protocol"]["sessions_started"] + 1
+            elif action == "tools/list":
+                startup["tools_list_ms"] = max(startup["tools_list_ms"], elapsed_ms or 0)
+            else:
+                state = "startup"
+                startup["store_read_ms"] = max(startup["store_read_ms"], read_ms or 0)
+                if action == "store_loaded":
+                    startup["store_ready_ms"] = max(startup["store_ready_ms"], elapsed_ms or 0)
         if counts[state][action] >= MAX_ACTION_CALLS:
             raise ValueError("evidence action receipt exceeds the count bound")
         if completed and counts["completed"][action] >= counts["attempted"][action]:
@@ -205,6 +257,8 @@ def record_action(path: Path, action: object, *, completed: bool = False) -> Non
                 "completed": {name: counts["completed"][name] for name in EVIDENCE_ACTIONS},
             },
         }
+        if "startup" in counts:
+            payload.update(schema_version=STARTUP_SCHEMA, startup=counts["startup"])
         atomic_write(
             path,
             lambda: json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n",

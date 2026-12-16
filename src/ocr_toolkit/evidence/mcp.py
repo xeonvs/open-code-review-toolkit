@@ -34,7 +34,7 @@ from ocr_toolkit.evidence.actions import UNATTRIBUTED_ACTION, record_action
 from ocr_toolkit.evidence.coverage import coverage_domains, record_in_coverage
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceDelta, EvidenceRecord, RefRole
 from ocr_toolkit.evidence.policy.schema import is_legacy_policy_value
-from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError
+from ocr_toolkit.evidence.store import EvidenceStore
 from ocr_toolkit.evidence.store.values import evidence_redaction_scope
 from ocr_toolkit.review_range import ReviewRange
 
@@ -766,11 +766,12 @@ def _error(request_id: object, code: int, message: str) -> dict[str, object]:
 
 
 def handle_request(
-    store: EvidenceStore,
+    store: EvidenceStore | None,
     raw: object,
     context_store: ContextStore | None = None,
     *,
     action_receipt_path: Path | None = None,
+    context_enabled: bool = False,
     diagram_collector: DiagramCollector | None = None,
     diagram_output_enabled: bool = False,
     request_bytes: int | None = None,
@@ -813,12 +814,14 @@ def handle_request(
         return _success(request_id, {})
     if method == "tools/list":
         tools = evidence_tool_definitions()
-        if context_store is not None:
+        if context_enabled or context_store is not None:
             tools.extend(tool_definitions())
         if diagram_output_enabled or diagram_collector is not None:
             tools.append(optional_diagram_tool_definition())
         return _success(request_id, {"tools": tools})
     if method == "tools/call":
+        if store is None:
+            return _error(request_id, -32603, "Evidence unavailable")
         if not isinstance(params, dict):
             return _error(request_id, -32602, "Invalid tool call")
         name = params.get("name")
@@ -915,6 +918,61 @@ def _bounded_lines(stdin: TextIO) -> Iterator[str]:
         yield line
 
 
+def _load_inputs(
+    store_path: Path,
+    context_path: Path | None,
+    context_run_id: str,
+    context_policy_digest: str,
+    diagram_path: Path | None,
+    diagram_run_id: str,
+    action_receipt_path: Path | None,
+    started: int,
+) -> tuple[EvidenceStore, ContextStore | None, DiagramCollector | None] | None:
+    """Load mandatory stores together once, after discovery, before any tool runs."""
+    store = context_store = diagram_collector = None
+    reading = time.monotonic_ns()
+    source = "evidence"
+    outcome = "store_loaded"
+    try:
+        store = EvidenceStore.read(store_path)
+        if context_path is not None:
+            source = "context"
+            context_store = ContextStore.read(
+                context_path,
+                expected_run_id=context_run_id,
+                expected_policy_digest=context_policy_digest,
+                now=int(time.time()),
+            )
+    except (OSError, ValueError) as exc:
+        outcome = source + ("-io" if isinstance(exc, OSError) else "-invalid")
+    ready = time.monotonic_ns()
+    if action_receipt_path is not None:
+        try:
+            record_action(
+                action_receipt_path,
+                outcome,
+                elapsed_ms=(ready - started) // 1_000_000,
+                read_ms=(ready - reading) // 1_000_000,
+            )
+        except (OSError, ValueError):
+            pass
+    if outcome != "store_loaded" or store is None:
+        print(f"Evidence MCP store failure: {outcome}", file=sys.stderr)
+        return None
+    if diagram_path is not None:
+        try:
+            if store.base is None or store.head is None:
+                raise ValueError("diagram refs unavailable")
+            diagram_collector = DiagramCollector(
+                diagram_path,
+                diagram_run_id,
+                ReviewRange(store.base.commit_sha, store.head.commit_sha),
+            )
+        except Exception:
+            diagram_warning()
+    return store, context_store, diagram_collector
+
+
 def serve(
     store_path: Path,
     stdin: TextIO = sys.stdin,
@@ -929,35 +987,10 @@ def serve(
 ) -> int:
     """Serve newline-delimited MCP JSON-RPC until the client closes stdin."""
 
-    try:
-        store = EvidenceStore.read(store_path)
-    except (OSError, EvidenceStoreError) as exc:
-        print(f"Cannot load evidence store: {exc}", file=sys.stderr)
-        return 2
+    started = time.monotonic_ns()
+    store = None
     context_store = None
-    if context_path is not None:
-        try:
-            context_store = ContextStore.read(
-                context_path,
-                expected_run_id=context_run_id,
-                expected_policy_digest=context_policy_digest,
-                now=int(time.time()),
-            )
-        except (OSError, ValueError) as exc:
-            print(f"Cannot load context store: {exc}", file=sys.stderr)
-            return 2
     diagram_collector = None
-    if diagram_path is not None:
-        try:
-            if store.base is None or store.head is None:
-                raise ValueError("diagram refs unavailable")
-            diagram_collector = DiagramCollector(
-                diagram_path,
-                diagram_run_id,
-                ReviewRange(store.base.commit_sha, store.head.commit_sha),
-            )
-        except Exception:
-            diagram_warning()
     initialized = listed = False
     observed_no_calls = True
     if action_receipt_path is not None:
@@ -983,6 +1016,20 @@ def serve(
                     method = request.get("method")
                     if method in ("initialize", "tools/list"):
                         protocol_event = method
+                    if method == "tools/call" and request.get("jsonrpc") == "2.0" and store is None:
+                        loaded = _load_inputs(
+                            store_path,
+                            context_path,
+                            context_run_id,
+                            context_policy_digest,
+                            diagram_path,
+                            diagram_run_id,
+                            action_receipt_path,
+                            started,
+                        )
+                        if loaded is None:
+                            return 2
+                        store, context_store, diagram_collector = loaded
                     if (
                         method == "tools/call"
                         and isinstance(params := request.get("params"), dict)
@@ -993,6 +1040,7 @@ def serve(
                     store,
                     request,
                     context_store,
+                    context_enabled=context_path is not None,
                     action_receipt_path=action_receipt_path,
                     diagram_collector=diagram_collector,
                     diagram_output_enabled=diagram_path is not None,
@@ -1013,7 +1061,12 @@ def serve(
         stdout.flush()
         if protocol_event and action_receipt_path is not None and "result" in response:
             try:
-                record_action(action_receipt_path, protocol_event)
+                elapsed = (time.monotonic_ns() - started) // 1_000_000
+                record_action(
+                    action_receipt_path,
+                    protocol_event,
+                    elapsed_ms=elapsed if protocol_event == "tools/list" and not listed else None,
+                )
             except (OSError, ValueError):
                 observed_no_calls = False
             else:
