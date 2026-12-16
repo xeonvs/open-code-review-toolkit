@@ -177,35 +177,41 @@ flowchart TD
     incremental_federation_fallback --> analysis_view
     federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
-    continuation -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home;<br/>native OCR checks source and rule identity before dispatch]
+    continuation -- Yes --> handshake
     continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
-    incremental_preview -- Confirmed --> review[Run OCR against immutable from/to refs<br/>with the admitted tools and review guidance]
-    reconstruct -- Accepted --> review
+    incremental_preview -- Confirmed --> handshake
     incremental_preview -- Execution or artifact failure --> preview_error
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
-    incremental_federation_free --> review
+    incremental_federation_free --> handshake
     incremental -- No --> workspace_view{Workspace Analysis?}
     workspace_view -- Yes --> locked_view[Recheck the captured range and base rules<br/>in the locked workspace repository]
     locked_view --> same_preview
     workspace_view -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
-    analysis_view -- No --> plan_input
+    analysis_view -- No --> handshake
     analysis_view -- Yes --> analysis_repo[Prepare detached GitLab or local repository<br/>and bind MCP to original review store]
     analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
     same_preview -- No --> preview_error
-    same_preview -- Yes --> plan_input{Explicit Analysis with a plan?}
+    same_preview -- Yes --> handshake{Built-in stdio initialize and tools/list<br/>in native directory within 25 seconds?}
+    handshake -- No --> preflight_error
+    handshake -- Yes --> resume_check{Local continuation checkpoint available?}
+    resume_check -- No --> plan_input{Explicit Analysis with a plan?}
+    resume_check -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home]
+    reconstruct -- Failed --> review
+    reconstruct -- Ready --> resumed[Run native review with --resume]
+    resumed -- Confirmed pre-dispatch refusal --> review
+    resumed -- Other outcome, no retry --> exit
     plan_input -- No --> label_reserve
     plan_input -- Yes --> plan_route{Admitted input, pinned version and<br/>unchanged HTTPS API settings?}
     plan_route -- No --> preview_error
     plan_route -- Yes --> plan_transport[Bind one private listener<br/>and preserve primary request bodies]
     plan_transport --> label_reserve
-    label_reserve{Live one-shot request?} -- No --> review
+    label_reserve{Live one-shot request?} -- No --> review[Run OCR against immutable from/to refs<br/>with the admitted tools and review guidance]
     label_reserve -- Yes --> claim{Unique bot draft reserved<br/>and read back for current event?}
     claim -- Yes --> review
     claim -- No --> preflight_error
     plan_transport -. Only matching Analysis tool declarations .-> plan_claims[Append untrusted claims to Analysis user input]
     plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
-    reconstruct -- Native input mismatch --> review
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
     analysis -. returns with main review .-> verify_view{Private view unchanged<br/>or unnecessary?}
     verify_view -- No --> discard_view[Discard unadmitted result<br/>and clean up the session]
@@ -366,7 +372,10 @@ execution does not produce those envelopes. By contrast, OCR's additive failed-t
 cannot replace an otherwise valid manifest, findings, summary, or posting transaction.
 
 For a rejected review with valid zero primary evidence usage, review and post return 76.
-The job log distinguishes startup or registration warnings and observed listing without calls.
+The probe receipt is removed before OCR starts. The actual server advertises
+tools before reading the private stores and loads them on the first tool call.
+The job log distinguishes [startup causes and store timings](operations.md#ocr-diagnostics),
+registration warnings and observed listing without calls.
 An unavailable observation leaves the cause unknown. This exit preserves the previous MR state.
 
 ## Additive failed-tool diagnostic states

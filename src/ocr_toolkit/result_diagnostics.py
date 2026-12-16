@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ocr_toolkit.evidence.actions import MAX_ACTION_CALLS, validate_action_counts
@@ -57,6 +58,58 @@ def evidence_warnings(stderr: bytes) -> frozenset[str]:
         elif line in _REGISTRATION:
             facts.add("tool-registration-warning")
     return frozenset(facts)
+
+
+def _start_cause(detail: bytes) -> str:
+    """Unwrap only the built-in server and the SDK's two startup methods."""
+    for prefix in (
+        b'connect to MCP server "ocr_toolkit_evidence": ',
+        b'list tools from MCP server "ocr_toolkit_evidence": ',
+        b"connection closed: ",
+        b'calling "initialize": ',
+        b'calling "tools/list": ',
+    ):
+        detail = detail.removeprefix(prefix)
+    if detail == b"context deadline exceeded":
+        return "init-deadline"
+    if detail in (
+        b"EOF",
+        b"unexpected EOF",
+        b"stdout closed",
+        b"client is closing",
+        b"server is closing",
+    ):
+        return "stdout-closed"
+    if match := re.fullmatch(rb"exit status ([1-9][0-9]{0,2})", detail):
+        code = int(match[1])
+        if code <= 255:
+            return f"process-exited exit_code={code}"
+    if detail in (b"signal: killed", b"signal: terminated", b"signal: segmentation fault"):
+        return "process-exited"
+    if detail.startswith(
+        (
+            b"unsupported protocol version:",
+            b"JSON-RPC error",
+            b"jsonrpc2: invalid ",
+            b"invalid character ",
+            b"json: cannot unmarshal ",
+            b"unexpected end of JSON input",
+            b"invalid request",
+            b"method not found",
+        )
+    ):
+        return "protocol-error"
+    return "unknown"
+
+
+def evidence_start_cause(stderr: bytes) -> str:
+    """Conflicting or unfamiliar native failures cannot establish one cause."""
+    causes = {
+        _start_cause(line[len(_START) :].strip())
+        for line in stderr.split(b"\n")
+        if line.startswith(_START)
+    }
+    return causes.pop() if len(causes) == 1 else "unknown"
 
 
 def evidence_rejection_cause(

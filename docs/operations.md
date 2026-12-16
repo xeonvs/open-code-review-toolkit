@@ -314,6 +314,54 @@ diff version and compatible fingerprints across revisions. Within the same diff 
 
 ## OCR diagnostics
 
+Before dispatching a review, Toolkit launches the built-in evidence server
+with the configured interpreter, arguments and native working directory.
+The `OCR evidence preflight: ready` line reports `handshake_ms` through
+the first tool listing. The probe allows 25 seconds for launch, initialization
+and discovery, leaving five seconds of margin against OCR's 30-second limit.
+Failure stops dispatch before model work or one-shot label reservation.
+The probe makes no tool calls. Its private receipt is discarded before OCR starts.
+
+The server loads evidence and any configured context on the first tool call.
+An unavailable or invalid store still prevents tool execution. For a native
+`server-start-failed` warning, check the adjacent `cause` field.
+
+| Cause | What to check |
+| --- | --- |
+| `init-deadline` | Compare the probe time with runner CPU contention and cold start latency. |
+| `process-exited` | Check the interpreter, installed package and runner termination events. An explicit native exit status also yields `exit_code` (1–255). |
+| `stdout-closed` | The response stream ended early. Check process lifetime. |
+| `protocol-error` | Check the installed server version and tool inventory. |
+| `unknown` | The error was unrecognized or observations conflicted. |
+
+When available, `OCR evidence MCP startup` summarizes the native server's
+private action receipt v5. `process_started` counts entries into the serve
+loop. `store_loaded` counts successful loads of all required stores.
+`evidence-io`, `evidence-invalid`, `context-io` and `context-invalid` count
+failures by source and class. Timings are maxima across sessions.
+`tools_list_ms` and `store_ready_ms` run from server entry to the first
+flushed list and successful load respectively. The latter includes waiting
+for the first call. Use `store_read_ms` for the read and validation alone,
+including failed attempts. Without the matching event, zero means unobserved.
+These diagnostics never establish that a model used evidence.
+
+On the first planned GitLab review after an upgrade, use a representative
+large MR on the affected runner. Check three observations from that same job.
+
+1. The preflight reports `handshake_ms` below 25,000. A failed probe stops
+   the review with exit 2 before reserving a one-shot Analysis request.
+2. The native startup line shows a positive `store_loaded`. Compare
+   `tools_list_ms` with `store_read_ms` separately. Fast discovery can
+   still be followed by a slow or failed first call.
+3. Confirm that Toolkit admitted the review with a completed evidence
+   summary. If you requested Analysis, check its own completion status in
+   the separate report. An advisory green job alone proves neither outcome.
+
+Keep the server and runner on the same wheel. The updated reader accepts
+older private action receipts, but the previous reader cannot read v5.
+When rolling back, restore the previous toolkit and OCR pins together
+and start a fresh job.
+
 When required evidence use is not confirmed, the review is rejected before publication or automatic approval. Valid aggregate telemetry with no `ocr_toolkit_evidence` entry or an explicit zero emits `Review rejected:` with reason `evidence-use-unconfirmed`, zero reported primary evidence calls, and validated outcome/manifest coverage counts where present. The total can still be positive because native or other tools ran. A missing `tool_calls` field in an evidence-required result is an `unexpected-result-contract` error with detail `missing-tool-calls`; explicit null or malformed telemetry remains a separate integrity error. A positive primary count with unconfirmed completed summary attribution uses `evidence-action-attribution-invalid`. These facts do not establish whether the model omitted a call or OCR omitted attribution; successful MCP preflight establishes readiness and never supplies model-use evidence.
 
 For `evidence-use-unconfirmed`, inspect `OCR evidence diagnosis` in the job log. A complete stderr observation requires a readable private artifact of at most 1 MiB.

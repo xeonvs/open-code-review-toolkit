@@ -561,6 +561,8 @@ def _language_rule_probe(binary: Path, directory: Path) -> dict[str, object]:
             *settings.CURRENT_LANGUAGE_RULES,
             *settings.CURRENT_DEFAULT_EXCLUDED_PATHS,
             "src/types.mts",
+            "views/page.html.tera",
+            "test/fixtures/page.html.tera",
             "src/types.cts",
             "src/query.sql",
             "src/config.dhall",

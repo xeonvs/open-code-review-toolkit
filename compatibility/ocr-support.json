@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.13",
-  "recommended_version": "1.14.13",
+  "monitoring_floor": "1.14.14",
+  "recommended_version": "1.14.14",
   "releases": [
     {
       "assets": [
@@ -790,6 +790,67 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.13",
       "status": "tested",
       "version": "1.14.13"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "d370f915a8b1872055bfbde7f624067d1b78cab7f5baf14ad4fdc3e9f5463ac9",
+          "size": 64466704
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "5c7f0fc56cf007acd9fb4a86af80457de669b8a9700af8644fca1ea7e9f122b8",
+          "size": 61180034
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "0f4e0423a4df0b196687f29eb5a972c0defa61375cc7ec9dcf462913b808c75b",
+          "size": 62611618
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "81a4f916e8fbc6d30cc81f8ac9c361c044a5cdac17e2b6681494d94aab32d925",
+          "size": 58917026
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "b89eace5488701bcaf221c69f59fdaf14896ae745fce1282d86d338f9af55034",
+          "size": 64178688
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "838e6c8dc01600f510b52e96b377792ba79b1eaaa5b342b20c68cf946c1ea3a3",
+          "size": 59720704
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "fe80155c6d8f3f26b50e480e679528f5aa1544a1634e309ca7f1040069e9b075",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.14.json",
+      "evidence_sha256": "22894740c28920d5f4a0cd448cb2c41def9e2c7f6fe3e40a619d8b47fb061be5",
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.14-gitignore-preview.json",
+        "evidence_sha256": "26aa7e7ea8b8acdb34ff22f87c3c740cc21d1158f3851b5fc33e865fbfbe8cbc"
+      },
+      "human_conclusion": "Compatible with the existing Toolkit handoffs. Tera selection and rules expand upstream coverage. Single-pass prompt substitution preserves literal placeholders and code_search normalizes string patterns. Windows glob warnings and GitHub Action delivery do not change Toolkit GitLab posting. The Linux probe verified Analysis plan isolation across all three API protocols. Keep the 1.14.12 minimum.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.14-local-review.json",
+        "evidence_sha256": "61870c289d99e0709804d9a8dfeb7f697ad6bd38f157756f23d147a17b12af3f"
+      },
+      "published_at": "2026-12-15T13:22:46Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.14",
+      "status": "tested",
+      "version": "1.14.14"
     }
   ],
   "runtime_support": {

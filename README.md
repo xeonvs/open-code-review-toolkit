@@ -12,7 +12,7 @@ The toolkit gives [Alibaba Open Code Review](https://github.com/alibaba/open-cod
 (OCR) the exact Git revisions, project rules and repository context for each review.
 You get a report showing what was checked, what needs attention and where coverage fell short.
 
-[Watch the demo](https://open-code-review-toolkit.pages.dev/) · [Install](#install) · [Local review](#standalone-local-quick-start) · [GitLab CI](#gitlab-ci-quick-start) · [Documentation](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/README.md)
+[Watch the demo](https://open-code-review-toolkit.pages.dev/) · [Install](#install) · [Local review](#standalone-local-quick-start) · [Compare GitLab options](#compare-gitlab-options) · [GitLab CI](#gitlab-ci-quick-start) · [Documentation](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/README.md)
 
 | Your next step | What you get |
 | --- | --- |
@@ -108,6 +108,26 @@ A tracked edit to `PLANS.md` is also part of a normal workspace review.
 
 See the [local guide](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md)
 for full commands, report examples and troubleshooting.
+
+## Compare GitLab options
+
+Both integrations use the same OCR engine, post inline discussions and
+summarize the review. The [official GitLab example](https://github.com/alibaba/open-code-review/blob/v1.14.14/examples/gitlab_ci/README.md)
+has fewer moving parts. The toolkit adds checks for teams that review the
+same MR across several pushes or use review results for approval.
+
+| What matters to your team | Official OCR example | Open Code Review Toolkit |
+| --- | --- | --- |
+| Setup | Copy the job and posting script. Install OCR via npm. | Pin a compatible wheel and OCR binary. Configure a bot and a trusted rules branch. |
+| Review scope | Compare the fetched target branch with the source commit. | Check the MR diff base and source SHA. Load rules from a protected revision. |
+| Repeat findings | Optionally skip comments on overlapping lines with `OCR_INCREMENTAL`. | Match the finding and its location across pushes. Keep human replies and resolutions. |
+| Publishing | Post discussions directly and update a summary note. | Stage drafts by default, publish them in sequence and verify delivery. |
+| Team policy | Route by category or severity and optionally fail CI at a severity threshold. | Check coverage, evidence and target protection before allowing automatic approval. |
+| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.14.14/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
+
+Need a bot that also writes MR descriptions or runs commands from comments?
+[PR-Agent for GitLab](https://github.com/The-PR-Agent/pr-agent/blob/4cde855327df6ae430543c3a4f69e126844d9325/docs/docs/installation/gitlab.md)
+offers a pipeline for commands such as `describe` and a webhook server for interactive use.
 
 ## GitLab CI quick start
 
