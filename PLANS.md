@@ -20,7 +20,7 @@ direct_execution
 ### Requested Scope
 
 Qualify OCR 1.14.14, resolve #422 locally, then exercise unlimited Analysis
-once on the checked patch before release.
+once on the checked patch, review the impact and deliver 0.18.1.
 
 ### Requirement Traceability
 
@@ -32,10 +32,11 @@ once on the checked patch before release.
 | REQ-004 | One real Analysis and safe diagnosis | WQ-04 | done |
 | REQ-005 | Compare the GitLab workflows in the root README | WQ-05 | done |
 | REQ-006 | Reconcile review findings and verify corrections locally | WQ-06 | done |
+| REQ-007 | Review impact, verify protected PRs and prepare the release | WQ-07 | in_progress |
 
 ### Explicit Non-Goals
 
-No remote promotion, release, threshold reduction or automatic paid retry.
+No threshold reduction, additional model run or automatic paid retry.
 
 ### Constraints
 
@@ -55,6 +56,8 @@ one unlimited Analysis on the new OCR before release. Run the entire patch
 from v0.18.0 once with both token budgets zero and low review effort.
 The owner also requested a brief comparison with the official GitLab
 example and suggested considering other projects.
+The owner subsequently requested a draft PR, security review and full
+release, including protected dev alignment after verified publication.
 
 ### Completed Baseline State
 
@@ -69,6 +72,7 @@ did not retain a cause. Its failure remains unexplained.
 - WQ-04 / REQ-004 — `done` Run Analysis once and review its result privately.
 - WQ-05 / REQ-005 — `done` Compare the shipped GitLab workflows and link the PR-Agent alternative.
 - WQ-06 / REQ-006 — `done` Verify changes from the review without another model run.
+- WQ-07 / REQ-007 — `in_progress` Verify the reviewed tree through dev, promotion, development publication and signed release preparation.
 
 ### Locked Decisions
 
@@ -125,7 +129,7 @@ upstream example and posting script at v1.14.14. The PR-Agent reference
 distinguishes pipeline commands from webhook delivery. The package
 Markdown renderer preserved all six rows. Documentation checks passed
 69 tests. A defensive review traced the runtime callers, private receipt
-and platform selection. A full Codex Security scan remains outstanding.
+and platform selection. This review did not include a full Codex Security scan.
 
 #### One authorized run, 2026-12-16
 
@@ -165,6 +169,14 @@ passed 7,826 tests and 366 subtests with 156 skips. Coverage reached
 92.12% of statements, 85.17% of branches and 90.09% combined. Startup
 reached 93.75% of statements and 88.24% of branches. No model retry ran.
 
+The impact review confirmed that a successful probe cannot guarantee a
+successful first call. The native process still opens its own session.
+The [operator check](docs/operations.md) separates startup, store loading
+and admitted results on an affected runner. The change to stderr handling
+in 0ff145a preserves safe preceding diagnostics. The probe still precedes
+label reservation. The updated reader accepts older formats, while
+rollback requires a matching wheel and OCR pair in a fresh job.
+
 ### Risks And Recovery
 
 The first tool can still time out. Keep the sanitized preflight diagnostic.
@@ -174,13 +186,13 @@ The private report describes 32b15a3 and predates the follow-up fixes.
 
 ### Resume Point
 
-WQ-06 is verified locally. Await owner review before remote delivery.
-Complete the outstanding security review before release. Do not repeat
-the model run.
+WQ-07 — open the protected dev PR, verify required checks, promote to
+main and verify the development build before release preparation.
+Do not repeat the model run.
 
 ### Plan Fidelity Check
 
-All six local outcomes have queue entries. Publication remains separate.
+All six local outcomes are verified. The final queue item owns delivery preparation.
 
 ### Reconciliation Check
 
@@ -188,12 +200,13 @@ All six local outcomes have queue entries. Publication remains separate.
 
 ### Closure Gate
 
-Record local verification and the single Analysis outcome, then follow the
-release policy when authorized. Keep the plan active through delivery.
+Archive in the release PR after protected promotion and development build
+verification. Keep external publication pending until receipt readback.
 
 ### Post-Close Delivery
 
-Reconcile published artifacts and protected branch state under the release guide.
+Required after merge — verify stable publication, the immutable receipt,
+issue and milestone closure, then align dev under the release guide.
 
 ### Handoff Notes
 
