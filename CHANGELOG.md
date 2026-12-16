@@ -1,3 +1,18 @@
+## 0.18.1 - 2026-12-16
+
+### 🐛 Bug Fixes
+
+- Start the built-in evidence server before loading review data, check its real handshake before model dispatch and report safe startup causes and timings when diagnosing exit 76. ([#422](https://github.com/xeonvs/open-code-review-toolkit/issues/422))
+
+### 🛠 Maintenance
+
+- Recommend checksum-verified OCR 1.14.14 for the updated toolkit and retain the OCR 1.14.12 minimum. ([#423](https://github.com/xeonvs/open-code-review-toolkit/issues/423))
+
+### 🧩 Rules
+
+- OCR 1.14.14 adds `.tera` templates to its built-in review allowlist and checks Tera escaping rules. ([#423](https://github.com/xeonvs/open-code-review-toolkit/issues/423))
+
+
 ## 0.18.0 - 2026-12-14
 
 ### 🚀 Features

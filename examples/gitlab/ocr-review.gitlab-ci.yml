@@ -6,10 +6,10 @@ default:
   image: docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 variables:
-  OCR_VERSION: "v1.14.13"
-  OCR_TOOLKIT_VERSION: "0.18.0"
+  OCR_VERSION: "v1.14.14"
+  OCR_TOOLKIT_VERSION: "0.18.1"
   OCR_TOOLKIT_CHECKSUMS_URL: "https://github.com/xeonvs/open-code-review-toolkit/releases/download/v${OCR_TOOLKIT_VERSION}/SHA256SUMS"
-  OCR_SHA256: "8ba04eb5d9028502be49b2450d835adc08a6854427bdc79c8b2e07fbecc684d4"
+  OCR_SHA256: "0f4e0423a4df0b196687f29eb5a972c0defa61375cc7ec9dcf462913b808c75b"
   OCR_POST_MODE: "draft"
   OCR_STRICT_POSTING: "true"
   # Default-on receipt-bound approval; governed federation still applies receipt gates.
