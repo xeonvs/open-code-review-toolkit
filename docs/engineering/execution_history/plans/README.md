@@ -28,4 +28,5 @@ Each new repository plan archived through the engineering-workflow lifecycle is 
 - [2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md](2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md)
 - [2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md](2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md)
 - [2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md](2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md)
+- [2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md](2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md)
 <!-- engineering-workflow:index:end -->
