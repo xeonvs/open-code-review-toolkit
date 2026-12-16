@@ -1,5 +1,122 @@
 # Execution Plans
 
+## Active Plan: Toolkit 0.18.1 — evidence startup and OCR 1.14.14
+
+plan_schema_version: 2
+Status: active
+Last Updated: 2026-12-16
+Release classification: release-required
+Target release: 0.18.1
+
+### Goal
+
+Detect evidence startup failures before spending review tokens and give
+operators enough safe information to distinguish startup from first use.
+
+### Plan Origin
+
+direct_execution
+
+### Requested Scope
+
+Qualify OCR 1.14.14, resolve #422 locally, then exercise unlimited Analysis
+once on the checked patch before release.
+
+### Requirement Traceability
+
+| Requirement | Outcome | Queue | Status |
+| --- | --- | --- | --- |
+| REQ-001 | Review upstream changes and verify exact OCR capabilities (#423) | WQ-01 | done |
+| REQ-002 | Lazy stores, launch check, closed causes and startup receipts (#422) | WQ-02 | in_progress |
+| REQ-003 | Regression, installed and quality checks | WQ-03 | pending |
+| REQ-004 | One real Analysis and safe diagnosis | WQ-04 | pending |
+
+### Explicit Non-Goals
+
+No remote promotion, release, threshold reduction or automatic paid retry.
+
+### Constraints
+
+Keep the 1.14.12 minimum, published image pins, evidence admission and exit
+76. Keep raw diagnostics, private inputs and model responses out of Git.
+
+### Inputs And Sources
+
+[Startup incident](https://github.com/xeonvs/open-code-review-toolkit/issues/422),
+[qualification](https://github.com/xeonvs/open-code-review-toolkit/issues/423),
+[compatibility](docs/compatibility.md) and [release policy](docs/release.md).
+
+### User Decisions And Answers
+
+The owner requested local fixes and verification for 0.18.1 followed by
+one unlimited Analysis on the new OCR before release.
+
+### Completed Baseline State
+
+Published 0.18.0 at 3a665d4 with OCR 1.14.13. The earlier failed Analysis
+did not retain a cause. Its failure remains unexplained.
+
+### Current Work Queue
+
+- WQ-01 / REQ-001 — `done` Review the qualification and platform assets.
+- WQ-02 / REQ-002 — `in_progress` Separate handshake and data loading, check the real command and classify failures.
+- WQ-03 / REQ-003 — `pending` Check installed behavior, failure cases and the aggregate diff.
+- WQ-04 / REQ-004 — `pending` Run Analysis once and review its result privately.
+
+### Locked Decisions
+
+Keep startup observations separate from proof of tool use. Treat the CI
+timeout hypothesis as unconfirmed until measured in that environment.
+
+### Verification
+
+Exercise the native plan wire and runtime handoffs, real stdio startup,
+delayed and failed reads, early abort and sanitized diagnostics. Run the
+repository quality and secret gates before the paid run.
+
+### Latest Validation Results
+
+2026-12-16 — hosted qualification 49779441938 passed on the published base.
+Linux amd64 and Darwin arm64 assets matched the published checksums.
+The adjacent tag diff changes Tera selection and rules, prompt substitution,
+string search patterns, Windows warnings and GitHub Action delivery. Preview
+status and reason precedence, provider auth, native MCP startup and GitLab
+delivery are unchanged. The live Tera sample selected a normal page and
+excluded its fixture. Frozen receipts remain unchanged. The native suite
+passed 419 checks and six plan and Gitlink checks. The Darwin candidate
+reported omitted Git-ignore rows, reused 3/17 then 15/17 groups, and passed
+the matched and mismatched launch controls. See the [compatibility guide](docs/compatibility.md).
+
+### Risks And Recovery
+
+The first tool can still time out. Preserve the startup receipt on failure.
+Stop on an ambiguous paid outcome and inspect only private local artifacts.
+
+### Resume Point
+
+WQ-02 — exercise the real server before model dispatch and preserve startup facts.
+
+### Plan Fidelity Check
+
+Each owner request maps to one queue item. Publication remains separate.
+
+### Reconciliation Check
+
+0.18.0 stays archived. This patch starts from the aligned release commit.
+
+### Closure Gate
+
+Record local verification and the single Analysis outcome, then follow the
+release policy when authorized. Keep the plan active through delivery.
+
+### Post-Close Delivery
+
+Reconcile published artifacts and protected branch state under the release guide.
+
+### Handoff Notes
+
+Local work on `codex/0.18.1-evidence-startup`. No release PR yet.
+
 ## Recently Completed
 
 - [x] 2026-12-14: Completed Toolkit 0.18.0 — local review and impact analysis; [full archived plan](docs/engineering/execution_history/plans/2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md).
