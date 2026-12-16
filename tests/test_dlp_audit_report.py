@@ -49,3 +49,4 @@ def test_empty_and_incomplete_reports_do_not_infer_passes():
     assert "worker_timeout: 2" in report and "scan_deadline: 1" in report
     assert "Incomplete runs cannot establish admissions" in report
     assert "Rejected role units: 0" in report
+    assert "Top ten" not in report and "Source proof diagnoses" not in report

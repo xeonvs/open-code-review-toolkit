@@ -1,14 +1,16 @@
 """Publication controls for operator input names and independent private material."""
 
+import json
+
 import mcp_types
 import pytest
 
 from ocr_toolkit import review_runner
 from ocr_toolkit.context.code_text import TextSink
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text, schema_words
 from ocr_toolkit.context.dlp import admission as dlp
-from ocr_toolkit.federation import FederationError
+from ocr_toolkit.federation import FederationError, admission
 from ocr_toolkit.federation.admission import (
     compile_argument_schema,
     index_result,
@@ -185,3 +187,61 @@ def test_unknown_schema_keyword_is_never_public_vocabulary():
     assert tuple(publication_values({"version": True}, schema=True)) == (
         ForbiddenValue("version", "external_context", structural_key=True),
     )
+
+
+@pytest.mark.parametrize("word", sorted(schema_words.vocabulary().words))
+def test_every_packaged_word_has_independent_publication_controls(word):
+    schema = tuple(publication_values(_schema(word), schema=True))
+    assert schema and all(entry.schema_word for entry in schema)
+    prose = f"Check the {word} now."
+    assert not _project(prose, *schema)[2]
+    assert _project(f"Check `{word}` now.", *schema)[2]
+    for private in (
+        ForbiddenValue(word, "operator_secret"),
+        *publication_values({word: 1}),
+        *publication_values([word]),
+    ):
+        assert _project(prose, *schema, private)[2]
+
+
+def test_packaged_vocabulary_has_only_reviewed_groups():
+    words = schema_words.vocabulary().words
+    assert len(words) == 52
+    assert not words.intersection({"password", "token", "tenant", "secret", "key", "credential"})
+    assert all(len(word) < dlp.MIN_EXACT_EXCERPT_CHARS for word in words)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        b"{" * 9000,
+        b'{"groups": {}, "groups": {}}',
+        b'{"schema":"future"}',
+        b"\xff",
+        b"[]",
+        b"[" * 1500 + b"]" * 1500,
+    ],
+)
+def test_missing_or_malformed_package_protects_every_name(tmp_path, monkeypatch, raw):
+    if raw is not None:
+        (tmp_path / "schema_words.json").write_bytes(raw)
+    monkeypatch.setattr(schema_words, "files", lambda _package: tmp_path)
+    broken = schema_words.read_vocabulary()
+    assert not broken.words and not broken.digest
+    monkeypatch.setattr(admission, "vocabulary", lambda: broken)
+    assert _project("The version is wrong.", *publication_values(_schema("version"), schema=True))[
+        2
+    ]
+
+
+@pytest.mark.parametrize(
+    "group", [[], "value", ["Version"], ["id"], ["a" * 24], [1], ["line"], ["text", "text"]]
+)
+def test_bad_entry_invalidates_the_entire_vocabulary(group):
+    doc = {
+        "schema": "ocr.mcp-schema-words/v1",
+        "groups": {"review": ["title"], "source": ["line"], "query": ["query"], "data": group},
+    }
+    with pytest.raises(ValueError):
+        schema_words._parse(json.dumps(doc).encode())

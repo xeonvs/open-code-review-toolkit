@@ -1,0 +1,21 @@
+{
+  "schema": "ocr.mcp-schema-words/v1",
+  "groups": {
+    "review": [
+      "comment", "comments", "description", "error", "message", "result",
+      "results", "status", "success", "title", "warning", "warnings"
+    ],
+    "source": [
+      "branch", "code", "column", "directory", "file", "files", "language",
+      "line", "lines", "path", "range", "ref", "revision", "source", "target", "version"
+    ],
+    "query": [
+      "count", "filter", "limit", "offset", "order", "page", "pattern",
+      "query", "search", "size", "sort"
+    ],
+    "data": [
+      "content", "data", "default", "field", "format", "input", "method",
+      "name", "number", "output", "text", "type", "value"
+    ]
+  }
+}

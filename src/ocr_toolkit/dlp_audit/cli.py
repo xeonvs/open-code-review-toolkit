@@ -268,6 +268,7 @@ def run(args: argparse.Namespace) -> int:
                     "complete": run["complete"],
                     "units": run["units"],
                     "rejections": len(run["hits"]),
+                    "schema_overlap": run["schema_overlap"],
                     **decisions,
                 }
             elif args.operation == "compare":

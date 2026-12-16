@@ -24,6 +24,7 @@ publication boundary and open a draft PR to dev for 0.18.2. Include
 outstanding GitHub Actions updates and triage open code scanning alerts.
 Keep Actions history for 60 days and logs and artifacts for two days.
 Deliver the retention change in a separate commit on draft #428.
+Share the reviewed MCP vocabulary with a private audit diagnostic in #429.
 
 ### Requirement Traceability
 
@@ -36,6 +37,7 @@ Deliver the retention change in a separate commit on draft #428.
 | REQ-005 | Refresh CI actions and assess existing code scanning alerts | WQ-05 | done |
 | REQ-006 | Preserve check history and separate log and artifact cleanup | WQ-06 | done |
 | REQ-007 | Verify the new schedule on main at promotion | WQ-07 | pending |
+| REQ-008 | Package a versioned vocabulary and report offline schema overlaps | WQ-08 | done |
 
 ### Explicit Non-Goals
 
@@ -50,6 +52,8 @@ inside schemas and independent registrations. Use synthetic fixtures only.
 ### Inputs And Sources
 
 [#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427),
+[#429](https://github.com/xeonvs/open-code-review-toolkit/issues/429),
+[private audits](docs/dlp-audit.md),
 [federation](docs/engineering/governed_federation_contracts.md),
 [security](docs/security.md), [development](docs/development.md),
 [GitHub retention](https://docs.github.com/en/rest/actions/permissions),
@@ -65,6 +69,7 @@ The owner also requested routine CI updates in the same patch.
 Use 60 days for new history and daily cleanup for logs after 48 hours.
 Each workflow artifact keeps its explicit two-day expiry.
 Wait for main to collect overdue logs. Do not schedule local cleanup.
+Track #429 separately and implement both the vocabulary and audit in #428.
 
 ### Completed Baseline State
 
@@ -80,6 +85,7 @@ The same structural token rule applies to returned keys.
 - WQ-04 / REQ-004 — `done` Opened draft #428 against dev for v0.18.2.
 - WQ-05 / REQ-005 — `done` Verified action pins and workflow contracts and triaged open alerts.
 - WQ-06 / REQ-006 — `done` Replaced run deletion, verified cleanup and updated GitHub retention.
+- WQ-08 / REQ-008 — `done` Shared the vocabulary and verified private audit, replay and installation.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -93,6 +99,9 @@ independently delivered data retain strict checks.
 Only GitHub expires run metadata. Keep manual cleanup dry by default,
 the existing weekly cache policy and main-only write access. The old
 scheduled deletion must stay disabled.
+Use reviewed package data only. Private audit observations are aggregate
+diagnostics under a synthetic schema. They cannot modify the real hit set,
+annotations, exit status or publication authority. No corpus-derived additions.
 
 ### Verification
 
@@ -106,6 +115,8 @@ alerts with the checks still available on the corresponding PR heads.
 Test the 48-hour boundary, retries, reruns, manual and scheduled cleanup,
 and absence of run deletion. Read back repository settings and inspect
 a live dry run without deleting any data during validation.
+Test all vocabulary entries, invalid resources, installed artifacts,
+localized reports, private replay, older runs and bounded worker results.
 
 ### Latest Validation Results
 
@@ -128,8 +139,8 @@ ordinary prose in every case. Quoted references, result keys and independent
 secrets still filtered the affected unit. Separate envelope and finding
 matches can legitimately count more than once.
 
-The full quality gate passed with 7,880 tests, 366 passing subtests and
-156 skips. Overall coverage was 90.18%. Statement and branch coverage
+The full quality gate passed with 7,971 tests, 366 passing subtests and
+156 skips. Overall coverage was 90.20%. Statement and branch coverage
 reached 96.85% and 97.62% in federation admission, 97.30% and 96.02%
 in shared DLP admission, and 84.06% and 67.50% in federation runtime.
 
@@ -153,6 +164,15 @@ explicitly request two days. The retention checks passed 147 tests.
 A live log-only dry run selected 26 candidates and no other objects.
 No log archive was deleted during validation.
 
+The vocabulary matches the original 52 names exactly. Every entry passed
+prose, reference, returned data and independent secret controls. Both
+the direct wheel and the wheel rebuilt from the sdist passed scan, replay,
+comparison and cleanup with English and Russian reports. The synthetic
+three-line example yielded one plain, two reference and one unmatched
+unit including the whole file, with zero rejections or changed decisions.
+The loader and audit report each reached 100% combined coverage.
+Audit scanner coverage reached 93.56% and audit CLI coverage reached 95.98%.
+
 ### Risks And Recovery
 
 Unknown or sensitive names must stay protected. Avoid a blanket exemption
@@ -161,6 +181,8 @@ control is disclosed. Do not disable DLP to recover a missing finding.
 Never resume the old run-deleting workflow with extended retention.
 Use log-only recovery for a missed schedule. Earlier history cannot
 be recovered by extending retention.
+Invalid vocabulary data must never grant an exception. Preserve historical
+reports without inventing observations for them.
 
 ### Resume Point
 
@@ -170,7 +192,7 @@ Use manual catch-up on main if the first automatic pass was missed.
 
 ### Plan Fidelity Check
 
-All seven outcomes have owners, verification and explicit limits.
+All eight outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

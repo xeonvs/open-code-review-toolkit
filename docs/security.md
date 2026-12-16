@@ -332,6 +332,10 @@ authenticated ownership inventory; metadata-only inputs are revalidated before
 and after evaluation. Cleanup removes only owned snapshot entries and preserves
 original projects. Private manifests retain source locators; diagnostic reports
 omit source snippets and matched values.
+The [MCP field simulation](dlp-audit.md#mcp-field-names) counts overlaps
+only in admitted text. Neither the scanned corpus nor an external tool can
+add entries to the installed vocabulary. Audit results cannot relax publication
+checks or override independent secret or tool-result registrations.
 
 The serial worker uses a fixed interpreter/module, isolated Python imports and
 bounded nonce-framed pipes. Deadlines, byte/item limits and kill/reap handling

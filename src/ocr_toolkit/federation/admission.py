@@ -17,6 +17,7 @@ from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
 from ocr_toolkit.context.dlp.decoding import RepresentationLimit
 from ocr_toolkit.context.dlp.provenance import ResultProvenance
+from ocr_toolkit.context.dlp.schema_words import vocabulary
 
 from .contracts import (
     ARGUMENT_BYTES,
@@ -65,65 +66,6 @@ _URL = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*:)?//[^\s<>\"']+")
 _TEXT_BUDGETS = TextBudgets(RESPONSE_CHARS, RESPONSE_BYTES, RESPONSE_CHARS)
 _COMBINATORS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
 _JSON_TYPES = frozenset({"array", "boolean", "integer", "null", "number", "object", "string"})
-
-# Public review and query terminology only. Do not infer this role from
-# identifier length, normalized spelling, tool usage or the absence of secrets.
-_SCHEMA_WORDS = frozenset(
-    [
-        "branch",
-        "code",
-        "column",
-        "comment",
-        "comments",
-        "content",
-        "count",
-        "data",
-        "default",
-        "description",
-        "directory",
-        "error",
-        "field",
-        "file",
-        "files",
-        "filter",
-        "format",
-        "input",
-        "language",
-        "limit",
-        "line",
-        "lines",
-        "message",
-        "method",
-        "name",
-        "number",
-        "offset",
-        "order",
-        "output",
-        "page",
-        "path",
-        "pattern",
-        "query",
-        "range",
-        "ref",
-        "result",
-        "results",
-        "revision",
-        "search",
-        "size",
-        "sort",
-        "source",
-        "status",
-        "success",
-        "target",
-        "text",
-        "title",
-        "type",
-        "value",
-        "version",
-        "warning",
-        "warnings",
-    ]
-)
 
 
 def encode(value: object) -> bytes:
@@ -228,7 +170,7 @@ def publication_values(value: object, *, schema: bool = False) -> Iterator[Forbi
             text,
             "external_context",
             structural_key=role != "value",
-            schema_word=role == "property" and text in _SCHEMA_WORDS,
+            schema_word=role == "property" and text in vocabulary().words,
         )
 
 

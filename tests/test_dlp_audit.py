@@ -392,6 +392,8 @@ def test_comparison_flags_new_rejections_and_lost_protection(state, monkeypatch)
     identity = captured(state, "amount = 1\ntoken = parse_value()\n")
     before_id, before = run_in_process(state, identity, monkeypatch)
     cli.annotate(state, before_id, [hit["id"] for hit in before["hits"]], "expected-protection")
+    # Simulate decisions from a historical scanner without the optional probe.
+    before.pop("schema_overlap")
     changed = {**before, "hits": []}
     lost_id = "a" * 32
     state.save("run", lost_id, changed)
@@ -443,6 +445,7 @@ def test_benign_classification_does_not_allow_other_admissions(state, monkeypatc
     before_id, before = run_in_process(state, identity, monkeypatch)
     ids = [hit["id"] for hit in before["hits"]]
     after_id = "d" * 32
+    before.pop("schema_overlap")
     state.save("run", after_id, {**before, "hits": []})
     code, diff = cli.compare(state, before_id, after_id)
     assert code == 1 and diff["unexplained_admissions"] == len(ids)
@@ -535,7 +538,8 @@ def test_worker_output_contract_rejects_spoofed_id_and_incomplete_population(
         patch.setattr(scanner, "supervised", lambda *_args, **_kwargs: wrong)
         with pytest.raises(AuditError, match="population"):
             scanner.scan(state, identity, deadline=time.monotonic() + 30)
-    spoofed = {**correct, "hits": [{**correct["hits"][0], "id": "f" * 64}]}
+    spoofed = deepcopy(correct)
+    spoofed["hits"][0]["id"] = "f" * 64
     monkeypatch.setattr(scanner, "supervised", lambda *_args, **_kwargs: spoofed)
     with pytest.raises(AuditError, match="unbound"):
         scanner.scan(state, identity, deadline=time.monotonic() + 30)
@@ -1592,6 +1596,7 @@ def test_admitted_units_do_not_load_review_or_provider_owners(state, monkeypatch
         "proven_rejections": 0,
         "hits": [],
         "proof_schema": scanner.PROOF_SCHEMA,
+        "schema_overlap": {"plain": 0, "reference": 0, "unmatched": 2, "limited": 0},
     }
 
 
@@ -1625,7 +1630,8 @@ def test_delayed_duplicate_clean_response_cannot_pass_another_file(state, monkey
 import json,sys
 stream=sys.stdin.buffer
 size=int.from_bytes(stream.read(4),'big'); first=stream.read(size)
-body=json.dumps({'units':2,'proven_rejections':0,'hits':[],'proof_schema':'ocr.dlp-source-proof/v1'}).encode()
+body=json.dumps({'units':2,'proven_rejections':0,'hits':[],'proof_schema':'ocr.dlp-source-proof/v1',
+                 'schema_overlap':{'plain':0,'reference':0,'unmatched':2,'limited':0}}).encode()
 reply=first[:16]+body
 sys.stdout.buffer.write(len(reply).to_bytes(4,'big')+reply); sys.stdout.buffer.flush()
 size=int.from_bytes(stream.read(4),'big'); stream.read(size)
@@ -1794,3 +1800,66 @@ def test_scanner_identity_binds_selected_interpretation_versions(monkeypatch):
             )
             assert scanner.scanner_identity() != baseline
     assert scanner.scanner_identity() == baseline
+
+
+def test_schema_probe_is_aggregate_and_does_not_change_replay(state, monkeypatch):
+    text = "The version is wrong.\nUse `version` now.\nEverything works.\n"
+    corpus = captured(state, text)
+    first, run = run_in_process(state, corpus, monkeypatch)
+    expected = {"plain": 1, "reference": 2, "unmatched": 1, "limited": 0}
+    assert run["schema_overlap"] == expected
+    assert run["hits"] == [] and run["complete"]
+    assert "version" not in json.dumps(run)
+    assert scanner.load_run(state, first)["schema_overlap"] == expected
+    second, replay = run_in_process(state, corpus, monkeypatch)
+    assert replay == run and cli.compare(state, first, second)[0] == 0
+    legacy = dict(run)
+    del legacy["schema_overlap"]
+    state.save("run", "e" * 32, legacy)
+    assert cli.compare(state, "e" * 32, second)[0] == 0
+    assert "MCP" not in scanner.render_report(first, legacy)
+    for language, title in (
+        ("ru", "Имена полей MCP"),
+        ("en", "MCP field names"),
+        ("fr", "MCP field names"),
+    ):
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+        report = scanner.render_report(first, run)
+        assert title in report and "version" not in report and "— 2" in report
+
+
+def test_rejected_prose_does_not_enter_the_schema_probe(state):
+    result = scanner.evaluate(request(state, captured(state, 'token = "version"\n')))
+    assert sum(hit["role"] == "text" for hit in result["hits"]) == 2
+    assert not any(result["schema_overlap"].values())
+
+
+@pytest.mark.parametrize(
+    "change", [{"plain": True}, {"reference": -1}, {"unmatched": 9}, {"value": 0}]
+)
+def test_schema_probe_rejects_invalid_worker_and_run_counts(state, monkeypatch, change):
+    corpus = captured(state, "The version differs.\n")
+    _, run = run_in_process(state, corpus, monkeypatch)
+    run["schema_overlap"].update(change)
+    state.save("run", "d" * 32, run)
+    with pytest.raises(AuditError):
+        scanner.load_run(state, "d" * 32)
+    monkeypatch.setattr(scanner, "supervised", lambda *_args, **_kwargs: run)
+    with pytest.raises(AuditError):
+        scanner.scan(state, corpus, deadline=time.monotonic() + 30)
+
+
+def test_schema_probe_limits_do_not_grant_admission():
+    matcher = scanner.dlp.ForbiddenMatcher(limited=True)
+    assert scanner._schema_overlap(matcher, "version") == "limited"
+
+
+def test_vocabulary_changes_bind_the_scanner_identity(monkeypatch):
+    owner = scanner.schema_words
+    original = scanner.scanner_identity()
+    changed = owner.Vocabulary(owner.vocabulary().words, "f" * 64)
+    monkeypatch.setattr(owner, "read_vocabulary", lambda: changed)
+    with pytest.raises(AuditError, match="vocabulary"):
+        scanner.scanner_identity()
+    monkeypatch.setattr(owner, "vocabulary", lambda: changed)
+    assert scanner.scanner_identity() != original

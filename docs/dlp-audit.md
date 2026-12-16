@@ -71,8 +71,9 @@ time; no source-bearing request queue is built. Each exchange has a fresh reques
 identity and bounded length framing. A stale/invalid response cannot count as
 evaluation of the next file. Each worker freezes the installed scanner identity
 at startup; the parent independently verifies it before and after the scan.
-The opaque scanner identity includes installed Mistune, regex and emoji versions
-and the interpreter's Unicode tables, so a dependency-only change cannot be
+The opaque scanner identity includes the packaged MCP vocabulary digest,
+installed Mistune, regex and emoji versions and the interpreter's Unicode
+tables, so a dependency-only change cannot be
 mistaken for an identical scanner. Existing persisted run formats remain readable.
 Source lines and bounded syntax are prepared once per file rather than once per
 rejected line. Source-bearing locals are released between files. Defaults are 900 seconds overall, 60 seconds per file and 120
@@ -136,6 +137,34 @@ partial segment of an LF line does not gain whole-line or syntax authority.
 These are diagnostic queues, not automatic causal labels. The key, local paths and reports must never be committed or
 attached to a public issue. Use independently constructed synthetic examples
 for public regressions.
+
+### MCP field names
+
+The scan summary and authenticated JSON report include `schema_overlap`.
+The private Markdown report uses `OCR_REVIEW_LANGUAGE` for English or
+Russian labels, with English as the fallback. No new flag is required.
+
+For each unit admitted as text, the audit runs the production matcher as
+if an MCP input schema declared every name in the
+[packaged vocabulary](../src/ocr_toolkit/context/dlp/schema_words.json).
+It counts the whole file and each nonempty line separately. Each unit
+contributes to exactly one category.
+
+| Counter | Meaning |
+| --- | --- |
+| `plain` | A strict field-name match disappears in ordinary prose, as in “The version is wrong.” |
+| `reference` | At least one match remains in prose, as in “Read `record.version`.” This takes precedence over a plain mention. |
+| `unmatched` | Neither mode matches a field name. |
+| `limited` | The matcher reached a representation or work limit. |
+
+These are simulated overlaps. The audit never loads a real MCP registry or
+connects to a tool. Counts exclude rejected text, retain no words or excerpts
+and have no effect on hits, annotations, comparison verdicts or exit codes.
+Earlier reports have no overlap counters. Replay the same private snapshot
+to measure it with the installed vocabulary. A missing or invalid vocabulary
+prevents a new scan from claiming a complete result.
+
+### Classifying rejections
 
 An operator can classify exact rejected identities from a complete run:
 

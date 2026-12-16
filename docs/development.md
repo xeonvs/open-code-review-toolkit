@@ -528,6 +528,15 @@ after acceptance. Raw-hit counts and coverage percentages are not precision
 or recall measurements. Each audit-helper module has its own branch-aware 90%
 coverage floor in the local quality gate.
 
+Maintain common MCP field names in the
+[versioned vocabulary](../src/ocr_toolkit/context/dlp/schema_words.json).
+Keep each reviewed lowercase word in one group. For every addition, reproduce
+the unrelated prose and verify the quoted field, independent secret, delivered
+key and value controls in `tests/federation/test_schema_publication.py`.
+Check [private audit overlap](dlp-audit.md#mcp-field-names) on replay.
+High frequency alone does not justify an exception. Verify wheel and sdist
+delivery after changing the resource or its loader.
+
 Source interpretation is tested at the real immutable-source proof and
 publication projection, including a temporary repository containing only C,
 JavaScript and JSON. Filename changes must not grant syntax authority. Vary

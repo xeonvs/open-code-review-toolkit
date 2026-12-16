@@ -125,12 +125,18 @@ cached and shared-flight results.
 The gateway registers descriptions and model-visible input schemas before OCR
 starts. The bounded schema walk distinguishes fixed keywords and type names,
 declared property names and external data. An exact word from the
-[closed review and query vocabulary](../../src/ocr_toolkit/federation/admission.py)
+[packaged vocabulary](../../src/ocr_toolkit/context/dlp/schema_words.json)
 in a `properties` map or its matching `required` list can appear bare in
 publication prose. For example, a schema declaring `version` does not suppress
 “The version is wrong.” Explicit references such as `record.version`, quoted
 names and assignments still match. Literal code and diagram labels retain
 strict token checks. Unknown names and noncanonical spellings stay strict.
+
+The versioned resource groups names by review, source, query and data.
+Those groups aid maintenance and confer identical permissions. Only installed
+package data supplies the vocabulary. Missing, invalid or oversized data
+leaves every name strict. The [private audit](../dlp-audit.md#mcp-field-names)
+can measure overlap without granting exceptions.
 
 Descriptions, defaults, examples, enum members and other data retain their
 own registrations. Each delivered result independently registers text,

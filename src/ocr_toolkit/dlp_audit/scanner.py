@@ -18,6 +18,7 @@ from ocr_toolkit.common import redaction
 from ocr_toolkit.context import dlp
 from ocr_toolkit.context.code_text import TextSink
 from ocr_toolkit.context.contracts import TextBudgets
+from ocr_toolkit.context.dlp import schema_words
 from ocr_toolkit.evidence.opaque_code import SyntaxCache, prove_opaque_code
 
 from .corpus import MAX_FILE, manifest, original_source, read_source, verify_originals
@@ -103,6 +104,10 @@ def scanner_identity() -> str:
     for dependency in ("mistune", "regex", "emoji"):
         digest.update(encode((dependency, importlib.metadata.version(dependency))))
     digest.update(encode((sys.implementation.cache_tag, unicodedata.unidata_version)))
+    installed = schema_words.read_vocabulary()
+    if not installed.words or installed != schema_words.vocabulary():
+        raise AuditError("invalid or changed MCP vocabulary")
+    digest.update(encode(("mcp-schema-words", installed.digest)))
     root = Path(ocr_toolkit.__file__).parent
     for path in sorted(root.rglob("*.py")):
         digest.update(str(path.relative_to(root)).encode())
@@ -112,6 +117,32 @@ def scanner_identity() -> str:
 
 def _unit_id(key: bytes, corpus: str, item: dict[str, Any], unit: int, role: str) -> str:
     return mac(key, corpus, item["path"], item["digest"], unit, role, PROFILE)
+
+
+def _empty_overlap() -> dict[str, int]:
+    return {"plain": 0, "reference": 0, "unmatched": 0, "limited": 0}
+
+
+def _schema_overlap(matcher: dlp.ForbiddenMatcher, text: str) -> str:
+    """Compare matcher modes on admitted prose without changing either sink."""
+    reason, _ = matcher.match_details(text, publication_prose=True)
+    if reason:
+        return "limited" if reason == "limit" else "reference"
+    strict, _ = matcher.match_details(text)
+    if strict == "limit":
+        return "limited"
+    return "plain" if strict else "unmatched"
+
+
+def _validate_overlap(record: dict[str, Any]) -> dict[str, int]:
+    counts = fields(record["schema_overlap"], set(_empty_overlap()))
+    eligible = record["units"] - sum(hit["role"] == "text" for hit in record["hits"])
+    if (
+        any(type(n) is not int or n < 0 for n in counts.values())
+        or sum(counts.values()) != eligible
+    ):
+        raise AuditError("invalid schema overlap population")
+    return counts
 
 
 def evaluate(request: dict[str, Any], *, worker_identity: str | None = None) -> dict[str, Any]:
@@ -135,11 +166,15 @@ def evaluate(request: dict[str, Any], *, worker_identity: str | None = None) -> 
     proven = 0
     syntax_cache: SyntaxCache = {}
     proof_source = SnapshotProofSource(text, item["path"])
+    overlap = _empty_overlap()
+    probe = dlp.ForbiddenMatcher(schema_words=schema_words.vocabulary().words)
     with dlp.dlp_mode(True):
         for number, value, start, end in units:
             raw = dlp.check_text(
                 value, budgets=budgets, publication=True, allow_horizontal_tabs=False, enabled=True
             )
+            if raw.admitted and raw.text is not None:
+                overlap[_schema_overlap(probe, raw.text)] += 1
             literal = dlp.check_text(
                 value,
                 budgets=budgets,
@@ -210,6 +245,7 @@ def evaluate(request: dict[str, Any], *, worker_identity: str | None = None) -> 
         "proven_rejections": proven,
         "hits": hits,
         "proof_schema": PROOF_SCHEMA,
+        "schema_overlap": overlap,
     }
 
 
@@ -262,7 +298,9 @@ def supervised(
         result = decode(owner.exchange(encode(request), timeout))
         if isinstance(result, dict) and set(result) == {"error"}:
             raise ScanFailure(result["error"])
-        result = fields(result, {"units", "proven_rejections", "hits", "proof_schema"})
+        result = fields(
+            result, {"units", "proven_rejections", "hits", "proof_schema", "schema_overlap"}
+        )
         if result["proof_schema"] != PROOF_SCHEMA:
             raise AuditError("invalid worker proof schema")
         return result
@@ -333,6 +371,7 @@ def scan(
     hits: list[dict[str, Any]] = []
     errors = []
     evaluated = proven = used = 0
+    overlap = _empty_overlap()
     stopped: str | None = None
     worker_owner = WorkerSession()
     try:
@@ -383,6 +422,7 @@ def scan(
             admitted_hits = validate_hits(
                 result["hits"], files=[item], units=item["units"], diagnostics=True
             )
+            counts = _validate_overlap(result)
             size = sum(hit_bytes(hit) for hit in admitted_hits)
             if len(hits) + len(admitted_hits) > MAX_HITS or used + size > MAX_HIT_BYTES:
                 stopped = "output_budget"
@@ -392,6 +432,8 @@ def scan(
                 if hit["id"] != _unit_id(state.key, corpus_id, item, hit["unit"], hit["role"]):
                     raise AuditError("worker returned an unbound rejection identity")
             hits.extend(admitted_hits)
+            for name in overlap:
+                overlap[name] += counts[name]
             used += size
             evaluated += result["units"]
             proven += result["proven_rejections"]
@@ -408,6 +450,7 @@ def scan(
         "scanner": scanner,
         "profile": PROFILE,
         "proof_schema": PROOF_SCHEMA,
+        "schema_overlap": overlap,
         "secret_set": secret_set,
         "units": evaluated,
         "expected_units": corpus["units"],
@@ -443,7 +486,8 @@ def load_run(state: State, identity: str) -> dict[str, Any]:
             "errors",
             "hits",
         }
-        | ({"proof_schema"} if diagnosed else set()),
+        | ({"proof_schema"} if diagnosed else set())
+        | ({"schema_overlap"} if diagnosed and "schema_overlap" in document else set()),
     )
     if diagnosed and run["proof_schema"] != PROOF_SCHEMA:
         raise AuditError("invalid persisted proof schema")
@@ -488,6 +532,8 @@ def load_run(state: State, identity: str) -> dict[str, Any]:
     ):
         raise AuditError("invalid complete population")
     validate_hits(run["hits"], files=corpus["files"], units=run["units"], diagnostics=diagnosed)
+    if "schema_overlap" in run:
+        _validate_overlap(run)
     files_by_slot = {item["slot"]: item for item in corpus["files"]}
     for hit in run["hits"]:
         item = files_by_slot[hit["slot"]]

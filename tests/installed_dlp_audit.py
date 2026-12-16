@@ -21,7 +21,7 @@ def main() -> int:
     environment = {"HOME": str(root), "PATH": ""}
     completed = subprocess.run(
         [str(executable), "dlp-audit", "--state-dir", str(state), "scan", "--stdin"],
-        input="amount = 17\n",
+        input="The version is wrong.\nUse `version` now.\n",
         cwd=root,
         env=environment,
         capture_output=True,
@@ -31,8 +31,35 @@ def main() -> int:
     )
     assert completed.returncode == 0, completed.stderr
     baseline = json.loads(completed.stdout)
-    assert baseline["complete"] is True and baseline["units"] == 2
-    assert baseline["rejections"] == 0 and "amount" not in completed.stdout
+    assert baseline["complete"] is True and baseline["units"] == 3
+    assert baseline["rejections"] == 0 and "version" not in completed.stdout
+    assert baseline["schema_overlap"] == {"plain": 1, "reference": 2, "limited": 0, "unmatched": 0}
+    report = (state / f"run-{baseline['run']}.md").read_text()
+    assert "Ordinary prose only — 1" in report and "version" not in report
+    command = [str(executable), "dlp-audit", "--state-dir", str(state)]
+    replay = subprocess.run(
+        [*command, "scan", "--snapshot", baseline["corpus"]],
+        cwd=root,
+        env={**environment, "OCR_REVIEW_LANGUAGE": "ru"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    after = json.loads(replay.stdout)
+    assert after["schema_overlap"] == baseline["schema_overlap"]
+    translated = (state / f"run-{after['run']}.md").read_text()
+    assert "Явная ссылка на поле — 2" in translated and "version" not in translated
+    comparison = subprocess.run(
+        [*command, "compare", baseline["run"], after["run"]],
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert not any(json.loads(comparison.stdout).values())
     assert stat.S_IMODE(state.stat().st_mode) == 0o700
     assert stat.S_IMODE((state / f"run-{baseline['run']}.json").stat().st_mode) == 0o600
     cleanup = subprocess.run(
