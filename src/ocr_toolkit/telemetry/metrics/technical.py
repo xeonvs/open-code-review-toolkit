@@ -6,6 +6,7 @@ from itertools import repeat
 from typing import Any
 
 from ocr_toolkit.ocr_result import PUBLIC_REVIEW_TOOL_CALL_NAMES
+from ocr_toolkit.posting.fallback import FALLBACK_REASONS
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDING_SEVERITY_ORDER
 from ocr_toolkit.telemetry.publications.grammar import (
     OCR_FAILURE_STATUS_TYPES,
@@ -46,15 +47,7 @@ _GROUPS = {
     "repository_coverage": ("ordinary_completed", "ordinary_changed", "gitlink_changes"),
     "federation": ("tools", "ocr_attempts", *OCR_FEDERATION_COUNTERS),
     "ocr_core_advisory": ("actual", "recommended"),
-    "fallback_reasons": (
-        "missing_diff_refs",
-        "missing_path",
-        "missing_line",
-        "unknown",
-        "invalid_position",
-        "missing_published_note",
-        "other",
-    ),
+    "fallback_reasons": (*FALLBACK_REASONS, "other"),
 }
 _MODEL_BUCKETS = {
     "posting_mode": ("draft", "direct"),

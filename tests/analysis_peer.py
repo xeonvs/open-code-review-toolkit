@@ -4,7 +4,11 @@ import json
 import re
 
 
-def source_probe(path, observations, report):
+def source_probe(path, observations, report, *, start_line=1, end_line=None):
+    arguments = {"side": "new", "file_path": path, "start_line": start_line}
+    if end_line is not None:
+        arguments["end_line"] = end_line
+
     def inspect_source(request):
         response = next(
             (m["content"] for m in request["messages"] if m.get("tool_call_id") == "read-head"),
@@ -13,7 +17,7 @@ def source_probe(path, observations, report):
         if response is None:
             return {
                 "name": "file_read",
-                "arguments": json.dumps({"side": "new", "file_path": path, "start_line": 1}),
+                "arguments": json.dumps(arguments),
             }, "read-head"
         observations.append(response)
         observation = re.search(r"\bobs-\d+\b", response)

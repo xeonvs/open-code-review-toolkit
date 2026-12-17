@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.14",
-  "recommended_version": "1.14.14",
+  "monitoring_floor": "1.14.15",
+  "recommended_version": "1.14.15",
   "releases": [
     {
       "assets": [
@@ -851,6 +851,67 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.14",
       "status": "tested",
       "version": "1.14.14"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "255f93c3a9363dbdfb590b120fc2c5ac527f28db563077483ad9b9fc12a779db",
+          "size": 64470800
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "10da495ae69c0b542a2fbdf9d6994847606d3e8042b18c66f385d925561be66a",
+          "size": 61180034
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "420502cfe3c9847cec609100b594e724e31bc05041959e8bd59afd790c182ddf",
+          "size": 62615714
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "198d11041594674db3bf11f9cf3c62b4ad7b204b148c17268e4151b8731c2129",
+          "size": 58917026
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "96cdae41ce861a9e9136cf3adc9b248652c38dfd8d7ce336b5d9af29b41bd9fd",
+          "size": 64180736
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "e9da5e45c39dd609f07ce2be9c73ef2c7dd28962fb67c8f6e78186fba3c6a2dd",
+          "size": 59722752
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "080d1feba9ce3f18f15ced9179cab08f65bc96cc9c41a578f70a454b30142860",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.15.json",
+      "evidence_sha256": "a47ecdfe27957384c0b2b167975834b25bd499a4f1981fff0d972bac44e25923",
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.15-gitignore-preview.json",
+        "evidence_sha256": "3105e6b2bebcf99952ae42774d1546c5e152b769e26344d6baf9ebccbf242002"
+      },
+      "human_conclusion": "Compatible with the existing Toolkit handoffs. Review and Analysis now parse integer strings for file_read line bounds and reject invalid ranges. Keep incremental replay conservative for non-integer JSON arguments. Selection, auth, MCP and GitLab delivery are unchanged. Linux verified plan isolation on all three API protocols. Keep the 1.14.12 minimum.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.15-local-review.json",
+        "evidence_sha256": "afbf217b76b007b1b0e06c5f502dcec483a515f303b6e7387584375bc3e88cce"
+      },
+      "published_at": "2026-12-17T15:52:49Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.15",
+      "status": "tested",
+      "version": "1.14.15"
     }
   ],
   "runtime_support": {

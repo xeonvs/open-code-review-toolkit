@@ -1,5 +1,6 @@
 """Private observation grouping stays source-free, deterministic and non-authoritative."""
 
+from ocr_toolkit.common.catalogs import catalog
 from ocr_toolkit.dlp_audit.report import render_report
 
 
@@ -17,7 +18,7 @@ def test_groups_deduplicate_locations_and_separate_whole_file_probes():
         hit("c", 2, "existing_code"),
     ]
     run = dict(hits=hits, complete=True, units=8, expected_units=8, errors=[])
-    report = render_report("synthetic", run)
+    report = render_report("synthetic", run, labels=catalog("reporting", "en"))
     for line in (
         "Distinct line locations: 2",
         "Whole-file role probes: 2",
@@ -27,10 +28,11 @@ def test_groups_deduplicate_locations_and_separate_whole_file_probes():
         "Locations with differing rejecting role facts: 1",
     ):
         assert line in report
+    assert "Top ten" in report and "Source proof diagnoses" in report
     assert "not causal verdicts" in report
     assert "source-proof=True" in report and "source-proof=False" in report
     run["hits"] = list(reversed(hits))
-    assert render_report("synthetic", run) == report
+    assert render_report("synthetic", run, labels=catalog("reporting", "en")) == report
 
 
 def test_empty_and_incomplete_reports_do_not_infer_passes():
@@ -45,7 +47,8 @@ def test_empty_and_incomplete_reports_do_not_infer_passes():
             dict(reason="scan_deadline"),
         ],
     )
-    report = render_report("synthetic", run)
+    report = render_report("synthetic", run, labels=catalog("reporting", "en"))
     assert "worker_timeout: 2" in report and "scan_deadline: 1" in report
     assert "Incomplete runs cannot establish admissions" in report
     assert "Rejected role units: 0" in report
+    assert "Top ten" not in report and "Source proof diagnoses" not in report

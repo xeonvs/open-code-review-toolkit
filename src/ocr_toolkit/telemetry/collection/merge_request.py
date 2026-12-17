@@ -6,8 +6,9 @@ import re
 from typing import Any
 
 from .attempts import correlate, read_attempts, read_intervals
-from .discussions import merge_review_history, read_discussions
+from .discussions import MAX_NOTES, merge_review_history, read_discussions
 from .facts import identity, revision_sha, timestamp
+from .observations import merge_note_history
 from .process import read_process
 from .transport import CollectionError, GitLabClient, RequestError
 
@@ -64,8 +65,8 @@ def collect_mr(
     approved_sources = saved.get("completeness", {})
     discussion_state = "complete"
     try:
-        discussions, current, process, reactions, reaction_state, timeline = read_discussions(
-            client, endpoint, mr, bot_id
+        discussions, current, process, reactions, reaction_state, timeline, notes = (
+            read_discussions(client, endpoint, mr, bot_id)
         )
         approval_state = "complete" if process["approval_count"] is not None else "unavailable"
     except RequestError as exc:
@@ -75,7 +76,24 @@ def collect_mr(
         discussions, current = saved.get("discussions", []), []
         process, reactions = dict(saved.get("process", {})), saved.get("reactions", {})
         timeline = None
+        notes = None
+    matches = [review.pop("matches_head", False) for review in current]
     history = merge_review_history(previous["reviews"] if previous else [], current)
+    findings_state = notes.findings_state if notes else "unavailable"
+    analyses_state = notes.analyses_state if notes else "unavailable"
+    note_data: dict[str, list[dict[str, Any]]] = {}
+    for field, state_of_source, rows in (
+        ("findings", findings_state, notes.findings if notes else []),
+        ("analyses", analyses_state, notes.analyses if notes else []),
+    ):
+        if field in saved or rows or state_of_source == "complete":
+            note_data[field] = merge_note_history(saved.get(field, []), rows, maximum=MAX_NOTES)
+    review_ids = {row["source_note_id"] for row in history}
+    for rows in note_data.values():
+        ids = {row["note_id"] for row in rows}
+        if not review_ids.isdisjoint(ids):
+            raise CollectionError("GitLab changed the publication kind of a saved note.")
+        review_ids.update(ids)
     runs, revisions = saved.get("runs", []), saved.get("revisions", [])
     counts, checkpoints = saved.get("correlation", {}), saved.get("checkpoints", [])
     pipeline_state = approved_sources.get("pipelines", "unavailable")
@@ -182,6 +200,8 @@ def collect_mr(
         "checkpoints": checkpoints,
         "revisions": revisions,
         "reviews": history,
+        "review_on_current_head": matches == [True] and current == history,
+        **note_data,
         "discussions": discussions,
         "reactions": reactions,
         "process": process,
@@ -190,6 +210,8 @@ def collect_mr(
             "discussions": discussion_state,
             "approvals": approval_state,
             "reactions": reaction_state,
+            "findings": findings_state,
+            "analyses": analyses_state,
             "pipelines": pipeline_state,
             "revisions": revision_state,
             "versions": version_state,

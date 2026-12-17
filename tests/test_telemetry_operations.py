@@ -1,0 +1,225 @@
+"""Check Operations against synthetic Review, CI and Analysis observations."""
+
+import html
+import json
+import re
+from typing import Any
+
+import pytest
+
+from ocr_toolkit.telemetry.metrics.common import ratio
+from ocr_toolkit.telemetry.presentation import build_report
+from ocr_toolkit.telemetry.presentation.markup import ReportMarkup
+
+
+def _snapshot() -> dict[str, Any]:
+    start = "2026-01-04T15:00:00Z"
+    return {
+        "scope": {
+            "start": "2026-01-03",
+            "end": "2026-01-18",
+            "updated_at": "2026-01-21T09:00:00Z",
+            "discovery": "explicit",
+            "host": "gitlab.example.test",
+            "bot": "synthetic.bot",
+        },
+        "projects": [{"id": 1, "path": "synthetic/widget", "access": "complete"}],
+        "records": [
+            {
+                "project_id": 1,
+                "iid": 17,
+                "state": "opened",
+                "created_at": "2026-01-03T08:00:00Z",
+                "web_url": "https://gitlab.example.test/synthetic/widget/-/merge_requests/17",
+                "completeness": {
+                    "pipelines": "complete",
+                    "discussions": "complete",
+                    "analyses": "complete",
+                },
+                "runs": [
+                    *[
+                        {
+                            "status": status,
+                            "failure_reason": reason,
+                            "pipeline_created_at": start,
+                            "started_at": start if status != "canceled" else None,
+                        }
+                        for status, reason in (
+                            ("failed", "script_failure"),
+                            ("failed", "script_failure"),
+                            ("canceled", "runner_system_failure"),
+                        )
+                    ],
+                    {
+                        "status": "success",
+                        "pipeline_created_at": start,
+                        "created_at": "2026-01-04T15:01:00Z",
+                        "started_at": "2026-01-04T15:01:10Z",
+                        "finished_at": "2026-01-04T15:04:10Z",
+                    },
+                ],
+                "reviews": [
+                    {
+                        "outcome": "complete",
+                        "created_at": "2026-01-05T00:01:00Z",
+                        "model": "synthetic/model",
+                        "tokens": {"input": 4, "output": 2, "total": 6},
+                        "tool_calls": 0,
+                        "mcp": {"calls": 2},
+                        "publication_filter": {
+                            "state": "publication-filtered",
+                            "public_output": {"comments": 1},
+                        },
+                    },
+                    {
+                        "outcome": "provider_failure",
+                        "result_kind": "provider_failure",
+                        "provider_failure_reason": "authentication",
+                        "created_at": "2026-01-05T00:05:00Z",
+                    },
+                    {"outcome": "partial", "created_at": "2026-01-20T08:00:00Z"},
+                ],
+                "analyses": [
+                    {
+                        "note_id": 71,
+                        "outcome": "partial",
+                        "reason": "token_budget",
+                        "created_at": "2026-01-10T08:00:00Z",
+                        "tokens": 21,
+                    },
+                    {
+                        "note_id": 72,
+                        "outcome": "failed",
+                        "reason": "provider_limit",
+                        "created_at": "2026-01-20T09:00:00Z",
+                    },
+                ],
+            },
+        ],
+        "account_activity": {"2026-01-07": {"approvals": 2}},
+        "prices": {"synthetic/model": {"prompt": "0.01", "completion": "0.02"}},
+    }
+
+
+def _operations(document: str) -> str:
+    return document.split('<div class="ops">', 1)[1].split("</section>", 1)[0]
+
+
+def _charts(operations: str) -> list[list[Any]]:
+    return [
+        json.loads(html.unescape(points))
+        for points in re.findall(r'data-points="([^"]*)"', operations)
+    ]
+
+
+def _label(key: str, *, lang: str = "en") -> str:
+    ui = ReportMarkup(lang, anonymize=False)
+    assert key in ui.labels
+    return ui.label(key)
+
+
+def _card(key: str, value: str, *, lang: str = "en") -> str:
+    return f"<dt>{_label(key, lang=lang)}</dt><dd>{value}</dd>"
+
+
+def test_operations_uses_distinct_dates_and_populations_for_jobs_and_publications() -> None:
+    document, report = build_report(_snapshot(), anonymize=False, costs=True, lang="en")
+    operations = _operations(document)
+    assert _card("ops_attempts", "4") in operations
+    assert _card("ops_successful_jobs", "1") in operations
+    assert _card("mrs_with_delivered_review", "1") in operations
+    assert _card("partial_model_results", "1") in operations
+    assert _card("ops_failure_publications", "1") in operations
+    assert report["delivery"]["failed_started_attempts"] == ratio(2, 3)
+    jobs, publications, *_ = _charts(operations)
+    assert jobs == [["2025-12-29", "2026-01-05", "2026-01-12"], [[4, 0, 0], [1, 0, 0], [3, 0, 0]]]
+    assert publications == [jobs[0], [[0, 2, 0], [0, 1, 0]]]
+    assert 'class="level4"' in operations and "2026-01-07" in operations
+    assert operations.index("<code>script_failure</code>") < operations.index(
+        "<code>runner_system_failure</code>"
+    )
+    assert f"2 · {_label('ops_cumulative')} 67%" in operations
+    assert f"1 · {_label('ops_cumulative')} 100%" in operations
+    assert "<code>authentication</code>" in operations
+    assert f"{_label('ops_median')} 10 {_label('ops_seconds')}" in operations
+    assert f"{_label('ops_known_timings')} 1 / 1" in operations
+    assert _card("ops_dlp_omitted_comments", "1") in operations
+    assert _card("ops_estimated_usd", "0.08") in operations
+    assert report["technical"]["cost"]["pricing_coverage"] == ratio(1, 2)
+    assert '<h3 id="details">' in operations
+    assert "<details><summary>synthetic/widget</summary>" in operations
+
+
+def test_operations_keeps_analysis_and_review_usage_separate_in_anonymized_no_cost_report() -> None:
+    document, report = build_report(_snapshot(), anonymize=True, costs=False, lang="ru")
+    operations = _operations(document)
+    assert _card("ops_review_tokens", "6", lang="ru") in operations
+    assert _card("ops_analysis_tokens", "21", lang="ru") in operations
+    assert _card("ops_analysis_messages", "2", lang="ru") in operations
+    assert _card("ops_analysis_failed", "1", lang="ru") in operations
+    assert "<code>token_budget</code>" in operations and "<code>provider_limit</code>" in operations
+    assert report["analysis"]["weekly"][0]["week_start"] == "2026-01-05"
+    assert report["analysis"]["weekly"][0]["messages"] == 1
+    assert report["analysis"]["token_coverage"] == ratio(1, 2)
+    assert _label("ops_review_cost", lang="ru") not in operations
+    assert "cost" not in report["technical"]
+    assert "/merge_requests/17" not in document and "synthetic/widget" not in document
+    assert "synthetic/model" not in document and '<h3 id="details">' not in operations
+
+
+@pytest.mark.parametrize("state, visible_count", [("unavailable", "—"), ("complete", "0")])
+def test_operations_distinguishes_unavailable_history_from_observed_zero(
+    state: str, visible_count: str
+) -> None:
+    snapshot = _snapshot()
+    snapshot.pop("account_activity")
+    record = snapshot["records"][0]
+    record.update(
+        runs=[], reviews=[], analyses=[], completeness=dict.fromkeys(record["completeness"], state)
+    )
+    document, report = build_report(snapshot, anonymize=False, costs=True, lang="en")
+    operations = _operations(document)
+    for key in (
+        "ops_attempts",
+        "ops_complete_results",
+        "ops_analysis_messages",
+        "ops_analysis_unknown",
+    ):
+        assert _card(key, visible_count) in operations
+    for key in ("ops_review_tokens", "ops_analysis_tokens", "ops_estimated_usd", "ops_ocr_calls"):
+        assert _card(key, "—") in operations
+    assert _label("activity_unavailable") in operations
+    assert report["delivery"]["attempts"] == 0
+    assert report["technical"]["cost"]["estimated_usd"] is None
+    assert report["analysis"]["messages"] == 0
+    assert report["analysis"]["tokens"] is None
+    if state == "unavailable":
+        assert (
+            _charts(operations)[0][0][0] == "2026-01-03"
+        )  # Observed MR lifecycle remains available.
+
+
+def test_mixed_coverage_does_not_establish_a_measured_zero():
+    snapshot = _snapshot()
+    record = snapshot["records"][0]
+    record.update(runs=[], reviews=[], analyses=[])
+    snapshot["records"].append(
+        {**record, "iid": 18, "completeness": dict.fromkeys(record["completeness"], "unavailable")}
+    )
+    document, report = build_report(snapshot, anonymize=False, costs=False, lang="en")
+    operations = _operations(document)
+    assert report["analysis"]["source_coverage"] == ratio(1, 2)
+    for key in ("ops_attempts", "ops_complete_results", "ops_analysis_messages"):
+        assert _card(key, "—") in operations
+
+
+def test_calendar_success_is_gitlab_success_even_for_a_pre_model_stop():
+    snapshot = _snapshot()
+    record = snapshot["records"][0]
+    success = next(run for run in record["runs"] if run["status"] == "success")
+    success.update(success=False, pre_model_stop=True)
+    document, report = build_report(snapshot, anonymize=False, costs=False, lang="en")
+    assert report["delivery"]["successful_attempts"] == 0
+    assert report["delivery"]["gitlab_successful_attempts"] == 1
+    charts = _charts(_operations(document))
+    assert sum(charts[0][1][1]) == sum(charts[3][1][1]) == 1

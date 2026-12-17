@@ -120,15 +120,35 @@ checks again when it can dispatch to the upstream. Tools on the source server
 may reuse their own results. The gateway registers provenance when delivering both
 cached and shared-flight results.
 
-Every selected description and model-visible input-schema string is also registered
-as external publication provenance before OCR starts. The bounded schema projection
-exempts fixed JSON Schema keywords and type names at schema-node positions; dynamic
-property names and keys inside defaults, examples and other data remain external.
-Every delivered result registers text plus structured keys and values. Final
-publication DLP matches short structural keys as whole tokens and attributes the
-private material to `external_context`. The long-excerpt scan budget counts indexed
+### Publication of MCP schema names
+
+The gateway registers descriptions and model-visible input schemas before OCR
+starts. The bounded schema walk distinguishes fixed keywords and type names,
+declared property names and external data. An exact word from the
+[packaged vocabulary](../../src/ocr_toolkit/context/dlp/schema_words.json)
+in a `properties` map or its matching `required` list can appear bare in
+publication prose. For example, a schema declaring `version` does not suppress
+“The version is wrong.” Explicit references such as `record.version`, quoted
+names and assignments still match. Literal code and diagram labels retain
+strict token checks. Unknown names and noncanonical spellings stay strict.
+
+The versioned resource groups names by review, source, query and data.
+Those groups aid maintenance and confer identical permissions. Only installed
+package data supplies the vocabulary. Missing, invalid or oversized data
+leaves every name strict. The [private audit](../dlp-audit.md#mcp-field-names)
+can measure overlap without granting exceptions.
+
+Descriptions, defaults, examples, enum members and other data retain their
+own registrations. Each delivered result independently registers text,
+structured keys and values, including on cache hits. Identical spellings keep
+all applicable protections regardless of registration order. Short structural
+keys match whole tokens. Rejections count the applicable source classes once
+per unit. Schema words use a bounded token scan independent of vocabulary size.
+The long-excerpt scan budget counts indexed
 windows and source-corpus passes. A scan that exceeds its independent work or
 representation limits fails closed. The federation receipt remains content-free.
+
+### Result caching
 
 Cache only fully admitted successes, using server/tool/canonical arguments within
 one run. Each caller, including a cache hit or shared-flight waiter, gets its own

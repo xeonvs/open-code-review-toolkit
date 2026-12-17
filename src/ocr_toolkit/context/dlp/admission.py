@@ -132,10 +132,18 @@ class ForbiddenValue:
     value: str
     source_class: str
     structural_key: bool = False
+    schema_word: bool = False
 
     def __post_init__(self) -> None:
         if self.source_class not in FORBIDDEN_SOURCE_CLASSES:
             raise ValueError("unknown forbidden source class")
+        if self.schema_word and not (
+            self.structural_key
+            and self.source_class == "external_context"
+            and len(self.value) < MIN_EXACT_EXCERPT_CHARS
+            and re.fullmatch(r"[a-z]+", self.value)
+        ):
+            raise ValueError("invalid schema word registration")
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,11 +154,18 @@ class ForbiddenMatcher:
     short: dict[tuple[int, bool], dict[str, frozenset[str]]] = field(default_factory=dict)
     long: tuple[tuple[str, frozenset[str]], ...] = ()
     long_windows: int = 0
+    schema_words: frozenset[str] = frozenset()
 
     @classmethod
     def compile(cls, values: tuple[str | ForbiddenValue, ...]) -> ForbiddenMatcher:
         registered: dict[tuple[str, bool], set[str]] = {}
+        schema_words: set[str] = set()
         for item in values:
+            if isinstance(item, ForbiddenValue) and item.schema_word:
+                # Never remove a strict registration of the same word. A
+                # delivered key, value or independent secret still wins.
+                schema_words.add(item.value)
+                continue
             value = item.value if isinstance(item, ForbiddenValue) else item
             source = item.source_class if isinstance(item, ForbiddenValue) else "other"
             structural_key = isinstance(item, ForbiddenValue) and item.structural_key
@@ -174,7 +189,12 @@ class ForbiddenMatcher:
             else:
                 long.append((text, frozenset(classes)))
                 long_windows += len(text) - MIN_EXACT_EXCERPT_CHARS + 1
-        return cls(short=short, long=tuple(long), long_windows=long_windows)
+        return cls(
+            short=short,
+            long=tuple(long),
+            long_windows=long_windows,
+            schema_words=frozenset(schema_words),
+        )
 
     def _match_short(self, value: str, matched: set[str]) -> None:
         for (width, tokens), rules in self.short.items():
@@ -205,16 +225,36 @@ class ForbiddenMatcher:
                 ):
                     matched.update(classes)
 
-    def match_details(self, value: str) -> tuple[str | None, tuple[str, ...]]:
+    def match_details(
+        self, value: str, *, publication_prose: bool = False
+    ) -> tuple[str | None, tuple[str, ...]]:
         """Return rejection and aggregate classes without retaining rejected content."""
 
         if self.limited:
             return "limit", ()
-        if not self.short and not self.long:
+        if not self.short and not self.long and not self.schema_words:
             return None, ()
         matched: set[str] = set()
         try:
             representations = {_display_normalize(value), _source_normalize(value)}
+            if self.schema_words and publication_prose:
+                # Display and source normalization can both lose backticks.
+                literal = _literal_normalize(value)
+                if len(literal) > MAX_FORBIDDEN_MATCH_WORK:
+                    return "limit", ()
+                if _schema_reference(literal, self.schema_words, prose=True):
+                    matched.add("external_context")
+                # The prose exception ends at Markdown code and hidden metadata.
+                for source in dict.fromkeys((value, _html_decode(value))):
+                    markup = interpret_markdown(source)
+                    if any(
+                        _schema_reference(
+                            _literal_normalize(fragment), self.schema_words, prose=False
+                        )
+                        for fragment in (*markup.hidden, *markup.code_fragments)
+                    ):
+                        matched.add("external_context")
+                        break
         except (RepresentationLimit, TimeoutError):
             return "limit", ()
         for normalized in representations:
@@ -224,10 +264,17 @@ class ForbiddenMatcher:
                 windows
                 + chunks * self.long_windows
                 + len(normalized)
-                * sum(len(rules) if len(rules) <= 4 else 1 for rules in self.short.values())
+                * (
+                    bool(self.schema_words)
+                    + sum(len(rules) if len(rules) <= 4 else 1 for rules in self.short.values())
+                )
             )
             if work > MAX_FORBIDDEN_MATCH_WORK:
                 return "limit", ()
+            if self.schema_words and _schema_reference(
+                normalized, self.schema_words, prose=publication_prose
+            ):
+                matched.add("external_context")
             self._match_short(normalized, matched)
             self._match_long(normalized, windows, matched)
         return ("forbidden", tuple(sorted(matched))) if matched else (None, ())
@@ -237,6 +284,52 @@ class ForbiddenMatcher:
 
     def matches(self, value: str) -> bool:
         return self.match_reason(value) is not None
+
+
+_QUOTE_PAIRS = {
+    "`": "`",
+    "'": "'",
+    '"': '"',
+    "«": "»",
+    "“": "”",
+    "\u2018": "\u2019",
+    "„": "“",
+    "\u2039": "\u203a",
+}
+
+
+def _schema_reference(text: str, words: frozenset[str], *, prose: bool) -> bool:
+    """Allow bare public vocabulary in prose, retaining explicit field references."""
+    for token in re.finditer(r"\w+", text):
+        if token[0] not in words:
+            continue
+        if not prose:
+            return True
+        start, end = token.span()
+        if text[max(0, start - 3) : start] == " . " or (start == 2 and text.startswith(". ")):
+            return True
+        if (
+            start
+            and text[start - 1] == "("
+            and (start == 1 or text[start - 2] == " ")
+            and text[end : end + 1] == ")"
+            and text[end + 1 : end + 2] in ("", " ", ".", ",", "!", "?", ";")
+        ):
+            continue
+        if start and text[start - 1] != " ":
+            return True
+        # Canonical whitespace has collapsed any padding inside quotes.
+        if (
+            start >= 2
+            and text[start - 2] in _QUOTE_PAIRS
+            and text[end : end + 2] == " " + _QUOTE_PAIRS[text[start - 2]]
+        ):
+            return True
+        if text[end : end + 1] in (".", ",", "!", "?", ";"):
+            end += 1
+        if end < len(text) and (text[end] != " " or text[end + 1 : end + 2] in ("=", ":")):
+            return True
+    return False
 
 
 def _token_boundaries(value: str, start: int, end: int) -> bool:
@@ -539,7 +632,9 @@ def _check_material(
                 ):
                     return DLPResult(False, None, "pii", "phone:literal_markup")
     matcher = forbidden_matcher or ForbiddenMatcher.compile(forbidden)
-    matcher_reason, source_classes = matcher.match_details(normalized)
+    matcher_reason, source_classes = matcher.match_details(
+        normalized, publication_prose=publication and not literal and not model_egress
+    )
     for candidate in (*markup_material, *joined_destinations):
         reason, classes = matcher.match_details(candidate)
         matcher_reason = matcher_reason or reason

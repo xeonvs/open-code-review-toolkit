@@ -13,8 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from ocr_toolkit import __version__, cli
+from ocr_toolkit import __version__, cli, configure, mcp_config, preflight, review_runner
 from ocr_toolkit.evidence.artifacts import repository_artifacts
+from ocr_toolkit.posting import workflow
+from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
 from tests.support import patched_attr
 
 
@@ -118,7 +120,7 @@ class CliTests(unittest.TestCase):
             calls.append((result, stderr, arguments, local, debug_dir))
             return 0
 
-        with patched_attr(cli.review_runner, "run_evidence_review", run_review):
+        with patched_attr(review_runner, "run_evidence_review", run_review):
             result = cli.main(
                 [
                     "review",
@@ -152,10 +154,10 @@ class CliTests(unittest.TestCase):
 
     def test_review_without_private_handoff_has_distinct_exit(self) -> None:
         def no_handoff(*_args: object, **_kwargs: object) -> int:
-            raise cli.review_runner.ReviewRunnerNoHandoff("another review owns this checkout")
+            raise review_runner.ReviewRunnerNoHandoff("another review owns this checkout")
 
         with (
-            patched_attr(cli.review_runner, "run_evidence_review", no_handoff),
+            patched_attr(review_runner, "run_evidence_review", no_handoff),
             contextlib.redirect_stderr(io.StringIO()) as stderr,
         ):
             result = cli.main(["review", "--result", "result.json", "--stderr", "ocr.log"])
@@ -173,7 +175,7 @@ class CliTests(unittest.TestCase):
 
     def test_post_dispatch_forwards_artifact_paths(self) -> None:
         calls: list[list[str]] = []
-        with patched_attr(cli, "posting_main", lambda args: calls.append(args) or 3):
+        with patched_attr(workflow, "main", lambda args: calls.append(args) or 3):
             result = cli.main(["post", "--result", "result.json", "--stderr", "ocr.log"])
 
         self.assertEqual(result, 3)
@@ -206,10 +208,23 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@pytest.mark.parametrize("command", ["local workspace", "local commit", "local range", "review"])
+def test_analysis_help_explains_limits_and_local_modes(command, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([*command.split(), "--help"])
+    assert exit_info.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--analysis=auto" in help_text and "--analysis=advice" in help_text
+    assert "512,000 bytes and 8,192 lines" in help_text
+    assert "default 100,000" in help_text and "Zero means unlimited" in help_text
+    assert ("OCR_ANALYSIS=label" in help_text) == (command == "review")
+
+
 @pytest.mark.parametrize("analysis_args", [("--analysis",), ()])
 def test_analysis_reuse_mode_dispatch(
     tmp_path, monkeypatch, capsys, isolated_review_workspace, analysis_args
 ):
+    monkeypatch.delenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", raising=False)
     if analysis_args:
         monkeypatch.delenv("OCR_ANALYSIS", raising=False)
     else:
@@ -221,13 +236,17 @@ def test_analysis_reuse_mode_dispatch(
         nonlocal calls
         calls += 1
         assert "--analysis" not in ocr_args
-        assert state.analysis.native_args() == ["--analysis", "--analysis-max-tokens-budget", "0"]
+        assert state.analysis.native_args() == [
+            "--analysis",
+            "--analysis-max-tokens-budget",
+            "100000",
+        ]
         assert state.incremental and state.incremental_session is None
         assert dlp_enabled
         assert artifacts.review_run_lock.is_file()
         return 2
 
-    monkeypatch.setattr(cli.review_runner, "_run_evidence_review", capture_run)
+    monkeypatch.setattr(review_runner, "_run_evidence_review", capture_run)
     assert (
         cli.main(
             [
@@ -257,9 +276,9 @@ def test_analysis_reuse_mode_dispatch(
 def test_analysis_settings_do_not_reach_other_commands(monkeypatch):
     monkeypatch.setenv("OCR_ANALYSIS", "true")
     monkeypatch.setenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", "unrelated")
-    monkeypatch.setattr(cli.preflight, "main", lambda *, local=False: 2 if local else 3)
-    monkeypatch.setattr(cli.configure, "main", lambda: 4)
-    monkeypatch.setattr(cli.mcp_config, "configure_mcp_servers", lambda: 5)
+    monkeypatch.setattr(preflight, "main", lambda *, local=False: 2 if local else 3)
+    monkeypatch.setattr(configure, "main", lambda: 4)
+    monkeypatch.setattr(mcp_config, "configure_mcp_servers", lambda: 5)
     monkeypatch.setattr(cli.telemetry_cli, "run", lambda args: 6 if args.no_costs else 7)
     assert cli.main(["preflight", "--local"]) == 2
     assert cli.main(["preflight"]) == 3
@@ -273,11 +292,9 @@ def test_advice_cannot_change_review_rejection_codes(monkeypatch, reason):
     from types import SimpleNamespace
 
     def reject(*args, **kwargs):
-        raise cli.review_runner.ReviewRejected(
-            reason, SimpleNamespace(requires_evidence_mcp=True), 0
-        )
+        raise review_runner.ReviewRejected(reason, SimpleNamespace(requires_evidence_mcp=True), 0)
 
-    monkeypatch.setattr(cli.review_runner, "run_evidence_review", reject)
+    monkeypatch.setattr(review_runner, "run_evidence_review", reject)
     code = cli.main(
         [
             "review",
@@ -292,24 +309,24 @@ def test_advice_cannot_change_review_rejection_codes(monkeypatch, reason):
             "HEAD",
         ]
     )
-    assert code == (cli.EVIDENCE_UNCONFIRMED_EXIT if reason == "evidence-use-unconfirmed" else 2)
+    assert code == (EVIDENCE_UNCONFIRMED_EXIT if reason == "evidence-use-unconfirmed" else 2)
 
 
 @pytest.mark.parametrize(
     "flags,tail",
     [
-        (["--analysis=auto"], []),
+        (["--analysis=auto", "--analysis-max-tokens-budget", "0"], []),
         (["--analysis=advice", "--analysis=on"], []),
         (["--analysis"], ["--analysis=off"]),
         (["--analysis-max-tokens-budget", "25"], ["--analysis-max-tokens-budget=20"]),
     ],
 )
-def test_local_conflicts_and_unbudgeted_auto_stop_before_model(
+def test_local_conflicts_and_unlimited_auto_stop_before_model(
     tmp_path, monkeypatch, isolated_review_workspace, flags, tail
 ):
     monkeypatch.delenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", raising=False)
     monkeypatch.setattr(
-        cli.review_runner, "_run_evidence_review", lambda *_a, **_kw: pytest.fail("model")
+        review_runner, "_run_evidence_review", lambda *_a, **_kw: pytest.fail("model")
     )
     assert (
         cli.main(

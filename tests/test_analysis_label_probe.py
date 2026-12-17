@@ -626,6 +626,10 @@ def test_label_mode_is_a_conditional_ci_setting_only():
     }
     args, option = extract_options(["--from", HEAD], ci)
     assert args == ["--from", HEAD] and option.label and not option.native_args()
+    assert option.budget == 2500
+    ci.pop("OCR_ANALYSIS_MAX_TOKENS_BUDGET")
+    _, default = extract_options([], ci)
+    assert default.label and default.budget == 100_000 and not default.native_args()
     for changes, args, local in (
         ({}, [], True),
         ({"CI_JOB_TOKEN": ""}, [], False),

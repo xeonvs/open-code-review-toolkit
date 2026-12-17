@@ -100,7 +100,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: needs.classify.outputs.docs_only != 'true'
         with:
           version: "0.13.10"
@@ -237,7 +237,7 @@ jobs:
           fi
           chmod 0500 "${binary}"
           printf 'binary=%s\n' "${binary}" >> "${GITHUB_OUTPUT}"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: needs.classify.outputs.docs_only != 'true'
         with:
           version: "0.13.10"
@@ -310,10 +310,10 @@ jobs:
           for budget_module in budgets store/serialization store/target container_paths ecosystems/dotnet/limits ecosystems/dotnet/xml ecosystems/dotnet/json ecosystems/dotnet/linking frameworks/providers/dotnet; do
             uv run --no-sync coverage report --include=src/ocr_toolkit/evidence/$budget_module.py --fail-under=90
           done
-          for audit_module in cli corpus scanner state limits worker_process report proof; do
+          for audit_module in arguments cli corpus scanner state limits worker_process report proof; do
             uv run --no-sync coverage report --include=src/ocr_toolkit/dlp_audit/$audit_module.py --fail-under=90
           done
-          for source_module in native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/contact_labels context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/collectors/admission evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings; do
+          for source_module in local_arguments native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/contact_labels context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/collectors/admission evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings; do
             uv run --no-sync coverage report --include=src/ocr_toolkit/$source_module.py --fail-under=90
           done
 
@@ -330,7 +330,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: needs.classify.outputs.docs_only != 'true'
         with:
           version: "0.13.10"

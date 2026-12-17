@@ -73,6 +73,7 @@ def test_historical_diagnoses_remain_unavailable_without_reinterpreting_identity
     _, run = run_in_process(state, corpus, monkeypatch)
     legacy = deepcopy(run)
     legacy.pop("proof_schema")
+    legacy.pop("schema_overlap")
     for hit in legacy["hits"]:
         hit.pop("source_proof")
         hit.pop("syntax_proof")

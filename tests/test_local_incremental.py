@@ -15,7 +15,13 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ocr_toolkit import cli, local_incremental, local_incremental_imports, provider_config
+from ocr_toolkit import (
+    cli,
+    local_incremental,
+    local_incremental_imports,
+    provider_config,
+    review_runner,
+)
 from ocr_toolkit.config_writer import write_ocr_config
 from ocr_toolkit.context.dlp import ForbiddenMatcher
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
@@ -1649,7 +1655,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
         else:
             # Qualify the isolated strict-group checkpoint independently of native resume
             # and intentional file skips, both of which also handle public --reuse retries.
-            code = cli.review_runner.run_evidence_review(
+            code = review_runner.run_evidence_review(
                 result, diagnostic, args, local=True, incremental=True, report_path=report
             )
         output = capsys.readouterr()
@@ -1750,7 +1756,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
 
         if retry_change == "none":
             saved_checkpoint = checkpoint_path.read_bytes()
-            with cli.review_runner.locked_review_run(repository_artifacts(root)):
+            with review_runner.locked_review_run(repository_artifacts(root)):
                 _, _, busy = run("concurrent-review", os.EX_TEMPFAIL)
             assert "another review is already running" in busy
             assert checkpoint_path.read_bytes() == saved_checkpoint

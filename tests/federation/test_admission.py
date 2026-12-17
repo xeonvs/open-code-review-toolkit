@@ -20,6 +20,9 @@ MATCHER = ForbiddenMatcher.compile(())
 @pytest.mark.parametrize(
     "schema",
     [
+        False,
+        {"type": "string", "enum": list(range(33))},
+        {"anyOf": [{"allOf": [{"oneOf": [True] * 2}] * 8}] * 8},
         {"type": "object", "$ref": "https://synthetic.invalid/schema"},
         {"type": "object", "properties": {"value": {"type": "string", "pattern": "(a+)+$"}}},
         {
@@ -39,6 +42,18 @@ def test_unsupported_schema_constraints_are_rejected(schema: object) -> None:
 @pytest.mark.parametrize(
     "schema",
     [
+        {"type": "array", "items": False},
+        {"type": "object", "additionalProperties": False, "properties": {"q": {"type": "array"}}},
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {"q": {"type": "array", "properties": {}, "items": False}},
+        },
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {"q": {"type": "string", "items": False}},
+        },
         {"type": "object", "properties": {"query": {"type": "string"}}},
         {
             "type": "object",
@@ -61,6 +76,19 @@ def test_operator_argument_schema_must_close_every_object(schema: object) -> Non
     """Reject interfaces that leave undeclared model-selected data fields reachable."""
     with pytest.raises(FederationError, match="schema_invalid"):
         compile_argument_schema(schema, MATCHER)
+
+
+def test_closed_empty_array_cannot_carry_unregistered_data() -> None:
+    validator = compile_argument_schema(
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {"values": {"type": "array", "items": False}},
+        },
+        MATCHER,
+    )
+    assert validator.is_valid({"values": []})
+    assert not validator.is_valid({"values": ["version"]})
 
 
 def test_operator_argument_schema_preserves_declared_nested_values() -> None:

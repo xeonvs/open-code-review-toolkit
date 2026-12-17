@@ -258,7 +258,8 @@ def process_summary(
         "interaction_scenarios": interaction_scenarios(records),
         "awaiting_window": sum(
             (opened := timestamp(record.get("created_at"))) is not None
-            and opened <= horizon < opened + WINDOW
+            and opened <= horizon
+            and horizon - opened < WINDOW
             and (
                 record.get("state") in {"open", "opened"}
                 or ((ended := timestamp(terminal(record))) is not None and ended > horizon)

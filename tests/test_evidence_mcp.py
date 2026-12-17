@@ -375,6 +375,9 @@ def test_literal_search_returns_only_stable_metadata_and_normalizes_unicode() ->
     }
     serialized = json.dumps(payload, ensure_ascii=False)
     assert "CaféPackage" not in serialized and "CAFE" not in serialized
+    # A search result is already addressable without a second discovery request.
+    fetched = _payload(call_tool(store, {"action": "get", "id": payload["matches"][0]["id"]}))
+    assert fetched["record"] == store.records[0].to_dict()
 
 
 @pytest.mark.parametrize(

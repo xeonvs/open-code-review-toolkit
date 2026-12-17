@@ -62,7 +62,7 @@ def test_removed_switches_never_reach_setup(checkout, monkeypatch, obsolete, pre
         ["workspace", "--analysis=off", "--plan", "file.md"],
         ["workspace", "--analysis", "--plan", "file.md", "--plan", "other.md"],
         ["workspace", "--analysis=advice", "--plan", "file.md"],
-        ["commit", "HEAD", "--analysis=auto"],
+        ["commit", "HEAD", "--analysis=auto", "--analysis-max-tokens-budget", "0"],
         ["workspace", "--analysis", "--", "--analysis=false"],
         ["workspace", "--analysis", "--", "--plan", "file.md"],
         ["range", "base", "head", "--", "--commit", "HEAD"],

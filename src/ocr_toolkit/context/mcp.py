@@ -27,14 +27,11 @@ class ContextMCPError(ValueError):
 
 
 def _text(value: object) -> dict[str, object]:
-    return {
-        "content": [
-            {
-                "type": "text",
-                "text": json.dumps(value, sort_keys=True, separators=(",", ":")),
-            }
-        ]
-    }
+    """Keep printable text compact while preserving escapes for invisible characters."""
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if not text.isprintable():
+        text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return {"content": [{"type": "text", "text": text}]}
 
 
 def _query_key(resource_class: str | None, source: str | None) -> str:

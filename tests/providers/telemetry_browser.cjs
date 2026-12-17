@@ -31,14 +31,16 @@ async function inspect(browser, directory, width) {
     await trend.locator("svg").focus();
     await page.keyboard.press("End");
     assert(await trend.locator("output").isVisible());
-    assert((await trend.locator("output").innerText()).includes(report.trends.daily.at(-1).date));
+    assert((await trend.locator("output").innerText()).includes(report.trends.weekly.at(-1).week_start));
     if (!report.scope.anonymized) {
       const details = page.locator("#technical details").filter({has: page.locator('a[rel="noreferrer"]')}).first();
       await details.locator("summary").first().click();
       assert(await details.locator('a[rel="noreferrer"]').first().isVisible());
     }
     await page.locator('nav [href="#process"]').click();
-    const table = page.locator("#process table").first();
+    const timeline = page.locator("#process .quality-process").first();
+    await timeline.locator("summary").first().click();
+    const table = timeline.locator("table").first();
     const button = table.locator("thead button").first();
     const stages = table.locator("tbody tr td:first-child");
     const initial = await stages.allTextContents();

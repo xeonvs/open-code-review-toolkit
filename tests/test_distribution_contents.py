@@ -70,6 +70,8 @@ def test_built_wheel_contains_evidence_packages_without_flat_module_shims(
         names = set(archive.namelist())
 
     expected = {
+        "ocr_toolkit/context/dlp/schema_words.json",
+        "ocr_toolkit/context/dlp/schema_words.py",
         "ocr_toolkit/evidence/collectors/__init__.py",
         "ocr_toolkit/evidence/collectors/graphs.py",
         "ocr_toolkit/evidence/collectors/orchestration.py",

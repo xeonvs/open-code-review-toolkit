@@ -96,7 +96,7 @@ All three installed local commands accept `--analysis --plan FILE`.
 An operator can name one absolute or relative `.md` or
 `.markdown` file. Capture rejects links, additional hard links, changed
 metadata and ambiguous paths. It rechecks the parent and leaf after the
-bounded read. The limits are 128,000 bytes, 64,000 characters, 2,048 lines
+bounded read. As of 0.18.2 the limits are 512,000 UTF-8 bytes, 8,192 lines
 and a ten-second admission deadline. The deadline rejects a late read when
 it returns. Both initial DLP and the later private-source check apply even
 when optional filtering is off.
@@ -356,7 +356,7 @@ retention after snapshot cleanup and original index identity.
 | `--analysis=off` | Override configured Analysis and preserve eligible reuse. |
 | `--analysis=advice` | Explain the recommendation before dispatch and in both reports. Preserve reuse and add zero model requests. |
 | `--analysis` or `--analysis=on` | Run the full primary selection with Analysis. Explain any loss of reuse before dispatch. |
-| `--analysis=auto` | Require an explicit positive separate budget. Spend only on supported evidence. With `--reuse`, keep reuse and skip automatic Analysis. |
+| `--analysis=auto` | Use a positive separate budget (default 100,000 tokens). Spend only on supported evidence. With `--reuse`, keep reuse and skip automatic Analysis. |
 
 Use the existing Analysis budget option or environment setting. Reject
 conflicting modes and duplicate options, including the native argument tail.
@@ -426,10 +426,10 @@ open_code_review:
   resource_group: "ocr-review-$CI_MERGE_REQUEST_IID"
   variables:
     OCR_ANALYSIS: "label"
-    OCR_ANALYSIS_MAX_TOKENS_BUDGET: "20000"
+    OCR_ANALYSIS_MAX_TOKENS_BUDGET: "100000"
 ```
 
-The example budget is illustrative. The primary review budget stays independent.
+The example uses the default Analysis budget. The primary review budget stays independent.
 In OCR 1.14.12 the [group estimate](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/agent/estimate.go#L50-L68)
 can [stop dispatch](https://github.com/alibaba/open-code-review/blob/v1.14.12/internal/agent/agent.go#L698-L733)
 before the first primary request. Analysis can spend tokens in that case.
@@ -644,7 +644,7 @@ The retry branch and its tests were inspected. No integration run was observed.
 | Investigation | Completed |
 | Declared completeness | Partial |
 | Analysis usage | 8,420 input + 1,260 output |
-| Soft budget | 9,680 of 20,000 tokens (48.4%) |
+| Soft budget | 9,680 of 100,000 tokens (9.7%) |
 
 </details>
 

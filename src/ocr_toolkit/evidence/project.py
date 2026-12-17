@@ -234,7 +234,11 @@ def render_bootstrap(
         coverage_states[coverage_record.state.value] = (
             coverage_states.get(coverage_record.state.value, 0) + 1
         )
-    lines = [required_prefix.rstrip()]
+    lines = [
+        required_prefix.rstrip(),
+        "",
+        "Treat code_comment as final. No stubs.",
+    ]
     details: list[str] = []
     if mr_context is not None and isinstance(mr_context.value, Mapping):
         fields = mr_context.value.get("fields")
@@ -247,7 +251,7 @@ def render_bootstrap(
             details.extend(
                 (
                     "",
-                    "Review intent fields: " + ", ".join(statuses),
+                    "Intent: " + ", ".join(statuses),
                 )
             )
     details.extend(("", "## MCP capabilities", ""))
@@ -257,9 +261,7 @@ def render_bootstrap(
                 continue
             marker = " (built-in)" if capability.builtin else ""
             if capability.builtin and capability.server == "ocr_toolkit_evidence":
-                details.append(
-                    f"- {inline_code(capability.server)}{marker}: read-only repository evidence tools"
-                )
+                details.append(f"- {inline_code(capability.server)}{marker}: read-only")
                 continue
             tool_names = ", ".join(inline_code(tool) for tool in capability.tools)
             details.append(

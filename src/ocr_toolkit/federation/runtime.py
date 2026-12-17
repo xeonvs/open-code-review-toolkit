@@ -116,7 +116,10 @@ class RunningGateway:
         if self._gateway is None:
             return ()
         return tuple(
-            sorted(self._gateway.publication, key=lambda value: (value.value, value.structural_key))
+            sorted(
+                self._gateway.publication,
+                key=lambda value: (value.value, value.structural_key, value.schema_word),
+            )
         )
 
     def _run(

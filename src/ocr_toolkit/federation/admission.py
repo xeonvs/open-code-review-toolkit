@@ -7,7 +7,7 @@ import math
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import mcp_types as types
 from jsonschema import Draft202012Validator
@@ -17,6 +17,7 @@ from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
 from ocr_toolkit.context.dlp.decoding import RepresentationLimit
 from ocr_toolkit.context.dlp.provenance import ResultProvenance
+from ocr_toolkit.context.dlp.schema_words import vocabulary
 
 from .contracts import (
     ARGUMENT_BYTES,
@@ -79,7 +80,7 @@ def encode(value: object) -> bytes:
 
 def _string_material(
     value: object, *, depth: int, nodes: int, schema_keywords_safe: bool
-) -> Iterator[tuple[str, bool]]:
+) -> Iterator[tuple[str, Literal["value", "key", "property"]]]:
     """Walk one bounded external JSON tree under the selected key-provenance policy."""
     pending = [(value, 0, "schema" if schema_keywords_safe else "data")]
     count = 0
@@ -89,7 +90,10 @@ def _string_material(
         if count > nodes or level > depth:
             raise FederationError("oversized")
         if isinstance(item, str):
-            yield item, context == "property_name"
+            if context == "property_name":
+                yield item, "property"
+            else:
+                yield item, "key" if context == "unpaired_name" else "value"
         elif isinstance(item, dict):
             if len(item) > nodes - count:
                 raise FederationError("oversized")
@@ -98,10 +102,10 @@ def _string_material(
                     raise FederationError("protocol_invalid")
                 child_context = "data"
                 if context == "schema":
-                    # Keyword names are fixed only at schema nodes. Identical keys in
-                    # property maps or example/default data remain upstream material.
+                    # Preserve the distinction between declared names and data
+                    # keys, including data under defaults, examples and enums.
                     if key not in _KEYWORDS:
-                        yield key, True
+                        yield key, "key"
                     if key == "type" and isinstance(child, str) and child in _JSON_TYPES:
                         # The validator fixes this vocabulary. The same word in a
                         # property name, example or result still has source provenance.
@@ -109,16 +113,25 @@ def _string_material(
                     if key == "properties":
                         child_context = "properties"
                     elif key == "required":
-                        child_context = "required"
+                        # JSON Schema permits required names absent from the
+                        # local property map. Keep an unpaired list strict.
+                        declared = item.get("properties")
+                        paired = (
+                            isinstance(declared, dict)
+                            and isinstance(child, list)
+                            and len(child) <= nodes - count
+                            and all(isinstance(name, str) and name in declared for name in child)
+                        )
+                        child_context = "required" if paired else "unpaired"
                     elif key in _SCHEMA_CHILDREN:
                         child_context = "schema"
                     elif key in _SCHEMA_LIST_CHILDREN:
                         child_context = "schema_list"
                 elif context == "properties":
-                    yield key, True
+                    yield key, "property"
                     child_context = "schema"
                 else:
-                    yield key, True
+                    yield key, "key"
                 pending.append((child, level + 1, child_context))
         elif isinstance(item, list):
             if len(item) > nodes - count:
@@ -126,6 +139,7 @@ def _string_material(
             child_context = {
                 "schema_list": "schema",
                 "required": "property_name",
+                "unpaired": "unpaired_name",
             }.get(context, "data")
             pending.extend((child, level + 1, child_context) for child in item)
         elif item is None or isinstance(item, bool):
@@ -141,18 +155,23 @@ def strings(
     value: object, *, depth: int = 16, nodes: int = 1024, include_keys: bool = True
 ) -> Iterator[str]:
     """Walk a finite JSON tree with bounds before recursively visiting descendants."""
-    for text, key in _string_material(value, depth=depth, nodes=nodes, schema_keywords_safe=False):
-        if include_keys or not key:
+    for text, role in _string_material(value, depth=depth, nodes=nodes, schema_keywords_safe=False):
+        if include_keys or role == "value":
             yield text
 
 
 def publication_values(value: object, *, schema: bool = False) -> Iterator[ForbiddenValue]:
     """Project visible external keys and values, excluding fixed schema vocabulary."""
     depth, nodes = (12, 512) if schema else (16, 1024)
-    for text, structural_key in _string_material(
+    for text, role in _string_material(
         value, depth=depth, nodes=nodes, schema_keywords_safe=schema
     ):
-        yield ForbiddenValue(text, "external_context", structural_key=structural_key)
+        yield ForbiddenValue(
+            text,
+            "external_context",
+            structural_key=role != "value",
+            schema_word=role == "property" and text in vocabulary().words,
+        )
 
 
 def check_dlp(

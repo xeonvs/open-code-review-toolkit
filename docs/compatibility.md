@@ -7,8 +7,8 @@ The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
 **Toolkit 0.18.x requires OCR 1.14.12 or later** for local and GitLab reviews,
-including runs with Analysis disabled. This revision recommends 1.14.14.
-It also accepts 1.14.12 and 1.14.13. Upgrade older installations before updating the wheel.
+including runs with Analysis disabled. This revision recommends 1.14.15.
+It also accepts 1.14.12, 1.14.13 and 1.14.14. Upgrade older installations before updating the wheel.
 Keep the published GitLab example paired with its matching wheel.
 
 The runtime minimum is `runtime_support.rejected_before`. Discovery has its
@@ -27,9 +27,9 @@ python -m pip install --upgrade --only-binary=:all: open-code-review-toolkit
 ocr-ci --version
 ```
 
-If `ocr-ci --version` reports 0.18.0, keep OCR 1.14.13. That wheel rejects
-1.14.14. Continue below only if the installed release's support manifest
-recommends 1.14.14. Verify the Linux amd64 download in a private directory
+Keep OCR 1.14.13 with Toolkit 0.18.0 and OCR 1.14.14 with Toolkit 0.18.1.
+Both wheels reject 1.14.15. Continue below only if the installed release's
+support manifest recommends 1.14.15. Verify the Linux amd64 download in a private directory
 before installing the executable.
 
 ```sh
@@ -38,8 +38,8 @@ before installing the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.14/opencodereview-linux-amd64
-  echo '0f4e0423a4df0b196687f29eb5a972c0defa61375cc7ec9dcf462913b808c75b  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.15/opencodereview-linux-amd64
+  echo '420502cfe3c9847cec609100b594e724e31bc05041959e8bd59afd790c182ddf  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -48,7 +48,7 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.14.14 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.14)
+release tag to verify the downloads in CI. [OCR 1.14.15 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.15)
 
 The [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json)
 lists Linux amd64 and Darwin arm64 executables for the two recovery capabilities
@@ -71,6 +71,21 @@ Chat Completions, OpenAI Responses and Anthropic. The plan must reach only
 Analysis and the primary review must stay unchanged. A separate Workspace
 run must report the comparison and preserve primary evidence. Missing,
 skipped or failed checks block promotion.
+
+### OCR 1.14.15
+
+The [upstream fix](https://github.com/alibaba/open-code-review/pull/1900)
+lets Review and Analysis read the requested lines when a model sends
+`start_line` or `end_line` as an integer string. Fractional values fail
+the tool call. Use JSON integers for compatibility across patches.
+For incremental reuse, the toolkit still requires unambiguous integer
+bounds in the trace. A group with string bounds needs a fresh review.
+
+The [Linux amd64 checks](../compatibility/evidence/ocr-1.14.15.json) include
+all three plan protocols. Apple Silicon has separate
+[recovery](../compatibility/evidence/ocr-1.14.15-local-review.json) and
+[Git-ignore preview](../compatibility/evidence/ocr-1.14.15-gitignore-preview.json)
+results. The update requires no new CI variables.
 
 ### OCR 1.14.14
 

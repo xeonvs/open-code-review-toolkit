@@ -2,6 +2,26 @@
 
 Use `ocr-ci telemetry` on a workstation to measure delivery and the surrounding merge request process. An authorized collector reads GitLab with `glab`. Anyone authorized to hold the private snapshot can later generate the HTML report and aggregate JSON offline with the toolkit alone.
 
+## Try the offline demo
+
+From a Toolkit source checkout with uv and the CLI installed, generate a fictional
+five-project history in a fresh directory outside your checkout. The generator
+uses only the Python standard library. The report needs no GitLab or provider
+access. All links point to an example domain.
+
+```sh
+demo=$(mktemp -d "$HOME/ocr-demo.XXXXXXXX") && demo=$(cd "$demo" && pwd -P) || exit 1
+(umask 077 && uv run --frozen python scripts/telemetry_demo.py > "$demo/snapshot.json")
+ocr-ci telemetry report --state-dir "$demo" --lang en
+ocr-ci telemetry report --state-dir "$demo" --lang ru
+```
+
+Open `report.html` in the printed directory. Compare projects in **Impact**,
+then select a linked cell in **Review quality** to inspect the matching
+findings in **Review results**. Switch to **Operations** to investigate
+the failed jobs. When there are more than 400 findings, totals cover all
+findings and direct links are disabled to avoid opening partial lists. Try `--anonymize --no-costs` for the aggregate view.
+
 ## Collect and refresh
 
 Run the first collection from a directory where `glab` selects the intended GitLab instance. Check that context with `glab auth status`. Collection requires an HTTPS instance URL in the authenticated user's profile. For an update, select the same instance recorded in the snapshot. Use a project ID or namespace/path to select a project. Repeat `--project` for more than one.
@@ -32,15 +52,93 @@ Each command prints a fresh local directory containing `report.html` and `report
 
 ### Which projects and MRs need attention?
 
-Start in **Overview**. Compare the number of MRs opened in each project with the number that received a review. The project table also shows whether the default branch currently defines one of the selected CI jobs. A dash means GitLab could not confirm the configuration. Historical attempts come from the jobs observed during collection.
+Start in **Impact**. The first screen shows reach, confirmed suggestion
+applications, typical time to merge and estimated spending alongside the share of results with known costs.
+The share of total spending covered is unknown. A change with several delivered checks contributes once to
+reach. A partial result still counts as delivery. For the typical time,
+half of the merged changes with known dates took this long or less.
+
+**Print summary** prints Impact from any view. It shows the first six
+projects in each list and indicates when more are available on screen.
+Blue marks activity, green marks confirmed success, amber marks constraints
+and red marks failures. Text, counts and line styles also carry meaning.
+
+Compare projects with themselves before and after the first observed job.
+The summary uses the share merged within two weeks. Each eligible project
+contributes the same number of changes on either side. The report flags
+a conclusion that changes when projects are weighted equally or one is
+removed. Check the per-project comparisons and the more detailed timing
+and change-size breakdown in Review quality. Selection, staffing and
+other changes can affect timing. This comparison cannot prove causality,
+hours saved or a financial return.
+
+Compare the number of MRs opened in each project with the number that received a review. The project table also shows whether the default branch currently defines one of the selected CI jobs. A dash means GitLab could not confirm the configuration. Historical attempts come from the jobs observed during collection.
 
 The inactivity table groups open MRs after 15 full days without an observed human action or revision. It separates ready MRs, drafts and archived projects, and highlights MR counts at 90 days. Open the MR details in the named report to follow a link to the MR. Missing discussion or revision history leaves inactivity unknown.
 
 ### What happens after a review?
 
-In **Merge request process**, read the fraction next to each outcome. The share of checked MRs with confirmed code changes is a lower bound when some revision histories are missing. Repeat checks are counted among MRs with observed changes. For MRs with visible bot output, the report shows how often the author replied, reacted or resolved a thread. MRs with an unknown response have their own count. A later commit alone cannot establish what prompted a change.
+In **Review quality**, read the fraction next to each outcome. The share of checked MRs with confirmed code changes is a lower bound when some revision histories are missing. Repeat checks are counted among MRs with observed changes. For MRs with visible bot output, the report shows how often the author replied, reacted or resolved a thread. MRs with an unknown response have their own count. A later commit alone cannot establish what prompted a change.
 
 For merged MRs, compare time to the first assigned reviewer's action with time from that action to merge. Each interval shows how many comparable MRs supplied its timestamps. The timing comparison appears at 70% coverage for both intervals and excludes confirmed author-only completions. Participant rows require five comparable MRs in a role. A project's before/after comparison requires ten comparable MRs on each side.
+
+### Which feedback was useful?
+
+**Review quality** shows individual observations by severity and category.
+Darker cells mean more observations. A verified inline finding or a
+single identifiable fallback finding contributes one observation. Summary
+counts can include other findings. A multi-finding note cannot establish
+which item received a reaction.
+
+- `quality.rated_coverage` counts findings with a thumbs-up, thumbs-down
+  or both among all recorded findings. The positive share uses only
+  findings with one direction of feedback. Mixed, unrated and unknown
+  are separate. Repeated reactions from one account in the same direction
+  count once. Known bots are excluded.
+- `quality.proposal_application` divides applied suggestions by distinct
+  suggestions with a known outcome on each note. For example, one applied,
+  one unapplied and one unknown give 1/2 applied and 2/3 outcome coverage.
+  Only a confirmed GitLab [suggestion state](https://docs.gitlab.com/api/discussions/)
+  counts. Replies, resolution, positive ratings and later commits do not
+  establish that a specific suggestion was applied or a defect prevented.
+- `quality.by_category` and per-project results use the same definitions.
+  A repeated identity signals a matching earlier finding on that MR.
+  Repetitions alone cannot show whether a defect persisted. Unknown source
+  history or ordering limits the comparison. A dash means unavailable.
+  Check source coverage before comparing teams.
+
+**Review results** starts with open work. Inspect unfinished checks and
+changes since the last comparable review. Filter by project, MR author,
+MR state, discussion state, severity, category or latest outcome. Follow
+a validated MR or note link to read the original discussion in GitLab.
+The list shows 40 items at a time and includes up to 400 prioritized
+findings. Each separate action list includes up to 100 MRs. Filters apply
+to the included list. Aggregates use the full observed population.
+Anonymized reports show groups without discussion links or author filters.
+
+### Check the findings independently
+
+In a named report, open **Private sample assessment** in Review quality.
+The deterministic sample alternates projects and severity/category groups
+for up to 24 individual findings. Check each against the original change.
+Classify useful feedback, valid but low-value observations, false positives
+and duplicates separately. Independently inspect up to 12 other changes
+with a verified complete review reporting zero findings. The sample requires
+a published revision marker matching the MR head at collection and a
+comparable revision history. Older unlinked summaries are ineligible.
+Check for later pushes before judging a live MR. Record whether
+you found an issue. Leave inconclusive checks unknown.
+
+Percentages use only classified items in each sample. Consider the number
+reviewed alongside the result. These samples help decide what to investigate.
+They cannot establish overall precision, recall or the number of missed bugs.
+The assessment has no effect on GitLab, approvals, the snapshot or report JSON.
+
+Export the choices before closing or reloading. The private JSON contains
+a schema identifier, a sample digest and ordered choices. Import validates
+the whole file against this sample before replacing your choices. A different
+collection can change the sample. JavaScript enables filters, navigation
+and assessments. With scripts disabled the sections and links remain readable.
 
 ### Did the job deliver a review?
 
@@ -48,9 +146,15 @@ A separate Analysis note and its link do not count as another review or
 finding. The summary reader accepts both historical English and translated
 retained-finding counts independently of the current report language.
 Analysis totals belong to that note. Do not add them to primary review
-usage from the summary.
+usage from the summary. The separate `analysis` aggregate reports complete,
+partial, failed, skipped, interrupted, unavailable and unknown outcomes,
+recognized reasons and token coverage. Each note contributes once. Weekly
+counts use its latest verified edit time, falling back to creation time.
+Older snapshots can lack both the individual `findings` and `analyses` lists.
+Run `collect --update` to refresh accessible discussions. Retained evidence
+can outlive access to the original note. Inspect source coverage for gaps.
 
-In **Technical details**, compare the job outcome, publication status and available usage. A successful CI job can publish a partial review. Look at the revision/output matrix to find checked MRs with no visible bot output. The calendar counts the bot account's visible GitLab actions across projects. Each square is one UTC day. Its shade shows activity relative to the busiest day.
+In **Operations**, compare the job outcome, publication status and available usage. A successful CI job can publish a partial review. Look at the revision/output matrix to find checked MRs with no visible bot output. The calendar counts the bot account's visible GitLab actions across projects. Each square is one UTC day. Its shade shows activity relative to the busiest day.
 
 The technical summary counts current findings retained from earlier inline discussions or verified fallback notes separately
 from new inline or fallback publications and reviewer suppression. Current
@@ -59,6 +163,11 @@ positive retained count contribute that observation; a snapshot without the
 field supplies no observation. Field coverage shows the denominator. The
 collector reads GitLab publications; local review skips and their original
 run identifiers appear in the private local review outputs. Draft summaries record `missing_published_note` when a complete discussion readback found no matching inline note and the finding was delivered in fallback.
+
+The aggregate `fallback_reasons` also distinguishes `outside_gitlab_diff`,
+`collapsed`, `too_large` and `deleted_file` in current draft summaries.
+These are comment counts. Older `invalid_position` counts stay unchanged.
+See [fallback diagnostics](operations.md#reruns-failures-and-fallback-notes).
 
 Select a table heading to sort. Hover over a chart or focus it and use the arrow keys to inspect observations. In the calendar, left and right move by week, up and down by day. On a time series, Home and End select the endpoints. Escape closes the readout.
 
@@ -81,6 +190,14 @@ New GitLab review summaries can include the model selected for that run alongsid
 Older messages can lack the model name. For those results, collection reads the project's `OCR_LLM_MODEL` variable for the default environment scope. The value and observation time stay in the private snapshot. A historical estimate uses the model configured at collection time. Earlier jobs may have used a different model or overridden that setting. The report labels these estimates separately from costs based on a model recorded in the review.
 
 Reading a project variable can require more access than reading MRs. If the variable is inaccessible, protected, masked, hidden or scoped to another environment, collection continues. Missing usage or prices also reduce cost coverage. The report shows the denominator for priced results. A catalog is requested only when a model is available. `collect --no-costs` skips both the project-variable and pricing requests. `report --no-costs` omits cost information from both outputs.
+
+The `quality.cost` estimates separate cost per priced successful result,
+cost per change with all published model results priced and total priced
+spend on failed results. Each has a pricing fraction and counts by source.
+A change counts under current project settings if any estimate needed
+that fallback. Unpriced results and separate Analysis usage are excluded.
+Cost per applied proposal and retry spend stay unknown because the
+publication cannot reliably associate those events with a priced run.
 
 ## Private files and access
 

@@ -8,11 +8,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from ocr_toolkit import __version__, configure, local_cli, mcp_config, preflight, review_runner
-from ocr_toolkit.dlp_audit import cli as dlp_cli
+from ocr_toolkit import __version__, local_arguments
+from ocr_toolkit.dlp_audit import arguments as audit_arguments
 from ocr_toolkit.dlp_audit.state import AuditError
-from ocr_toolkit.posting.workflow import main as posting_main
-from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
 from ocr_toolkit.telemetry import cli as telemetry_cli
 
 
@@ -39,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Local DLP diagnostics with private reports and exact-run comparisons.",
         exit_on_error=False,
     )
-    dlp_cli.configure_parser(audit_parser)
+    audit_arguments.configure_parser(audit_parser)
     preflight_parser = subparsers.add_parser(
         "preflight", help="Validate review prerequisites and configured access."
     )
@@ -48,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers.add_parser("configure", help="Write the OCR runtime configuration.")
     subparsers.add_parser("mcp-config", help="Write OCR MCP server configuration.")
-    local_cli.configure_parser(
+    local_arguments.configure_parser(
         subparsers.add_parser(
             "local",
             help="Review workspace edits, a commit or a range with private reports.",
@@ -68,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     review_parser.add_argument("--result", required=True, help="OCR JSON output path.")
     review_parser.add_argument("--stderr", required=True, help="Full OCR stderr artifact path.")
-    local_cli.add_analysis_arguments(review_parser)
+    local_arguments.add_analysis_arguments(review_parser, reuse=True, gitlab=True)
     review_parser.add_argument(
         "--local", action="store_true", help="Review immutable Git refs and publish local Markdown."
     )
@@ -127,23 +125,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         args, remaining = parser.parse_known_args(arguments)
     except (argparse.ArgumentError, AuditError) as exc:
         if arguments[:1] == ["dlp-audit"]:
-            return dlp_cli.error_result()
+            return audit_arguments.error_result()
         parser.error(str(exc))
     if remaining:
         if args.command == "dlp-audit":
-            return dlp_cli.error_result()
+            return audit_arguments.error_result()
         parser.error("unrecognized arguments: " + " ".join(remaining))
     if args.command == "dlp-audit":
+        from ocr_toolkit.dlp_audit import cli as dlp_cli
+
         return dlp_cli.run(args)
     if args.command == "telemetry":
         return telemetry_cli.run(args)
     if args.command == "preflight":
+        from ocr_toolkit import preflight
+
         return preflight.main(local=True) if args.local else preflight.main()
     if args.command == "configure":
+        from ocr_toolkit import configure
+
         return configure.main()
     if args.command == "mcp-config":
+        from ocr_toolkit import mcp_config
+
         return mcp_config.configure_mcp_servers()
     if args.command in {"review", "local"}:
+        from ocr_toolkit import local_cli, review_runner
+        from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
+
         try:
             if args.command == "local":
                 code = local_cli.run(args, native)
@@ -175,6 +184,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)
             return 2
     if args.command == "post":
+        from ocr_toolkit.posting.workflow import main as posting_main
+
         return posting_main(
             [args.result, args.stderr],
             **({"include_analysis": True} if args.include_analysis else {}),

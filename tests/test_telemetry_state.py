@@ -221,7 +221,7 @@ def test_catalog_protocol_failure_preserves_previous_snapshot_prices(tmp_path, m
     assert updated["prices"] == initial["prices"] and updated["prices_at"] == initial["prices_at"]
     assert "keeping the dated snapshot" in capsys.readouterr().err
     observations["records"][0]["reviews"] = [{"tokens": {"total": 7}}]
-    monkeypatch.setattr(cli, "capture_prices", lambda: pytest.fail("no observed model"))
+    monkeypatch.setattr(prices, "capture_prices", lambda: pytest.fail("no observed model"))
     assert cli.run(args) == 0
 
 
@@ -336,3 +336,67 @@ def test_checkpoint_compacts_repeated_observations_and_keeps_prior_on_overflow(
         with pytest.raises(TelemetryError, match="size limit"):
             current.save({**revised, "extra": "x" * current.size})
         assert checkpoint.Checkpoint(directory).records == {(1, 2): revised}
+
+
+def _run_cli(state, action, *options):
+    import argparse
+
+    from ocr_toolkit.telemetry import cli
+
+    parser = argparse.ArgumentParser()
+    cli.configure_parser(parser)
+    return cli.run(parser.parse_args([action, "--state-dir", str(state), *options]))
+
+
+@pytest.mark.parametrize(
+    ("options", "diagnostic"),
+    [
+        ([], "already exists"),
+        (["--update", "--from", "2026-11-02"], "reuses"),
+        (["--update", "--project", "1"], "reuses"),
+        (["--update", "--to", "2026-11-20"], "shorten"),
+        (["--update", "--to", "2026-10-25"], "before"),
+        (["--update", "--to", "2056-12-01"], "10,000"),
+    ],
+)
+def test_cli_refuses_scope_changes_before_access(
+    tmp_path, monkeypatch, capsys, options, diagnostic
+):
+    from ocr_toolkit.telemetry import collection
+
+    root = tmp_path.resolve() / "state"
+    with private_directory(root, create=True) as fd:
+        save_snapshot(fd, _snapshot())
+    initial = (root / SNAPSHOT).read_bytes()
+    monkeypatch.setattr(
+        collection, "collect", lambda **kw: pytest.fail("unexpected provider access")
+    )
+    assert _run_cli(root, "collect", *options) == 2
+    assert diagnostic in capsys.readouterr().err
+    assert (root / SNAPSHOT).read_bytes() == initial
+
+
+def test_cli_offline_recovery_after_missing_or_invalid_state(tmp_path, capsys):
+    import json
+    from pathlib import Path
+
+    root = tmp_path.resolve() / "offline"
+    assert _run_cli(root, "report") == 2
+    assert _run_cli(root, "collect", "--update") == 2
+    assert not root.exists()
+    root.mkdir(mode=0o700)
+    assert _run_cli(root, "report") == 2
+    assert capsys.readouterr().err.count("collect first") == 3
+    with private_directory(root, create=False) as fd:
+        save_snapshot(fd, {**_snapshot(), "costs_enabled": True})
+    original = (root / SNAPSHOT).read_bytes()
+    (root / SNAPSHOT).write_bytes(b'{"private-sentinel"')
+    assert _run_cli(root, "report") == 2
+    assert "private-sentinel" not in capsys.readouterr().err
+    (root / SNAPSHOT).write_bytes(original)
+    assert _run_cli(root, "report", "--lang", "ru", "--anonymize", "--no-costs") == 0
+    report = Path(capsys.readouterr().out.strip())
+    assert report.parent == root
+    assert 'lang="ru"' in (report / "report.html").read_text()
+    assert "cost" not in json.loads((report / "report.json").read_bytes())["quality"]
+    assert (root / SNAPSHOT).read_bytes() == original

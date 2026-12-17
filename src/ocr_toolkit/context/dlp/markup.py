@@ -242,6 +242,7 @@ class MarkupText:
     links: tuple[str, ...] = ()
     hidden_nonlinks: tuple[str, ...] = ()
     exact_code_bodies: tuple[tuple[int, int, int], ...] = ()
+    code_fragments: tuple[str, ...] = ()
 
 
 _PARSER = _Markdown(
@@ -264,6 +265,7 @@ def interpret_markdown(value: str) -> MarkupText:
     contacts: list[str] = []
     openings: list[tuple[int, int]] = []
     exact_code_bodies: list[tuple[int, int, int]] = []
+    code_fragments: list[str] = []
     hidden: dict[str, None] = {}
     links: dict[str, None] = {}
     hidden_nonlinks: dict[str, None] = {}
@@ -300,6 +302,8 @@ def interpret_markdown(value: str) -> MarkupText:
     def walk(items: list[dict[str, Any]]) -> None:
         for token in items:
             kind = token["type"]
+            if kind in {"codespan", "block_code"}:
+                code_fragments.append(token.get("raw", ""))
             if kind in {"link", "image"}:
                 attrs = token["attrs"]
                 links[attrs["url"]] = None
@@ -354,6 +358,7 @@ def interpret_markdown(value: str) -> MarkupText:
         tuple(links),
         tuple(hidden_nonlinks),
         tuple(exact_code_bodies),
+        tuple(code_fragments),
     )
 
 

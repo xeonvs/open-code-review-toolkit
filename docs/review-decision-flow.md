@@ -38,22 +38,24 @@ views.
 
 ## Optional progress observer
 
-`OCR_REVIEW_PROGRESS` is an observer, not an input to OCR or an execution gate.
-It can emit only closed toolkit phase labels and never reads review content,
-artifacts, or session state. A conventional GitLab stderr job-log pipe remains a
-valid review transport but is not a valid optional-progress transport: the
-observer stops instead of risking a blocked review or changing the caller-owned
-file-descriptor flags.
+[`OCR_REVIEW_PROGRESS`](configuration.md#review-progress) observes toolkit phases
+and elapsed time. The native step may also expose the verified preview size
+and the sum of completed built-in evidence actions in a validated, bounded
+receipt. These provisional counts grant no coverage or publication authority.
+The observer cannot read OCR results, session text or native diagnostics.
 
 ```mermaid
 flowchart TD
-    requested[Review starts] --> enabled{Progress explicitly enabled?}
-    enabled -- No --> absent[No observer]
-    enabled -- Yes --> stream{Safe output transport?}
+    requested[Review starts] --> enabled{Progress enabled?}
+    enabled -- Explicit false --> absent[No observer]
+    enabled -- True, empty or omitted --> stream{Safe output transport?}
     stream -- Interactive terminal --> terminal[Open an owned nonblocking terminal writer]
     stream -- Explicitly nonblocking --> nonblocking[Use the supplied nonblocking stream]
-    stream -- Blocking pipe or unavailable --> disabled[Disable optional observer]
-    terminal --> emit[Emit bounded closed phase and heartbeat messages]
+    stream -- Linux blocking pipe --> pipe{Independent nonblocking writer<br/>verified on the same pipe?}
+    pipe -- No --> disabled[Disable optional observer]
+    stream -- Other blocking or unavailable --> disabled
+    terminal --> emit[Emit bounded milestones and timed updates]
+    pipe -- Yes --> emit
     nonblocking --> emit
     emit --> writable{Write accepted?}
     writable -- Yes --> next[Continue until review ends or message cap]
@@ -71,7 +73,7 @@ flowchart TD
 
     class emit,next success;
     class disabled,absent,stopped,review,requested,terminal,nonblocking auxiliary;
-    class enabled,stream,writable decision;
+    class enabled,stream,pipe,writable decision;
 ```
 
 ## End-to-end control flow
@@ -113,10 +115,10 @@ flowchart TD
     input -- Yes --> profile{Local or GitLab MR?}
     profile -- Local --> advice_mode{Local Analysis mode?}
     advice_mode -- Configured, enabled or off --> recovery_host{macOS reuse requested?}
-    advice_mode -- Auto without positive budget --> preflight_error
+    advice_mode -- Auto with explicit zero budget --> preflight_error
     advice_mode -- Advice or budgeted auto --> advise[Compare immutable declarations and callers<br/>and print a local decision before dispatch]
     advise --> auto_run{Auto with supported evidence<br/>and no reuse request?}
-    auto_run -- Yes --> opt_in[Enable full Analysis with separate soft budget]
+    auto_run -- Yes --> opt_in[Enable full Analysis with separate soft budget<br/>100,000 tokens by default]
     auto_run -- No --> ordinary_review[Keep ordinary review and eligible reuse]
     opt_in --> recovery_host
     ordinary_review --> recovery_host
@@ -194,7 +196,7 @@ flowchart TD
     same_preview -- Yes --> handshake{Built-in stdio initialize and tools/list<br/>in native directory within 25 seconds?}
     handshake -- No --> preflight_error
     handshake -- Yes --> resume_check{Local continuation checkpoint available?}
-    resume_check -- No --> plan_input{Explicit Analysis with a plan?}
+    resume_check -- No --> plan_input{Plan requested for explicit Analysis<br/>or a fresh label event?}
     resume_check -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home]
     reconstruct -- Failed --> review
     reconstruct -- Ready --> resumed[Run native review with --resume]
@@ -459,10 +461,12 @@ flowchart TD
     ordinary_proof -- Yes --> fresh
     fresh -- No --> stale_error[Stale or unavailable;<br/>preserve prior review]
     fresh -- Yes --> projection{Publication projection}
-    direct --> publish[Publish findings and summary]
-    projection -- passed or private-sanitized --> exact_repeat[Count verified earlier threads before posting cap]
+    direct --> content[Discard empty and stub comments before counting;<br/>any discard blocks automatic approval]
+    projection --> content
+    content -- passed or private-sanitized --> exact_repeat[Count verified earlier threads before posting cap]
+    publish[Publish findings and summary]
     exact_repeat --> publish
-    projection -- publication-filtered --> publish_partial[Count verified repeats; publish safe subset and limitation]
+    content -- publication-filtered --> publish_partial[Count verified repeats; publish safe subset and limitation]
     publish --> writes{Posting transaction complete?}
     publish_partial --> writes
     writes -- No attempt or direct failure --> post_error[Posting failed;<br/>previous review state preserved]
@@ -488,7 +492,7 @@ flowchart TD
     class public_ok,action_ok,complete success;
     class publish_partial,action_warn warning;
     class schema_error,stale_error,post_error,draft_partial,action_stale,cleanup_partial error;
-    class handoff,direct,publish auxiliary;
+    class handoff,direct,content,publish auxiliary;
     class receipt,ci_context,exact,partial_check,source_proof,fresh,projection,writes,action,fresh_again,cleanup decision;
 ```
 

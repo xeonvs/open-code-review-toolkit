@@ -474,7 +474,6 @@ raise SystemExit(cli.main())
                         OCR_ANALYSIS="label" if one_shot else "true",
                         OCR_REVIEW_LANGUAGE="Russian" if russian else "English",
                         OCR_POST_MODE="draft" if draft_mode else "direct",
-                        OCR_ANALYSIS_MAX_TOKENS_BUDGET="20000",
                         CI_JOB_TOKEN="synthetic-current-job-token",
                     )
                 result = root / "native.json"
@@ -509,6 +508,7 @@ raise SystemExit(cli.main())
                 post_args = [str(cli), "post", *outputs]
                 if investigate:
                     admitted = artifact["toolkit_analysis"]
+                    assert admitted["budget"] == 100_000
                     assert admitted["status"] == "completed"
                     assert admitted["declared_completion"] == "partial"
                     assert "The configured value increased." in admitted["markdown"]
@@ -566,6 +566,7 @@ raise SystemExit(cli.main())
                         assert f"[{link_title}](#note_{report['id']})" in summary
                         assert "The configured value increased." not in summary
                         assert "The configured value increased." in report["body"]
+                        assert "100,000" in report["body"]
                         assert (
                             "Частичная проверка" if russian else "Partial verification"
                         ) in report["body"]
@@ -1410,7 +1411,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
         for invalid in (
             ["workspace", "--plan", "PLAN.md"],
             ["workspace", "--reuse"],
-            ["commit", "HEAD", "--analysis=auto"],
+            ["commit", "HEAD", "--analysis=auto", "--analysis-max-tokens-budget", "0"],
             ["range", base, head, "--", "--from", "HEAD"],
             ["commit", "HEAD", "--continue-local"],
             ["range", base, head, "--", "--incremental"],
@@ -1435,7 +1436,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                     [*workspace, "--analysis=advice"],
                     ["workspace", "--analysis=advice"],
                     ["workspace", "--analysis=auto", "--analysis-max-tokens-budget", "1"],
-                    [*comparison, "--analysis=auto", "--analysis-max-tokens-budget", "20000"],
+                    [*comparison, "--analysis=auto"],
                     [*comparison, "--reuse"],
                     [*comparison, "--reuse", "--analysis=advice"],
                 ]
@@ -1506,6 +1507,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
             )
             if "--plan" in flags:
                 assert all(stage == claim for stage, claim, _, _ in events)
+                assert "100,000" in report.read_text()
                 assert result["toolkit_analysis"]["plan"]["comparison"] == "reported"
                 assert COMPARISON in report.read_text()
             if "--analysis=auto" in flags:

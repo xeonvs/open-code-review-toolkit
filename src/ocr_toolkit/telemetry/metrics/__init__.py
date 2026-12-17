@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from datetime import date, datetime
+from hashlib import sha256
 from typing import Any
 
 from ocr_toolkit.telemetry.activity import checked_activity
@@ -10,8 +11,21 @@ from ocr_toolkit.telemetry.links import INSTANCE_PATH, project_path, web_locatio
 from ocr_toolkit.telemetry.rates import publication_model
 
 from .common import DAY, closed, data, review_rows, rows, timestamp
+from .cost import insight_costs
 from .delivery import OUTCOMES, delivery_summary, job_status, latest_publication, supported_review
 from .diagnostics import delivery_diagnostics, mr_signals, participants, reconcile
+from .insights import analysis_summary, quality_summary
+from .observations import (
+    Analysis,
+    Finding,
+    Observations,
+    analysis_observations,
+    confirmed_no_findings,
+    finding_observations,
+    named_author,
+    named_findings,
+    needs_recheck,
+)
 from .process import adoption_comparison, inactive_days, process_summary
 from .technical import technical_summary
 from .trends import calendar_trends
@@ -22,7 +36,7 @@ def _limits(scope: dict[str, Any], captured_at: datetime | None) -> tuple[dateti
     if start is None or end is None or end < start:
         raise ValueError("invalid telemetry scope")
     if isinstance(scope.get("end"), str) and len(scope["end"]) == 10:
-        end = end + DAY - datetime.resolution
+        end += DAY - datetime.resolution
     return start, min(captured_at, end) if captured_at else end
 
 
@@ -75,6 +89,20 @@ def _project_label(project: dict[str, Any]) -> str:
     return path
 
 
+def _sample_scope(scope: dict[str, Any]) -> str | None:
+    """Bind named sample rows to a validated instance without including its address."""
+
+    host, prefix = scope.get("host"), scope.get("base_path", "")
+    if (
+        isinstance(host, str)
+        and isinstance(prefix, str)
+        and INSTANCE_PATH.fullmatch(prefix)
+        and web_location(f"https://{host}{prefix}/") == (host, f"{prefix}/")
+    ):
+        return sha256(f"ocr.telemetry.sample-scope/v1\0{host}{prefix}".encode()).hexdigest()
+    return None
+
+
 def aggregate_report(
     snapshot: dict[str, Any],
     *,
@@ -82,6 +110,8 @@ def aggregate_report(
     costs: bool,
     participant_names: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build aggregate-only machine data and a separate named HTML projection."""
+
     scope = data(snapshot.get("scope"))
     captured_at = timestamp(scope.get("updated_at", scope.get("observed_at")))
     start, horizon = _limits(scope, captured_at)
@@ -132,6 +162,9 @@ def aggregate_report(
     attention = []
     correlation: Counter[str] = Counter()
     completeness: dict[str, Counter[str]] = defaultdict(Counter)
+    all_findings: list[Observations[Finding]] = []
+    all_analyses: list[Observations[Analysis]] = []
+    sample_scope = None if anonymize else _sample_scope(scope)
     for project in projects:
         project_id = project["id"]
         label = project_labels[project_id]
@@ -152,6 +185,18 @@ def aggregate_report(
             technical["cost"]["cost_model_observed_at"] = (
                 observed_at.isoformat() if observed_at else None
             )
+        findings = [finding_observations(row) for row in members]
+        analyses = [analysis_observations(row) for row in members]
+        all_findings.extend(findings)
+        all_analyses.extend(analyses)
+        quality = quality_summary(findings, start, horizon)
+        if costs:
+            quality["cost"] = insight_costs(
+                members,
+                prices,
+                project_models,
+                applied=quality["proposal_application"]["numerator"],
+            )
         project_rows.append(
             {
                 "project": label,
@@ -166,9 +211,11 @@ def aggregate_report(
                 "delivery": {**delivery_summary(members), **delivery_diagnostics(members)},
                 "process": process_summary(members, horizon, captured_at=captured_at),
                 "technical": technical,
+                "quality": quality,
+                "analysis": analysis_summary(analyses, start, horizon),
             }
         )
-        for row in members:
+        for row, row_findings in zip(members, findings, strict=True):
             days = inactive_days(row, captured_at)
             if days is not None and days >= 15:
                 attention.append(
@@ -184,12 +231,19 @@ def aggregate_report(
                 )
             if not anonymize:
                 ci_observed = data(row.get("completeness")).get("pipelines") == "complete"
+                mr_url = _link(row.get("web_url"), scope, link_path, row.get("iid"))
                 details.append(
                     {
                         "project": label,
                         "project_id": project_id,
                         "mr": row.get("iid"),
-                        "url": _link(row.get("web_url"), scope, link_path, row.get("iid")),
+                        "url": mr_url,
+                        "author": named_author(row),
+                        "findings": named_findings(row_findings.items, mr_url),
+                        "findings_source": row_findings.source,
+                        "no_findings": confirmed_no_findings(row, row_findings),
+                        "needs_recheck": needs_recheck(row),
+                        "sample_scope": sample_scope,
                         "state": row.get("state") if row.get("state") in MR_STATES else "unknown",
                         "opened": row.get("created_at"),
                         "draft": row.get("draft") is True,
@@ -258,6 +312,11 @@ def aggregate_report(
         authored_scope["prices_at"] = price_time.isoformat() if prices and price_time else None
     delivered = [record for record in records if supported_review(record)]
     undelivered = [record for record in records if not supported_review(record)]
+    quality = quality_summary(all_findings, start, horizon)
+    if costs:
+        quality["cost"] = insight_costs(
+            records, prices, project_models, applied=quality["proposal_application"]["numerator"]
+        )
     report = {
         "attention": _attention_summary(attention),
         "account_activity": checked_activity(
@@ -293,6 +352,8 @@ def aggregate_report(
             costs=costs,
             project_model_hints=project_model_hints if costs else None,
         ),
+        "quality": quality,
+        "analysis": analysis_summary(all_analyses, start, horizon),
         "process": {
             **process_summary(records, horizon, captured_at=captured_at),
             "participants": participants(

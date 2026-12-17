@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Container
 from datetime import date
 from typing import Any
 
@@ -110,4 +111,98 @@ def read_document(raw: bytes) -> dict[str, Any]:
         for field in ("process", "completeness", "correlation", "reactions"):
             if not isinstance(row.get(field), dict):
                 raise TelemetryError("Invalid telemetry observation.")
+        _validate_note_history(row)
     return value
+
+
+def _validate_note_history(record: dict[str, Any]) -> None:
+    """Reject ambiguous identities and unapproved fields before offline use or refresh."""
+    from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES, OCR_FINDING_SEVERITIES
+
+    from .collection.discussions import MAX_NOTES
+    from .collection.facts import instant
+    from .publications.analysis import ANALYSIS_OUTCOMES, ANALYSIS_REASONS
+
+    def choice(value: Any, choices: Container[str]) -> bool:
+        return value is None or (isinstance(value, str) and value in choices)
+
+    def number(value: Any) -> bool:
+        return value is None or (type(value) is int and 0 <= value < 2**63)
+
+    if len(record["reviews"]) > MAX_NOTES:
+        raise TelemetryError("Invalid telemetry note list.")
+    seen: set[int] = set()
+    for review in record["reviews"]:
+        if "source_note_id" in review:
+            identity = _id(review, "source_note_id")
+            if identity in seen:
+                raise TelemetryError("Duplicate telemetry note.")
+            seen.add(identity)
+    for field in ("findings", "analyses"):
+        notes = record.get(field, [])
+        if not isinstance(notes, list) or len(notes) > MAX_NOTES:
+            raise TelemetryError("Invalid telemetry note list.")
+        for note in notes:
+            identity = _id(note, "note_id")
+            if identity in seen:
+                raise TelemetryError("Duplicate telemetry note.")
+            seen.add(identity)
+            created = note.get("created_at")
+            if "created_at" not in note or (created is not None and instant(created) is None):
+                raise TelemetryError("Invalid note timestamp.")
+            if field == "findings":
+                valid = (
+                    note.keys() - {"proposals_known"}
+                    == {
+                        "note_id",
+                        "created_at",
+                        "category",
+                        "severity",
+                        "author_reply",
+                        "resolved",
+                        "repeated",
+                        "positive",
+                        "negative",
+                        "proposals",
+                        "applied",
+                    }
+                    and choice(note["category"], OCR_FINDING_CATEGORIES)
+                    and choice(note["severity"], OCR_FINDING_SEVERITIES)
+                    and all(
+                        type(note[k]) is bool or note[k] is None
+                        for k in ("resolved", "author_reply", "repeated")
+                    )
+                    and all(
+                        number(note[k]) for k in ("positive", "negative", "proposals", "applied")
+                    )
+                    and (
+                        note["applied"] is None
+                        or (note["proposals"] is not None and note["applied"] <= note["proposals"])
+                    )
+                )
+                if valid and "proposals_known" in note:
+                    known = note["proposals_known"]
+                    valid = (
+                        type(known) is int
+                        and note["proposals"] is not None
+                        and 0 <= known < note["proposals"]
+                        and (
+                            note["applied"] is None
+                            if known == 0
+                            else note["applied"] is not None and note["applied"] <= known
+                        )
+                    )
+            else:
+                updated = note.get("updated_at")
+                first, last = instant(created), instant(updated)
+                valid = (
+                    note.keys() - {"updated_at"}
+                    == {"note_id", "created_at", "outcome", "reason", "tokens"}
+                    and isinstance(note["outcome"], str)
+                    and note["outcome"] in ANALYSIS_OUTCOMES
+                    and choice(note["reason"], ANALYSIS_REASONS)
+                    and number(note["tokens"])
+                    and (updated is None or (last is not None and (first is None or last >= first)))
+                )
+            if not valid:
+                raise TelemetryError("Invalid telemetry note observation.")

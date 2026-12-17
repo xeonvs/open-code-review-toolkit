@@ -1,0 +1,84 @@
+"""Keep the offline demo compatible with the current snapshot and report."""
+
+import json
+from pathlib import Path
+from runpy import run_path
+from typing import Any
+
+import pytest
+
+from ocr_toolkit.telemetry.metrics import aggregate_report
+from ocr_toolkit.telemetry.snapshot import read_document
+
+DEMO = Path(__file__).resolve().parents[1] / "scripts" / "telemetry_demo.py"
+
+
+@pytest.fixture(scope="module")
+def demo() -> dict[str, Any]:
+    snapshot = run_path(str(DEMO))["snapshot"]
+    return read_document(json.dumps(snapshot()).encode())
+
+
+def test_demo_emits_stable_serializable_snapshot(
+    demo: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.argv", [str(DEMO)])
+    run_path(str(DEMO), run_name="__main__")
+    assert read_document(capsys.readouterr().out.encode()) == demo
+    assert {project["path"].split("/")[0] for project in demo["projects"]} == {"example"}
+    assert all(
+        record["web_url"].startswith("https://gitlab.example.test/") for record in demo["records"]
+    )
+
+
+def test_demo_supports_cohort_decisions_and_auditable_drilldown(demo: dict[str, Any]) -> None:
+    report, details = aggregate_report(demo, anonymize=False, costs=True)
+    assert 200 <= report["overview"]["merge_requests"] <= 320
+    assert 4 <= report["overview"]["projects"] <= 5
+    assert report["overview"]["lifecycle"]["opened"] > 0
+    assert report["process"]["stage_timing"]["ready"]
+    assert {row["role"] for row in report["process"]["participants"]} == {"author", "reviewer"}
+    assert len(report["account_activity"]) > 30
+    assert all(report["invariants"].values())
+
+    before_after = {
+        row["project"]: (
+            row["before"]["merged_within_14_days"]["value"],
+            row["after"]["merged_within_14_days"]["value"],
+        )
+        for row in report["adoption"]["projects"]
+    }
+    assert len(before_after) >= 3
+    assert any(after > before for before, after in before_after.values())
+    assert any(after < before for before, after in before_after.values())
+
+    projects = {row["project"]: row for row in report["projects"]}
+    mr_cost = {
+        name: row["quality"]["cost"]["per_change"]["estimated_usd"]
+        for name, row in projects.items()
+    }
+    assert mr_cost["example/wicket"] > mr_cost["example/bramble"]
+    assert projects["example/wicket"]["delivery"]["statuses"]["failed"] >= 5
+    assert projects["example/hedge"]["delivery"]["attempts"] == 0
+    assert report["technical"]["counts"]["tokens"]["cached"] > 0
+    assert report["technical"]["partial_model_results"] > 0
+    costs = report["quality"]["cost"]
+    assert costs["per_successful_result"]["estimated_usd"] > 0
+    assert costs["per_successful_result"]["pricing_coverage"]["value"] < 1
+    assert costs["failed_result_spend"]["estimated_usd"] > 0
+
+    quality = report["quality"]
+    assert all(
+        quality["ratings"][state] > 0 for state in ("positive", "negative", "mixed", "unknown")
+    )
+    applied = quality["proposal_application"]
+    assert 0 < applied["numerator"] < applied["denominator"]
+    assert all(
+        report["analysis"]["outcomes"][state] > 0 for state in ("complete", "partial", "failed")
+    )
+    assert any(row["no_findings"] for row in details)
+    drilldown = next(row for row in details if row["findings"] and row["open_bot_discussion"])
+    assert drilldown["author"].startswith("example-dev-")
+    finding = drilldown["findings"][0]
+    assert finding["url"] == f"{drilldown['url']}#note_{finding['note_id']}"
+    assert finding["severity"] and finding["category"]

@@ -17,9 +17,11 @@ POLICY_DIGEST = "a" * 64
 
 
 def pending(
-    *, canonical_object: str = "private-object-1", expiry: int = 200
+    *,
+    canonical_object: str = "private-object-1",
+    expiry: int = 200,
+    text: str = "Synthetic admitted issue context.",
 ) -> PendingContextRecord:
-    text = "Synthetic admitted issue context."
     return PendingContextRecord(
         source="reference:tracker",
         adapter="tracker",

@@ -288,7 +288,7 @@ from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selec
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
 from ocr_toolkit.review_model import admitted_model
-from ocr_toolkit.review_progress import ReviewProgress, progress_enabled
+from ocr_toolkit.review_progress import NativeProgress, ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid, verified_evidence_actions
 from ocr_toolkit.review_signals import (
@@ -423,6 +423,7 @@ def _ocr_child_environment(projected: dict[str, str] | None = None) -> dict[str,
     environment = dict(os.environ if projected is None else projected)
     environment.pop(OCR_RAW_LOGGING_ENV, None)
     environment.pop(PROBE_DIRECTORY_ENV, None)
+    environment.pop("OCR_REVIEW_PROGRESS", None)
     for name in review_analysis.ENVIRONMENT_OPTIONS:
         environment.pop(name, None)
     return environment
@@ -506,12 +507,12 @@ class ReviewRunState:
     native_root: Path | None = None
     darwin_ocr: DarwinOCR | None = None
 
-    def enter(self, stage: FailureStage) -> None:
+    def enter(self, stage: FailureStage, *, native: NativeProgress | None = None) -> None:
         """Enter a real execution phase and notify the optional progress observer."""
 
         self.stage = stage
         if self.progress is not None:
-            self.progress.phase(stage)
+            self.progress.phase(stage, native=native)
 
     def observe(
         self, stage: FailureStage, status: DebugStatus, *, facts: dict[str, object] | None = None
@@ -3000,7 +3001,14 @@ def _run_background_qualified_review(
             raise ReviewRunnerError(f"OCR evidence preflight failed: {exc}") from exc
         print(f"OCR evidence preflight: ready handshake_ms={elapsed}", file=sys.stderr)
     if state is not None:
-        state.enter("subprocess")
+        state.enter(
+            "subprocess",
+            native=NativeProgress(
+                artifacts.action_receipt,
+                len(qualification.selected_diff) if projection is not None else None,
+                state.analysis.enabled,
+            ),
+        )
     continuation = state.continuation if state is not None else None
     session_id = None
     if continuation is not None:
