@@ -25,6 +25,7 @@ MAX_NAME_CHARS = 512
 ARTIFACT_RETENTION_DAYS = 2
 LOG_RETENTION_DAYS = 2
 LOG_RETRY_WINDOW_DAYS = 3
+LOG_BATCH_SIZE = 300
 HISTORY_DAYS = 60
 MAIN_REF = "refs/heads/main"
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -321,12 +322,15 @@ def _list_recent_completed_runs(
     seen: set[int] = set()
     for offset in range(days):
         day = start_date + timedelta(days=offset)
-        page_values = _list_paginated(
-            repository,
-            f"actions/runs?status=completed&created={day.isoformat()}",
-            "workflow_runs",
-            token,
-        )
+        try:
+            page_values = _list_paginated(
+                repository,
+                f"actions/runs?status=completed&created={day.isoformat()}",
+                "workflow_runs",
+                token,
+            )
+        except CleanupError as exc:
+            raise CleanupError(f"Run inventory for {day.isoformat()} failed: {exc}") from exc
         for item in page_values:
             run_id = _positive_id(item.get("id"), "run.id")
             if run_id in seen:
@@ -417,6 +421,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--after-run-id", type=int, default=0)
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--skip-logs", action="store_true", help="only inspect caches and artifacts")
     scope.add_argument("--logs-only", action="store_true", help="skip caches and artifacts")
@@ -426,6 +431,12 @@ def main(argv: list[str] | None = None) -> int:
         help="include historical logs outside the scheduled retry window",
     )
     args = parser.parse_args(argv)
+    if args.after_run_id < 0 or (
+        args.after_run_id and not (args.logs_only and args.include_all_old_logs)
+    ):
+        parser.error("--after-run-id requires log-only catch-up and a nonnegative ID")
+    cursor = args.after_run_id
+    executing_logs = False
     try:
         if REPOSITORY_RE.fullmatch(args.repository) is None:
             _fail("repository must use the owner/name form")
@@ -440,6 +451,11 @@ def main(argv: list[str] | None = None) -> int:
             logs_only=args.logs_only,
             skip_logs=args.skip_logs,
         )
+        remaining = 0
+        if args.logs_only and args.include_all_old_logs:
+            plan = [item for item in plan if item.object_id > cursor]
+            remaining = max(0, len(plan) - LOG_BATCH_SIZE)
+            plan = plan[:LOG_BATCH_SIZE]
         known_bytes = sum(candidate.size_bytes for candidate in plan)
         print(
             f"Actions cleanup plan: {len(plan)} object(s), "
@@ -451,12 +467,15 @@ def main(argv: list[str] | None = None) -> int:
                 f"({candidate.reason}, {candidate.size_bytes} byte(s))"
             )
         if args.execute:
+            executing_logs = args.logs_only
             deleted = 0
             already_absent = 0
             skipped = 0
-            for candidate in plan:
+            for index, candidate in enumerate(plan):
                 url = cleanup_url(args.repository, candidate)
                 if candidate.kind == "log":
+                    if args.logs_only and index and index % 25 == 0:
+                        print(f"Log catch-up checkpoint after_run_id={cursor}", flush=True)
                     # The same run ID may have been rerun since the inventory.
                     try:
                         current = _api_json(url.removesuffix("/logs"), token)
@@ -464,22 +483,35 @@ def main(argv: list[str] | None = None) -> int:
                         # The run may have expired since the inventory. No
                         # deletion is authorized without a current record.
                         skipped += 1
+                        cursor = candidate.object_id
                         continue
                     if _positive_id(current.get("id"), "run.id") != candidate.object_id:
                         _fail("GitHub Actions returned a different run")
                     if not plan_log_cleanup([current], datetime.now(UTC), include_all_old=True):
                         skipped += 1
+                        cursor = candidate.object_id
                         continue
                 if _delete(url, token):
                     deleted += 1
                 else:
                     already_absent += 1
+                if candidate.kind == "log":
+                    cursor = candidate.object_id
             print(
                 f"Deleted {deleted} Actions storage object(s); {already_absent} were already "
                 f"absent, {skipped} no longer eligible. Workflow runs and check history were preserved."
             )
+        if remaining:
+            if args.execute:
+                print(f"{remaining} more log archives. Resume catch-up with after_run_id={cursor}")
+                return 1
+            print(
+                f"{remaining} more log archives. Execute the previewed batch with the original cursor."
+            )
         return 0
     except CleanupError as exc:
+        if executing_logs:
+            print(f"Retry log catch-up with after_run_id={cursor}", file=sys.stderr)
         print(f"Actions cleanup failed: {exc}", file=sys.stderr)
         return 1
 

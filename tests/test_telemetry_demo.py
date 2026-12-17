@@ -32,6 +32,16 @@ def test_demo_emits_stable_serializable_snapshot(
 
 
 def test_demo_supports_cohort_decisions_and_auditable_drilldown(demo: dict[str, Any]) -> None:
+    for row in demo["records"]:
+        assert row["lifecycle_observed_at"] == demo["scope"]["updated_at"]
+        assert len(row["discussions"]) == len(row["reviews"]) + len(row["findings"])
+        assert all(
+            review["outcome"] in {"complete", "failed", "partial"} for review in row["reviews"]
+        )
+        if "reactions_from_others" in row["reactions"]:
+            assert row["reactions"]["reactions_from_others"] == sum(
+                finding["positive"] + finding["negative"] for finding in row["findings"]
+            )
     report, details = aggregate_report(demo, anonymize=False, costs=True)
     assert 200 <= report["overview"]["merge_requests"] <= 320
     assert 4 <= report["overview"]["projects"] <= 5

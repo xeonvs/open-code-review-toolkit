@@ -333,6 +333,32 @@ def test_late_counter_never_labels_the_next_phase(tmp_path, monkeypatch):
         progress.close()
 
 
+def test_stalled_counter_does_not_hold_shutdown_or_emit_after_close(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def stalled(_path):
+        entered.set()
+        release.wait(5)
+        return {"completed": {"summary": 1}}
+
+    monkeypatch.setattr(review_progress, "read_receipt_snapshot", stalled)
+    sink = io.StringIO()
+    progress = ReviewProgress(sink, interval=0.01)
+    progress.start()
+    worker = progress._thread
+    assert worker is not None
+    try:
+        progress.phase("subprocess", native=NativeProgress(tmp_path / "receipt", None, False))
+        assert entered.wait(2)
+        progress.close()
+        assert worker.is_alive()
+        output = sink.getvalue()
+    finally:
+        release.set()
+        worker.join(timeout=2)
+    assert not worker.is_alive() and sink.getvalue() == output
+
+
 def test_counter_read_failure_keeps_the_heartbeat(tmp_path, monkeypatch):
     def failed(_path):
         raise OSError("private failure")

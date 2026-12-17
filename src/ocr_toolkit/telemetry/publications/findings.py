@@ -11,6 +11,7 @@ from ocr_toolkit.posting.markers import (
     WRITE_MARKER_RE,
     published_fallback_identities,
 )
+from ocr_toolkit.posting.settings import TRUNCATION_NOTICE
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES
 
 _FALLBACK_MANIFEST = re.compile(
@@ -61,6 +62,7 @@ def finding_details(
     if (
         _FALLBACK_MANIFEST.fullmatch(manifest)
         and "\n\n---\n\n### " not in report
+        and "\n\n---\n\n" + TRUNCATION_NOTICE not in report
         and (start := fallback_start_pattern().match(report))
     ):
         identities = published_fallback_identities(body)

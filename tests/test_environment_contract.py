@@ -415,3 +415,28 @@ def test_documented_analysis_job_reuses_the_pinned_pipeline_and_serializes_reque
     assert job["script"][-1] == standard["script"][-1].replace(
         "ocr-ci post ", "ocr-ci post --include-analysis "
     )
+    plan = guide.split("### Compare a plan in CI", 1)[1].split("```yaml", 1)[1].split("```", 1)[0]
+    assert yaml.safe_load(plan) == [
+        job["script"][-2].replace("ocr-ci review ", "ocr-ci review --plan PLANS.md ")
+    ]
+    variables = pipeline["variables"]
+    assert (
+        variables["OCR_POST_MODE"],
+        variables["OCR_REVIEW_PROGRESS"],
+        variables["OCR_ANALYSIS"],
+    ) == ("draft", "true", "false")
+    assert (
+        variables["OCR_ANALYSIS_MAX_TOKENS_BUDGET"]
+        == job["variables"]["OCR_ANALYSIS_MAX_TOKENS_BUDGET"]
+    )
+    examples = (PROJECT_ROOT / "examples/gitlab/README.md").read_text()
+    options_yaml = (
+        examples.split("## Review and Analysis in CI", 1)[1]
+        .split("```yaml", 1)[1]
+        .split("```", 1)[0]
+    )
+    assert yaml.safe_load(options_yaml)["variables"] == {
+        "OCR_POST_MODE": "direct",
+        "OCR_REVIEW_DIAGRAM_MODE": "spoiler",
+        "OCR_REVIEW_PROGRESS": "false",
+    }

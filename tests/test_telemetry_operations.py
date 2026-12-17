@@ -213,6 +213,62 @@ def test_mixed_coverage_does_not_establish_a_measured_zero():
         assert _card(key, "—") in operations
 
 
+def test_unavailable_project_without_mr_rows_also_invalidates_zero():
+    snapshot = _snapshot()
+    snapshot["records"][0].update(runs=[], reviews=[], analyses=[])
+    snapshot["projects"].append({"id": 2, "path": "synthetic/missing", "access": "unavailable"})
+    document, _ = build_report(snapshot, anonymize=False, costs=True, lang="en")
+    for key in ("ops_attempts", "ops_complete_results", "ops_analysis_messages"):
+        assert _card(key, "—") in _operations(document)
+
+
+def test_unknown_start_is_not_a_measured_nonstart():
+    snapshot = _snapshot()
+    runs = [{"status": "canceled", "started": False}, {"status": "failed"}]
+    snapshot["records"][0]["runs"] = runs
+    for expected in ("—", "0"):
+        document, _ = build_report(snapshot, anonymize=False, costs=True, lang="en")
+        assert _card("ops_started_attempts", expected) in _operations(document)
+        runs[-1]["started"] = False
+
+
+@pytest.mark.parametrize("missing_date", [True, False])
+def test_partial_analysis_week_keeps_positive_counts_but_withholds_zero(missing_date):
+    snapshot = _snapshot()
+    record = snapshot["records"][0]
+    if missing_date:
+        record["analyses"][1].pop("created_at")
+    else:
+        record["analyses"] = record["analyses"][:1]
+        record["completeness"]["analyses"] = "partial"
+    document, report = build_report(snapshot, anonymize=False, costs=True, lang="en")
+    (week,) = report["analysis"]["weekly"]
+    assert week["week_start"] == "2026-01-05" and week["outcomes"]["partial"] == 1
+    cells = "<td>—</td>" * 3 + "<td>1</td>" + "<td>—</td>" * 3
+    assert f"<td>{week['week_start']}</td><td>1</td>{cells}" in _operations(document)
+
+
+@pytest.mark.parametrize(
+    ("history", "undated", "priced"),
+    [("unavailable", False, "—"), ("complete", True, "—"), ("complete", False, "0")],
+)
+def test_price_count_uses_the_same_coverage_as_review_count(history, undated, priced):
+    snapshot = _snapshot()
+    snapshot["scope"]["start"] = "2025-11-01"
+    row = snapshot["records"][0]
+    row["reviews"] = [{**row["reviews"][0], "created_at": None}] if undated else []
+    row["completeness"]["discussions"] = history
+    document, report = build_report(snapshot, anonymize=False, costs=True, lang="en")
+    assert set(report["trends"]["four_week_comparison"]) == {
+        "earlier_four_weeks",
+        "latest_four_weeks",
+    }
+    for period in ("earlier_four_weeks", "latest_four_weeks"):
+        prefix = "<tr><td>" + _label(period) + "</td>"
+        cells = _operations(document).split(prefix, 1)[1].split("</tr>", 1)[0]
+        assert re.findall(r"<td>(.*?)</td>", cells)[-2:] == [priced, "—"]
+
+
 def test_calendar_success_is_gitlab_success_even_for_a_pre_model_stop():
     snapshot = _snapshot()
     record = snapshot["records"][0]

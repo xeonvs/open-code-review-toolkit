@@ -298,6 +298,9 @@ _QUOTE_PAIRS = {
 }
 
 
+_PROSE_ASIDE = re.compile(r"\([^\W\d_]+(?: [^\W\d_]+)*\)(?=[.,!?;]?(?: |$))")
+
+
 def _schema_reference(text: str, words: frozenset[str], *, prose: bool) -> bool:
     """Allow bare public vocabulary in prose, retaining explicit field references."""
     for token in re.finditer(r"\w+", text):
@@ -308,14 +311,18 @@ def _schema_reference(text: str, words: frozenset[str], *, prose: bool) -> bool:
         start, end = token.span()
         if text[max(0, start - 3) : start] == " . " or (start == 2 and text.startswith(". ")):
             return True
-        if (
-            start
-            and text[start - 1] == "("
-            and (start == 1 or text[start - 2] == " ")
-            and text[end : end + 1] == ")"
-            and text[end + 1 : end + 2] in ("", " ", ".", ",", "!", "?", ";")
-        ):
-            continue
+        if (start and text[start - 1] == "(") or text[end : end + 1] == ")":
+            # Only a short standalone aside made entirely of words. Keep
+            # calls, member access, quotes and assignments strict.
+            opening = text.rfind("(", max(0, start - 128), start)
+            if (
+                opening >= 0
+                and (not opening or text[opening - 1] == " ")
+                and (opening < 2 or text[opening - 2].isalpha())
+                and (aside := _PROSE_ASIDE.match(text, opening, opening + 129))
+                and end < aside.end() <= opening + 128
+            ):
+                continue
         if start and text[start - 1] != " ":
             return True
         # Canonical whitespace has collapsed any padding inside quotes.
@@ -635,6 +642,21 @@ def _check_material(
     matcher_reason, source_classes = matcher.match_details(
         normalized, publication_prose=publication and not literal and not model_egress
     )
+    if (
+        matcher.schema_words
+        and publication
+        and not literal
+        and not model_egress
+        and isinstance(value, str)
+        and re.match(r"(?:[ \t]*[\r\n])* {4}", value)
+    ):
+        # Leading whitespace is stripped for delivery. Check the original
+        # Markdown too so a first-line code block cannot become ordinary prose.
+        if len(value) > budgets.max_chars:
+            return DLPResult(False, None, "limit", "characters")
+        reason, classes = matcher.match_details(value, publication_prose=True)
+        matcher_reason = matcher_reason or reason
+        source_classes = tuple(sorted(set(source_classes) | set(classes)))
     for candidate in (*markup_material, *joined_destinations):
         reason, classes = matcher.match_details(candidate)
         matcher_reason = matcher_reason or reason

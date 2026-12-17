@@ -344,17 +344,19 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
         },
         {
             "jsonrpc": "2.0",
-            "id": 3,
+            "id": "ответ-更新",
             "method": "tools/call",
             "params": {"name": "context_get", "arguments": {"handle": handle}},
         },
     ]
+    command = [str(builtin["command"]), *map(str, builtin["args"])]
+    command[1:1] = ["-X", "utf8=0"]
     completed = subprocess.run(
-        [str(builtin["command"]), *map(str, builtin["args"])],
+        command,
         cwd=tmp_path,
-        env={"PATH": ""},
-        input="".join(json.dumps(request) + "\n" for request in requests),
-        text=True,
+        env={"PATH": "", "LC_ALL": "C"},
+        input="".join(json.dumps(request, ensure_ascii=False) + "\n" for request in requests),
+        encoding="utf-8",
         capture_output=True,
         check=False,
         timeout=10,
@@ -370,6 +372,7 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
         "context_get",
     ]
     assert handle in responses[1]["result"]["content"][0]["text"]
+    assert responses[2]["id"] == "ответ-更新"
     result = responses[2]["result"]
     assert payload(result)["record"]["text"] == text
     assert "границы" in result["content"][0]["text"] and "更新内容" in result["content"][0]["text"]

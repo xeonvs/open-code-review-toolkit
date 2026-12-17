@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import subprocess
 import sys
 import urllib.error
@@ -295,18 +297,29 @@ def test_run_deletion_is_unsupported_and_unknown_log_age_fails_closed():
 def test_catch_up_cli_can_only_delete_log_archives(monkeypatch, execute):
     module = load_script()
     monkeypatch.setenv("GITHUB_TOKEN", "synthetic-token")
-    deleted = []
+    requests = []
     runs = [dict(id=44, name="CI", status="completed", updated_at="2020-01-01T00:00:00Z")]
     monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *args, **kwargs: runs)
-    monkeypatch.setattr(module, "_api_json", lambda url, _token: runs[0])
+
+    def respond(request, timeout):
+        requests.append((request.get_method(), request.full_url))
+        response = io.BytesIO(
+            json.dumps(runs[0]).encode() if request.get_method() == "GET" else b""
+        )
+        response.headers = {}
+        response.status = 200 if request.get_method() == "GET" else 204
+        return response
+
+    monkeypatch.setattr(module.API_OPENER, "open", respond)
     monkeypatch.setattr(
         module, "_list_paginated", lambda *args: pytest.fail("unexpected inventory")
     )
-    monkeypatch.setattr(module, "_delete", lambda url, _token: deleted.append(url) or True)
     args = ["--repository", "synthetic/repository", "--logs-only", "--include-all-old-logs"]
     assert module.main(args + (["--execute"] if execute else [])) == 0
     expected = "https://api.github.com/repos/synthetic/repository/actions/runs/44/logs"
-    assert deleted == ([expected] if execute else [])
+    assert requests == (
+        [("GET", expected.removesuffix("/logs")), ("DELETE", expected)] if execute else []
+    )
 
 
 @pytest.mark.parametrize(
@@ -366,6 +379,69 @@ def test_log_recheck_skips_only_a_vanished_run(monkeypatch, status):
         if status == 404
         else []
     )
+
+
+def test_log_recovery_does_not_repeat_a_full_batch_or_skip_a_throttled_run(monkeypatch, capsys):
+    module = load_script()
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic")
+    monkeypatch.setattr(module, "LOG_BATCH_SIZE", 2)
+    runs = {
+        i: dict(id=i, name="CI", status="completed", updated_at="2020-01-01T00:00:00Z")
+        for i in (45, 42, 43, 46)
+    }
+    monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *a, **kw: list(runs.values()))
+    monkeypatch.setattr(module, "_api_json", lambda url, token: runs[int(url.split("/")[-1])])
+    visited = []
+
+    def delete(url, token):
+        visited.append(int(url.split("/")[-2]))
+        if len(visited) == 4:
+            raise module.CleanupError("throttled")
+        return False
+
+    monkeypatch.setattr(module, "_delete", delete)
+    args = [
+        "--repository",
+        "synthetic/repository",
+        "--logs-only",
+        "--include-all-old-logs",
+        "--execute",
+    ]
+    assert module.main(args[:-1]) == 0
+    preview = capsys.readouterr().out
+    assert "original cursor" in preview and "after_run_id=" not in preview and not visited
+    assert module.main(args) == 1
+    assert "after_run_id=43" in capsys.readouterr().out
+    assert module.main([*args, "--after-run-id", "43"]) == 1
+    assert "after_run_id=45" in capsys.readouterr().err
+    assert module.main([*args, "--after-run-id", "45"]) == 0
+    assert visited == [42, 43, 45, 46, 46]
+
+
+def test_daily_pass_includes_the_tail_even_if_earlier_archives_are_gone(monkeypatch, capsys):
+    module = load_script()
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic")
+    monkeypatch.setattr(module, "LOG_BATCH_SIZE", 2)
+    date = (module.datetime.now(module.UTC) - module.timedelta(days=3)).isoformat()
+    runs = {i: dict(id=i, name="CI", status="completed", updated_at=date) for i in range(1, 5)}
+    args = ["--repository", "synthetic/repository", "--logs-only", "--execute"]
+
+    def failed(*args):
+        raise module.CleanupError("listing limit")
+
+    monkeypatch.setattr(module, "_list_paginated", failed)
+    assert module.main(args) == 1
+    error = capsys.readouterr().err
+    assert "Run inventory for" in error and "after_run_id=" not in error
+    monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *a, **kw: list(runs.values()))
+    monkeypatch.setattr(module, "_api_json", lambda url, token: runs[int(url.split("/")[-1])])
+    visited = []
+    monkeypatch.setattr(
+        module, "_delete", lambda url, token: visited.append(int(url.split("/")[-2])) or False
+    )
+    assert module.main(args) == 0
+    assert module.main(args) == 0
+    assert visited == [1, 2, 3, 4] * 2
 
 
 def test_delete_is_idempotent_when_log_archive_is_already_absent() -> None:
@@ -429,12 +505,13 @@ def test_workflow_routes_daily_weekly_and_catch_up(catch_up, daily, execute, exp
     assert events["workflow_dispatch"]["inputs"]["execute"]["default"] == "false"
     job = workflow["jobs"]["cleanup"]
     assert job["if"] == "github.ref == 'refs/heads/main'"
-    step = job["steps"][-2]
-    assert "github.event_name == 'schedule'" in step["env"]["DAILY_LOGS"]
-    assert "github.event_name == 'push' || inputs.catch_up" in step["env"]["CATCH_UP"]
+    step = job["steps"][-1]
+    assert events["workflow_dispatch"]["inputs"]["catch_up"]["default"] == "false"
+    assert step["env"]["DAILY_LOGS"] == "${{ github.event_name == 'schedule' }}"
+    assert step["env"]["CATCH_UP"] == "${{ github.event_name == 'push' || inputs.catch_up }}"
     assert (
-        "github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute"
-        in step["env"]["EXECUTE_CLEANUP"]
+        step["env"]["EXECUTE_CLEANUP"]
+        == "${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute }}"
     )
     result = subprocess.run(
         ["bash", "-eu", "-c", 'python() { printf "%s\\n" "$@"; }\n' + step["run"]],
@@ -451,6 +528,36 @@ def test_workflow_routes_daily_weekly_and_catch_up(catch_up, daily, execute, exp
     assert result.stdout.splitlines() == ["scripts/actions_cleanup.py", *expected]
 
 
+@pytest.mark.parametrize("catch_up", ["true", "false"])
+def test_workflow_resume_never_falls_through_to_cache_cleanup(catch_up):
+    workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+    step = workflow["jobs"]["cleanup"]["steps"][-1]
+    result = subprocess.run(
+        ["bash", "-eu", "-c", 'python() { printf "%s\\n" "$@"; }\n' + step["run"]],
+        env={
+            "CATCH_UP": catch_up,
+            "DAILY_LOGS": "false",
+            "EXECUTE_CLEANUP": "true",
+            "AFTER_RUN_ID": "42",
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if catch_up == "false":
+        assert result.returncode == 2 and not result.stdout
+    else:
+        assert result.returncode == 0
+        assert result.stdout.splitlines()[1:] == [
+            "--logs-only",
+            "--include-all-old-logs",
+            "--after-run-id",
+            "42",
+            "--execute",
+        ]
+
+
 def test_every_workflow_artifact_sets_two_day_expiry():
     for path in WORKFLOW.parent.glob("*.yml"):
         for job in yaml.safe_load(path.read_text())["jobs"].values():
@@ -461,12 +568,19 @@ def test_every_workflow_artifact_sets_two_day_expiry():
 
 def test_weekly_cleanup_survives_log_inventory_failure(monkeypatch):
     workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
-    logs, weekly = workflow["jobs"]["cleanup"]["steps"][-2:]
+    cleanup, storage = workflow["jobs"]["cleanup"], workflow["jobs"]["weekly"]
+    logs, weekly = cleanup["steps"][-1], storage["steps"][-1]
     assert logs["id"] == "cleanup"
-    assert "steps.cleanup.outcome == 'failure'" in weekly["if"]
+    assert "needs" not in storage and "concurrency" not in workflow
+    assert storage["concurrency"]["group"] != cleanup["concurrency"]["group"]
+    assert storage["concurrency"]["group"] in cleanup["concurrency"]["group"]
     assert (
-        "!cancelled()" in weekly["if"] and "github.event.schedule == '23 6 * * 0'" in weekly["if"]
+        "github.event_name == 'workflow_dispatch' && !inputs.catch_up"
+        in cleanup["concurrency"]["group"]
     )
+    assert storage["timeout-minutes"] == "10"
+    assert "github.ref == 'refs/heads/main'" in storage["if"]
+    assert "github.event.schedule == '23 6 * * 0'" in storage["if"]
     assert weekly["run"] == "python scripts/actions_cleanup.py --skip-logs --execute"
     module = load_script()
     monkeypatch.setenv("GITHUB_REPOSITORY", "synthetic/repository")

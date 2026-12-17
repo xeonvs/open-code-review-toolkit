@@ -134,6 +134,9 @@ Only supply a plan you can share with your configured provider. The
 [isolated input](security.md#security-and-trust-model) checks a single
 UTF-8 Markdown file and treats it as untrusted claims. It accepts a direct
 `.md` or `.markdown` file up to **512,000 bytes and 8,192 lines**.
+Input checks also bound Markdown complexity to 32,768 parser tokens.
+Long formatted checklists can exhaust that limit even below the file size
+limit. Simplify the formatting or shorten the plan if this happens.
 The byte limit includes the original line endings and any UTF-8 BOM.
 The complete admitted plan goes into each Analysis request. A large plan
 can exhaust the provider's context window or increase token costs even

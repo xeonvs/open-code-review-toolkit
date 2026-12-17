@@ -3,6 +3,8 @@
 import json
 from time import monotonic
 
+import pytest
+
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.evidence.text_contracts import MAX_SOURCE_BYTES
 from ocr_toolkit.local_incremental_dependencies import (
@@ -116,7 +118,10 @@ def test_qualified_native_read_limits_match_immutable_git(tmp_path, qualified_na
     assert dependencies._verify_reads(reader, observations) == observations
 
 
-def test_native_string_ranges_do_not_authorize_incremental_reuse(tmp_path, qualified_native_ocr):
+@pytest.mark.parametrize("decimal", [False, True])
+def test_native_string_ranges_do_not_authorize_incremental_reuse(
+    tmp_path, qualified_native_ocr, decimal
+):
     binary, version = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
     )
@@ -134,14 +139,17 @@ def test_native_string_ranges_do_not_authorize_incremental_reuse(tmp_path, quali
         head,
         environment,
         [
-            {"file_path": "lines.txt", "start_line": " 2 ", "end_line": "2"},
-            {"file_path": "lines.txt", "start_line": "2.5"},
+            {"file_path": "lines.txt", "start_line": "2.5"}
+            if decimal
+            else {"file_path": "lines.txt", "start_line": " 2 ", "end_line": "2"}
         ],
     )
-    if compat.core._version(version) >= (1, 14, 15):
+    qualified = compat.core._version(version) >= (1, 14, 15)
+    if qualified and not decimal:
         assert results[0].endswith("LINE_RANGE: 2-2\n2|second\n")
-        assert "start_line must be an integer" in results[1]
-        assert "LINE_RANGE:" not in results[1]
+    elif qualified:
+        assert "start_line must be an integer" in results[0]
+        assert "LINE_RANGE:" not in results[0]
         assert calls["failure_by_tool"]["file_read"] == 1
     else:
         assert all("LINE_RANGE: 1-3\n" in result for result in results.values())
@@ -150,7 +158,7 @@ def test_native_string_ranges_do_not_authorize_incremental_reuse(tmp_path, quali
     assert dependencies is not None
     group = dependencies.groups["example.py"]
     assert not group.reads
-    assert "read_verification" in group.reasons
+    assert ("failed_tool_call" if decimal and qualified else "read_verification") in group.reasons
 
 
 def _native_reads(compat, binary, root, base, head, environment, cases):

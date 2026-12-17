@@ -227,12 +227,14 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
             for key in ("findings", "retained_findings", "reviewer_suppressed_findings")
         )
         and all(count(posting.get(key)) == 0 for key in ("inline", "fallback", "omitted"))
-        and review.get("publication_filter") is None
+        and review.get("publication_filter")
+        in (None, {"state": "disabled"}, {"version": "v4", "state": "disabled"})
         and review.get("repository_coverage") is None
         and all(
             review.get(key) is None or review.get(key) is False
             for key in (
                 "retained_findings_invalid",
+                "coverage_invalid",
                 "repository_coverage_invalid",
                 "limited_comment_only",
                 "review_mode_invalid",
@@ -251,15 +253,19 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
 def _changed_since_review(record: dict[str, Any]) -> bool | None:
     """Require a comparable first-parent interval after the last checked revision."""
 
-    if data(record.get("completeness")).get("revisions") != "complete" or not rows(
-        record.get("checkpoints")
-    ):
+    completeness = data(record.get("completeness"))
+    source = completeness.get("revisions")
+    if source == "partial" and completeness.get("versions") != "complete":
+        return None
+    if source not in ("complete", "partial") or not rows(record.get("checkpoints")):
         return None
     tails = [interval for interval in revision_rows(record) if interval.get("final_tail") is True]
     if len(tails) != 1 or tails[0].get("comparable") is not True:
         return None
     commits = count(tails[0].get("commits"))
-    return commits > 0 if commits is not None else None
+    if commits:
+        return True
+    return False if source == "complete" and commits == 0 else None
 
 
 def needs_recheck(record: dict[str, Any]) -> bool | None:

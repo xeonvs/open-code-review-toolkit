@@ -174,7 +174,9 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         if model_identity.get("model_rejected") is True:
             result["model_rejected"] = True
         return result
-    posting, coverage = posting_counts(metrics_text, canonical_status=canonical_status)
+    posting, coverage, coverage_invalid = posting_counts(
+        metrics_text, canonical_status=canonical_status
+    )
     findings, counts = finding_counts(status_text, visible, metrics_text)
     if outcome == "skipped":
         findings = None
@@ -214,6 +216,7 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "categories": {key: value for key, value in counts.items() if key not in SEVERITIES},
         "posting": posting,
         "coverage": coverage,
+        **({"coverage_invalid": True} if coverage_invalid else {}),
         "federation": federation,
         "publication_filter": publication_filter,
         "limited_comment_only": review_mode == "limited_comment_only",

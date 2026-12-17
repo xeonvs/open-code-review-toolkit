@@ -123,6 +123,20 @@ With API authentication, insert the following options in the job's
 | `OCR_ANALYSIS=true` | `--analysis --plan PLANS.md` | Each eligible run. The environment switch alone cannot authorize reading a file. |
 | `OCR_ANALYSIS=label` | `--plan PLANS.md` | Only for a fresh label request. Omit `--analysis` to preserve the label check. |
 
+For example, replace the review step in the serialized **label** job with
+this YAML list item. Keep the following `post --include-analysis` step.
+
+```yaml
+- >-
+  ocr-ci review --plan PLANS.md
+  --result "/tmp/ocr-result-${CI_JOB_ID}.json"
+  --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
+  -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}"
+  --rule examples/gitlab/rules.json --format json
+  --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}"
+  || export OCR_EXIT_CODE=$?
+```
+
 Use a project-controlled path to a [shareable Markdown file](local.md#optional-behaviorimpact-analysis)
 of at most 512,000 bytes and 8,192 lines. The provider receives the plan
 with each Analysis request. A tracked change to the same file can also

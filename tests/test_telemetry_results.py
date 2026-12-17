@@ -198,13 +198,14 @@ def test_results_anonymous_renders_only_aggregate_groups_even_with_named_details
 def test_results_bounds_findings_before_markup_and_keeps_high_priority() -> None:
     ui = ReportMarkup("en", anonymize=False)
     details = [
-        _mr([_finding(1, severity="low")] * 420),
+        _mr([_finding(i, severity="low") for i in range(3, 423)]),
         _mr([_finding(2, severity="critical")], project="core/urgent"),
     ]
     document = results_section(ui, {}, details)
     markup = _Markup(document)
 
     assert len(markup.items) == 400
+    assert len({link for link in markup.hrefs if "#note_" in link}) == 400
     assert markup.items[0]["data-project"] == "core/urgent"
     assert ui.label("res_limit").replace("{limit}", "400") in document
     assert f"{_MR_URL}#note_2" in markup.hrefs
@@ -225,6 +226,10 @@ def test_results_surfaces_unfinished_merge_requests_without_finding_rows() -> No
     evidence = [
         _mr([], project="example/partial-result", latest_outcome="incomplete", delivered=True),
         _mr([], project="example/failed-result", latest_outcome="provider_failure"),
+        _mr([], project="example/rejected", latest_outcome="background_rejected"),
+        _mr([], project="example/setup", latest_outcome="setup_pending"),
+        _mr([], project="example/pointers", latest_outcome="gitlink_no_reviewable_files"),
+        _mr([], project="example/budget", latest_outcome="evidence_budget_exceeded"),
         _mr([], project="example/no-result", latest_outcome=None, attempts=2, delivered=False),
         _mr(
             [],
@@ -243,7 +248,13 @@ def test_results_surfaces_unfinished_merge_requests_without_finding_rows() -> No
         _mr([], project="example/merged", latest_outcome="incomplete", state="merged"),
     ]
     document = results_section(ui, {}, evidence)
-    assert f"<summary>{ui.label('res_unfinished')} · 3</summary>" in document
+    assert f"<summary>{ui.label('res_unfinished')} · 7</summary>" in document
+    assert (
+        ui.label("setup_pending") in document
+        and ui.label("gitlink_no_reviewable_files") in document
+    )
+    assert ui.label("background_rejected") in document
+    assert ui.label("evidence_budget_exceeded") in document
     assert ui.label("res_no_review_result") in document
     assert ui.label("incomplete") in document and ui.label("provider_failure") in document
     assert all(

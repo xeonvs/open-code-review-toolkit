@@ -393,9 +393,15 @@ def test_comparison_flags_new_rejections_and_lost_protection(state, monkeypatch)
     identity = captured(state, "amount = 1\ntoken = parse_value()\n")
     before_id, before = run_in_process(state, identity, monkeypatch)
     cli.annotate(state, before_id, [hit["id"] for hit in before["hits"]], "expected-protection")
-    # Simulate decisions from a historical scanner without the optional probe.
-    before.pop("schema_overlap")
-    changed = {**before, "hits": []}
+    changed = {
+        **before,
+        "hits": [],
+        "schema_overlap": {
+            **before["schema_overlap"],
+            "unmatched": before["schema_overlap"]["unmatched"]
+            + sum(h["role"] == "text" for h in before["hits"]),
+        },
+    }
     lost_id = "a" * 32
     state.save("run", lost_id, changed)
     code, diff = cli.compare(state, before_id, lost_id)
@@ -415,7 +421,18 @@ def test_comparison_flags_new_rejections_and_lost_protection(state, monkeypatch)
         "syntax_proof": "not-qualified",
     }
     new_id = "b" * 32
-    state.save("run", new_id, {**before, "hits": [*before["hits"], hit]})
+    state.save(
+        "run",
+        new_id,
+        {
+            **before,
+            "hits": [*before["hits"], hit],
+            "schema_overlap": {
+                **before["schema_overlap"],
+                "unmatched": before["schema_overlap"]["unmatched"] - 1,
+            },
+        },
+    )
     code, diff = cli.compare(state, before_id, new_id)
     assert code == 1 and diff["newly_rejected"] == 1 and diff["untriaged"] == 1
     cli.annotate(state, new_id, [hit["id"]], "conservative-ambiguity")
@@ -446,7 +463,7 @@ def test_benign_classification_does_not_allow_other_admissions(state, monkeypatc
     before_id, before = run_in_process(state, identity, monkeypatch)
     ids = [hit["id"] for hit in before["hits"]]
     after_id = "d" * 32
-    before.pop("schema_overlap")
+    before["schema_overlap"]["unmatched"] += sum(h["role"] == "text" for h in before["hits"])
     state.save("run", after_id, {**before, "hits": []})
     code, diff = cli.compare(state, before_id, after_id)
     assert code == 1 and diff["unexplained_admissions"] == len(ids)
@@ -1829,7 +1846,13 @@ def test_schema_probe_is_aggregate_and_does_not_change_replay(state, monkeypatch
     ):
         monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
         report = scanner.render_report(first, run, labels=scanner.report_labels())
-        assert title in report and "version" not in report and "— 2" in report
+        reference = (
+            "Ссылка на поле или строгое совпадение"
+            if language == "ru"
+            else "Field reference or strict match"
+        )
+        assert title in report and "version" not in report
+        assert f"- {reference} — 2" in report.splitlines()
 
 
 @pytest.mark.parametrize(
@@ -1867,21 +1890,31 @@ def test_rejected_prose_does_not_enter_the_schema_probe(state):
 
 
 @pytest.mark.parametrize(
-    "change", [{"plain": True}, {"reference": -1}, {"unmatched": 9}, {"value": 0}]
+    "change", [{"limited": False}, {"limited": -1, "plain": 2}, {"unmatched": 9}, {"value": 0}]
 )
 def test_schema_probe_rejects_invalid_worker_and_run_counts(state, monkeypatch, change):
     corpus = captured(state, "The version differs.\n")
     _, run = run_in_process(state, corpus, monkeypatch)
     run["schema_overlap"].update(change)
     state.save("run", "d" * 32, run)
-    with pytest.raises(AuditError):
+    reason = "invalid document fields" if "value" in change else "invalid schema overlap population"
+    with pytest.raises(AuditError, match=reason):
         scanner.load_run(state, "d" * 32)
-    monkeypatch.setattr(scanner, "supervised", lambda *_args, **_kwargs: run)
-    with pytest.raises(AuditError):
+    result = scanner.evaluate(request(state, corpus))
+    result["schema_overlap"].update(change)
+    monkeypatch.setattr(scanner, "supervised", lambda *_args, **_kwargs: result)
+    with pytest.raises(AuditError, match=reason):
         scanner.scan(state, corpus, deadline=time.monotonic() + 30)
 
 
-def test_schema_probe_limits_do_not_grant_admission():
+def test_schema_probe_limits_do_not_grant_admission(state, monkeypatch):
+    from ocr_toolkit.context.dlp import admission
+
+    corpus = captured(state, "The version differs.\n")
+    monkeypatch.setattr(admission, "MAX_FORBIDDEN_MATCH_WORK", 1)
+    _, run = run_in_process(state, corpus, monkeypatch)
+    assert run["complete"] and not run["hits"]
+    assert run["schema_overlap"]["limited"] == run["units"] == 2
     matcher = scanner.dlp.ForbiddenMatcher(limited=True)
     assert (
         scanner._schema_overlap(matcher, "version", scanner.TextBudgets(100, 400, 10)) == "limited"

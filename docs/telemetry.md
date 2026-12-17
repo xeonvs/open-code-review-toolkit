@@ -24,6 +24,10 @@ findings and direct links are disabled to avoid opening partial lists. Try `--an
 
 ## Collect and refresh
 
+Older v1 demo snapshots without review note IDs still support offline reports.
+Refresh needs stable IDs to match publications. For these snapshots, collect
+into a new state directory and keep the original snapshot for comparison.
+
 Run the first collection from a directory where `glab` selects the intended GitLab instance. Check that context with `glab auth status`. Collection requires an HTTPS instance URL in the authenticated user's profile. For an update, select the same instance recorded in the snapshot. Use a project ID or namespace/path to select a project. Repeat `--project` for more than one.
 
 ```sh
@@ -115,6 +119,10 @@ The list shows 40 items at a time and includes up to 400 prioritized
 findings. Each separate action list includes up to 100 MRs. Filters apply
 to the included list. Aggregates use the full observed population.
 Anonymized reports show groups without discussion links or author filters.
+Sorting applies before pagination. If a link names a filter value absent
+from this report, that filter resets to all values. A comparable final
+interval with new commits can place an MR in the recheck list even if an
+earlier interval was unavailable.
 
 ### Check the findings independently
 
@@ -126,6 +134,9 @@ and duplicates separately. Independently inspect up to 12 other changes
 with a verified complete review reporting zero findings. The sample requires
 a published revision marker matching the MR head at collection and a
 comparable revision history. Older unlinked summaries are ineligible.
+Contradictory coverage counters disqualify an otherwise empty sample.
+A disabled DLP filter indicates only that this filter omitted nothing.
+Other publication steps can still discard a finding.
 Check for later pushes before judging a live MR. Record whether
 you found an issue. Leave inconclusive checks unknown.
 

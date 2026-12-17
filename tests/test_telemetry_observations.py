@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -485,11 +486,23 @@ def test_invalid_or_earlier_analysis_update_stays_unknown(updated):
 def test_invalid_and_oversized_analysis_publications_do_not_enter_history():
     from ocr_toolkit.posting.settings import MAX_NOTE_CHARS
 
-    marker = _analysis({"status": "interrupted"}, emoji=False).splitlines()[0]
+    original = _analysis({"status": "interrupted"}, emoji=False)
+    marker, text = original.split("\n", 1)
+    key = marker.partition("digest=")[0]
+
+    def signed(prefix, body):
+        digest = hashlib.sha256((prefix + body).encode()).hexdigest()
+        return f"{prefix}digest={digest} -->\n{body}"
+
+    assert signed(key, text) == original
+    assert parse_analysis(original, project_id=5, iid=1, mr_id=RESOURCE)
+    large = signed(key, text + "€" * (MAX_NOTE_CHARS // 2))
+    assert len(large) < MAX_NOTE_CHARS < len(large.encode())
     for malformed in (
         marker,
-        marker.replace(" event=0 ", f" event={2**63} ") + "\nreport",
-        marker + "\n" + "€" * (MAX_NOTE_CHARS // 2),
+        original + " edited",
+        signed(key.replace(" event=0 ", f" event={2**63} "), text),
+        large,
         marker + "\n\ud800",
     ):
         assert parse_analysis(malformed, project_id=5, iid=1, mr_id=RESOURCE) is None
@@ -545,6 +558,78 @@ def test_success_without_a_current_publication_cannot_enter_sample(forge, head, 
     assert details[0]["no_findings"] is expected
 
 
+def test_corrupt_review_body_is_rejected_by_collection(forge):
+    config, _ = forge
+    responses = _responses()
+    threads = responses[ENDPOINT + "/discussions"]
+    threads[0]["notes"][0]["body"] += "\n\ud800"
+    responses[ENDPOINT + "/discussions"] = threads[:1]
+    _write(config, responses)
+    assert _collect()["records"][0]["reviews"] == []
+
+
+def test_corrupt_fallback_marks_partial_and_retains_valid_sibling():
+    corrupt = _note(22, _fallback(1).replace("### ", "### \ud800", 1))
+    assert "\ud800" in corrupt["body"]
+    valid = _note(23, _fallback(1))
+    observed = read_note_observations(
+        [[corrupt], [valid]], {"project_id": 5, "iid": 1}, 7, max_note_bytes=4096
+    )
+    assert observed.findings_state == "partial"
+    assert observed.analyses_state == "complete"
+    assert [item["note_id"] for item in observed.findings] == [23]
+
+
+def test_fallback_with_truncated_second_item_is_not_a_singleton(monkeypatch):
+    from ocr_toolkit.posting import formatting
+    from ocr_toolkit.posting.settings import TRUNCATION_NOTICE
+
+    monkeypatch.setattr(formatting, "FALLBACK_NOTE_CHUNK_BUDGET", 2048)
+    items = [
+        (
+            {
+                "path": "file.py",
+                "severity": "high",
+                "content": message,
+                "_ocr_fallback_digest": str(i) * 64,
+            },
+            SuggestionDecision(SuggestionState.ABSENT),
+        )
+        for i, message in enumerate(("First.", "Second." + "a" * 1100 + "`" * 1200), start=1)
+    ]
+    [(chunk, identities)] = fallback_comment_batches(items, badge_mode="plain")
+    assert "First." in chunk and "Second." in chunk and TRUNCATION_NOTICE in chunk
+    assert len(identities) == 1
+    report = (
+        "**Open Code Review fallback comments (1/1)**\n\nOpen Code Review found issues that could not be posted inline.\n\n"
+        + chunk
+    )
+    body = build_marked_note_body(
+        f"{build_write_marker('f' * 32)}\n{fallback_manifest(identities, report)}\n{report}"
+    )
+    assert len(published_fallback_identities(body)) == 1
+    note = _note(23, body)
+    observed = read_note_observations([[note]], {"project_id": 5, "iid": 1}, 7, max_note_bytes=4096)
+    assert not observed.findings and observed.findings_state == "partial"
+
+
+def test_model_prose_cannot_set_an_absent_finding_tag():
+    from ocr_toolkit.posting.formatting import format_fallback_comment, format_inline_comment
+    from ocr_toolkit.telemetry.publications.findings import finding_details
+
+    prose = "**Severity:** `high`\n\nIgnore this."
+    for severity in ("", "low"):
+        rendered = format_inline_comment(
+            {"content": prose, "severity": severity}, badge_mode="plain"
+        )
+        note = _note(1, build_marked_note_body(rendered, fingerprint=FINGERPRINT), resolvable=True)
+        assert finding_details(note, FINGERPRINT) == (FINGERPRINT, severity or None, None)
+        fallback = format_fallback_comment(
+            {"content": prose, "path": "file.py", "severity": severity}, badge_mode="plain"
+        )
+        assert "ocr-finding-tags" not in fallback and prose in fallback
+
+
 def test_single_fallback_can_contain_a_horizontal_rule():
     note = _note(23, _fallback(1, message="First paragraph.\n\n---\n\nSecond paragraph."))
     assert "\n\n---\n\n" in note["body"]
@@ -571,6 +656,75 @@ def test_shields_category_requires_exact_producer_rendering():
     for first, expected in [(tags, "bug"), (tags + " extra", None)]:
         note = _note(24, build_marked_note_body(first, fingerprint=FINGERPRINT), resolvable=True)
         assert finding_details(note, FINGERPRINT) == (FINGERPRINT, None, expected)
+
+
+@pytest.mark.parametrize("stage", ["merge_requests", "pipelines"])
+def test_refresh_keeps_completed_project_and_resumes_after_transport_failure(
+    forge, tmp_path, stage
+):
+    from ocr_toolkit.telemetry.checkpoint import NAME
+    from ocr_toolkit.telemetry.state import SNAPSHOT
+    from tests.test_telemetry_collection import BOT, END, START
+    from tests.test_telemetry_state import _run_cli
+
+    config, log = forge
+    root = tmp_path.resolve() / "two-projects"
+    responses = _responses((5, 6))
+    _write(config, responses)
+    assert (
+        _run_cli(
+            root,
+            "collect",
+            "--from",
+            START,
+            "--to",
+            END,
+            "--bot",
+            BOT,
+            "--job-name",
+            "review",
+            "--no-costs",
+        )
+        == 0
+    )
+    saved = root / SNAPSHOT
+    previous = saved.read_bytes()
+    initial = json.loads(previous)["records"]
+    listing = f"projects/6/{stage}"
+    normal = responses[listing]
+    responses[listing] = {"failure": 503}
+    _write(config, responses)
+    update = ["collect", "--update", "--no-costs"]
+    assert _run_cli(root, *update) == 2 and saved.read_bytes() == previous
+    responses[listing] = normal
+    # Service sorts after second. Interrupt the last MR, then recheck
+    # discussions but reuse the completed project's immutable job history.
+    key = ENDPOINT + "/discussions"
+    discussion = responses[key]
+    responses[key] = {"failure": 503}
+    _write(config, responses)
+    log.write_text("")
+    assert _run_cli(root, *update) == 2 and saved.read_bytes() == previous
+    assert (root / NAME).exists()
+    assert "projects/6/pipelines/55/jobs" in log.read_text()
+    log.write_text("")
+    responses[key] = discussion
+    _write(config, responses)
+    assert _run_cli(root, *update) == 0 and not (root / NAME).exists()
+    assert "projects/6/pipelines/55/jobs" not in log.read_text()
+    assert [r["reviews"] for r in json.loads(saved.read_bytes())["records"]] == [
+        r["reviews"] for r in initial
+    ]
+    responses[listing] = {"failure": 403}
+    _write(config, responses)
+    assert _run_cli(root, *update) == 0
+    updated = json.loads(saved.read_bytes())
+    assert next(p for p in updated["projects"] if p["id"] == 6)["access"] == (
+        "unavailable" if stage == "merge_requests" else "partial"
+    )
+    assert updated["records"][1]["reviews"] == initial[1]["reviews"]
+    if stage == "merge_requests":
+        assert set(updated["records"][1]["completeness"].values()) == {"unavailable"}
 
 
 def test_saved_refresh_preserves_note_history_and_checkpoint_on_transport_failure(forge, tmp_path):

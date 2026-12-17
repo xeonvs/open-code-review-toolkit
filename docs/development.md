@@ -142,9 +142,22 @@ pin and old-base PR runs have been refreshed.
 
 GitHub Actions storage is repository-owned infrastructure. The repository's [Actions retention setting](https://docs.github.com/en/rest/actions/permissions#set-artifact-and-log-retention-settings-for-a-repository) keeps new checks, workflow runs and commit statuses for 60 days. Each artifact upload overrides the default with `retention-days: 2`. The setting applies only to new records. First-party PR jobs can restore setup-uv caches, with saving disabled. Fork jobs disable both operations, and their distribution smoke check keeps artifacts local to the job. Keep base caches free of private packages and credentials. Protected-main publication may refresh shared dependency state. CodeQL TRAP caching and the separately controlled v4 overlay-database mode are disabled. Ready PRs receive full analysis and SARIF reporting to GitHub code scanning. Gitleaks downloads its verified binary without a cache.
 
-The [Actions storage cleanup](../.github/workflows/actions-storage.yml) job on `main` alone receives `actions: write` in this workflow. At 06:23 UTC each day it deletes [log archives](https://docs.github.com/en/rest/actions/workflow-runs#delete-workflow-run-logs) for completed runs whose last update was at least 48 hours ago. Allow up to another day for the scheduled pass, plus any GitHub scheduling delays. Run records and check history expire through GitHub. On Sunday a separate step runs even if log cleanup fails. It removes CodeQL caches, non-main or superseded setup-uv caches, superseded Gitleaks caches and expired or two-day-old artifacts.
+The [Actions storage cleanup](../.github/workflows/actions-storage.yml) jobs on `main` alone receive `actions: write` in this workflow. At 06:23 UTC each day it deletes [log archives](https://docs.github.com/en/rest/actions/workflow-runs#delete-workflow-run-logs) for completed runs whose last update was at least 48 hours ago. Allow up to another day for the scheduled pass, plus any GitHub scheduling delays. Run records and check history expire through GitHub. On Sunday a separate job with its own timeout and concurrency group runs even if the log job stalls or fails. It removes CodeQL caches, non-main or superseded setup-uv caches, superseded Gitleaks caches and expired or two-day-old artifacts.
 
-The collector looks up runs by UTC creation day across the retention period with a fail-closed ten-page limit per day. The job rechecks status and last update immediately before deletion. A rerun starting between the check and deletion can still lose fresh logs because the delete request addresses the entire run. Daily cleanup retries for three days. When the workflow file lands or changes on `main`, a log-only pass includes older eligible archives. For recovery, dispatch on `main` with `catch_up` selected, inspect the plan, then select `execute` to apply it. The equivalent local dry run is `python scripts/actions_cleanup.py --logs-only --include-all-old-logs` with `GITHUB_REPOSITORY` and `GITHUB_TOKEN` set. Deletion requires `--execute`.
+The collector looks up runs by UTC creation day across the retention period with a fail-closed ten-page limit per day. The 48-hour cutoff is best effort. The job rechecks status and last update immediately before deletion. A rerun starting between the check and deletion can still lose fresh logs because the delete request addresses the entire run. Daily cleanup retries for three days. When the workflow file lands or changes on `main`, a log-only pass includes older eligible archives. For recovery, dispatch on `main` with `catch_up` selected, inspect the plan, then select `execute` to apply it. The equivalent local dry run is `python scripts/actions_cleanup.py --logs-only --include-all-old-logs` with `GITHUB_REPOSITORY` and `GITHUB_TOKEN` set. Deletion requires `--execute`.
+
+The daily schedule assumes sufficient API quota and time to process the
+eligible runs. Backlogs or reruns can extend that window. Manual full cleanup
+shares the weekly job's concurrency group.
+
+Log-only catch-up processes up to 300 runs in increasing ID order. Preview
+and execute with the same starting ID. Only advance after execution. A remaining
+tail fails the executing job with a resume ID. After a rate limit or timeout,
+wait for quota to recover and resume with the last completed `after_run_id`
+(or zero if no checkpoint was printed). Select `catch_up` and check the new
+plan before executing. The CLI equivalent adds `--after-run-id ID` to the
+log-only catch-up command. Resume skips earlier IDs, so start a fresh sweep
+for newly eligible older runs. Avoid rerunning jobs during cleanup.
 
 For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Ready pull requests still run secrets, dependency review, and CodeQL for documentation-only changes. The pinned pre-push secret gate remains required. Ready feature PRs run the source matrix for code, workflow, marker and unknown changes. Protected promotions and release preparation can reuse prior full Linux test results under the [release CI policy](release.md#reuse-of-source-tests).
 
@@ -395,6 +408,28 @@ Use periodic polling only when no completion notification or persistent waiter e
 
 <!-- ew:invariant id="development.boundary-validation" -->
 ## Local validation
+
+Keep the source and tests fixed from pytest startup through the last coverage
+report. A report produced against edited lines cannot qualify the change.
+Check the commit and working tree at both ends. If they differ, identify
+the affected inputs and repeat the gate on a stable revision.
+
+Before marking a change ready, exercise the guards on each matching route.
+For an affected boundary, follow a real producer example into its final
+consumer. Include a negative control that fails without the correction.
+Record any unavailable check and its effect on acceptance.
+
+| Changed boundary | Required evidence |
+| --- | --- |
+| Publication | Compare ordinary prose with equivalent code, quoted fields and hidden text before and after normalization. Exercise a repeat publication with prior notes, a mixed result and an empty replacement. Verify writes, retained notes and approval. |
+| Telemetry | Round-trip producer output and historical data through the snapshot reader. Compare observed zero, missing, contradictory and partial evidence including a missing project. Check the same population in totals, dates, costs and samples. Compare the demo with collector field semantics. |
+| Offline interaction | Run the synthetic browser matrix below when changing the report or demo. Exercise a second page after sorting, stale saved filters, language changes, assessment import and anonymous output. |
+| Process and storage | Exercise real streams with adverse encoding or capabilities, delayed shutdown and interrupted recovery. For scheduled jobs check that one timeout or a pending dispatch cannot displace unrelated maintenance. |
+
+For a requested native review, triage every observation against the reviewed
+tree before promotion. Group duplicates by root cause. Link confirmed cases
+to regression evidence and explain any retained limitation. If implementation
+changes, validate the new head and keep the original review range explicit.
 
 To check the offline telemetry report in Chrome, build the synthetic reports with the installed-package test. Run these commands from the repository with Chrome, Node.js and npm available. Dependencies and generated reports stay in a temporary directory.
 
@@ -666,6 +701,11 @@ Use the repository's [self-review Rules](engineering/review-rules.json) with
 `--rule docs/engineering/review-rules.json` after the `ocr-ci review --local`
 argument separator. They add toolkit-specific checks while merging native
 system rules and including maintained documentation/changelog text.
+For a separate test review, list the exact changed test paths in an operator
+Rules copy and exclude the other diff paths. Confirm the selected paths with
+`ocr review --preview --format json` on the same refs and Rules file.
+Report test observations separately from product findings. Avoid repeating
+reviews of unchanged files unless an untested interaction requires them.
 Test-specific guidance is available, but tests are not blanket-included: select
 changed contract, property or integration tests explicitly when their meaning
 or boundary claims matter to the task. Native default selection can omit

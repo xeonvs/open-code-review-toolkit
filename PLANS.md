@@ -89,6 +89,8 @@ Complete #428, promote dev to main, prepare the release and verify delivery.
 | REQ-031 | Reduce repeated input where safe and verify draft readiness | WQ-31 | done |
 | REQ-032 | Review and integrate #428, promote to main and verify development publication | WQ-32 | in_progress |
 | REQ-033 | Prepare signed release inputs, archive and validate the handoff | WQ-33 | pending |
+| REQ-034 | Triage the final native Review and correct confirmed publication and reporting defects before promotion | WQ-34 | in_progress |
+| REQ-035 | Check separate test review, CI recipes and repository instructions against current workflow guidance | WQ-35 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -151,6 +153,8 @@ and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 ### User Decisions And Answers
 
 The owner requested full 0.18.2 publication after the draft checkpoint.
+The owner authorized OCR and requested correction of confirmed findings,
+root-cause analysis and stronger mandatory agent routes and tests.
 After verified delivery the owner approved aligning dev by explicit lease
 with a maintainer-only exception and immediate restoration. Stop for
 unexpected ref changes or open work targeting dev.
@@ -239,6 +243,8 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-32 / REQ-032 — `in_progress` Check the final range and protected integrations through TestPyPI.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 - WQ-33 / REQ-033 — `pending` Prepare markers, pins, notes and archive, then check release contracts.
+- WQ-34 / REQ-034 — `in_progress` Check schema prose, stub cleanup, telemetry evidence and offline views on the protected development tree.
+- WQ-35 / REQ-035 — `in_progress` Check test quality, CI examples, route selection and the unchanged source coverage run. Preserve this release plan during the workflow adoption audit.
 
 ### Locked Decisions
 
@@ -339,6 +345,58 @@ model output, admitted findings, auxiliary failures and profile readability.
 If interrupted, preserve the private evidence and report actual coverage.
 
 ### Latest Validation Results
+
+The profiled OCR 1.14.15 Review of d370d93..06bb6a9 completed 86 of 86
+selected files. Native policy excluded 40 paths and 29 unsupported types.
+Publication admission passed. The single failed auxiliary read began
+at line 170 of a 144-line cost module. The cost implementation was
+checked directly through its last line. The run used 17,010,452 tokens.
+Native execution accounted for 466.6 of 473.5 seconds.
+
+The original protected squash of #428 produced 76b29b2 with the reviewed
+tree. All twelve required checks passed on #428 and on that initial head
+of #436. The final review requires another development change and fresh
+promotion checks. The local gate before these corrections passed 8,330
+tests and 366 subtests with 19 skips and 91.63% combined coverage.
+
+#### Review dispositions for 06bb6a9
+
+| Observations | Cause and disposition | Regression evidence |
+| --- | --- | --- |
+| 1 | The public install pins stay on the last stable pair until the release PR. Verify both together there. | Environment contracts |
+| 2, 3, 4, 19, 20 | Raw labels and cached UI state diverged from the rendered controls. Translate strata, remove the unused global, scope the import test to one file and paginate the current sorted rows with valid filters. | Assessment tests and 15 synthetic browser scenarios |
+| 5, 28, 36, 37 | Demo records had drifted from collector semantics. Match reaction totals, observation time, model failure shape and summary discussions. | Demo snapshot and aggregation tests |
+| 6 | GitHub deletes logs by run ID and offers no conditional attempt selector. The last-update cutoff is best effort. Preserve the final eligibility check and disclose the residual rerun race. | Latest-attempt and missing-run tests |
+| 7, 8, 14 | A repeated prefix could consume the API allowance and the weekly pass shared the log job's failure domain. Bound log batches, expose an explicit recovery cursor and isolate weekly scheduling, timeout and concurrency. | Interrupted batch and independent workflow tests |
+| 9, 18, 15 | The fast path overlooked indentation and normalization could erase the first line's code context. Check both raw and normalized Markdown. Recognize standalone short prose asides while keeping calls strict. | Federation publication tests |
+| 10, 11, 12, 29 | Platform, locale and import-event assumptions missed real process capabilities. Probe pipe access, bind stdio to UTF-8, bound heartbeat shutdown and test dynamic imports in installed output. | Context MCP, progress and installed package tests |
+| 13 | Byte limits and parser construction bounds are independent. Retain the structural protection and give actionable guidance for dense plans. | Formatted and full-size plan tests |
+| 16 | Approval knew about omissions while cleanup did not. Preserve earlier findings for mixed and all-stub replacements. | Prior-note deletion and resolution checks |
+| 17, 34, 23, 24, 35 | Inconsistent validation let malformed or ambiguous notes reach a stricter consumer. Reject invalid encoding and require review IDs on refresh, separate untagged prose and recognize truncated fallback batches. | Observation, snapshot and refresh tests |
+| 21, 22, 30, 31 | Rejected and absent coverage, disabled filtering, unpriced failures and comparable tails need distinct evidence. Preserve those distinctions through sample selection, costs and rechecks. | Publication and insight tests |
+| 25, 26, 27, 32, 33 | Empty buckets masked incomplete projects or fields and known pre-model blockers disappeared. Check the full population before showing zero and retain actionable outcomes. | Operations and Results tests |
+
+INC-017 records the shared gap. Component tests could pass without testing
+the next consumer. Four new routes connect changed producers to concrete
+checks and a route-selection test guards those connections. No private
+report, model transcript or sample data is part of the public evidence.
+
+#### Review dispositions for 76b29b2..8e1107b
+
+The second native review covered all 50 files including tests. These
+observations refer to the first corrections. Later edits have separate checks.
+
+| Observations | Cause and correction | Regression evidence |
+| --- | --- | --- |
+| 1, 5, 6, 8, 13 | Mocks or derived expectations hid drift. Send real UTF-8, assert literal cells and translations, align the demo and truncate an actual fallback batch. | MCP, Operations, assessment, demo and collector tests |
+| 2, 3, 10, 30 | Tag isolation and stub retention affected other publication paths. Quote ambiguous prose, exercise the actual finalizer and preserve explicit resolution requests. | Fallback rendering and repeat posting tests |
+| 4, 7, 12 | Narrow the filter claim and incident scope, specify the resume action. | Documentation review and instruction checks |
+| 9, 11, 31 | Visibility alone missed incorrect order and dropped filters. Check both numeric directions, page two, focus and a mixed stale link. | 15 Chrome scenarios |
+| 14, 27 | Count malformed and duplicate declarations and carry rejection through the clean total. | Localized publication to technical summary |
+| 15, 16, 28 | Tighten prose context around expressions and detect code under list markers. | Federation tests |
+| 17, 20, 21, 35 | Keep legacy offline reading separate from refresh. Use one encoding limit and isolate affected note types. | Old demo report and rejected update, collection tests |
+| 18, 19, 22, 23, 24, 29 | Separate daily sweeps from batch recovery and serialize competing full jobs. Advance the cursor only on execution. | Workflow, preview, inventory and interruption tests |
+| 25, 26, 32, 33, 34 | Include setup and Gitlink blockers. Require dated observations for measured calendar zeros and complete versions for a partial revision tail. | Results, Operations and insight tests |
 
 The qualified executable rejected --analysis-only and the combination
 of --analysis and --preview. The Workspace plan control sent two Review
@@ -607,14 +665,37 @@ be recovered by extending retention.
 Invalid vocabulary data must never grant an exception. Preserve historical
 reports without inventing observations for them.
 
+#### Focused test review for d370d93..6db2d85
+
+The preview and manifest agree on 38 test files. Of the 48 changed
+test files, 26 had no prior review and 12 changed after review. The
+other ten retained their reviewed content. All 38 completed. A code
+excerpt was withheld and all 30 test observations were retained.
+
+| Observations | Disposition |
+| --- | --- |
+| 1, 4, 8–12, 16, 17 | Distinguish a search hit from a decoy, exercise each schema word, compare the transmitted plan with the original fixture, bound both ends of a real read, split native sessions, enforce adverse locale and check Analysis flags through installed commands. |
+| 2, 13–15, 20 | Assert literal localized counters, real worker evidence, bounded matcher behavior, current replay population and survival of the unrelated finding. |
+| 5–7 | Inspect HTTP methods and endpoints, check exact schedule expressions and resume after progress inside a failed batch. |
+| 18, 21, 22, 25–27 | Exercise legacy refresh through the CLI, compare approval execution with a positive control, verify multibyte batches and their manifests, resume two-project collection and use matching note digests. |
+| 3, 19, 24, 28–30 | Verify the page cap on the larger named population and numeric ordering on anonymous groups. Check exact exports, cross-language import, distinct rows, project filters and both calendar periods. Unknown labels and encoded project names have separate parser fixtures. |
+| 23 | The original note already ended with a newline. Make the separator explicit to avoid depending on fixture whitespace. |
+
+The marketplace and installed workflow match 1.0.15 and 0.12.0 respectively.
+The installed version and the last automated target adoption are independent.
+Keep the active release plan and managed state intact. Check the customized
+rules and CI documentation with the repository instruction contracts.
+
 ### Resume Point
 
-WQ-32 starts with the final review of #428 against dev. Verify the
-promotion before continuing with WQ-07 and release preparation.
+For WQ-32, first verify the WQ-34 correction branch against dev with
+`git diff --check origin/dev...HEAD`. Verify the correction PR checks
+before merging, then rerun `gh pr checks 436 --required` on the updated
+dev head before promotion.
 
 ### Plan Fidelity Check
 
-All thirty-three outcomes have owners, verification and explicit limits.
+All thirty-five outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

@@ -1443,6 +1443,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     comments = [comment for comment in comments if not stub_content(comment.get("content"))]
     stub_count = len(approval_comments) - len(comments)
     if stub_count:
+        # A dropped item cannot replace previous findings, even when the
+        # native review completed and the new summary has no visible items.
+        transaction.stubs_only_omission = not preserves_previous_findings(outcome, receipt_identity)
+        outcome = replace(outcome, publication_incomplete=True)
         print(f"OCR comments dropped reason=stub_content count={stub_count}", file=sys.stderr)
     annotate_comment_fingerprints(comments)
 
@@ -2072,7 +2076,8 @@ def finalize_previous_review_state(
             for note_id in previous_refs.terminal_plain_note_ids:
                 if not remove_if_current(gitlab_api.delete_plain_note, note_id):
                     return False
-        if not preserve_findings:
+        # A reviewer command is independent of automatic replacement.
+        if not preserve_findings or transaction.stubs_only_omission:
             for discussion_id in previous_refs.discussions_to_resolve:
                 if not remove_if_current(resolve_discussion, discussion_id):
                     return False
@@ -2086,6 +2091,8 @@ def finalize_previous_review_state(
                 f"OCR coverage is {coverage}; publication projection is incomplete, "
                 "so previous review comments are preserved."
             )
+        elif outcome.publication_incomplete and outcome.kind != "partial":
+            print("OCR publication is incomplete. Previous review comments are preserved.")
         else:
             print(
                 "OCR coverage is partial; preserving previous review comments until a complete run."

@@ -128,7 +128,10 @@ declared property names and external data. An exact word from the
 [packaged vocabulary](../../src/ocr_toolkit/context/dlp/schema_words.json)
 in a `properties` map or its matching `required` list can appear bare in
 publication prose. For example, a schema declaring `version` does not suppress
-“The version is wrong.” Explicit references such as `record.version`, quoted
+“The version is wrong.” This also covers short standalone parenthetical
+phrases such as “(version mismatch)”. Indented Markdown code blocks
+retain their original code context even on the first line. Explicit
+references such as `record.version`, quoted
 names and assignments still match. Literal code and diagram labels retain
 strict token checks. Unknown names and noncanonical spellings stay strict.
 

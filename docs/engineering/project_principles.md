@@ -136,6 +136,13 @@ For a long-running command, use the completion-driven, bounded-output contract i
 <!-- ew:invariant id="workflow.documentation-ownership" -->
 ## Documentation Ownership
 
+On entry or recovery, use the repository map and the affected indexes to
+identify the canonical owner, examples and dependent readers. Update them
+together and check links from the affected entry points. For a structural
+rewrite, verify the approved source revision and preserve incoming links
+and executable examples. An installed workflow update does not establish
+repository adoption. The workflow state records the last managed migration.
+
 - `README.md` owns the concise public introduction and quick start.
 - `CODE_OF_CONDUCT.md` owns community behavior, scope, confidential reporting, and enforcement; `CONTRIBUTING.md` owns the contribution workflow.
 - `docs/configuration.md` owns the environment and generated-configuration contract.

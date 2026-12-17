@@ -67,6 +67,14 @@ def test_common_nested_words_do_not_suppress_prose(required, wrapped):
         "Check the field « version ».",
         "Check the field “ version ”.",
         "Use `return version or fallback` here.",
+        "Example:\n\n    return version or fallback",
+        "    return version or fallback",
+        "Example:\r\n\r\n    return version or fallback",
+        "Check config(version mismatch) before release.",
+        "Check (version or fallback).value",
+        "result = (version or fallback)",
+        "-     return version or fallback",
+        "1.     return version or fallback",
         "Use this:\n\n```py\nreturn version or fallback\n```",
         'Check [docs](https://example.invalid/guide "The version is wrong").',
         "Read config[version].",
@@ -87,6 +95,8 @@ def test_copied_field_references_still_filter_only_the_affected_unit(content):
     "wording",
     [
         "Check the metadata (version) before release.",
+        "Check the metadata (version mismatch) before release.",
+        "Check the metadata (old version) before release.",
         "Check the metadata — version first.",
         "Check the fallback. Version differs.",
     ],
@@ -221,7 +231,8 @@ def test_every_packaged_word_has_independent_publication_controls(word):
         *publication_values({word: 1}),
         *publication_values([word]),
     ):
-        assert _project(prose, *schema, private)[2]
+        projected, _, filtered = _project(prose, *schema, private)
+        assert filtered and projected["comments"] == [{"content": "Check the fallback."}]
 
 
 def test_packaged_vocabulary_has_only_reviewed_groups():

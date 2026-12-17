@@ -221,6 +221,9 @@ def format_inline_comment(
     content = neutralize_suggestion_fences(neutralize_quick_actions(raw_content))
     content = "\n".join(escape_control_chars(line) for line in content.split("\n"))
     tags = format_finding_tags(comment, emoji=emoji, badge_mode=badge_mode)
+    if not tags and rendered_finding_severity(content.partition("\n")[0]) is not None:
+        # A leading model-authored label must not occupy the producer's tag slot.
+        content = "> " + content
     body = f"{tags}\n\n{content}" if tags else content
     if include_suggestion:
         body += format_suggestion_block(

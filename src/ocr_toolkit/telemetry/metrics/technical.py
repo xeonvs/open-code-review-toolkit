@@ -277,6 +277,7 @@ def technical_summary(
             and not row.get("reviewer_suppressed_findings")
             and not row.get("repository_coverage")
             and not row.get("repository_coverage_invalid")
+            and not row.get("coverage_invalid")
             for row in model_rows
         ),
         "summary": dict(observed),

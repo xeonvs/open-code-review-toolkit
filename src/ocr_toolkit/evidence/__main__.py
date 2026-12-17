@@ -2,6 +2,8 @@
 
 import argparse
 import os
+import sys
+from io import TextIOWrapper
 from pathlib import Path
 
 from ocr_toolkit.context.dlp import dlp_mode
@@ -21,6 +23,10 @@ def main() -> int:
     parser.add_argument("--dlp-enabled", choices=("true", "false"), default="true")
     parser.add_argument("--diagram-run-id", default="")
     arguments = parser.parse_args()
+    # JSON-RPC is UTF-8 on the wire, independent of the runner's locale.
+    for stream in (sys.stdin, sys.stdout):
+        if isinstance(stream, TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="strict")
     try:
         if arguments.artifact_root is not None and not arguments.artifact_root.is_absolute():
             parser.error("artifact root must be absolute")

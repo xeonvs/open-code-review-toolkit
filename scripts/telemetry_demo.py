@@ -159,7 +159,7 @@ def _telemetry(
     )
     if rate > 0.15 and record["iid"] % 6 == 0:
         record["reviews"].append(
-            _review(rng, finished, "failed_result", model, lines * 3, [], cached=False)
+            _review(rng, finished, "failed", model, lines * 3, [], cached=False)
         )
         return
     complete_votes = record["completeness"]["reactions"] == "complete"
@@ -187,6 +187,7 @@ def _telemetry(
                 "resolvable_count": 1,
                 "resolved_count": int(finding["resolved"]),
                 "inline_count": 1,
+                "general_count": 0,
                 "resolved_by_author": bool(
                     finding["applied"] or (finding["author_reply"] and finding["resolved"])
                 ),
@@ -198,9 +199,7 @@ def _telemetry(
                 bool(item["positive"] or item["negative"]) for item in findings
             ),
             "author_reactions": sum(int(item["positive"] > 0) for item in findings),
-            "reactions_from_others": sum(
-                max(0, item["positive"] - 1) + item["negative"] for item in findings
-            ),
+            "reactions_from_others": sum(item["positive"] + item["negative"] for item in findings),
         }
     observed_revision = any(item["applied"] for item in findings)
     if observed_revision or (action + timedelta(hours=3) < CAPTURED and rng.random() < 0.56):
@@ -330,6 +329,7 @@ def _record(
         "state": state,
         "created_at": _stamp(created),
         "draft": draft,
+        "lifecycle_observed_at": _stamp(CAPTURED),
         "web_url": f"https://{HOST}/{project['path']}/-/merge_requests/{iid}",
         "merged_at": _stamp(closed) if state == "merged" else None,
         "closed_at": _stamp(closed) if state == "closed" else None,
@@ -361,6 +361,20 @@ def _record(
         record["completeness"]["reactions"] = "partial"
     if adopted and not draft and age >= 2 and rng.random() < reach:
         _telemetry(rng, record, created, action, age, failure, model)
+    for index, review in enumerate(record["reviews"], start=50):
+        review["source_note_id"] = project["id"] * 100_000 + iid * 100 + index
+        record["discussions"].append(
+            {
+                "bot_note_count": 1,
+                "has_author_reply": False,
+                "has_non_bot_reply": False,
+                "resolvable_count": 0,
+                "resolved_count": 0,
+                "inline_count": 0,
+                "general_count": 0,
+                "resolved_by_author": False,
+            }
+        )
     return record
 
 

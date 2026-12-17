@@ -196,7 +196,7 @@ def test_catalog_protocol_failure_preserves_previous_snapshot_prices(tmp_path, m
             "project_id": 1,
             "iid": 1,
             "runs": [],
-            "reviews": [{"model": "model"}],
+            "reviews": [{"source_note_id": 41, "model": "model"}],
             "checkpoints": [],
             "discussions": [],
             "revisions": [],
@@ -220,7 +220,7 @@ def test_catalog_protocol_failure_preserves_previous_snapshot_prices(tmp_path, m
         updated = read_snapshot(fd)
     assert updated["prices"] == initial["prices"] and updated["prices_at"] == initial["prices_at"]
     assert "keeping the dated snapshot" in capsys.readouterr().err
-    observations["records"][0]["reviews"] = [{"tokens": {"total": 7}}]
+    observations["records"][0]["reviews"] = [{"source_note_id": 41, "tokens": {"total": 7}}]
     monkeypatch.setattr(prices, "capture_prices", lambda: pytest.fail("no observed model"))
     assert cli.run(args) == 0
 

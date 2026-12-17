@@ -15,7 +15,7 @@ from ocr_toolkit.posting.markers import (
 from ..publications import parse_publication
 from ..publications.analysis import analysis_namespace
 from .facts import actor, identity, revision_sha, timestamp
-from .observations import NoteObservations, polarity, read_note_observations
+from .observations import NoteObservations, bounded_note, polarity, read_note_observations
 from .scope import BOT
 from .transport import CollectionError, GitLabClient, RequestError
 
@@ -160,8 +160,7 @@ def _bot_publication(
         note.get("system") is not False
         or actor(note.get("author")) != bot_id
         or not isinstance(body, str)
-        or len(body) > MAX_NOTE_BYTES
-        or len(body.encode("utf-8", errors="replace")) > MAX_NOTE_BYTES
+        or not bounded_note(body, MAX_NOTE_BYTES)
         or analysis_namespace(body)
     ):
         return False, None, None

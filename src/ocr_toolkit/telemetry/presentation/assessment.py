@@ -155,8 +155,8 @@ def _sample_row(ui: ReportMarkup, group: str, item: _SampleItem, choices: tuple[
         else ""
     )
     strata = (
-        f'<span class="assess-stratum">{ui.scalar(item.severity) if item.severity else ui.label("assess_unknown_severity")}'
-        f" · {ui.scalar(item.category) if item.category else ui.label('assess_unknown_category')}</span>"
+        f'<span class="assess-stratum">{ui.label(item.severity or "assess_unknown_severity")}'
+        f" · {ui.label(item.category or 'assess_unknown_category')}</span>"
         if item.note_id is not None
         else ""
     )

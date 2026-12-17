@@ -57,6 +57,16 @@ def test_full_ascii_plan_and_line_limit_keep_the_last_claim_private(tmp_path):
     assert "markdown" not in result and result["report_state"] == "filtered"
 
 
+def test_formatted_plan_reports_input_complexity_without_disclosing_text(tmp_path):
+    path = tmp_path / "dense.md"
+    text = "- **Verify** the `response` after retry.\n" * 6000
+    assert len(text.encode()) < 512_000
+    path.write_text(text)
+    with pytest.raises(ValueError, match="Simplify Markdown") as error:
+        capture_plan(str(path), explicit_analysis=True)
+    assert "response" not in str(error.value)
+
+
 def test_plan_limit_counts_raw_utf8_bytes_and_rejects_sensitive_tail(tmp_path):
     path = tmp_path / "large.md"
     line = "Проверить выполнение плана перед отправкой отчёта.\n"
