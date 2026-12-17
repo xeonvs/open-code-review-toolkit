@@ -113,10 +113,10 @@ flowchart TD
     input -- Yes --> profile{Local or GitLab MR?}
     profile -- Local --> advice_mode{Local Analysis mode?}
     advice_mode -- Configured, enabled or off --> recovery_host{macOS reuse requested?}
-    advice_mode -- Auto without positive budget --> preflight_error
+    advice_mode -- Auto with explicit zero budget --> preflight_error
     advice_mode -- Advice or budgeted auto --> advise[Compare immutable declarations and callers<br/>and print a local decision before dispatch]
     advise --> auto_run{Auto with supported evidence<br/>and no reuse request?}
-    auto_run -- Yes --> opt_in[Enable full Analysis with separate soft budget]
+    auto_run -- Yes --> opt_in[Enable full Analysis with separate soft budget<br/>100,000 tokens by default]
     auto_run -- No --> ordinary_review[Keep ordinary review and eligible reuse]
     opt_in --> recovery_host
     ordinary_review --> recovery_host
@@ -194,7 +194,7 @@ flowchart TD
     same_preview -- Yes --> handshake{Built-in stdio initialize and tools/list<br/>in native directory within 25 seconds?}
     handshake -- No --> preflight_error
     handshake -- Yes --> resume_check{Local continuation checkpoint available?}
-    resume_check -- No --> plan_input{Explicit Analysis with a plan?}
+    resume_check -- No --> plan_input{Plan requested for explicit Analysis<br/>or a fresh label event?}
     resume_check -- Yes --> reconstruct[Reconstruct completed items in the disposable OCR home]
     reconstruct -- Failed --> review
     reconstruct -- Ready --> resumed[Run native review with --resume]

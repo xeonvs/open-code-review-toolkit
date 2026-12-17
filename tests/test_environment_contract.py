@@ -35,7 +35,7 @@ RUNTIME_DEFAULTS = {
     "OCR_ANTHROPIC_DISABLE_THINKING": "false",
     "OCR_REVIEW_LANGUAGE": "English",
     "OCR_ANALYSIS": "false",
-    "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "0",
+    "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "100000",
     "OCR_REVIEW_EFFORT": "medium",
     "OCR_REVIEW_DIAGRAM_MODE": "on",
     "OCR_REVIEW_PROGRESS": "Empty / `false`",
@@ -333,7 +333,7 @@ def test_example_local_defaults_match_the_pipeline() -> None:
     for name, value in {
         "OCR_TOOLKIT_VERSION": STABLE_TOOLKIT_VERSION,
         "OCR_ANALYSIS": "false",
-        "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "0",
+        "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "100000",
         "OCR_MAX_TOOLS": "0",
         "OCR_MAX_TOKENS_BUDGET": "0",
         "OCR_REVIEW_EFFORT": "medium",
@@ -409,7 +409,7 @@ def test_documented_analysis_job_reuses_the_pinned_pipeline_and_serializes_reque
         "CI_JOB_TOKEN": "synthetic",
     }
     _, options = extract_options([], environment)
-    assert options.label and options.budget > 0
+    assert options.label and options.budget == 100_000
     assert job["script"][:-1] == standard["script"][:-1]
     assert job["script"][-1] == standard["script"][-1].replace(
         "ocr-ci post ", "ocr-ci post --include-analysis "

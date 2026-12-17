@@ -96,12 +96,15 @@ coverage first. A review with unfinished files can have zero findings.
 | The latest commit | `ocr-ci local commit HEAD` |
 | Successive fixes against the same ancestor | `ocr-ci local range BASE HEAD --reuse` |
 | Whether a deeper investigation would help | `ocr-ci local workspace --analysis=advice` |
+| Investigate only when recommended | `ocr-ci local range BASE HEAD --analysis=auto` |
 | Impact on callers | `ocr-ci local commit HEAD --analysis` |
 | Implementation against a Markdown plan | `ocr-ci local workspace --analysis --plan PLANS.md` |
+| Skip configured Analysis for one run | `ocr-ci local commit HEAD --analysis=off` |
 
 Use the branch point as `BASE`. Keep `--reuse` from the first review to
 [continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
-Analysis can make extra model requests. Advice adds none. Plan comparison
+Analysis is off by default. When enabled, it has a separate soft budget
+of 100,000 tokens. Advice adds no model requests. Plan comparison
 requires API authentication and sends the admitted plan to that provider.
 Use a plan outside the reviewed changes if it should reach only Analysis.
 A tracked edit to `PLANS.md` is also part of a normal workspace review.

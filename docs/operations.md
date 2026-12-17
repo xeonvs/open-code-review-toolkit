@@ -157,8 +157,12 @@ identity, evidence, cleanup and posting transaction gates remain active.
 
 `OCR_MAX_TOKENS_BUDGET` can set an aggregate input-plus-output token ceiling for the OCR diff review. The default `0` is unlimited. A positive ceiling is approximate rather than a hard billing cutoff because already-running work may complete; when it stops further dispatch, completed findings remain publishable and unreviewed files stay explicit as budget-attributed failed coverage. Such a run is partial and cannot automatically approve.
 
-With `OCR_ANALYSIS=true`, set `OCR_ANALYSIS_MAX_TOKENS_BUDGET` separately
-to set a soft token budget for the Behavior/Impact investigation. Its default of `0` is unlimited.
+Analysis stays off by default. Starting with 0.18.2, omitting
+`OCR_ANALYSIS_MAX_TOKENS_BUDGET` gives an enabled investigation a soft
+budget of 100,000 tokens. Earlier releases defaulted to unlimited. An
+existing explicit `0` keeps unlimited explicit Analysis. Remove that
+override to use the new default. Local auto and GitLab label mode
+accept the default and reject zero. The primary review limit is unchanged.
 The investigation can add one concurrent model request. Check its own usage
 and status in the private result JSON. A completed investigation provides no
 evidence that the main review covered every file.

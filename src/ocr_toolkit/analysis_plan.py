@@ -10,14 +10,19 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ocr_toolkit.analysis_limits import MAX_PLAN_BYTES, MAX_PLAN_LINES
 from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
 from ocr_toolkit.common.markdown import markdown_fence_transition
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, check_text
 from ocr_toolkit.evidence.gitlink_projection import _read_input
 
-_LIMIT = TextBudgets(max_chars=64_000, max_bytes=128_000, max_lines=2048)
-_UNSAFE = "Analysis plan must be a stable, bounded UTF-8 Markdown file without links"
+# A full ASCII file must fit. UTF-8 byte length bounds the character count.
+_LIMIT = TextBudgets(max_chars=MAX_PLAN_BYTES, max_bytes=MAX_PLAN_BYTES, max_lines=MAX_PLAN_LINES)
+_UNSAFE = (
+    "Analysis plan must be a stable UTF-8 Markdown file without links "
+    f"(at most {MAX_PLAN_BYTES:,} bytes and {MAX_PLAN_LINES:,} lines)"
+)
 _CATEGORIES = ("Supported", "Conflicts", "Inferences", "Unknown")
 _GUIDANCE = (
     "Compare the investigation against the supplied plan claims. "
@@ -89,8 +94,12 @@ def _quotes_plan(plan: str, report: str) -> bool:
         if (claim := " ".join(line.split()))
     ):
         return True
-    windows = {source[i : i + width] for i in range(len(source) - width + 1)}
-    return any(text[i : i + width] in windows for i in range(len(text) - width + 1))
+    # Index the shorter document so a large plan never dictates the set size.
+    if min(len(source), len(text)) < width:
+        return False
+    shorter, longer = (source, text) if len(source) <= len(text) else (text, source)
+    windows = {shorter[i : i + width] for i in range(len(shorter) - width + 1)}
+    return any(longer[i : i + width] in windows for i in range(len(longer) - width + 1))
 
 
 def _stamp(info: os.stat_result) -> tuple[int, ...]:

@@ -70,8 +70,8 @@ examples and documentation across local sources, scripted review and CI.
 | REQ-020 | Review the draft, reproduce gaps and increase coverage | WQ-20 | done |
 | REQ-021 | Profile the committed Toolkit review and assess its findings | WQ-21 | done |
 | REQ-022 | Defer unrelated runtime imports for offline reports and help | WQ-22 | done |
-| REQ-023 | Admit larger Markdown plans without relaxing disclosure controls | WQ-23 | in_progress |
-| REQ-024 | Align Analysis budget defaults, examples and command guidance | WQ-24 | in_progress |
+| REQ-023 | Admit larger Markdown plans without relaxing disclosure controls | WQ-23 | done |
+| REQ-024 | Align Analysis budget defaults, examples and command guidance | WQ-24 | done |
 
 ### Explicit Non-Goals
 
@@ -170,8 +170,8 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-20 / REQ-020 — `done` Check draft behavior and add regression and recovery coverage before committing.
 - WQ-21 / REQ-021 — `done` Profile the committed range, inspect coverage and findings, distinguish CPU work from waits.
 - WQ-22 / REQ-022 — `done` Separate parser registration from execution and verify fresh-process imports.
-- WQ-23 / REQ-023 — `in_progress` Raise the file limit and test large plan delivery and filtering.
-- WQ-24 / REQ-024 — `in_progress` Verify opt-in, overrides, automatic modes and documented examples.
+- WQ-23 / REQ-023 — `done` Raise the file limit and test large plan delivery and filtering.
+- WQ-24 / REQ-024 — `done` Verify opt-in, overrides, automatic modes and documented examples.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -379,6 +379,15 @@ The full gate with OCR 1.14.14 passed 8,256 tests and 366 subtests with
 19 skips and 91.52% combined coverage. Both installed package paths
 exercised offline import and network guards.
 
+OCR 1.14.14 with controlled OpenAI Chat Completions, Responses and
+Anthropic endpoints delivered the complete 512,000-byte plan only to
+Analysis. Boundary tests covered multibyte content, 8,192 lines, excess
+input, private material at the end and large-plan quote filtering. The
+installed commands and GitLab reports exercised the 100,000-token default.
+The final full gate passed 8,267 tests and 366 subtests with 19 skips and
+91.52% combined coverage. Plan admission and Analysis option handling
+both reached 100%. Provider context capacity remains model-dependent.
+
 ### Risks And Recovery
 
 Missing observations must never look like measured zeros. Treat snapshot
@@ -397,7 +406,6 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-Complete WQ-23 and WQ-24 with unchanged primary and relay limits.
 WQ-07 remains pending. Before promotion, verify the final reviewed range
 with complete auxiliary evidence and assess the rerun race documented
 in the development guide.

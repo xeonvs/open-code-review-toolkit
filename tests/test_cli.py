@@ -208,10 +208,23 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@pytest.mark.parametrize("command", ["local workspace", "local commit", "local range", "review"])
+def test_analysis_help_explains_limits_and_local_modes(command, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([*command.split(), "--help"])
+    assert exit_info.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--analysis=auto" in help_text and "--analysis=advice" in help_text
+    assert "512,000 bytes and 8,192 lines" in help_text
+    assert "default 100,000" in help_text and "Zero means unlimited" in help_text
+    assert ("OCR_ANALYSIS=label" in help_text) == (command == "review")
+
+
 @pytest.mark.parametrize("analysis_args", [("--analysis",), ()])
 def test_analysis_reuse_mode_dispatch(
     tmp_path, monkeypatch, capsys, isolated_review_workspace, analysis_args
 ):
+    monkeypatch.delenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", raising=False)
     if analysis_args:
         monkeypatch.delenv("OCR_ANALYSIS", raising=False)
     else:
@@ -223,7 +236,11 @@ def test_analysis_reuse_mode_dispatch(
         nonlocal calls
         calls += 1
         assert "--analysis" not in ocr_args
-        assert state.analysis.native_args() == ["--analysis", "--analysis-max-tokens-budget", "0"]
+        assert state.analysis.native_args() == [
+            "--analysis",
+            "--analysis-max-tokens-budget",
+            "100000",
+        ]
         assert state.incremental and state.incremental_session is None
         assert dlp_enabled
         assert artifacts.review_run_lock.is_file()
@@ -298,13 +315,13 @@ def test_advice_cannot_change_review_rejection_codes(monkeypatch, reason):
 @pytest.mark.parametrize(
     "flags,tail",
     [
-        (["--analysis=auto"], []),
+        (["--analysis=auto", "--analysis-max-tokens-budget", "0"], []),
         (["--analysis=advice", "--analysis=on"], []),
         (["--analysis"], ["--analysis=off"]),
         (["--analysis-max-tokens-budget", "25"], ["--analysis-max-tokens-budget=20"]),
     ],
 )
-def test_local_conflicts_and_unbudgeted_auto_stop_before_model(
+def test_local_conflicts_and_unlimited_auto_stop_before_model(
     tmp_path, monkeypatch, isolated_review_workspace, flags, tail
 ):
     monkeypatch.delenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", raising=False)

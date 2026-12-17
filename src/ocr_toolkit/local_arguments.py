@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 
+from ocr_toolkit.analysis_limits import DEFAULT_ANALYSIS_TOKENS, MAX_PLAN_BYTES, MAX_PLAN_LINES
+
 _EXAMPLES = {
     "workspace": "ocr-ci local workspace\nocr-ci local workspace --include-untracked src/new.py\nocr-ci local workspace --analysis --plan PLANS.md",
     "commit": "ocr-ci local commit HEAD\nocr-ci local commit HEAD --analysis=advice",
@@ -12,7 +14,9 @@ _EXAMPLES = {
 OUTPUT_FILES = {"report": "review.md", "result": "review.json", "stderr": "review.stderr"}
 
 
-def add_analysis_arguments(parser: argparse.ArgumentParser) -> None:
+def add_analysis_arguments(
+    parser: argparse.ArgumentParser, *, reuse: bool, gitlab: bool = False
+) -> None:
     group = parser.add_argument_group("Behavior/Impact Analysis")
     group.add_argument(
         "--analysis",
@@ -20,19 +24,36 @@ def add_analysis_arguments(parser: argparse.ArgumentParser) -> None:
         const="on",
         action="append",
         metavar="MODE",
-        help="Investigate the full change. Use --analysis=off to disable. Locally, --analysis=advice explains impact and --analysis=auto needs a positive budget.",
+        help=(
+            "Investigate the full change (on). Use --analysis=off to disable. "
+            "Local modes: --analysis=advice explains the recommendation, "
+            "--analysis=auto runs only when recommended."
+            + (" With --reuse, auto skips Analysis." if reuse else "")
+        ),
     )
     group.add_argument(
         "--plan",
         action="append",
         metavar="FILE",
-        help="Use --analysis --plan FILE to compare against one Markdown plan (API authentication only).",
+        help=(
+            f"Use --analysis --plan FILE for one UTF-8 Markdown plan "
+            f"(up to {MAX_PLAN_BYTES:,} bytes and {MAX_PLAN_LINES:,} lines, API authentication only)."
+            + (" With OCR_ANALYSIS=label use --plan FILE alone." if gitlab else "")
+        ),
     )
     group.add_argument(
         "--analysis-max-tokens-budget",
         action="append",
         metavar="N",
-        help="Separate soft token budget. Zero means unlimited for explicit Analysis.",
+        help=(
+            f"Separate soft token budget (default {DEFAULT_ANALYSIS_TOKENS:,}). "
+            "Zero means unlimited for explicit Analysis. "
+            + (
+                "Auto and label require a positive budget."
+                if gitlab
+                else "Auto requires a positive budget."
+            )
+        ),
     )
 
 
@@ -78,7 +99,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
                 action="store_true",
                 help="Reuse eligible reviewed files and resume unfinished work.",
             )
-        add_analysis_arguments(command)
+        add_analysis_arguments(command, reuse=name != "workspace")
         advanced = command.add_argument_group("Advanced output and diagnostics")
         for key, filename in OUTPUT_FILES.items():
             advanced.add_argument(

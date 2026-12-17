@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     review_parser.add_argument("--result", required=True, help="OCR JSON output path.")
     review_parser.add_argument("--stderr", required=True, help="Full OCR stderr artifact path.")
-    local_arguments.add_analysis_arguments(review_parser)
+    local_arguments.add_analysis_arguments(review_parser, reuse=True, gitlab=True)
     review_parser.add_argument(
         "--local", action="store_true", help="Review immutable Git refs and publish local Markdown."
     )

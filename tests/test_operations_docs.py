@@ -75,7 +75,9 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
         "ocr-ci local commit HEAD": ("commit", "HEAD"),
         "ocr-ci local range BASE HEAD --reuse": ("range", "BASE", "HEAD", True),
         "ocr-ci local workspace --analysis=advice": ("workspace", "advice"),
+        "ocr-ci local range BASE HEAD --analysis=auto": ("range", "BASE", "HEAD", "auto"),
         "ocr-ci local commit HEAD --analysis": ("commit", "HEAD", "on"),
+        "ocr-ci local commit HEAD --analysis=off": ("commit", "HEAD", "off"),
         "ocr-ci local workspace --analysis --plan PLANS.md": ("workspace", "on", "PLANS.md"),
     }
     assert set(commands) == set(expected)

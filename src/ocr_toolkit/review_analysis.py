@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from ocr_toolkit.analysis_limits import DEFAULT_ANALYSIS_TOKENS
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.markdown import markdown_code_block
 from ocr_toolkit.context.contracts import TextBudgets
@@ -49,7 +50,7 @@ class AnalysisOptions:
     """Keep model-only options out of preview and subprocess environment."""
 
     enabled: bool = False
-    budget: int = 0
+    budget: int = DEFAULT_ANALYSIS_TOKENS
     policy: Literal["advice", "auto"] | None = None
     label: bool = False
 
@@ -66,7 +67,7 @@ def extract_options(
 
     enabled = environment.get("OCR_ANALYSIS", "false").strip().lower()
     label = enabled == "label"
-    budget = environment.get("OCR_ANALYSIS_MAX_TOKENS_BUDGET", "0").strip()
+    budget = environment.get("OCR_ANALYSIS_MAX_TOKENS_BUDGET", str(DEFAULT_ANALYSIS_TOKENS)).strip()
     remaining = []
     seen: set[str] = set()
     iterator = iter(args)

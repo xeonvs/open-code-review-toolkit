@@ -11,8 +11,9 @@ access to mutable files.
 Local [Analysis options](local.md#optional-behaviorimpact-analysis) use the
 existing `OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET` settings.
 Keep the environment switch boolean. Select advice or budgeted auto on
-the command line. A plan requires explicit `--analysis --plan FILE` and API
-authentication. For this mode omit `model`, `tools`, `messages`, `system`,
+the command line. A local plan requires explicit `--analysis --plan FILE`
+and API authentication. In GitLab use the [CI plan options](gitlab.md#compare-a-plan-in-ci)
+for the selected trigger. For plan comparison omit `model`, `tools`, `messages`, `system`,
 `instructions`, `input`, `tool_choice`, `functions`, `previous_response_id`
 and `conversation` from `OCR_LLM_EXTRA_BODY`. Omit `stream` or set it to
 JSON `false`. These checks apply before the provider receives a request.
@@ -47,7 +48,7 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 | `OCR_ANTHROPIC_DISABLE_THINKING` | Operator / `ocr-ci configure` | No | `false` | With the Anthropic protocol, exact `true` adds `thinking.type=disabled`. |
 | `OCR_REVIEW_LANGUAGE` | Operator / shared language resolver | No | `English` | Allowed language label or BCP-47 tag used for the review. Analysis labels use English or Russian catalogs with English fallback. Model text keeps its original language. |
 | `OCR_ANALYSIS` | Operator / review runner | No | `false` | `true` enables a separate investigation. GitLab MR CI also accepts [`label`](gitlab.md#one-shot-analysis) for one request per addition. Use `ocr-ci post --include-analysis` in the same job to publish. |
-| `OCR_ANALYSIS_MAX_TOKENS_BUDGET` | Operator / review runner | No | `0` | Soft token budget for the additional investigation. Supply a non-negative decimal integer up to 9223372036854775807. Zero is unlimited for explicit Analysis. Label mode and local auto require a positive limit. An explicitly blank value fails validation, including when Analysis is off. The main review has its own budget. |
+| `OCR_ANALYSIS_MAX_TOKENS_BUDGET` | Operator / review runner | No | `100000` | Soft token budget for the additional investigation. Supply a non-negative decimal integer up to 9223372036854775807. Zero is unlimited for explicit Analysis. Label mode and local auto require a positive limit. An explicitly blank value fails validation, including when Analysis is off. The main review has its own budget. |
 | `OCR_REVIEW_EFFORT` | Operator / `ocr-ci configure` | No | `medium` | Closed OCR quality preset: `low`, `medium`, or `high`; maps to one, two, or three review rounds. |
 | `OCR_REVIEW_DIAGRAM_MODE` | Operator / review and posting | No | `on` | Unset selects the default. Exact `on`, `off`, `spoiler`, or `local`; blank/unknown fails before acquisition. GitLab requests expanded/collapsed output with `on`/`spoiler`; standalone requests only `local`. See [optional diagrams](diagrams.md). |
 | `OCR_REVIEW_PROGRESS` | Operator / `ocr-ci review` | No | Empty / `false` | Case-insensitive `true` enables toolkit-only phase messages and a 30-second heartbeat on an interactive terminal or explicitly nonblocking embedding stream, capped at 120 messages per run. Conventional CI stderr pipes are deliberately unsupported. |
