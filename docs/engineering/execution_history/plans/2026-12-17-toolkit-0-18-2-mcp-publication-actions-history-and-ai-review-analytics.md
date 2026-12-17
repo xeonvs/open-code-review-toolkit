@@ -114,13 +114,13 @@ data in public examples, tests, issues, commits or external services.
 
 ### Inputs And Sources
 
-[Release lifecycle](docs/release.md) and [PR review](docs/contributor-intake.md#review-and-merge-a-pr).
+[Release lifecycle](../../../release.md) and [PR review](../../../contributor-intake.md#review-and-merge-a-pr).
 
 [GitLab cache availability](https://docs.gitlab.com/ci/caching/#availability-of-the-cache),
 [job artifact access](https://docs.gitlab.com/ci/jobs/job_artifacts/#download-job-artifacts),
-[one-shot Analysis](docs/gitlab.md#one-shot-analysis),
-[local reuse](docs/local.md#review-a-fix-after-an-earlier-review)
-and [evidence navigation](docs/review-context.md).
+[one-shot Analysis](../../../gitlab.md#one-shot-analysis),
+[local reuse](../../../local.md#review-a-fix-after-an-earlier-review)
+and [evidence navigation](../../../review-context.md).
 
 [#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427),
 [#429](https://github.com/xeonvs/open-code-review-toolkit/issues/429),
@@ -133,15 +133,15 @@ and [evidence navigation](docs/review-context.md).
 [OCR release](https://github.com/alibaba/open-code-review/releases/tag/v1.14.15),
 [adjacent comparison](https://github.com/alibaba/open-code-review/compare/v1.14.14...v1.14.15),
 [qualification run](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/50113800501),
-[private audits](docs/dlp-audit.md),
-[federation](docs/engineering/governed_federation_contracts.md),
-[security](docs/security.md), [development](docs/development.md),
+[private audits](../../../dlp-audit.md),
+[federation](../../governed_federation_contracts.md),
+[security](../../../security.md), [development](../../../development.md),
 [GitHub retention](https://docs.github.com/en/rest/actions/permissions),
 [log deletion](https://docs.github.com/en/rest/actions/workflow-runs#delete-workflow-run-logs),
 [CodeQL Action](https://github.com/github/codeql-action/releases/tag/v4.39.7)
 and [setup-uv](https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2).
 
-Use the [current contract](docs/telemetry.md), [signal ownership](docs/engineering/review_signal_ownership.md),
+Use the [current contract](../../../telemetry.md), [signal ownership](../../review_signal_ownership.md),
 [GitLab discussions](https://docs.gitlab.com/api/discussions/),
 [GitHub feedback outcomes](https://docs.github.com/en/copilot/reference/copilot-usage-metrics/repository-insights-metrics),
 [DORA measurement](https://dora.dev/insights/measurement-frameworks/),
@@ -193,7 +193,7 @@ Use the open patch release and its draft. Increment only the patch after
 publication unless the owner explicitly requests a different line.
 
 The owner requested a profiled Toolkit review after the coverage commit.
-Use the [local review procedure](docs/local.md#review-preparation). Keep
+Use the [local review procedure](../../../local.md#review-preparation). Keep
 model outputs and raw performance data private and separate from the PR.
 
 ### Completed Baseline State
@@ -735,13 +735,13 @@ No in-scope repository work remains. The protected workflow owns stable publicat
 
 ## Recently Completed
 
-- [x] 2026-12-16: Completed Toolkit 0.18.1 — evidence startup and OCR 1.14.14; [full archived plan](docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md).
-- [x] 2026-12-14: Completed Toolkit 0.18.0 — local review and impact analysis; [full archived plan](docs/engineering/execution_history/plans/2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md).
-- [x] 2026-12-13: Completed Toolkit 0.17.1 — binary review exclusions, context admission and OCR compatibility archive; [full archived plan](docs/engineering/execution_history/plans/2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md).
-- [x] 2026-12-11: Completed Toolkit 0.17.0 — local review reuse, GitLab coverage and telemetry; [full archived plan](docs/engineering/execution_history/plans/2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md).
-- [x] 2026-12-10: Completed Toolkit 0.16.5 — preserve exact repeated GitLab findings; [full archived plan](docs/engineering/execution_history/plans/2026-12-10-toolkit-0-16-5-preserve-exact-repeated-gitlab-findings.md).
-- [x] 2026-12-09: Completed Toolkit 0.16.4 — large MR preflight and local recovery; [full archived plan](docs/engineering/execution_history/plans/2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md).
+- [x] 2026-12-16: Completed Toolkit 0.18.1 — evidence startup and OCR 1.14.14; [full archived plan](2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md).
+- [x] 2026-12-14: Completed Toolkit 0.18.0 — local review and impact analysis; [full archived plan](2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md).
+- [x] 2026-12-13: Completed Toolkit 0.17.1 — binary review exclusions, context admission and OCR compatibility archive; [full archived plan](2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md).
+- [x] 2026-12-11: Completed Toolkit 0.17.0 — local review reuse, GitLab coverage and telemetry; [full archived plan](2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md).
+- [x] 2026-12-10: Completed Toolkit 0.16.5 — preserve exact repeated GitLab findings; [full archived plan](2026-12-10-toolkit-0-16-5-preserve-exact-repeated-gitlab-findings.md).
+- [x] 2026-12-09: Completed Toolkit 0.16.4 — large MR preflight and local recovery; [full archived plan](2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md).
 - [x] 2026-12-04: Completed Post-release dev alignment.
-- [x] 2026-12-04: Completed Toolkit 0.16.3 — resilient incremental reviews and OCR qualification; [full archived plan](docs/engineering/execution_history/plans/2026-12-04-toolkit-0-16-3-resilient-incremental-reviews-and-ocr-qualification.md).
-- [x] 2026-12-02: Completed Toolkit 0.16.2 — incremental review efficiency, Runner compatibility and CI deduplication; [full archived plan](docs/engineering/execution_history/plans/2026-12-02-toolkit-0-16-2-incremental-review-efficiency-runner-compatibility-and-ci-dedupli.md).
-- [x] 2026-12-01: Completed Toolkit 0.16.1 — contributor intake and incremental review; [full archived plan](docs/engineering/execution_history/plans/2026-12-01-toolkit-0-16-1-contributor-intake-and-incremental-review.md).
+- [x] 2026-12-04: Completed Toolkit 0.16.3 — resilient incremental reviews and OCR qualification; [full archived plan](2026-12-04-toolkit-0-16-3-resilient-incremental-reviews-and-ocr-qualification.md).
+- [x] 2026-12-02: Completed Toolkit 0.16.2 — incremental review efficiency, Runner compatibility and CI deduplication; [full archived plan](2026-12-02-toolkit-0-16-2-incremental-review-efficiency-runner-compatibility-and-ci-dedupli.md).
+- [x] 2026-12-01: Completed Toolkit 0.16.1 — contributor intake and incremental review; [full archived plan](2026-12-01-toolkit-0-16-1-contributor-intake-and-incremental-review.md).
