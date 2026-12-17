@@ -195,3 +195,15 @@ This is a diagnostic catalogue of recurring incident classes. Current requiremen
 - Evidence: The 2026-10-23 v0.13.0 local review attempts rejected absent `OCR_LLM_MODEL` and `--background-file` before model execution; the corrected OCR 1.13.3 invocation completed with 29/29 selected items and an admitted finding. The [v0.12.1 review](../engineering/execution_history/releases.md#plan-toolkit-0-12-1) and v0.13.1 review both exposed symlinked-path report failures. The v0.13.1 runner now validates the report parent before model execution and the publisher checks again after execution; `docs/local.md` shows physical-path preparation.
 - Status: guarded
 - Retirement: Retire when the owner, route, and guard remain established and the historical class no longer improves launch diagnosis.
+
+### INC-017 Green component checks missed changes at the next consumer
+
+- Symptom: A review could lose earlier findings after dropping placeholders, interpret indented code as prose, or display zero for a missing source.
+- Cause: unguarded_rule
+- Invariant: development.boundary-validation
+- Owner: docs/development.md#local-validation
+- Route: publication-integrity
+- Guard: test:tests/test_posting_content.py
+- Evidence: The final Review of #428 exposed gaps between normalization, publication, cleanup and telemetry. The route checks now exercise producer selection, including demo, runtime and maintenance paths.
+- Status: guarded
+- Retirement: Retire when these handoffs no longer exist or the regression suite fully captures their replacements.

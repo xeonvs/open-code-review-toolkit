@@ -89,6 +89,7 @@ Complete #428, promote dev to main, prepare the release and verify delivery.
 | REQ-031 | Reduce repeated input where safe and verify draft readiness | WQ-31 | done |
 | REQ-032 | Review and integrate #428, promote to main and verify development publication | WQ-32 | in_progress |
 | REQ-033 | Prepare signed release inputs, archive and validate the handoff | WQ-33 | pending |
+| REQ-034 | Triage the final native Review and correct confirmed publication and reporting defects before promotion | WQ-34 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -151,6 +152,8 @@ and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 ### User Decisions And Answers
 
 The owner requested full 0.18.2 publication after the draft checkpoint.
+The owner authorized OCR and requested correction of confirmed findings,
+root-cause analysis and stronger mandatory agent routes and tests.
 After verified delivery the owner approved aligning dev by explicit lease
 with a maintainer-only exception and immediate restoration. Stop for
 unexpected ref changes or open work targeting dev.
@@ -239,6 +242,7 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-32 / REQ-032 — `in_progress` Check the final range and protected integrations through TestPyPI.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 - WQ-33 / REQ-033 — `pending` Prepare markers, pins, notes and archive, then check release contracts.
+- WQ-34 / REQ-034 — `in_progress` Check schema prose, stub cleanup, telemetry evidence and offline views on the protected development tree.
 
 ### Locked Decisions
 
@@ -339,6 +343,41 @@ model output, admitted findings, auxiliary failures and profile readability.
 If interrupted, preserve the private evidence and report actual coverage.
 
 ### Latest Validation Results
+
+The profiled OCR 1.14.15 Review of d370d93..06bb6a9 completed 86 of 86
+selected files. Native policy excluded 40 paths and 29 unsupported types.
+Publication admission passed. The single failed auxiliary read began
+at line 170 of a 144-line cost module. The cost implementation was
+checked directly through its last line. The run used 17,010,452 tokens.
+Native execution accounted for 466.6 of 473.5 seconds.
+
+The original protected squash of #428 produced 76b29b2 with the reviewed
+tree. All twelve required checks passed on #428 and on that initial head
+of #436. The final review requires another development change and fresh
+promotion checks. The local gate before these corrections passed 8,330
+tests and 366 subtests with 19 skips and 91.63% combined coverage.
+
+#### Review dispositions for 06bb6a9
+
+| Observations | Cause and disposition | Regression evidence |
+| --- | --- | --- |
+| 1 | The public install pins stay on the last stable pair until the release PR. Verify both together there. | Environment contracts |
+| 2, 3, 4, 19, 20 | Raw labels and cached UI state diverged from the rendered controls. Translate strata, remove the unused global, scope the import test to one file and paginate the current sorted rows with valid filters. | Assessment tests and 15 synthetic browser scenarios |
+| 5, 28, 36, 37 | Demo records had drifted from collector semantics. Match reaction totals, observation time, model failure shape and summary discussions. | Demo snapshot and aggregation tests |
+| 6 | GitHub deletes logs by run ID and offers no conditional attempt selector. The last-update cutoff is best effort. Preserve the final eligibility check and disclose the residual rerun race. | Latest-attempt and missing-run tests |
+| 7, 8, 14 | A repeated prefix could consume the API allowance and the weekly pass shared the log job's failure domain. Bound log batches, expose an explicit recovery cursor and isolate weekly scheduling, timeout and concurrency. | Interrupted batch and independent workflow tests |
+| 9, 18, 15 | The fast path overlooked indentation and normalization could erase the first line's code context. Check both raw and normalized Markdown. Recognize standalone short prose asides while keeping calls strict. | Federation publication tests |
+| 10, 11, 12, 29 | Platform, locale and import-event assumptions missed real process capabilities. Probe pipe access, bind stdio to UTF-8, bound heartbeat shutdown and test dynamic imports in installed output. | Context MCP, progress and installed package tests |
+| 13 | Byte limits and parser construction bounds are independent. Retain the structural protection and give actionable guidance for dense plans. | Formatted and full-size plan tests |
+| 16 | Approval knew about omissions while cleanup did not. Preserve earlier findings for mixed and all-stub replacements. | Prior-note deletion and resolution checks |
+| 17, 34, 23, 24, 35 | Inconsistent validation let malformed or ambiguous notes reach a stricter consumer. Reject invalid encoding and missing review IDs, separate untagged prose and recognize truncated fallback batches. | Observation, snapshot and refresh tests |
+| 21, 22, 30, 31 | Rejected and absent coverage, disabled filtering, unpriced failures and comparable tails need distinct evidence. Preserve those distinctions through sample selection, costs and rechecks. | Publication and insight tests |
+| 25, 26, 27, 32, 33 | Empty buckets masked incomplete projects or fields and known pre-model blockers disappeared. Check the full population before showing zero and retain actionable outcomes. | Operations and Results tests |
+
+INC-017 records the shared gap. Component tests could pass without testing
+the next consumer. Four new routes connect changed producers to concrete
+checks and a route-selection test guards those connections. No private
+report, model transcript or sample data is part of the public evidence.
 
 The qualified executable rejected --analysis-only and the combination
 of --analysis and --preview. The Workspace plan control sent two Review
@@ -609,12 +648,11 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-32 starts with the final review of #428 against dev. Verify the
-promotion before continuing with WQ-07 and release preparation.
+WQ-34 precedes the final WQ-32 checks on the updated promotion head.
 
 ### Plan Fidelity Check
 
-All thirty-three outcomes have owners, verification and explicit limits.
+All thirty-four outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 
