@@ -475,3 +475,42 @@ def test_invalid_or_earlier_analysis_update_stays_unknown(updated):
     )
     assert observations.analyses[0]["created_at"] == timestamp(PUBLISHED)
     assert observations.analyses[0]["updated_at"] is None
+
+
+def test_invalid_and_oversized_analysis_publications_do_not_enter_history():
+    from ocr_toolkit.posting.settings import MAX_NOTE_CHARS
+
+    marker = _analysis({"status": "interrupted"}, emoji=False).splitlines()[0]
+    for malformed in (
+        marker,
+        marker.replace(" event=0 ", f" event={2**63} ") + "\nreport",
+        marker + "\n" + "€" * (MAX_NOTE_CHARS // 2),
+        marker + "\n\ud800",
+    ):
+        assert parse_analysis(malformed, project_id=5, iid=1, mr_id=RESOURCE) is None
+
+
+def test_bad_root_and_untrusted_edits_do_not_create_feedback_or_erase_siblings():
+    body = build_marked_note_body("Synthetic prose.", fingerprint=FINGERPRINT)
+    observed = read_note_observations(
+        [
+            [_note(1, body, resolvable=True, last_edited_by={"id": 8})],
+            [{**_note(2, body), "body": None}],
+            [_note(3, build_marked_note_body("Unclassified note."))],
+            [
+                _note(4, body, resolvable=True, suggestions=[{"applied": True}]),
+                _note(5, "Automated action", author=9, system=True),
+            ],
+        ],
+        {"project_id": 5, "iid": 1, "author": {"id": 9}},
+        7,
+        max_note_bytes=1024,
+    )
+    assert observed.analyses_state == observed.findings_state == "partial"
+    (finding,) = observed.findings
+    assert finding["note_id"] == 4 and finding["author_reply"] is False
+    assert finding["applied"] is finding["proposals"] is finding["repeated"] is None
+    prior = [{**finding, "note_id": 6}]
+    with pytest.raises(CollectionError, match="history limit"):
+        merge_note_history(prior, [finding], maximum=1)
+    assert prior[0]["note_id"] == 6

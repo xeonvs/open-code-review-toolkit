@@ -49,20 +49,20 @@ sample assessment, deliver a synthetic demo and review the complete draft.
 | REQ-008 | Package a versioned vocabulary and report offline schema overlaps | WQ-08 | done |
 | REQ-009 | Review the aggregate patch, audit parity and Actions recovery | WQ-09 | done |
 | REQ-010 | Research, issue and baseline inventory | WQ-10 | done |
-| REQ-011 | Business summary, semantic palette, print and prototype | WQ-11 | in_progress |
-| REQ-012 | Bounded GitLab observations and compatible history | WQ-12 | in_progress |
-| REQ-013 | Quality, process and cost measures with explicit populations | WQ-13 | in_progress |
-| REQ-014 | Team quality and developer action views | WQ-14 | in_progress |
-| REQ-015 | Operations, diagnostics and independent Analysis | WQ-15 | in_progress |
-| REQ-016 | Optional private sampling and assessment | WQ-16 | in_progress |
-| REQ-017 | Installed, browser, privacy and numerical acceptance | WQ-17 | pending |
-| REQ-018 | Synthetic demo, docs, aggregate review and draft | WQ-18 | pending |
+| REQ-011 | Business summary, semantic palette, print and prototype | WQ-11 | done |
+| REQ-012 | Bounded GitLab observations and compatible history | WQ-12 | done |
+| REQ-013 | Quality, process and cost measures with explicit populations | WQ-13 | done |
+| REQ-014 | Team quality and developer action views | WQ-14 | done |
+| REQ-015 | Operations, diagnostics and independent Analysis | WQ-15 | done |
+| REQ-016 | Optional private sampling and assessment | WQ-16 | done |
+| REQ-017 | Installed, browser, privacy and numerical acceptance | WQ-17 | done |
+| REQ-018 | Synthetic demo, docs, aggregate review and draft | WQ-18 | done |
 | REQ-019 | Default to the active patch milestone, check upstream OCR | WQ-19 | done |
 
 ### Explicit Non-Goals
 
-No live model invocation, publication to a forge from the toolkit, weakening
-of real tool-result isolation, approval changes, release dispatch or merge.
+No publication to a forge from the toolkit, weakening of real tool-result
+isolation or approval changes.
 
 No automatic inference of prevented incidents, money saved or causal
 improvement. No employee rankings, universal quality score, live model,
@@ -82,6 +82,7 @@ data in public examples, tests, issues, commits or external services.
 
 [#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427),
 [#429](https://github.com/xeonvs/open-code-review-toolkit/issues/429),
+[#430](https://github.com/xeonvs/open-code-review-toolkit/issues/430),
 [private audits](docs/dlp-audit.md),
 [federation](docs/engineering/governed_federation_contracts.md),
 [security](docs/security.md), [development](docs/development.md),
@@ -140,14 +141,14 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-09 / REQ-009 — `done` Fixed audit parity and cleanup recovery, checked release notes and draft status.
 - WQ-10 / REQ-010 — `done` Created [#430](https://github.com/xeonvs/open-code-review-toolkit/issues/430) for v0.18.2.
 - WQ-19 / REQ-019 — `done` Route new work to the current milestone, then the next patch. Verified upstream OCR.
-- WQ-11 / REQ-011 — `in_progress` Validate a synthetic leadership screen before scaling its design.
-- WQ-12 / REQ-012 — `in_progress` Retain allowlisted per-note evidence, missing states and separate Analysis counts.
-- WQ-13 / REQ-013 — `in_progress` Derive ratios, reach, uncertainty, costs and independent outcomes.
-- WQ-14 / REQ-014 — `in_progress` Link quality and timelines to filterable MR and discussion work.
-- WQ-15 / REQ-015 — `in_progress` Separate jobs, delivery, errors, resources, DLP, MCP and source completeness.
-- WQ-16 / REQ-016 — `in_progress` Sample by project, severity and category plus reviews without findings. Verify import and export.
-- WQ-17 / REQ-017 — `pending` Exercise installed packages, browser, calculations, access and privacy.
-- WQ-18 / REQ-018 — `pending` Update English docs, demo and release fragment, review and publish draft.
+- WQ-11 / REQ-011 — `done` Validate a synthetic leadership screen before scaling its design.
+- WQ-12 / REQ-012 — `done` Retain allowlisted per-note evidence, missing states and separate Analysis counts.
+- WQ-13 / REQ-013 — `done` Derive ratios, reach, uncertainty, costs and independent outcomes.
+- WQ-14 / REQ-014 — `done` Link quality and timelines to filterable MR and discussion work.
+- WQ-15 / REQ-015 — `done` Separate jobs, delivery, errors, resources, DLP, MCP and source completeness.
+- WQ-16 / REQ-016 — `done` Sample by project, severity and category plus reviews without findings. Verify import and export.
+- WQ-17 / REQ-017 — `done` Exercise installed packages, browser, calculations, access and privacy.
+- WQ-18 / REQ-018 — `done` Include the demo, documentation, release fragment and reviewed analytics in draft #428.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -227,7 +228,7 @@ ordinary prose in every case. Quoted references, result keys and independent
 secrets still filtered the affected unit. Separate envelope and finding
 matches can legitimately count more than once.
 
-The full quality gate passed with 7,979 tests, 366 passing subtests and
+Before #430 the full quality gate passed with 7,979 tests, 366 passing subtests and
 156 skips. Overall coverage was 90.20%. Statement and branch coverage
 reached 96.85% and 97.62% in federation admission, 97.30% and 96.02%
 in shared DLP admission, and 84.06% and 67.50% in federation runtime.
@@ -274,7 +275,37 @@ Both changelog fragments rendered and all ten upstream Action pins matched.
 
 Upstream latest and release list both showed the qualified OCR 1.14.14.
 The active milestone, draft and release plan agree on v0.18.2.
-Baseline and open work inspected. No overlapping open telemetry issue.
+The private collector and the offline reader now preserve confirmed
+applications when other suggestions lack an outcome. A multi-finding
+fallback note cannot receive a per-finding vote. Same-note Analysis updates
+contribute one current result. Skipped, interrupted and unavailable outcomes
+are separate from unrecognized status. Source coverage distinguishes a
+missing history from an observed empty list.
+
+The direct wheel and a wheel rebuilt from the sdist passed the installed
+collect, update and offline report fixture and dependency checks. The demo
+covers 270 invented changes in five projects. Aggregate JSON was identical
+across languages. The two-page print check kept comparison headings with
+their rows. Chrome verified the four views at 390, 768, 1280, 1440 and
+1920 pixels, including keyboard navigation, selection, filter reset,
+private assessment round trips and rejection of a mismatched sample.
+Anonymous HTML had no MR links or assessment controls. No live GitLab
+instance or private snapshot was used for acceptance.
+
+The root README links to the demo. Towncrier rendered all three entries.
+All ten action pins matched their upstream releases. No open Dependabot
+alerts or PRs. The dependency audit found no known vulnerabilities in
+audited packages and excluded the unpublished local build.
+
+The full local gate passed 8,062 tests and 366 subtests with 156 skips
+and 90.38% combined coverage. Follow-up checks covered the final print
+layout, all translated outcomes, README link and malformed input cases.
+A focused telemetry run plus two additional boundary tests passed 278
+cases. The nine new runtime modules covered 809/814 statements (99.39%)
+and 274/284 branches (96.48%). The full telemetry package reached 88.90%
+combined in those checks. The earlier full-suite baseline was 86.00%
+for telemetry. The targeted native local reuse cases passed with the
+qualified 1.14.14 executable and a controlled gateway.
 
 ### Risks And Recovery
 
@@ -294,7 +325,9 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-11 — inspect the synthetic prototype while independent source and metric work proceeds.
+WQ-07 — keep #428 in draft for maintainer review. Only after an
+authorized promotion to main, verify log-only catch-up and retained checks.
+Keep the plan active for release preparation.
 
 ### Plan Fidelity Check
 
