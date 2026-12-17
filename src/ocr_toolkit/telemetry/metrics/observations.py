@@ -253,7 +253,10 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
 def _changed_since_review(record: dict[str, Any]) -> bool | None:
     """Require a comparable first-parent interval after the last checked revision."""
 
-    source = data(record.get("completeness")).get("revisions")
+    completeness = data(record.get("completeness"))
+    source = completeness.get("revisions")
+    if source == "partial" and completeness.get("versions") != "complete":
+        return None
     if source not in ("complete", "partial") or not rows(record.get("checkpoints")):
         return None
     tails = [interval for interval in revision_rows(record) if interval.get("final_tail") is True]

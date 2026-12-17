@@ -223,7 +223,7 @@ def format_inline_comment(
     tags = format_finding_tags(comment, emoji=emoji, badge_mode=badge_mode)
     if not tags and rendered_finding_severity(content.partition("\n")[0]) is not None:
         # A leading model-authored label must not occupy the producer's tag slot.
-        content = "<!-- ocr-finding-tags absent -->\n" + content
+        content = "> " + content
     body = f"{tags}\n\n{content}" if tags else content
     if include_suggestion:
         body += format_suggestion_block(

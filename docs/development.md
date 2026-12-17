@@ -146,7 +146,12 @@ The [Actions storage cleanup](../.github/workflows/actions-storage.yml) jobs on 
 
 The collector looks up runs by UTC creation day across the retention period with a fail-closed ten-page limit per day. The 48-hour cutoff is best effort. The job rechecks status and last update immediately before deletion. A rerun starting between the check and deletion can still lose fresh logs because the delete request addresses the entire run. Daily cleanup retries for three days. When the workflow file lands or changes on `main`, a log-only pass includes older eligible archives. For recovery, dispatch on `main` with `catch_up` selected, inspect the plan, then select `execute` to apply it. The equivalent local dry run is `python scripts/actions_cleanup.py --logs-only --include-all-old-logs` with `GITHUB_REPOSITORY` and `GITHUB_TOKEN` set. Deletion requires `--execute`.
 
-Log-only cleanup processes up to 300 runs in increasing ID order. A remaining
+The daily schedule assumes sufficient API quota and time to process the
+eligible runs. Backlogs or reruns can extend that window. Manual full cleanup
+shares the weekly job's concurrency group.
+
+Log-only catch-up processes up to 300 runs in increasing ID order. Preview
+and execute with the same starting ID. Only advance after execution. A remaining
 tail fails the executing job with a resume ID. After a rate limit or timeout,
 wait for quota to recover and resume with the last completed `after_run_id`
 (or zero if no checkpoint was printed). Select `catch_up` and check the new

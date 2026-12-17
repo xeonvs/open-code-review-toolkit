@@ -78,9 +78,12 @@ def test_sample_is_bounded_stratified_and_repeatable_across_order_and_locales() 
     assert {note_id // 100 for note_id in majority_notes[:4]} == set(range(4))
     assert "example/project-2 !26" in no_finding_items[:2]
     assert en_items == ru_items
-    labels = ReportMarkup("ru", anonymize=False)
-    assert f"{labels.label('high')} · {labels.label('security')}" in ru
-    assert "high · security" not in ru
+    assert "Высокая · Безопасность" in ru
+    missing = _mr(1, 33)
+    missing["findings"] = [{"note_id": 7}]
+    assert "Важность неизвестна · Категория неизвестна" in assessment_section(
+        ReportMarkup("ru", anonymize=False), _REPORT, [missing]
+    )
     assert _binding(en) == _binding(ru)
 
 

@@ -83,8 +83,18 @@ async function inspect(browser, file, width, anonymous, output) {
       assert(await rows.count() > 40);
       for (let i=0; i<2; ++i) {
         await table.locator("th button").last().click();
+        const order = await table.locator("th[aria-sort]").getAttribute("aria-sort");
+        assert.equal(order, i === 0 ? "ascending" : "descending");
+        const counts = await rows.evaluateAll(items =>
+          items.map(el => Number(el.lastElementChild.textContent.replace(/\s/g,""))));
+        assert(new Set(counts).size > 1);
+        assert(counts.every((v,n) => Number.isFinite(v) &&
+          (!n || (i === 0 ? v >= counts[n-1] : v <= counts[n-1]))));
         assert(await rows.evaluateAll(items => items.every((el, n) => el.hidden === (n >= 40))));
       }
+      await page.locator(".res-more").click();
+      assert(await rows.evaluateAll(items => items.every((el,n) => el.hidden === (n >= 80))));
+      assert(await rows.nth(40).evaluate(el => el === document.activeElement));
       for (const artifact of [file,path.join(path.dirname(file),"report.json")]) {
         const contents = fs.readFileSync(artifact,"utf8");
         assert(!/example\/|example-dev-|#note_[0-9]+|"(?:note_id|source_note_id)"/.test(contents));
@@ -113,8 +123,10 @@ async function inspect(browser, file, width, anonymous, output) {
       await page.locator(".res-more").click();
       assert.equal(await items.count(), 80);
       assert(await items.nth(40).evaluate(el => el === document.activeElement));
-      await page.evaluate(() => { location.hash = 'results?project=retired-project'; });
-      await page.waitForFunction(() => document.querySelectorAll("[data-res-item]:not([hidden])").length === 40);
+      await page.evaluate(() => { location.hash = 'results?project=retired-project&severity=high&category=bug'; });
+      await page.waitForFunction(() => document.querySelector('select[name="severity"]').value === "high");
+      assert.equal(await page.locator('select[name="category"]').inputValue(), "bug");
+      assert.equal(await items.count(), matches);
       assert.equal(await page.locator('select[name="project"]').inputValue(), "");
       await page.locator('nav a[href="#process"]').click();
       await evaluateSample(page);

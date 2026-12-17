@@ -232,23 +232,31 @@ def test_unknown_start_is_not_a_measured_nonstart():
         runs[-1]["started"] = False
 
 
-def test_partial_analysis_week_keeps_positive_counts_but_withholds_zero():
+@pytest.mark.parametrize("missing_date", [True, False])
+def test_partial_analysis_week_keeps_positive_counts_but_withholds_zero(missing_date):
     snapshot = _snapshot()
     record = snapshot["records"][0]
-    record["analyses"] = record["analyses"][:1]
-    record["completeness"]["analyses"] = "partial"
+    if missing_date:
+        record["analyses"][1].pop("created_at")
+    else:
+        record["analyses"] = record["analyses"][:1]
+        record["completeness"]["analyses"] = "partial"
     document, report = build_report(snapshot, anonymize=False, costs=True, lang="en")
     (week,) = report["analysis"]["weekly"]
-    cells = "".join("<td>1</td>" if n else "<td>—</td>" for n in week["outcomes"].values())
+    assert week["week_start"] == "2026-01-05" and week["outcomes"]["partial"] == 1
+    cells = "<td>—</td>" * 3 + "<td>1</td>" + "<td>—</td>" * 3
     assert f"<td>{week['week_start']}</td><td>1</td>{cells}" in _operations(document)
 
 
-@pytest.mark.parametrize(("history", "priced"), [("unavailable", "—"), ("complete", "0")])
-def test_price_count_uses_the_same_coverage_as_review_count(history, priced):
+@pytest.mark.parametrize(
+    ("history", "undated", "priced"),
+    [("unavailable", False, "—"), ("complete", True, "—"), ("complete", False, "0")],
+)
+def test_price_count_uses_the_same_coverage_as_review_count(history, undated, priced):
     snapshot = _snapshot()
     snapshot["scope"]["start"] = "2025-11-01"
     row = snapshot["records"][0]
-    row["reviews"] = []
+    row["reviews"] = [{**row["reviews"][0], "created_at": None}] if undated else []
     row["completeness"]["discussions"] = history
     document, report = build_report(snapshot, anonymize=False, costs=True, lang="en")
     for period in report["trends"]["four_week_comparison"]:

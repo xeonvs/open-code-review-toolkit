@@ -47,12 +47,21 @@ def test_untrusted_finding_history_is_rejected(demo_bytes, bad):
     assert "private" not in str(error.value)
 
 
-def test_missing_review_identity_cannot_reach_refresh(demo_bytes):
+def test_missing_review_identity_can_render_but_cannot_reach_refresh(
+    demo_bytes, tmp_path, monkeypatch
+):
+    import argparse
+
+    from ocr_toolkit.telemetry import cli
+
     source = json.loads(demo_bytes)
     row = next(r for r in source["records"] if r["reviews"])
     del row["reviews"][0]["source_note_id"]
-    with pytest.raises(TelemetryError, match="identity"):
-        _read(source)
+    previous = _read(source)
+    assert build_report(previous, anonymize=False, costs=False, lang="en")[0]
+    monkeypatch.setattr(cli, "read_snapshot", lambda fd: previous)
+    with pytest.raises(TelemetryError, match="lacks review note IDs"):
+        cli._collect(-1, argparse.Namespace(update=True))
 
 
 def test_validate_identity_limit_and_partial_proposals(demo_bytes):

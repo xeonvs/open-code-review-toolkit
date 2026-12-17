@@ -133,6 +133,10 @@ def _validate_note_history(record: dict[str, Any]) -> None:
         raise TelemetryError("Invalid telemetry note list.")
     seen: set[int] = set()
     for review in record["reviews"]:
+        # Legacy v1 demo data can still be displayed offline. Refresh
+        # requires stable identities before starting a collection.
+        if "source_note_id" not in review:
+            continue
         identity = _id(review, "source_note_id")
         if identity in seen:
             raise TelemetryError("Duplicate telemetry note.")

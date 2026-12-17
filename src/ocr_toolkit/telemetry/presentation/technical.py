@@ -236,6 +236,8 @@ def _calendar_series(
 
 def _weekly(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -> str:
     trends, source = report["trends"], _observed_sources(report)
+    if not trends["review_dates_complete"]:
+        source = {**source, "discussions": {}}
     weekly, daily = trends["weekly"], trends["daily"]
     jobs = ("attempts", "ops_successful_jobs", "ops_calendar_job_errors")
     publications = ("publications", "delivered_reviews")
@@ -332,6 +334,7 @@ def _cost(ui: ReportMarkup, cost: dict[str, Any], weekly: list[dict[str, Any]]) 
 
 def _analysis(ui: ReportMarkup, analysis: dict[str, Any], *, projects_complete: bool) -> str:
     observed = projects_complete and _complete(analysis["sources"])
+    weekly_observed = observed and analysis["date_coverage"]["numerator"] == analysis["messages"]
     counts = {
         f"ops_analysis_{outcome}": _known_count(count, observed)
         for outcome, count in analysis["outcomes"].items()
@@ -346,7 +349,7 @@ def _analysis(ui: ReportMarkup, analysis: dict[str, Any], *, projects_complete: 
                     ui.scalar(row["week_start"]),
                     ui.scalar(row["messages"]),
                     *[
-                        ui.scalar(_known_count(row["outcomes"].get(key, 0), observed))
+                        ui.scalar(_known_count(row["outcomes"].get(key, 0), weekly_observed))
                         for key in fields[2:-1]
                     ],
                     ui.scalar(row.get("tokens")),

@@ -14,7 +14,7 @@ from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.telemetry.publications import parse_publication
 from ocr_toolkit.telemetry.publications.findings import fallback_publication, finding_details
 from tests.support import gitlab_config
-from tests.test_posting_v11_flow import _identity, _result
+from tests.test_posting_v11_flow import _result
 
 
 @pytest.mark.parametrize(
@@ -60,8 +60,9 @@ def test_summaries_exclude_stubs_before_cap_and_block_approval(
     monkeypatch.setattr(
         gitlab, "delete_plain_note", lambda _, note_id: removed.append(note_id) or True
     )
+    resolutions = []
     monkeypatch.setattr(
-        workflow, "resolve_discussion", lambda *_: pytest.fail("lost prior finding")
+        workflow, "resolve_discussion", lambda _, discussion: resolutions.append(discussion) or True
     )
     notes, inline, eligibility = [], [], []
 
@@ -73,12 +74,12 @@ def test_summaries_exclude_stubs_before_cap_and_block_approval(
         notes.append(gitlab.bounded_note_text(title, body))
         return {"id": len(notes)}
 
+    finalize_review = workflow.finalize_review_approval
+
     def finalize(*args, **kwargs):
-        assert workflow.finalize_previous_review_state(
-            args[0], args[1], args[2], review_identity=_identity(), transaction=args[3]
-        )
         eligibility.append(args[4])
-        return 0
+        assert kwargs["review_identity"] is not None
+        return finalize_review(*args, **kwargs)
 
     monkeypatch.setattr(workflow, "post_review_discussion", create)
     monkeypatch.setattr(workflow, "post_review_note_bounded", note)
@@ -91,6 +92,7 @@ def test_summaries_exclude_stubs_before_cap_and_block_approval(
     ]
     assert workflow.post_results(gitlab_config(), result) == 0
     assert removed == [92]
+    assert resolutions == ["old"]
     assert len(eligibility) == 1 and not eligibility[0].eligible
     assert "omitted from publication" in eligibility[0].result.reason
     assert len(inline) == min(valid, 1)

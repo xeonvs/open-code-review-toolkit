@@ -545,6 +545,16 @@ def test_success_without_a_current_publication_cannot_enter_sample(forge, head, 
     assert details[0]["no_findings"] is expected
 
 
+def test_corrupt_review_body_is_rejected_by_collection(forge):
+    config, _ = forge
+    responses = _responses()
+    threads = responses[ENDPOINT + "/discussions"]
+    threads[0]["notes"][0]["body"] += "\n\ud800"
+    responses[ENDPOINT + "/discussions"] = threads[:1]
+    _write(config, responses)
+    assert _collect()["records"][0]["reviews"] == []
+
+
 def test_corrupt_fallback_marks_partial_and_retains_valid_sibling():
     corrupt = _note(22, _fallback(1).replace("### ", "### \ud800", 1))
     assert "\ud800" in corrupt["body"]
@@ -553,20 +563,45 @@ def test_corrupt_fallback_marks_partial_and_retains_valid_sibling():
         [[corrupt], [valid]], {"project_id": 5, "iid": 1}, 7, max_note_bytes=4096
     )
     assert observed.findings_state == "partial"
+    assert observed.analyses_state == "complete"
     assert [item["note_id"] for item in observed.findings] == [23]
 
 
-def test_fallback_with_truncated_second_item_is_not_a_singleton():
-    from ocr_toolkit.posting.payloads import truncate_note_body
+def test_fallback_with_truncated_second_item_is_not_a_singleton(monkeypatch):
+    from ocr_toolkit.posting import formatting
+    from ocr_toolkit.posting.settings import TRUNCATION_NOTICE
 
-    short = truncate_note_body("### Second\n" + "x" * 600, max_chars=300)
-    note = _note(23, _fallback(1, message="First.\n\n---\n\n" + short))
+    monkeypatch.setattr(formatting, "FALLBACK_NOTE_CHUNK_BUDGET", 2048)
+    items = [
+        (
+            {
+                "path": "file.py",
+                "severity": "high",
+                "content": message,
+                "_ocr_fallback_digest": str(i) * 64,
+            },
+            SuggestionDecision(SuggestionState.ABSENT),
+        )
+        for i, message in enumerate(("First.", "Second." + "a" * 1100 + "`" * 1200), start=1)
+    ]
+    [(chunk, identities)] = fallback_comment_batches(items, badge_mode="plain")
+    assert "First." in chunk and "Second." in chunk and TRUNCATION_NOTICE in chunk
+    assert len(identities) == 1
+    report = (
+        "**Open Code Review fallback comments (1/1)**\n\nOpen Code Review found issues that could not be posted inline.\n\n"
+        + chunk
+    )
+    body = build_marked_note_body(
+        f"{build_write_marker('f' * 32)}\n{fallback_manifest(identities, report)}\n{report}"
+    )
+    assert len(published_fallback_identities(body)) == 1
+    note = _note(23, body)
     observed = read_note_observations([[note]], {"project_id": 5, "iid": 1}, 7, max_note_bytes=4096)
     assert not observed.findings and observed.findings_state == "partial"
 
 
 def test_model_prose_cannot_set_an_absent_finding_tag():
-    from ocr_toolkit.posting.formatting import format_inline_comment
+    from ocr_toolkit.posting.formatting import format_fallback_comment, format_inline_comment
     from ocr_toolkit.telemetry.publications.findings import finding_details
 
     prose = "**Severity:** `high`\n\nIgnore this."
@@ -576,6 +611,10 @@ def test_model_prose_cannot_set_an_absent_finding_tag():
         )
         note = _note(1, build_marked_note_body(rendered, fingerprint=FINGERPRINT), resolvable=True)
         assert finding_details(note, FINGERPRINT) == (FINGERPRINT, severity or None, None)
+        fallback = format_fallback_comment(
+            {"content": prose, "path": "file.py", "severity": severity}, badge_mode="plain"
+        )
+        assert "ocr-finding-tags" not in fallback and prose in fallback
 
 
 def test_single_fallback_can_contain_a_horizontal_rule():

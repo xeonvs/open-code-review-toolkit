@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: actions-storage-maintenance
+      group: ${{ github.event_name == 'workflow_dispatch' && !inputs.catch_up && 'actions-storage-weekly' || 'actions-storage-maintenance' }}
       cancel-in-progress: false
     permissions:
       actions: write # Delete only the bounded cache, artifact, and log plan.

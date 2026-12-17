@@ -198,7 +198,7 @@ This is a diagnostic catalogue of recurring incident classes. Current requiremen
 
 ### INC-017 Green component checks missed changes at the next consumer
 
-- Symptom: A review could lose earlier findings after dropping placeholders, interpret indented code as prose, or display zero for a missing source.
+- Symptom: A replacement review could delete earlier findings after dropping placeholders.
 - Cause: unguarded_rule
 - Invariant: development.boundary-validation
 - Owner: docs/development.md#local-validation

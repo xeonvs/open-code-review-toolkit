@@ -322,12 +322,15 @@ def _list_recent_completed_runs(
     seen: set[int] = set()
     for offset in range(days):
         day = start_date + timedelta(days=offset)
-        page_values = _list_paginated(
-            repository,
-            f"actions/runs?status=completed&created={day.isoformat()}",
-            "workflow_runs",
-            token,
-        )
+        try:
+            page_values = _list_paginated(
+                repository,
+                f"actions/runs?status=completed&created={day.isoformat()}",
+                "workflow_runs",
+                token,
+            )
+        except CleanupError as exc:
+            raise CleanupError(f"Run inventory for {day.isoformat()} failed: {exc}") from exc
         for item in page_values:
             run_id = _positive_id(item.get("id"), "run.id")
             if run_id in seen:
@@ -433,6 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.error("--after-run-id requires log-only catch-up and a nonnegative ID")
     cursor = args.after_run_id
+    executing_logs = False
     try:
         if REPOSITORY_RE.fullmatch(args.repository) is None:
             _fail("repository must use the owner/name form")
@@ -448,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
             skip_logs=args.skip_logs,
         )
         remaining = 0
-        if args.logs_only:
+        if args.logs_only and args.include_all_old_logs:
             plan = [item for item in plan if item.object_id > cursor]
             remaining = max(0, len(plan) - LOG_BATCH_SIZE)
             plan = plan[:LOG_BATCH_SIZE]
@@ -463,6 +467,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"({candidate.reason}, {candidate.size_bytes} byte(s))"
             )
         if args.execute:
+            executing_logs = args.logs_only
             deleted = 0
             already_absent = 0
             skipped = 0
@@ -497,14 +502,15 @@ def main(argv: list[str] | None = None) -> int:
                 f"absent, {skipped} no longer eligible. Workflow runs and check history were preserved."
             )
         if remaining:
-            print(
-                f"{remaining} more log archives. Resume catch-up with after_run_id={plan[-1].object_id}"
-            )
             if args.execute:
+                print(f"{remaining} more log archives. Resume catch-up with after_run_id={cursor}")
                 return 1
+            print(
+                f"{remaining} more log archives. Execute the previewed batch with the original cursor."
+            )
         return 0
     except CleanupError as exc:
-        if args.logs_only and args.execute:
+        if executing_logs:
             print(f"Retry log catch-up with after_run_id={cursor}", file=sys.stderr)
         print(f"Actions cleanup failed: {exc}", file=sys.stderr)
         return 1

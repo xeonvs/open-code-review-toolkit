@@ -84,6 +84,12 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
     if not args.update and SNAPSHOT in os.listdir(directory):
         raise TelemetryError("A snapshot already exists. Use --update or a fresh --state-dir.")
     previous = read_snapshot(directory) if args.update else None
+    if previous and any(
+        "source_note_id" not in review for row in previous["records"] for review in row["reviews"]
+    ):
+        raise TelemetryError(
+            "This snapshot lacks review note IDs. Use report offline or collect into a new state directory."
+        )
     checkpoint = Checkpoint(directory)
     if previous and checkpoint.header.get("started") == previous["scope"]["updated_at"]:
         checkpoint.finish()

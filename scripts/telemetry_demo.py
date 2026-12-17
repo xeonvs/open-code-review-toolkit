@@ -187,6 +187,7 @@ def _telemetry(
                 "resolvable_count": 1,
                 "resolved_count": int(finding["resolved"]),
                 "inline_count": 1,
+                "general_count": 0,
                 "resolved_by_author": bool(
                     finding["applied"] or (finding["author_reply"] and finding["resolved"])
                 ),
@@ -370,6 +371,7 @@ def _record(
                 "resolvable_count": 0,
                 "resolved_count": 0,
                 "inline_count": 0,
+                "general_count": 0,
                 "resolved_by_author": False,
             }
         )

@@ -298,7 +298,7 @@ _QUOTE_PAIRS = {
 }
 
 
-_PROSE_ASIDE = re.compile(r"\([^\W\d_]+(?: [^\W\d_]+)*\)(?=$|[ .,!?;])")
+_PROSE_ASIDE = re.compile(r"\([^\W\d_]+(?: [^\W\d_]+)*\)(?=[.,!?;]?(?: |$))")
 
 
 def _schema_reference(text: str, words: frozenset[str], *, prose: bool) -> bool:
@@ -318,6 +318,7 @@ def _schema_reference(text: str, words: frozenset[str], *, prose: bool) -> bool:
             if (
                 opening >= 0
                 and (not opening or text[opening - 1] == " ")
+                and (opening < 2 or text[opening - 2].isalpha())
                 and (aside := _PROSE_ASIDE.match(text, opening, opening + 129))
                 and end < aside.end() <= opening + 128
             ):

@@ -336,6 +336,8 @@ def test_named_work_requires_real_coverage_for_clean_and_recheck():
 
     assert work() == (False, True)
     row["completeness"]["revisions"] = "partial"
+    assert work() == (False, None)
+    row["completeness"]["versions"] = "complete"
     assert work() == (False, True)
     row["revisions"][0]["commits"] = 0
     assert work() == (False, None)

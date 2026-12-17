@@ -257,7 +257,7 @@ def interpret_markdown(value: str) -> MarkupText:
 
     # Indentation alone can create a block_code token without inline delimiters.
     if not any(c in value for c in "<>&`*_~[]\\") and not re.search(
-        r"(?:^|[\r\n])(?: {4}| {0,3}\t)", value
+        r"(?:^|[\r\n])(?: {4}| {0,3}\t| {0,3}(?:[-+]|[0-9]{1,9}[.)])[ \t]{5})", value
     ):
         return MarkupText(value, value)
     # Parser rules/compiled patterns are shared, but every parse creates fresh

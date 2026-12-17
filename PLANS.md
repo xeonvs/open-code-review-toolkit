@@ -370,7 +370,7 @@ tests and 366 subtests with 19 skips and 91.63% combined coverage.
 | 10, 11, 12, 29 | Platform, locale and import-event assumptions missed real process capabilities. Probe pipe access, bind stdio to UTF-8, bound heartbeat shutdown and test dynamic imports in installed output. | Context MCP, progress and installed package tests |
 | 13 | Byte limits and parser construction bounds are independent. Retain the structural protection and give actionable guidance for dense plans. | Formatted and full-size plan tests |
 | 16 | Approval knew about omissions while cleanup did not. Preserve earlier findings for mixed and all-stub replacements. | Prior-note deletion and resolution checks |
-| 17, 34, 23, 24, 35 | Inconsistent validation let malformed or ambiguous notes reach a stricter consumer. Reject invalid encoding and missing review IDs, separate untagged prose and recognize truncated fallback batches. | Observation, snapshot and refresh tests |
+| 17, 34, 23, 24, 35 | Inconsistent validation let malformed or ambiguous notes reach a stricter consumer. Reject invalid encoding and require review IDs on refresh, separate untagged prose and recognize truncated fallback batches. | Observation, snapshot and refresh tests |
 | 21, 22, 30, 31 | Rejected and absent coverage, disabled filtering, unpriced failures and comparable tails need distinct evidence. Preserve those distinctions through sample selection, costs and rechecks. | Publication and insight tests |
 | 25, 26, 27, 32, 33 | Empty buckets masked incomplete projects or fields and known pre-model blockers disappeared. Check the full population before showing zero and retain actionable outcomes. | Operations and Results tests |
 
@@ -378,6 +378,23 @@ INC-017 records the shared gap. Component tests could pass without testing
 the next consumer. Four new routes connect changed producers to concrete
 checks and a route-selection test guards those connections. No private
 report, model transcript or sample data is part of the public evidence.
+
+#### Review dispositions for 76b29b2..8e1107b
+
+The second native review covered all 50 files including tests. These
+observations refer to the first corrections. Later edits have separate checks.
+
+| Observations | Cause and correction | Regression evidence |
+| --- | --- | --- |
+| 1, 5, 6, 8, 13 | Mocks or derived expectations hid drift. Send real UTF-8, assert literal cells and translations, align the demo and truncate an actual fallback batch. | MCP, Operations, assessment, demo and collector tests |
+| 2, 3, 10, 30 | Tag isolation and stub retention affected other publication paths. Quote ambiguous prose, exercise the actual finalizer and preserve explicit resolution requests. | Fallback rendering and repeat posting tests |
+| 4, 7, 12 | Narrow the filter claim and incident scope, specify the resume action. | Documentation review and instruction checks |
+| 9, 11, 31 | Visibility alone missed incorrect order and dropped filters. Check both numeric directions, page two, focus and a mixed stale link. | 15 Chrome scenarios |
+| 14, 27 | Count malformed and duplicate declarations and carry rejection through the clean total. | Localized publication to technical summary |
+| 15, 16, 28 | Tighten prose context around expressions and detect code under list markers. | Federation tests |
+| 17, 20, 21, 35 | Keep legacy offline reading separate from refresh. Use one encoding limit and isolate affected note types. | Old demo report and rejected update, collection tests |
+| 18, 19, 22, 23, 24, 29 | Separate daily sweeps from batch recovery and serialize competing full jobs. Advance the cursor only on execution. | Workflow, preview, inventory and interruption tests |
+| 25, 26, 32, 33, 34 | Include setup and Gitlink blockers. Require dated observations for measured calendar zeros and complete versions for a partial revision tail. | Results, Operations and insight tests |
 
 The qualified executable rejected --analysis-only and the combination
 of --analysis and --preview. The Workspace plan control sent two Review
@@ -648,7 +665,10 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-34 precedes the final WQ-32 checks on the updated promotion head.
+For WQ-32, first verify the WQ-34 correction branch against dev with
+`git diff --check origin/dev...HEAD`. Verify the correction PR checks
+before merging, then rerun `gh pr checks 436 --required` on the updated
+dev head before promotion.
 
 ### Plan Fidelity Check
 

@@ -26,6 +26,7 @@ _INCOMPLETE_RESULTS = PARTIAL_OUTCOMES | {
     "background_file_size_limit",
     "evidence_budget_exceeded",
     "gitlink_preview_unsupported",
+    "gitlink_no_reviewable_files",
     "gitlink_projection_unqualified",
     "preview_unclassified",
     "unclassified_preview_diagnostics",
@@ -35,6 +36,7 @@ _INCOMPLETE_RESULTS = PARTIAL_OUTCOMES | {
     "provider_failure",
     "review_rejected",
     "setup_failed",
+    "setup_pending",
     "setup_unavailable",
 }
 _FIELDS = {

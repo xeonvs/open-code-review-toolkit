@@ -14,7 +14,7 @@ from .grammar import (
     OCR_CORE_ADVISORY_MAX_COUNT,
     OCR_PUBLICATION_DLP_MAX_COUNT,
 )
-from .translations import alternatives, coverage_patterns, warning_overflow
+from .translations import alternatives, coverage_patterns, coverage_prefixes, warning_overflow
 from .usage import named_counts
 
 
@@ -115,8 +115,12 @@ def posting_counts(
                     for key in ("selected", "completed", "reused", "failed", "waived", "excluded")
                 )
             )
+    declarations = sum(
+        line.removeprefix("- ").startswith(coverage_prefixes())
+        for line in metrics_text.splitlines()
+    )
     coverage = {}
-    if len(coverage_matches) == 1:
+    if len(coverage_matches) == declarations == 1:
         values = coverage_matches[0]
         coverage = {
             name: int(value)
@@ -134,7 +138,7 @@ def posting_counts(
         or coverage.get("excluded", 0) > MAX_COVERAGE_RECORDS
     ):
         coverage = {}
-    return posting, coverage, bool(coverage_matches and not coverage)
+    return posting, coverage, bool((declarations or coverage_matches) and not coverage)
 
 
 def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:

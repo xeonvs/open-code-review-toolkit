@@ -24,6 +24,10 @@ findings and direct links are disabled to avoid opening partial lists. Try `--an
 
 ## Collect and refresh
 
+Older v1 demo snapshots without review note IDs still support offline reports.
+Refresh needs stable IDs to match publications. For these snapshots, collect
+into a new state directory and keep the original snapshot for comparison.
+
 Run the first collection from a directory where `glab` selects the intended GitLab instance. Check that context with `glab auth status`. Collection requires an HTTPS instance URL in the authenticated user's profile. For an update, select the same instance recorded in the snapshot. Use a project ID or namespace/path to select a project. Repeat `--project` for more than one.
 
 ```sh
@@ -131,7 +135,8 @@ with a verified complete review reporting zero findings. The sample requires
 a published revision marker matching the MR head at collection and a
 comparable revision history. Older unlinked summaries are ineligible.
 Contradictory coverage counters disqualify an otherwise empty sample.
-An explicit disabled publication filter records no omitted findings.
+A disabled DLP filter indicates only that this filter omitted nothing.
+Other publication steps can still discard a finding.
 Check for later pushes before judging a live MR. Record whether
 you found an issue. Leave inconclusive checks unknown.
 

@@ -18,6 +18,14 @@ from .transport import CollectionError
 MAX_SUGGESTIONS = 100
 
 
+def bounded_note(body: str, maximum: int) -> bool:
+    """Apply the same byte and encoding contract to all publication readers."""
+    try:
+        return len(body) <= maximum and len(body.encode()) <= maximum
+    except UnicodeEncodeError:
+        return False
+
+
 @dataclass(frozen=True)
 class NoteObservations:
     findings: list[dict[str, Any]]
@@ -106,11 +114,7 @@ def read_note_observations(
         if not isinstance(body, str):
             findings_state = analyses_state = "partial"
             continue
-        try:
-            bounded = len(body) <= max_note_bytes and len(body.encode()) <= max_note_bytes
-        except UnicodeEncodeError:
-            findings_state = analyses_state = "partial"
-            continue
+        bounded = bounded_note(body, max_note_bytes)
         controlled = bounded and _note_was_edited_by_bot(note, bot_id)
         created = timestamp(note.get("created_at"))
         if analysis_namespace(body):

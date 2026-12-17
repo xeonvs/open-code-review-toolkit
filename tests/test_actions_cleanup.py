@@ -394,12 +394,41 @@ def test_log_recovery_does_not_repeat_a_full_batch_or_skip_a_throttled_run(monke
         "--include-all-old-logs",
         "--execute",
     ]
+    assert module.main(args[:-1]) == 0
+    preview = capsys.readouterr().out
+    assert "original cursor" in preview and "after_run_id=" not in preview and not visited
     assert module.main(args) == 1
     assert "after_run_id=43" in capsys.readouterr().out
     assert module.main([*args, "--after-run-id", "43"]) == 1
     assert "after_run_id=43" in capsys.readouterr().err
     assert module.main([*args, "--after-run-id", "43"]) == 0
     assert visited == [42, 43, 45, 45]
+
+
+def test_daily_pass_includes_the_tail_even_if_earlier_archives_are_gone(monkeypatch, capsys):
+    module = load_script()
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic")
+    monkeypatch.setattr(module, "LOG_BATCH_SIZE", 2)
+    date = (module.datetime.now(module.UTC) - module.timedelta(days=3)).isoformat()
+    runs = {i: dict(id=i, name="CI", status="completed", updated_at=date) for i in range(1, 5)}
+    args = ["--repository", "synthetic/repository", "--logs-only", "--execute"]
+
+    def failed(*args):
+        raise module.CleanupError("listing limit")
+
+    monkeypatch.setattr(module, "_list_paginated", failed)
+    assert module.main(args) == 1
+    error = capsys.readouterr().err
+    assert "Run inventory for" in error and "after_run_id=" not in error
+    monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *a, **kw: list(runs.values()))
+    monkeypatch.setattr(module, "_api_json", lambda url, token: runs[int(url.split("/")[-1])])
+    visited = []
+    monkeypatch.setattr(
+        module, "_delete", lambda url, token: visited.append(int(url.split("/")[-2])) or False
+    )
+    assert module.main(args) == 0
+    assert module.main(args) == 0
+    assert visited == [1, 2, 3, 4] * 2
 
 
 def test_delete_is_idempotent_when_log_archive_is_already_absent() -> None:
@@ -530,6 +559,11 @@ def test_weekly_cleanup_survives_log_inventory_failure(monkeypatch):
     assert logs["id"] == "cleanup"
     assert "needs" not in storage and "concurrency" not in workflow
     assert storage["concurrency"]["group"] != cleanup["concurrency"]["group"]
+    assert storage["concurrency"]["group"] in cleanup["concurrency"]["group"]
+    assert (
+        "github.event_name == 'workflow_dispatch' && !inputs.catch_up"
+        in cleanup["concurrency"]["group"]
+    )
     assert storage["timeout-minutes"] == "10"
     assert "github.ref == 'refs/heads/main'" in storage["if"]
     assert "github.event.schedule == '23 6 * * 0'" in storage["if"]
