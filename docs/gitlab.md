@@ -33,6 +33,11 @@ still run the review without these updates.
 Use the existing review job. With a [compatible release](compatibility.md), **no new CI
 variables** are needed. The two Analysis settings already exist.
 
+Both triggers add Analysis to a fresh Review, including on an already
+reviewed SHA. There is no standalone Analysis job. Setting the primary
+budget to zero allows unlimited Review. A very small limit can leave
+Review incomplete while Analysis still spends its own budget.
+
 | `OCR_ANALYSIS` | When the investigation runs |
 | --- | --- |
 | `false` (default) | Ordinary review only |

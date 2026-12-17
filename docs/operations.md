@@ -165,6 +165,26 @@ the toolkit cannot retract prior egress or writes. Diagnose locally with
 OCR; unset, empty and whitespace-only values keep DLP enabled. Non-DLP bounds,
 identity, evidence, cleanup and posting transaction gates remain active.
 
+### Investigate high token use
+
+Start with one job and one source SHA. Compare the Review summary's
+input, cached input, output and coverage with the separate Analysis
+report. Cached input is a subset of input. A missing cache count leaves
+cache savings unknown. Check the provider's usage and rates before
+estimating charges. The [offline report](telemetry.md#cost-and-model-coverage)
+aggregates published results and cannot reconstruct every retry.
+
+Use the tool counts to identify repeated reads and searches. They do
+not measure tokens per call. Follow-up requests may repeat earlier
+messages, tool responses and definitions. Compare similar changes and
+check unreviewed files and missed findings alongside costs.
+
+Each fresh GitLab review checks the MR range again. A disposable runner
+cannot carry [local reuse](local.md#review-a-fix-after-an-earlier-review)
+to a new checkout. Keep private sessions, results and identity keys out
+of GitLab caches, artifacts and comments. An existing bot summary cannot
+establish dependency coverage for a new job.
+
 `OCR_MAX_TOKENS_BUDGET` can set an aggregate input-plus-output token ceiling for the OCR diff review. The default `0` is unlimited. A positive ceiling is approximate rather than a hard billing cutoff because already-running work may complete; when it stops further dispatch, completed findings remain publishable and unreviewed files stay explicit as budget-attributed failed coverage. Such a run is partial and cannot automatically approve.
 
 Analysis stays off by default. Starting with 0.18.2, omitting

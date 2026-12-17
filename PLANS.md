@@ -48,6 +48,8 @@ logs by default. Keep a single opt-out and no extra model requests.
 Triage the three new GitLab posting issues, move confirmed work to
 In progress for v0.18.2 and correct publication, notes and diagnostics.
 Qualify OCR 1.14.15 and include it in the current patch on draft #428.
+Investigate token use on disposable GitLab runners, incremental state and
+standalone Analysis. Adopt only measured, compatible savings for 0.18.2.
 
 ### Requirement Traceability
 
@@ -82,6 +84,8 @@ Qualify OCR 1.14.15 and include it in the current patch on draft #428.
 | REQ-027 | Publish a single localized omitted-comments heading (#433) | WQ-27 | done |
 | REQ-028 | Explain missing and restricted GitLab diff entries (#434) | WQ-28 | done |
 | REQ-029 | Qualify OCR 1.14.15 and promote the verified patch for 0.18.2 (#435) | WQ-29 | done |
+| REQ-030 | Assess stateless savings, CI reuse and Analysis isolation | WQ-30 | done |
+| REQ-031 | Reduce repeated input where safe and verify draft readiness | WQ-31 | done |
 
 ### Explicit Non-Goals
 
@@ -104,6 +108,12 @@ and dependency-free. No private inputs, excerpts or derived organization
 data in public examples, tests, issues, commits or external services.
 
 ### Inputs And Sources
+
+[GitLab cache availability](https://docs.gitlab.com/ci/caching/#availability-of-the-cache),
+[job artifact access](https://docs.gitlab.com/ci/jobs/job_artifacts/#download-job-artifacts),
+[one-shot Analysis](docs/gitlab.md#one-shot-analysis),
+[local reuse](docs/local.md#review-a-fix-after-an-earlier-review)
+and [evidence navigation](docs/review-context.md).
 
 [#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427),
 [#429](https://github.com/xeonvs/open-code-review-toolkit/issues/429),
@@ -134,6 +144,10 @@ Use the [current contract](docs/telemetry.md), [signal ownership](docs/engineeri
 and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 
 ### User Decisions And Answers
+
+Leave effort, both budgets, tool limits and concurrency unchanged. No
+upstream work. Treat CI jobs as disposable. Never persist private review
+state in caches, artifacts or MR comments to avoid another review.
 
 The owner requested qualification and adoption in 0.18.2. Keep the
 1.14.12 minimum. The published GitLab pair advances at release preparation.
@@ -210,6 +224,8 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-27 / REQ-027 — `done` Give the bounded note one title and check both languages.
 - WQ-28 / REQ-028 — `done` Reuse version and Git evidence, aggregate logs and verify telemetry.
 - WQ-29 / REQ-029 — `done` Check upstream consumers, Linux receipts, Darwin launch, reuse, Analysis and published guidance.
+- WQ-30 / REQ-030 — `done` Check native request routing, repeated prompt content and job boundaries.
+- WQ-31 / REQ-031 — `done` Compare compact tool guidance on the same fixtures, document limits and validate.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -238,6 +254,12 @@ contradictory and unobserved evidence. Only human assessment can identify
 false positives in the sample. Never infer recall without independent truth.
 
 ### Verification
+
+Count Review and Analysis requests through the qualified executable with
+a loopback peer. Compare identical synthetic tool sequences before and
+after with the same tokenizer. Check schema parity, direct intent access,
+unknown coverage, DLP, installed clients and full quality gates. Distinguish
+measured prompt reductions from production usage and invoice estimates.
 
 Validate the exact-tag workflow and checksums, compare source and tests,
 inspect line-range handling in native file reads, and verify all three
@@ -301,6 +323,34 @@ model output, admitted findings, auxiliary failures and profile readability.
 If interrupted, preserve the private evidence and report actual coverage.
 
 ### Latest Validation Results
+
+The qualified executable rejected --analysis-only and the combination
+of --analysis and --preview. The Workspace plan control sent two Review
+and two Analysis calls. Both Review requests repeated all three evidence
+definitions. The get description incorrectly required list even for IDs
+from the bootstrap or search. Local reuse depends on checkout identity
+and private keyed state. Neither a disposable checkout nor an MR summary
+can restore it. Do not rely on a GitLab cache hit or move session data
+between jobs. A separate trusted state service would need its own design.
+
+On the synthetic Workspace plan control, the three evidence tool definitions
+in each Review request fell from 786 to 640 tokens in total, summing the
+individually serialized definitions with sorted keys, compact JSON and
+o200k_base. The entire tools array fell from 2,852 to 2,706. Both stages
+kept their request counts and all schemas matched outside descriptions.
+A synthetic Russian and Chinese context_get response fell from 143 to 84
+tokens with identical decoded JSON. Nonprintable data retained escapes.
+This measures repeated input only. Provider billing, cache hits, model
+decisions and the cause of an individual costly run remain unverified.
+
+The 94 focused tests passed. Context MCP coverage increased from 87% to
+100% on the focused files. The full gate with OCR 1.14.15 passed 8,330
+tests and 366 subtests with 19 skips and 91.63% combined coverage.
+Context MCP covered 97/97 statements and 34/34 branches, evidence MCP
+458/492 and 194/218 respectively. The manifest and draft changelog passed
+review. The dependency audit found no known issues in audited packages
+and skipped the unpublished local distribution. At this checkpoint draft
+#428 pointed to e7574ea. Hosted checks on the local range remain pending.
 
 On the baseline, the unchanged comment survived with revision and was
 removed with version. Substituting other property names also reproduced
@@ -507,6 +557,10 @@ the release PR updates both pins and the checksum.
 
 ### Risks And Recovery
 
+Revert any reduction that weakens trust instructions or changes admitted
+content, completeness or tool routing. Never simulate a completed Review
+by suppressing model calls. Missing private state requires fresh work.
+
 Retain 1.14.14 if the exact candidate fails a blocking contract. Do not
 copy recovery claims across platforms or change the minimum on promotion.
 
@@ -544,7 +598,7 @@ Keep the plan active for release preparation.
 
 ### Plan Fidelity Check
 
-All twenty-nine outcomes have owners, verification and explicit limits.
+All thirty-one outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 
