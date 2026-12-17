@@ -30,6 +30,8 @@ def _git(repo: Path, *args: str) -> str:
     [
         ({"docs/guide.md": "guide"}, True),
         ({"README.md": "readme", "PLANS.md": "plan"}, True),
+        ({".codex/agents/explorer.toml": "agent"}, False),
+        ({"docs/codex/ENGINEERING_WORKFLOW_STATE.yaml": "state"}, False),
         ({"docs/image.png": "binary"}, False),
         ({".release-reconciled-version": "0.12.1"}, False),
         ({".github/workflows/ci.yml": "changed"}, False),
@@ -52,7 +54,7 @@ def test_exact_git_range(
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    _git(tmp_path, "add", ".")
+    _git(tmp_path, "add", "--force", ".")
     _git(tmp_path, "commit", "-qm", "change")
     monkeypatch.chdir(tmp_path)
     assert docs_only.docs_only(base, _git(tmp_path, "rev-parse", "HEAD")) is expected
@@ -86,6 +88,22 @@ def test_empty_or_invalid_range_is_not_exempt(
         ({".github/workflows/testpypi.yml": "changed"}, True),
         ({"scripts/docs_only.py": "changed", "tests/test_ci.py": "test"}, True),
         ({"docs/development.md": "guide", "tests/test_ci.py": "test"}, True),
+        (
+            {
+                "AGENTS.md": "routes",
+                ".codex/config.toml": "config",
+                ".codex/agents/explorer.toml": "explorer",
+                ".codex/agents/reviewer.toml": "reviewer",
+                ".codex/agents/utility.toml": "utility",
+                "docs/codex/ENGINEERING_WORKFLOW_STATE.yaml": "state",
+                "PLANS.md": "plan",
+            },
+            True,
+        ),
+        ({".codex/agents/unknown.toml": "unknown"}, False),
+        ({"docs/codex/other.yaml": "unknown"}, False),
+        ({".codex/config.toml": "config", "src/ocr_toolkit/app.py": "code"}, False),
+        ({"docs/codex/ENGINEERING_WORKFLOW_STATE.yaml": "state", "uv.lock": "lock"}, False),
         ({".release-reconciled-version": "0.12.1"}, False),
         ({".github/workflows/security.yml": "changed"}, False),
         ({"scripts/quality.sh": "changed"}, False),
@@ -109,7 +127,7 @@ def test_internal_main_push_range_skips_development_artifacts_only_for_closed_pa
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    _git(tmp_path, "add", ".")
+    _git(tmp_path, "add", "--force", ".")
     _git(tmp_path, "commit", "-qm", "change")
     monkeypatch.chdir(tmp_path)
     assert docs_only.development_only(base, _git(tmp_path, "rev-parse", "HEAD")) is expected
