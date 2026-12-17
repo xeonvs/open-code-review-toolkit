@@ -129,11 +129,15 @@ def _validate_note_history(record: dict[str, Any]) -> None:
     def number(value: Any) -> bool:
         return value is None or (type(value) is int and 0 <= value < 2**63)
 
-    seen = {
-        review["source_note_id"]
-        for review in record["reviews"]
-        if type(review.get("source_note_id")) is int
-    }
+    if len(record["reviews"]) > MAX_NOTES:
+        raise TelemetryError("Invalid telemetry note list.")
+    seen: set[int] = set()
+    for review in record["reviews"]:
+        if "source_note_id" in review:
+            identity = _id(review, "source_note_id")
+            if identity in seen:
+                raise TelemetryError("Duplicate telemetry note.")
+            seen.add(identity)
     for field in ("findings", "analyses"):
         notes = record.get(field, [])
         if not isinstance(notes, list) or len(notes) > MAX_NOTES:

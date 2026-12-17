@@ -35,6 +35,9 @@ Open an enhancement issue, implement four views in the offline report,
 collect minimal additional evidence, measure usefulness, offer private
 sample assessment, deliver a synthetic demo and review the complete draft.
 
+Review the full draft again, improve behavioral coverage, commit fixes,
+then profile a local Toolkit self-review of the committed range against dev.
+
 ### Requirement Traceability
 
 | Requirement | Outcome | Queue | Status |
@@ -58,6 +61,8 @@ sample assessment, deliver a synthetic demo and review the complete draft.
 | REQ-017 | Installed, browser, privacy and numerical acceptance | WQ-17 | done |
 | REQ-018 | Synthetic demo, docs, aggregate review and draft | WQ-18 | done |
 | REQ-019 | Default to the active patch milestone, check upstream OCR | WQ-19 | done |
+| REQ-020 | Review the draft, reproduce gaps and increase coverage | WQ-20 | done |
+| REQ-021 | Profile the committed Toolkit review and assess its findings | WQ-21 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -65,7 +70,7 @@ No publication to a forge from the toolkit, weakening of real tool-result
 isolation or approval changes.
 
 No automatic inference of prevented incidents, money saved or causal
-improvement. No employee rankings, universal quality score, live model,
+improvement. No employee rankings, universal quality score, model use for telemetry,
 CI log acquisition, site dispatch, promotion, merge or release.
 
 ### Constraints
@@ -117,6 +122,10 @@ research material only. Include #430 in the current draft #428 for 0.18.2.
 Use the open patch release and its draft. Increment only the patch after
 publication unless the owner explicitly requests a different line.
 
+The owner requested a profiled Toolkit review after the coverage commit.
+Use the [local review procedure](docs/local.md#review-preparation). Keep
+model outputs and raw performance data private and separate from the PR.
+
 ### Completed Baseline State
 
 Both protected branches and v0.18.1 start at d370d93. The schema walk
@@ -149,6 +158,8 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-16 / REQ-016 — `done` Sample by project, severity and category plus reviews without findings. Verify import and export.
 - WQ-17 / REQ-017 — `done` Exercise installed packages, browser, calculations, access and privacy.
 - WQ-18 / REQ-018 — `done` Include the demo, documentation, release fragment and reviewed analytics in draft #428.
+- WQ-20 / REQ-020 — `done` Check draft behavior and add regression and recovery coverage before committing.
+- WQ-21 / REQ-021 — `in_progress` Profile the committed range, inspect coverage and findings, distinguish CPU work from waits.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -206,6 +217,11 @@ Check keyboard, filtering, print, offline requests and widths 390, 768,
 real rendering if an authorized source snapshot is available. Aim for 95%
 on new code and review uncovered branches. Run quality, secrets, dependency
 and action freshness checks and inspect the complete changed range.
+
+Compare matching focused coverage runs. Verify the profiled command uses
+the qualified binary and the committed toolkit. Check terminal status,
+model output, admitted findings, auxiliary failures and profile readability.
+If interrupted, preserve the private evidence and report actual coverage.
 
 ### Latest Validation Results
 
@@ -307,6 +323,14 @@ combined in those checks. The earlier full-suite baseline was 86.00%
 for telemetry. The targeted native local reuse cases passed with the
 qualified 1.14.14 executable and a controlled gateway.
 
+The second review reproduced stale filters in Chrome, changed revisions in
+the zero-finding sample, ambiguous review note IDs and calendar overflow.
+The fixes passed 15 offline browser scenarios. The same telemetry suite
+grew from 278 to 308 tests and from 88.90% to 89.91% combined coverage.
+The nine new modules covered 817/822 statements and 278/288 branches.
+The recovery checks exercise missing access, transient failures, checkpoint
+selection and preservation of the prior snapshot.
+
 ### Risks And Recovery
 
 Missing observations must never look like measured zeros. Treat snapshot
@@ -325,13 +349,14 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-07 — keep #428 in draft for maintainer review. Only after an
+WQ-21 — profile the committed range against dev and triage the result.
+Keep #428 in draft for maintainer review. Only after an
 authorized promotion to main, verify log-only catch-up and retained checks.
 Keep the plan active for release preparation.
 
 ### Plan Fidelity Check
 
-All nineteen outcomes have owners, verification and explicit limits.
+All twenty-one outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

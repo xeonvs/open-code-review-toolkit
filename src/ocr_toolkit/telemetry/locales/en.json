@@ -107,7 +107,7 @@
   "brief_usd": "Estimated USD",
   "brief_mins": "< 1 min",
   "assess_title": "Private sample assessment",
-  "assess_method": "The sample includes up to 24 findings across projects, severities and categories, and up to 12 separate merge requests with a review reporting zero findings. Percentages use only classified items in each sample. They describe the assessed sample only.",
+  "assess_method": "The sample includes up to 24 findings across projects, severities and categories, and up to 12 separate merge requests whose reviewed revision had zero findings and was still current at collection. Percentages use only classified items in each sample. They describe the assessed sample only.",
   "assess_findings": "Sampled findings",
   "assess_finding_guidance": "Open a finding, check it against the change, then record your judgment. Mark a valid but marginal finding as Valid, low value. Use Unknown when the evidence is insufficient.",
   "assess_no_findings": "Sampled merge requests with zero findings",

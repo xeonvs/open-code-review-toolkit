@@ -36,7 +36,7 @@ def _limits(scope: dict[str, Any], captured_at: datetime | None) -> tuple[dateti
     if start is None or end is None or end < start:
         raise ValueError("invalid telemetry scope")
     if isinstance(scope.get("end"), str) and len(scope["end"]) == 10:
-        end = end + DAY - datetime.resolution
+        end += DAY - datetime.resolution
     return start, min(captured_at, end) if captured_at else end
 
 

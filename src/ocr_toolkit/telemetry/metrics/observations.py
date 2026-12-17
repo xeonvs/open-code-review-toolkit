@@ -186,6 +186,27 @@ def named_author(record: dict[str, Any]) -> str | None:
     )
 
 
+def _fully_covered(coverage: object) -> bool:
+    """Preserve older summaries without counters but reject incomplete declared coverage."""
+
+    if not isinstance(coverage, dict):
+        return False
+    if not coverage:
+        return True
+    selected, completed, reused = (
+        count(coverage.get(key)) for key in ("selected", "completed", "reused")
+    )
+    return (
+        selected is not None
+        and selected > 0
+        and completed is not None
+        and reused is not None
+        and selected == completed + reused
+        and count(coverage.get("failed")) == count(coverage.get("waived")) == 0
+        and count(coverage.get("excluded", 0)) == 0
+    )
+
+
 def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding]) -> bool:
     """Admit a zero-finding sample only with one complete and unfiltered publication."""
 
@@ -194,9 +215,9 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
         return False
     review = reviews[0]
     posting = data(review.get("posting"))
-    coverage = data(review.get("coverage"))
     return (
-        model_publication(review)
+        _changed_since_review(record) is False
+        and model_publication(review)
         and review.get("recognized") is True
         and review.get("outcome") == "complete"
         and review.get("findings_reported") is True
@@ -216,7 +237,8 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
                 "review_mode_invalid",
             )
         )
-        and all(count(coverage.get(key, 0)) == 0 for key in ("failed", "waived", "excluded"))
+        and _fully_covered(review.get("coverage", {}))
+        and all(isinstance(review.get(key, {}), dict) for key in ("severity", "categories"))
         and all(
             count(value) == 0
             for key in ("severity", "categories")
@@ -225,13 +247,11 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
     )
 
 
-def needs_recheck(record: dict[str, Any]) -> bool | None:
+def _changed_since_review(record: dict[str, Any]) -> bool | None:
     """Require a comparable first-parent interval after the last checked revision."""
 
-    if (
-        record.get("state") != "opened"
-        or data(record.get("completeness")).get("revisions") != "complete"
-        or not rows(record.get("checkpoints"))
+    if data(record.get("completeness")).get("revisions") != "complete" or not rows(
+        record.get("checkpoints")
     ):
         return None
     tails = [interval for interval in revision_rows(record) if interval.get("final_tail") is True]
@@ -239,3 +259,9 @@ def needs_recheck(record: dict[str, Any]) -> bool | None:
         return None
     commits = count(tails[0].get("commits"))
     return commits > 0 if commits is not None else None
+
+
+def needs_recheck(record: dict[str, Any]) -> bool | None:
+    """Only open merge requests can enter the developer follow-up queue."""
+
+    return _changed_since_review(record) if record.get("state") == "opened" else None

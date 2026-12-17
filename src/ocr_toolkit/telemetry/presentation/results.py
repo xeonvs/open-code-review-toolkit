@@ -132,23 +132,22 @@ SCRIPT = """
     update();
   }
   function readHash() {
-    if (!window.location.hash.startsWith('#results?')) return;
+    if (window.location.hash !== '#results' && !window.location.hash.startsWith('#results?')) return;
     choose(Object.fromEntries(new URLSearchParams(window.location.hash.slice(9))));
     goToResults();
   }
-  function rememberFilters() {
+  function resultsHash() {
     const values = Object.entries(filters).filter(([, value]) => value);
-    const hash = values.length ? '#results?' + new URLSearchParams(values) : '#results';
-    window.history.replaceState(null, '', hash);
+    return values.length ? '#results?' + new URLSearchParams(values) : '#results';
+  }
+  function rememberFilters() {
+    window.history.replaceState(null, '', resultsHash());
   }
   window.ocrFilterResults = (values = {}) => {
     choose(values);
-    if (window.location.hash === '#results') {
-      goToResults();
-      return;
-    }
-    window.addEventListener('hashchange', goToResults, {once: true});
-    window.location.hash = 'results';
+    const hash = resultsHash();
+    if (window.location.hash === hash) goToResults();
+    else window.location.hash = hash;
   };
   tools.addEventListener('change', () => {
     choose(Object.fromEntries(selects.map(select => [select.name, select.value])));

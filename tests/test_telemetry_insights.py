@@ -333,7 +333,7 @@ def test_named_work_requires_real_coverage_for_clean_and_recheck():
         _, details = aggregate_report(_snapshot(row), costs=False, anonymize=False)
         return details[0]["no_findings"], details[0]["needs_recheck"]
 
-    assert work() == (True, True)
+    assert work() == (False, True)
     row["revisions"][0]["commits"] = 0
     assert work() == (True, False)
     row["revisions"][0]["comparable"] = False
@@ -390,3 +390,60 @@ def test_quality_costs_keep_pricing_and_cohorts_explicit():
     disabled, _ = aggregate_report(source, anonymize=True, costs=False)
     assert "cost" not in disabled["quality"]
     assert all("cost" not in row["quality"] for row in disabled["projects"])
+
+
+@pytest.mark.parametrize("state", ["opened", "closed", "merged"])
+def test_real_zero_finding_publication_requires_unchanged_reviewed_revision(state):
+    from ocr_toolkit.posting.formatting import summarize_result
+    from ocr_toolkit.posting.payloads import build_marked_note_body
+    from ocr_toolkit.telemetry.publications import parse_publication
+
+    summary = parse_publication(build_marked_note_body(summarize_result(0, 0, 0, 0)))
+    tail = {"final_tail": True, "comparable": True, "commits": 0}
+    row = _record(
+        state=state,
+        reviews=[summary],
+        checkpoints=[{}],
+        revisions=[tail],
+        findings=[],
+        completeness={"findings": "complete", "revisions": "complete"},
+    )
+
+    def eligible():
+        _, details = aggregate_report(_snapshot(row), costs=False, anonymize=False)
+        return details[0]["no_findings"]
+
+    assert eligible()
+    coverage = dict(selected=2, completed=1, reused=1, failed=0, waived=0)
+    summary["coverage"] = coverage
+    assert eligible()
+    for bad in (
+        [],
+        {"selected": 2},
+        {**coverage, "completed": 0},
+        {**coverage, "excluded": 1},
+        {**coverage, "completed": True},
+    ):
+        summary["coverage"] = bad
+        assert not eligible()
+    summary["coverage"] = coverage
+    tail["commits"] = 1
+    assert not eligible()
+    tail.update(commits=0, comparable=False)
+    assert not eligible()
+    tail["comparable"] = True
+    row["completeness"]["revisions"] = "partial"
+    assert not eligible()
+
+
+@pytest.mark.parametrize("start,end", [("0001-01-01", "0001-01-31"), ("9999-12-01", "9999-12-31")])
+def test_calendar_window_limits_and_unrepresentable_offsets(start, end):
+    from ocr_toolkit.telemetry.metrics.common import timestamp
+
+    record = _record(created_at=end + "T01:00:00Z")
+    source = _snapshot(record)
+    source["scope"].update(start=start, end=end, updated_at=end + "T23:59:59.999999Z")
+    report, _ = aggregate_report(source, costs=False, anonymize=True)
+    assert report["overview"]["lifecycle"]["opened"] == 1
+    assert timestamp("0001-01-01T00:00:00+01:00") is None
+    assert timestamp("9999-12-31T23:00:00-02:00") is None

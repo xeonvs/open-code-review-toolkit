@@ -122,7 +122,9 @@ The deterministic sample alternates projects and severity/category groups
 for up to 24 individual findings. Check each against the original change.
 Classify useful feedback, valid but low-value observations, false positives
 and duplicates separately. Independently inspect up to 12 other changes
-with a verified complete review reporting zero findings. Record whether
+with a verified complete review reporting zero findings. The sample requires
+evidence that the MR head at collection still matches the reviewed revision.
+Check for later pushes before judging a live MR. Record whether
 you found an issue. Leave inconclusive checks unknown.
 
 Percentages use only classified items in each sample. Consider the number

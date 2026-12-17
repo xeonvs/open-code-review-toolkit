@@ -75,6 +75,16 @@ async function inspect(browser, file, width, anonymous, output) {
       assert.equal(await items.count(), matches);
       assert(await items.evaluateAll(rows => rows.every(el =>
         el.dataset.severity === "high" && el.dataset.category === "bug")));
+      await page.locator('nav a[href="#overview"]').click();
+      await page.locator('nav a[href="#results"]').click();
+      await page.locator("#results").waitFor({state:"visible"});
+      assert.equal(await page.locator('select[name="severity"]').inputValue(), "");
+      assert.equal(await items.count(), 40);
+      await page.goBack();
+      await page.locator("#overview").waitFor({state:"visible"});
+      await page.goBack();
+      await page.locator("#results").waitFor({state:"visible"});
+      assert.equal(await items.count(), matches);
       await page.locator(".res-reset").click();
       assert.equal(await items.count(), 40);
       await page.locator(".res-more").click();
