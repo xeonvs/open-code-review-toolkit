@@ -191,3 +191,14 @@ def test_adoption_sensitivity_preserves_project_rows_inside_details():
     assert "team/balanced" in rendered
     details = rendered.split("<summary>Sensitivity to change size and project mix</summary>", 1)[1]
     assert "team/sensitivity" in details and ">0.125<" in details
+
+
+def test_no_dead_links_for_truncated_or_empty_worklists():
+    source = _snapshot()
+    item = source["records"][0]["findings"][0]
+    source["records"][0]["findings"] = [{**item, "note_id": n + 1} for n in range(401)]
+    rendered, _ = _quality_html(source)
+    assert ReportMarkup("en", anonymize=False).label("team_truncated") in rendered
+    assert "#results?" not in rendered
+    source["records"][0]["findings"] = []
+    assert "#results?" not in _quality_html(source)[0]

@@ -6,11 +6,15 @@ import re
 from collections import Counter
 from typing import Any
 
-from ocr_toolkit.posting.markers import fingerprint_from_marker, note_starts_with_marker
+from ocr_toolkit.posting.markers import (
+    fingerprint_from_marker,
+    note_review_revision,
+    note_starts_with_marker,
+)
 
 from ..publications import parse_publication
 from ..publications.analysis import analysis_namespace
-from .facts import actor, identity, timestamp
+from .facts import actor, identity, revision_sha, timestamp
 from .observations import NoteObservations, polarity, read_note_observations
 from .scope import BOT
 from .transport import CollectionError, GitLabClient, RequestError
@@ -295,12 +299,24 @@ def read_discussions(
                     resolved += int(is_resolvable and note.get("resolved") is True)
                     inline += int(is_resolvable and isinstance(note.get("position"), dict))
                 if publication is not None:
+                    revision = note_review_revision(note["body"])
+                    # Compare while both identities are in memory. Persist no commit or marker.
+                    current_head = revision_sha(mr.get("sha"))
                     publications.append(
                         {
                             **publication,
                             "created_at": created,
                             "updated_at": timestamp(note.get("updated_at")),
                             "source_note_id": note["id"],
+                            "matches_head": bool(
+                                revision
+                                and current_head
+                                and revision[0] == current_head
+                                and (
+                                    note.get("last_edited_by") is None
+                                    or actor(note.get("last_edited_by")) == bot_id
+                                )
+                            ),
                         }
                     )
                 elif fingerprint:

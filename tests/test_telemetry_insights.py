@@ -323,6 +323,7 @@ def test_named_work_requires_real_coverage_for_clean_and_recheck():
         findings=[],
         completeness={"findings": "complete", "revisions": "complete"},
         reviews=[complete_review],
+        review_on_current_head=True,
         checkpoints=[{}],
         revisions=[{"final_tail": True, "comparable": True, "commits": 1}],
     )
@@ -413,6 +414,11 @@ def test_real_zero_finding_publication_requires_unchanged_reviewed_revision(stat
         _, details = aggregate_report(_snapshot(row), costs=False, anonymize=False)
         return details[0]["no_findings"]
 
+    # A successful job for B does not link an older publication for A to B.
+    assert not eligible()
+    row["review_on_current_head"] = False
+    assert not eligible()
+    row["review_on_current_head"] = True
     assert eligible()
     coverage = dict(selected=2, completed=1, reused=1, failed=0, waived=0)
     summary["coverage"] = coverage
@@ -447,3 +453,14 @@ def test_calendar_window_limits_and_unrepresentable_offsets(start, end):
     assert report["overview"]["lifecycle"]["opened"] == 1
     assert timestamp("0001-01-01T00:00:00+01:00") is None
     assert timestamp("9999-12-31T23:00:00-02:00") is None
+
+
+def test_calendar_expires_day_one_and_closes_sunday_at_last_microsecond():
+    source = _snapshot(_record())
+    source["scope"].update(end="2026-01-19", updated_at="2026-01-19T23:59:59Z")
+    report, _ = aggregate_report(source, anonymize=True, costs=False)
+    assert [row["opened"] for row in report["trends"]["rolling_14_days"]] == [1, 0]
+    for part, full in [("999998", False), ("999999", True)]:
+        source["scope"]["updated_at"] = "2026-01-11T23:59:59." + part + "Z"
+        report, _ = aggregate_report(source, anonymize=True, costs=False)
+        assert report["trends"]["weekly"][0]["complete_week"] is full

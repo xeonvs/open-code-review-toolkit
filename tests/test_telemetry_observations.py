@@ -58,7 +58,12 @@ def _award(identifier: int, account: int, name: str, *, bot: bool = False) -> di
     return {"id": identifier, "user": {"id": account, "bot": bot}, "name": name}
 
 
-def _fallback(count: int, *, first_suggestion: SuggestionState = SuggestionState.ABSENT) -> str:
+def _fallback(
+    count: int,
+    *,
+    message: str = MARKDOWN,
+    first_suggestion: SuggestionState = SuggestionState.ABSENT,
+) -> str:
     decisions = [
         (
             {
@@ -66,7 +71,7 @@ def _fallback(count: int, *, first_suggestion: SuggestionState = SuggestionState
                 "path": "synthetic-private.c",
                 "severity": "high",
                 "category": "bug" if i == 0 else "security",
-                "content": MARKDOWN,
+                "content": message,
                 "_ocr_fallback_digest": str(i + 1) * 64,
             },
             SuggestionDecision(first_suggestion if i == 0 else SuggestionState.ABSENT),
@@ -461,7 +466,7 @@ def test_disappeared_findings_leave_unproven_repeats_unknown():
     assert second_only[0]["repeated"] is False
     recovered = merge_note_history(history, observe(first, second), maximum=8)
     assert [row["repeated"] for row in recovered] == [False, True]
-    assert merge_note_history(recovered, second_only, maximum=8)[1]["repeated"] is True
+    assert merge_note_history(recovered, second_only, maximum=8)[1]["repeated"] is None
 
 
 @pytest.mark.parametrize("updated", [None, "invalid", "2026-11-02T23:55:00Z"])
@@ -514,3 +519,114 @@ def test_bad_root_and_untrusted_edits_do_not_create_feedback_or_erase_siblings()
     with pytest.raises(CollectionError, match="history limit"):
         merge_note_history(prior, [finding], maximum=1)
     assert prior[0]["note_id"] == 6
+
+
+@pytest.mark.parametrize("head,expected", [(HEAD, False), ("1" * 40, True), (None, False)])
+def test_success_without_a_current_publication_cannot_enter_sample(forge, head, expected):
+    from ocr_toolkit.posting.markers import REVIEW_REVISION
+    from ocr_toolkit.telemetry.metrics import aggregate_report
+    from tests.test_telemetry_collection import BASE
+
+    config, _ = forge
+    token = REVIEW_REVISION.set((head, 1) if head else None)
+    try:
+        responses = _responses()
+    finally:
+        REVIEW_REVISION.reset(token)
+    responses[ENDPOINT]["sha"] = BASE
+    responses[ENDPOINT + "/discussions"] = responses[ENDPOINT + "/discussions"][:1]
+    _write(config, responses)
+    source = _collect()
+    mr = source["records"][0]
+    assert mr["checkpoints"] and mr["revisions"][0]["commits"] == 0
+    assert mr["review_on_current_head"] is expected
+    assert BASE not in json.dumps(mr) and HEAD not in json.dumps(mr)
+    _, details = aggregate_report(source, anonymize=False, costs=False)
+    assert details[0]["no_findings"] is expected
+
+
+def test_single_fallback_can_contain_a_horizontal_rule():
+    note = _note(23, _fallback(1, message="First paragraph.\n\n---\n\nSecond paragraph."))
+    assert "\n\n---\n\n" in note["body"]
+    observed = read_note_observations([[note]], {"project_id": 5, "iid": 1}, 7, max_note_bytes=2048)
+    assert observed.findings_state == "complete"
+    assert [item["note_id"] for item in observed.findings] == [23]
+
+
+def test_note_merge_respects_instant_and_current_repeat_evidence():
+    previous = {"note_id": 1, "created_at": "2026-11-02T23:56:00Z", "repeated": True}
+    fresh = {**previous, "created_at": "2026-11-03T00:56:00+01:00", "repeated": False}
+    assert merge_note_history([previous], [fresh], maximum=8)[0]["repeated"] is False
+    saved = {**previous, "updated_at": "2026-11-03T01:00:00+01:00", "outcome": "partial"}
+    reissued = {**fresh, "updated_at": "2026-11-03T00:05:00Z", "outcome": "complete"}
+    assert merge_note_history([saved], [reissued], maximum=8)[0]["outcome"] == "complete"
+    assert merge_note_history([reissued], [saved], maximum=8)[0]["outcome"] == "complete"
+
+
+def test_shields_category_requires_exact_producer_rendering():
+    from ocr_toolkit.posting.formatting import format_finding_tags
+    from ocr_toolkit.telemetry.publications.findings import finding_details
+
+    tags = format_finding_tags({"category": "bug"}, badge_mode="shields")
+    for first, expected in [(tags, "bug"), (tags + " extra", None)]:
+        note = _note(24, build_marked_note_body(first, fingerprint=FINGERPRINT), resolvable=True)
+        assert finding_details(note, FINGERPRINT) == (FINGERPRINT, None, expected)
+
+
+def test_saved_refresh_preserves_note_history_and_checkpoint_on_transport_failure(forge, tmp_path):
+    from ocr_toolkit.telemetry.checkpoint import NAME
+    from ocr_toolkit.telemetry.state import SNAPSHOT
+    from tests.test_telemetry_collection import BOT, END, START
+    from tests.test_telemetry_state import _run_cli
+
+    config, _ = forge
+    root = tmp_path.resolve() / "refresh"
+    responses = _responses()
+    responses[ENDPOINT]["id"] = RESOURCE
+    key = ENDPOINT + "/discussions"
+    responses[key] = [
+        {"notes": [_note(81, _analysis({"status": "completed"}, emoji=False))]},
+        {
+            "notes": [
+                _note(
+                    24,
+                    build_marked_note_body("Synthetic prose.", fingerprint=FINGERPRINT),
+                    resolvable=True,
+                )
+            ]
+        },
+    ]
+    _write(config, responses)
+    assert (
+        _run_cli(
+            root,
+            "collect",
+            "--from",
+            START,
+            "--to",
+            END,
+            "--bot",
+            BOT,
+            "--job-name",
+            "review",
+            "--no-costs",
+        )
+        == 0
+    )
+    saved = root / SNAPSHOT
+    initial = json.loads(saved.read_bytes())["records"][0]
+    assert len(initial["findings"]) == len(initial["analyses"]) == 1
+    for status in (403, 404, 503):
+        previous = saved.read_bytes()
+        responses[key] = {"failure": status}
+        _write(config, responses)
+        result = _run_cli(root, "collect", "--update", "--no-costs")
+        if status == 503:
+            assert result == 2 and previous == saved.read_bytes()
+            assert (root / NAME).exists()
+        else:
+            assert result == 0 and not (root / NAME).exists()
+            retained = json.loads(saved.read_bytes())["records"][0]
+            for field in ("findings", "analyses"):
+                assert retained[field] == initial[field]
+                assert retained["completeness"][field] == "unavailable"

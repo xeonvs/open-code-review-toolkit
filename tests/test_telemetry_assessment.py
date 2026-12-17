@@ -85,6 +85,7 @@ def test_absent_or_ambiguous_evidence_does_not_create_sample_rows() -> None:
     ui = ReportMarkup("en", anonymize=False)
     clean = _mr(1, 26, no_findings=True)
     unknown = _mr(1, 27, no_findings=None)
+    unknown["findings"] = None
     false = _mr(1, 28, no_findings=False)
     numeric = _mr(1, 29, no_findings=1)
     malformed = _mr(1, 30)

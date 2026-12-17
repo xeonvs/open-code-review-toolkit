@@ -77,6 +77,7 @@ def collect_mr(
         process, reactions = dict(saved.get("process", {})), saved.get("reactions", {})
         timeline = None
         notes = None
+    matches = [review.pop("matches_head", False) for review in current]
     history = merge_review_history(previous["reviews"] if previous else [], current)
     findings_state = notes.findings_state if notes else "unavailable"
     analyses_state = notes.analyses_state if notes else "unavailable"
@@ -199,6 +200,7 @@ def collect_mr(
         "checkpoints": checkpoints,
         "revisions": revisions,
         "reviews": history,
+        "review_on_current_head": matches == [True] and current == history,
         **note_data,
         "discussions": discussions,
         "reactions": reactions,

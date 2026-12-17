@@ -27,13 +27,25 @@ async function evaluateSample(page) {
   assert.equal(await finding.inputValue(), "unknown");
   const input = page.locator("[data-assess-file]");
   const payload = {name:"synthetic.json", mimeType:"application/json", buffer};
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      File.prototype.text = read;
+      return new Promise(resolve => { window.resumeRead = () => resolve(read.call(this)); });
+    };
+  });
   await input.setInputFiles(payload);
+  await page.waitForFunction(() => !!window.resumeRead);
+  assert(await finding.isDisabled() && await clean.isDisabled());
+  assert(await page.locator("[data-assess-export]").isDisabled());
+  await page.evaluate(() => window.resumeRead());
   await page.waitForFunction(() => {
     const s = document.querySelector("[data-assess-status]");
     return s.textContent === s.dataset.loaded;
   });
   assert.equal(await finding.inputValue(), "useful");
   assert.equal(await clean.inputValue(), "manual-issue");
+  assert(await finding.isEnabled() && await page.locator("[data-assess-export]").isEnabled());
   data[1] = "different sample";
   data[2][0] = "unknown";
   await input.setInputFiles({...payload, buffer:Buffer.from(JSON.stringify(data))});
@@ -65,7 +77,10 @@ async function inspect(browser, file, width, anonymous, output) {
     }
     if (anonymous) {
       assert.equal(await page.locator('#assessment, a[href^="https:"]').count(),0);
-      assert(!((await page.content()).includes("example/")));
+      for (const artifact of [file,path.join(path.dirname(file),"report.json")]) {
+        const contents = fs.readFileSync(artifact,"utf8");
+        assert(!/example\/|example-dev-|#note_[0-9]+|"(?:note_id|source_note_id)"/.test(contents));
+      }
     } else {
       const cell = page.locator('.quality-matrix a[href="#results?severity=high&category=bug"]');
       const matches = Number(await cell.innerText());
@@ -89,14 +104,15 @@ async function inspect(browser, file, width, anonymous, output) {
       assert.equal(await items.count(), 40);
       await page.locator(".res-more").click();
       assert.equal(await items.count(), 80);
+      assert(await items.nth(40).evaluate(el => el === document.activeElement));
       await page.locator('nav a[href="#process"]').click();
       await evaluateSample(page);
     }
     await page.emulateMedia({media:"print"});
     assert(await page.locator("#overview").isVisible());
     assert.equal(await page.locator("main > section:visible").count(),1);
-    if (width === 1280 && output) {
-      const pdf = await page.pdf({path:path.join(output,"impact.pdf"),preferCSSPageSize:true,printBackground:true});
+    if (width === 1280) {
+      const pdf = await page.pdf({path:output ? path.join(output,"impact.pdf") : undefined,preferCSSPageSize:true,printBackground:true});
       const pages = pdf.toString("latin1").match(/\/Type \/Page\b/g);
       assert(pages && pages.length <= 2);
     }

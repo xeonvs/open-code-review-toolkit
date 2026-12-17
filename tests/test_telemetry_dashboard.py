@@ -138,9 +138,9 @@ def test_outcome_labels_cover_the_published_review_contract():
         assert not keys.difference(ReportMarkup(lang, anonymize=True).labels)
 
 
-@pytest.mark.parametrize("identities", [[89, 89], [False], [-1], [2**63], [None], [[]]])
+@pytest.mark.parametrize("identities", [[89, 89], [0], [False], [-1], [2**63], [None], [[]]])
 def test_review_identities_are_unique_and_bounded(demo_bytes, identities):
     source = json.loads(demo_bytes)
     source["records"][0]["reviews"] = [{"source_note_id": value} for value in identities]
-    with pytest.raises(TelemetryError):
+    with pytest.raises(TelemetryError, match="Duplicate" if len(identities) > 1 else "identity"):
         _read(source)

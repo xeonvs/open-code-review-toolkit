@@ -67,14 +67,18 @@ def _known_count(value: int, observed: bool) -> int | None:
     return value if value or observed else None
 
 
+def _complete(source: dict[str, int]) -> bool:
+    return bool(source.get("complete")) and not (source.get("partial") or source.get("unavailable"))
+
+
 def _activity_totals(ui: ReportMarkup, report: dict[str, Any]) -> str:
     delivery, technical, sources = (
         report["delivery"],
         report["technical"],
         report["source_coverage"],
     )
-    job_history = bool(sources.get("pipelines", {}).get("complete"))
-    publication_history = bool(sources.get("discussions", {}).get("complete"))
+    job_history = _complete(sources.get("pipelines", {}))
+    publication_history = _complete(sources.get("discussions", {}))
     jobs = _cards(
         ui,
         {
@@ -212,9 +216,9 @@ def _latency(ui: ReportMarkup, delivery: dict[str, Any]) -> str:
 def _calendar_series(
     periods: list[dict[str, Any]], fields: tuple[str, ...], source: dict[str, int]
 ) -> list[dict[str, Any]]:
-    if source.get("complete"):
+    if _complete(source):
         return periods
-    # An empty bucket says nothing about an entirely unobserved source.
+    # An empty bucket says nothing about an incompletely observed source.
     return [
         {**period, **{field: period.get(field) or None for field in fields}} for period in periods
     ]
@@ -241,7 +245,7 @@ def _weekly(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -> str:
         + trend(ui, "ops_weekly_publications", weekly_publications, publications)
         + "</div>"
     )
-    daily_jobs = ("attempts", "successful_attempts", "delivered_reviews")
+    daily_jobs = ("attempts", "gitlab_successful_attempts", "delivered_reviews")
     daily_counts = ("model_results", "results_with_tokens")
     daily_delivery = _calendar_series(
         _calendar_series(daily, daily_jobs[:2], source.get("pipelines", {})),
@@ -262,7 +266,7 @@ def _weekly(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -> str:
             "start",
             "end",
             "attempts",
-            "successful_attempts",
+            "gitlab_successful_attempts",
             "model_results",
             "results_with_tokens",
             "tokens",
@@ -317,7 +321,7 @@ def _cost(ui: ReportMarkup, cost: dict[str, Any], weekly: list[dict[str, Any]]) 
 
 
 def _analysis(ui: ReportMarkup, analysis: dict[str, Any]) -> str:
-    observed = bool(analysis["source_coverage"]["numerator"])
+    observed = _complete(analysis["sources"])
     counts = {
         f"ops_analysis_{outcome}": _known_count(count, observed)
         for outcome, count in analysis["outcomes"].items()

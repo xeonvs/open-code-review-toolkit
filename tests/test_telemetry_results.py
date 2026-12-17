@@ -70,7 +70,7 @@ def _mr(findings: list[dict[str, Any]], **overrides: Any) -> dict[str, Any]:
 def test_results_prioritize_actionable_findings_and_preserve_distinct_signals() -> None:
     ui = ReportMarkup("en", anonymize=False)
     pages = [
-        _mr([_finding(1, severity="critical")], state="merged"),
+        _mr([_finding(1, severity="critical")], state="merged", draft=True),
         _mr(
             [
                 _finding(2, severity="critical", resolved=True),
@@ -85,6 +85,7 @@ def test_results_prioritize_actionable_findings_and_preserve_distinct_signals() 
     ]
     document = results_section(ui, {}, pages)
     markup = _Markup(document)
+    assert ui.label("draft") in document
 
     assert [row["data-severity"] for row in markup.items] == [
         "high",

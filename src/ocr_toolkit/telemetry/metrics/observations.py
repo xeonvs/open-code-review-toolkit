@@ -216,7 +216,8 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
     review = reviews[0]
     posting = data(review.get("posting"))
     return (
-        _changed_since_review(record) is False
+        record.get("review_on_current_head") is True
+        and _changed_since_review(record) is False
         and model_publication(review)
         and review.get("recognized") is True
         and review.get("outcome") == "complete"

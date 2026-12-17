@@ -64,7 +64,7 @@ def finding_details(
     # item has this separator, so ambiguous prose also stays grouped.
     if (
         _FALLBACK_MANIFEST.fullmatch(manifest)
-        and "\n\n---\n\n" not in report
+        and "\n\n---\n\n### " not in report
         and (start := _FALLBACK_START.match(report))
     ):
         identities = published_fallback_identities(body)

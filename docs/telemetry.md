@@ -4,22 +4,23 @@ Use `ocr-ci telemetry` on a workstation to measure delivery and the surrounding 
 
 ## Try the offline demo
 
-From a Toolkit source checkout with the CLI installed, generate a fictional
+From a Toolkit source checkout with uv and the CLI installed, generate a fictional
 five-project history in a fresh directory outside your checkout. The generator
 uses only the Python standard library. The report needs no GitLab or provider
 access. All links point to an example domain.
 
 ```sh
-demo=$(mktemp -d)
-(umask 077 && python3 scripts/telemetry_demo.py > "$demo/snapshot.json")
+demo=$(mktemp -d "$HOME/ocr-demo.XXXXXXXX") && demo=$(cd "$demo" && pwd -P) || exit 1
+(umask 077 && uv run --frozen python scripts/telemetry_demo.py > "$demo/snapshot.json")
 ocr-ci telemetry report --state-dir "$demo" --lang en
 ocr-ci telemetry report --state-dir "$demo" --lang ru
 ```
 
 Open `report.html` in the printed directory. Compare projects in **Impact**,
-then select a nonzero cell in **Review quality** to inspect the matching
+then select a linked cell in **Review quality** to inspect the matching
 findings in **Review results**. Switch to **Operations** to investigate
-the failed jobs. Try `--anonymize --no-costs` for the aggregate view.
+the failed jobs. When there are more than 400 findings, totals cover all
+findings and direct links are disabled to avoid opening partial lists. Try `--anonymize --no-costs` for the aggregate view.
 
 ## Collect and refresh
 
@@ -52,8 +53,8 @@ Each command prints a fresh local directory containing `report.html` and `report
 ### Which projects and MRs need attention?
 
 Start in **Impact**. The first screen shows reach, confirmed suggestion
-applications, typical time to merge and the portion of spending that can
-be estimated. A change with several delivered checks contributes once to
+applications, typical time to merge and estimated spending alongside the share of results with known costs.
+The share of total spending covered is unknown. A change with several delivered checks contributes once to
 reach. A partial result still counts as delivery. For the typical time,
 half of the merged changes with known dates took this long or less.
 
@@ -123,7 +124,8 @@ for up to 24 individual findings. Check each against the original change.
 Classify useful feedback, valid but low-value observations, false positives
 and duplicates separately. Independently inspect up to 12 other changes
 with a verified complete review reporting zero findings. The sample requires
-evidence that the MR head at collection still matches the reviewed revision.
+a published revision marker matching the MR head at collection and a
+comparable revision history. Older unlinked summaries are ineligible.
 Check for later pushes before judging a live MR. Record whether
 you found an issue. Leave inconclusive checks unknown.
 

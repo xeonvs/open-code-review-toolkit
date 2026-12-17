@@ -197,3 +197,29 @@ def test_operations_distinguishes_unavailable_history_from_observed_zero(
         assert (
             _charts(operations)[0][0][0] == "2026-01-03"
         )  # Observed MR lifecycle remains available.
+
+
+def test_mixed_coverage_does_not_establish_a_measured_zero():
+    snapshot = _snapshot()
+    record = snapshot["records"][0]
+    record.update(runs=[], reviews=[], analyses=[])
+    snapshot["records"].append(
+        {**record, "iid": 18, "completeness": dict.fromkeys(record["completeness"], "unavailable")}
+    )
+    document, report = build_report(snapshot, anonymize=False, costs=False, lang="en")
+    operations = _operations(document)
+    assert report["analysis"]["source_coverage"] == ratio(1, 2)
+    for key in ("ops_attempts", "ops_complete_results", "ops_analysis_messages"):
+        assert _card(key, "—") in operations
+
+
+def test_calendar_success_is_gitlab_success_even_for_a_pre_model_stop():
+    snapshot = _snapshot()
+    record = snapshot["records"][0]
+    success = next(run for run in record["runs"] if run["status"] == "success")
+    success.update(success=False, pre_model_stop=True)
+    document, report = build_report(snapshot, anonymize=False, costs=False, lang="en")
+    assert report["delivery"]["successful_attempts"] == 0
+    assert report["delivery"]["gitlab_successful_attempts"] == 1
+    charts = _charts(_operations(document))
+    assert sum(charts[0][1][1]) == sum(charts[3][1][1]) == 1

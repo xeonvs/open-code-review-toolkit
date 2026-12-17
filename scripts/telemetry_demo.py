@@ -248,6 +248,11 @@ def _telemetry(
                 "final_tail": True,
             }
         )
+    record["review_on_current_head"] = (
+        len(record["reviews"]) == 1
+        and not observed_revision
+        and not record["revisions"][-1]["commits"]
+    )
     if age >= 2 and rng.random() < 0.18:
         analysis = rng.choices(("complete", "partial", "failed"), (79, 14, 7))[0]
         tokens = rng.randint(14_000, 111_000) if analysis != "failed" else None
@@ -402,7 +407,7 @@ def snapshot() -> dict[str, Any]:
             "host": HOST,
             "base_path": "",
             "bot": "example-bot",
-            "bot_id": 1,
+            "bot_id": 9001,
             "job_names": ["open_code_review"],
         },
         "prices": {

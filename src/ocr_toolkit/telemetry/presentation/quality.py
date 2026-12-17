@@ -9,6 +9,7 @@ from ocr_toolkit.telemetry.metrics.common import count, data
 
 from .chart import bars, trend
 from .markup import ReportMarkup
+from .results import MAX_RESULT_ROWS
 
 STYLE = """
 .quality-grid{margin-bottom:1rem}
@@ -69,7 +70,7 @@ def _matrix_count(matrix: dict[str, Any], severity: str, category: str) -> int:
     return count(data(matrix.get(severity)).get(category)) or 0
 
 
-def _heatmap(ui: ReportMarkup, quality: dict[str, Any]) -> str:
+def _heatmap(ui: ReportMarkup, quality: dict[str, Any], *, link_results: bool) -> str:
     matrix = data(quality.get("severity_category"))
     peak = max(_matrix_count(matrix, level, kind) for level in _SEVERITIES for kind in _CATEGORIES)
     if not peak:
@@ -90,7 +91,7 @@ def _heatmap(ui: ReportMarkup, quality: dict[str, Any]) -> str:
             total = _matrix_count(matrix, level, kind)
             heat = f' class="quality-heat-{1 + (3 * total - 1) // peak}"' if total else ""
             content = ui.scalar(total)
-            if total and not ui.anonymous:
+            if total and link_results:
                 target = _link(severity=level, category=kind)
                 label = ui.label("team_cell_link").format(
                     category=ui.label(kind), severity=ui.label(level), count=content
@@ -203,9 +204,9 @@ def _time_to_merge(ui: ReportMarkup, process: dict[str, Any]) -> str:
     return f'<p class="muted">{note}</p>' + bars(ui, "team_time_to_merge_chart", ranges)
 
 
-def _project_row(ui: ReportMarkup, project: dict[str, Any]) -> list[str]:
+def _project_row(ui: ReportMarkup, project: dict[str, Any], *, link_results: bool) -> list[str]:
     label = ui.scalar(project["project"], field="project")
-    if not ui.anonymous and project["merge_requests"]:
+    if link_results and data(project.get("quality")).get("findings"):
         label = f'<a href="{_link(project=project["project"])}">{label}</a>'
     quality = data(project.get("quality"))
     return [
@@ -219,7 +220,7 @@ def _project_row(ui: ReportMarkup, project: dict[str, Any]) -> list[str]:
     ]
 
 
-def _projects(ui: ReportMarkup, report: dict[str, Any]) -> str:
+def _projects(ui: ReportMarkup, report: dict[str, Any], *, link_results: bool) -> str:
     if not report["projects"]:
         return ui.note("no_data")
     headings = (
@@ -232,20 +233,30 @@ def _projects(ui: ReportMarkup, report: dict[str, Any]) -> str:
         "team_repeated",
     )
     return ui.table(
-        [ui.label(key) for key in headings], [_project_row(ui, row) for row in report["projects"]]
+        [ui.label(key) for key in headings],
+        [_project_row(ui, row, link_results=link_results) for row in report["projects"]],
     )
 
 
 def quality_panels(ui: ReportMarkup, report: dict[str, Any]) -> str:
     quality = data(report.get("quality"))
+    truncated = (count(quality.get("findings")) or 0) > MAX_RESULT_ROWS
+    link_results = not ui.anonymous and not truncated
+    hint = ui.note("team_truncated") if truncated and not ui.anonymous else ""
     return (
-        '<div class="duo quality-grid">'
-        + _panel(ui, "team_finding_mix", _heatmap(ui, quality))
+        hint
+        + '<div class="duo quality-grid">'
+        + _panel(ui, "team_finding_mix", _heatmap(ui, quality, link_results=link_results))
         + _panel(ui, "team_feedback", _signals(ui, quality))
         + "</div>"
         + '<div class="duo quality-grid">'
         + _panel(ui, "team_weekly", _weekly_severity(ui, report, quality))
         + _panel(ui, "team_time_to_merge", _time_to_merge(ui, report["process"]))
         + "</div>"
-        + _panel(ui, "team_projects", _projects(ui, report), extra_class="quality-projects")
+        + _panel(
+            ui,
+            "team_projects",
+            _projects(ui, report, link_results=link_results),
+            extra_class="quality-projects",
+        )
     )

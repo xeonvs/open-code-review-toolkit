@@ -14,7 +14,7 @@ from ocr_toolkit.telemetry.metrics.delivery import OUTCOMES, PARTIAL_OUTCOMES
 
 from .markup import ReportMarkup
 
-_MAX_ROWS = 400
+MAX_RESULT_ROWS = 400
 _MAX_ACTIONS = 100
 _SEVERITIES = (*OCR_FINDING_SEVERITY_ORDER, "unknown")
 _CATEGORIES = (*OCR_FINDING_CATEGORY_ORDER, "unknown")
@@ -160,12 +160,11 @@ SCRIPT = """
   more.addEventListener('click', () => {
     const previous = limit;
     limit += pageSize;
-    if (update() <= limit) {
-      const next = items.filter(item => !item.hidden)[previous];
-      if (next) {
-        next.tabIndex = -1;
-        next.focus();
-      }
+    update();
+    const next = items.filter(item => !item.hidden)[previous];
+    if (next) {
+      next.tabIndex = -1;
+      next.focus();
     }
   });
   window.addEventListener('hashchange', readHash);
@@ -415,7 +414,7 @@ def _anonymous(ui: ReportMarkup, report: dict[str, Any]) -> str:
     cards = "".join(_metric(ui, key, ui.scalar(value)) for key, value in stats.items())
     summary = ui.note("res_anonymous_note") + f'<dl class="res-stats">{cards}</dl>'
     groups = nsmallest(
-        _MAX_ROWS + 1, _group_rows(report), key=lambda row: _SEVERITIES.index(row.severity)
+        MAX_RESULT_ROWS + 1, _group_rows(report), key=lambda row: _SEVERITIES.index(row.severity)
     )
     if not groups:
         groups = list(_matrix_groups("", quality))
@@ -425,7 +424,7 @@ def _anonymous(ui: ReportMarkup, report: dict[str, Any]) -> str:
         {"project": group.project, "severity": group.severity, "category": group.category}
         if group.project
         else {"severity": group.severity, "category": group.category}
-        for group in groups[:_MAX_ROWS]
+        for group in groups[:MAX_RESULT_ROWS]
     ]
     headers = "".join(f'<th scope="col">{ui.label(_FIELDS[key])}</th>' for key in fields[0])
     content = []
@@ -434,7 +433,7 @@ def _anonymous(ui: ReportMarkup, report: dict[str, Any]) -> str:
         content.append(
             f"<tr data-res-item {_attrs(values)}>{cells}<td>{ui.scalar(group.findings)}</td></tr>"
         )
-    limited = _limit(ui, _MAX_ROWS) if len(groups) > _MAX_ROWS else ""
+    limited = _limit(ui, MAX_RESULT_ROWS) if len(groups) > MAX_RESULT_ROWS else ""
     return (
         summary
         + _heading(ui, "res_finding_groups")
@@ -451,16 +450,16 @@ def results_section(ui: ReportMarkup, report: dict[str, Any], details: list[dict
 
     if ui.anonymous:
         return _anonymous(ui, report)
-    findings = nsmallest(_MAX_ROWS + 1, _finding_rows(details), key=_priority)
+    findings = nsmallest(MAX_RESULT_ROWS + 1, _finding_rows(details), key=_priority)
     actions = _actions(ui, details)
     if not findings:
         return actions + ui.note("res_no_findings")
-    displayed = findings[:_MAX_ROWS]
+    displayed = findings[:MAX_RESULT_ROWS]
     fields = [_fields(entry) for entry in displayed]
     cards = "".join(
         _finding_card(ui, entry, values) for entry, values in zip(displayed, fields, strict=True)
     )
-    limited = _limit(ui, _MAX_ROWS) if len(findings) > _MAX_ROWS else ""
+    limited = _limit(ui, MAX_RESULT_ROWS) if len(findings) > MAX_RESULT_ROWS else ""
     return (
         actions
         + _heading(ui, "res_worklist")

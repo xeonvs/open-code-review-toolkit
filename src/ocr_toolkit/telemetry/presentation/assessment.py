@@ -345,7 +345,8 @@ SCRIPT = """
     const file = input.files[0];
     input.value = '';
     if (!file) return;
-    importButton.disabled = true;
+    const controls = [importButton, exportButton, ...groups.flatMap(group => group.selects)];
+    controls.forEach(control => { control.disabled = true; });
     try {
       if (file.size > 16384) throw new Error();
       const data = JSON.parse(await file.text());
@@ -359,7 +360,7 @@ SCRIPT = """
     } catch {
       status.textContent = status.dataset.invalid;
     } finally {
-      importButton.disabled = false;
+      controls.forEach(control => { control.disabled = false; });
     }
   });
 })();

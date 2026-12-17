@@ -76,10 +76,12 @@ def _headline(ui: ReportMarkup, report: dict[str, Any]) -> str:
                 *[v["pooled_delta"] for v in effect["leave_one_project_out"]],
             )
         )
-        title = "brief_directions" if unstable else "brief_" + state
+        title = "brief_" + state
         note = ui.label("brief_cohorts").format(
             projects=ui.scalar(comparison["eligible_projects"]),
         )
+        if unstable:
+            note += " " + ui.label("brief_directions") + "."
         bars = f'<div class="summary-bars"><b>{ui.label("brief_comparison")}</b>'
         for phase, label in (("before", "brief_old"), ("after", "brief_new")):
             rate = effect[phase]

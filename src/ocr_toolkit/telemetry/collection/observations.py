@@ -194,7 +194,7 @@ def read_note_observations(
 
 
 def _ordered(row: dict[str, Any]) -> tuple[str, int]:
-    return row["created_at"] or "", row["note_id"]
+    return timestamp(row["created_at"]) or "", row["note_id"]
 
 
 def merge_note_history(
@@ -208,16 +208,16 @@ def merge_note_history(
         note_id = row["note_id"]
         prior = history.get(note_id)
         if prior:
-            before, after = prior["created_at"], row["created_at"]
+            before, after = timestamp(prior["created_at"]), timestamp(row["created_at"])
             if before and after and before != after:
                 raise CollectionError("GitLab changed the creation identity of a saved note.")
-            if "updated_at" in row and (prior.get("updated_at") or before or "") > (
-                row["updated_at"] or after or ""
+            if "updated_at" in row and (timestamp(prior.get("updated_at")) or before or "") > (
+                timestamp(row["updated_at"]) or after or ""
             ):
                 continue
             row = {**row, "created_at": after or before}
-            if prior.get("repeated") is True:
-                row["repeated"] = True
+            # A bot edit can replace the finding key in place. Only the
+            # current comparison can establish that the edited note repeats.
         if disappeared and row.get("repeated") is False:
             # We no longer have all visible repeat keys for the retained notes.
             row = {**row, "repeated": None}
