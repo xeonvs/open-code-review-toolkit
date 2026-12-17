@@ -133,11 +133,10 @@ def _validate_note_history(record: dict[str, Any]) -> None:
         raise TelemetryError("Invalid telemetry note list.")
     seen: set[int] = set()
     for review in record["reviews"]:
-        if "source_note_id" in review:
-            identity = _id(review, "source_note_id")
-            if identity in seen:
-                raise TelemetryError("Duplicate telemetry note.")
-            seen.add(identity)
+        identity = _id(review, "source_note_id")
+        if identity in seen:
+            raise TelemetryError("Duplicate telemetry note.")
+        seen.add(identity)
     for field in ("findings", "analyses"):
         notes = record.get(field, [])
         if not isinstance(notes, list) or len(notes) > MAX_NOTES:

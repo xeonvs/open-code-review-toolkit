@@ -21,6 +21,14 @@ _CATEGORIES = (*OCR_FINDING_CATEGORY_ORDER, "unknown")
 _ANONYMOUS_PROJECT = re.compile(r"Project [0-9]{2,12}")
 _AUTHOR = re.compile(r"[A-Za-z0-9_.-]{1,255}")
 _INCOMPLETE_RESULTS = PARTIAL_OUTCOMES | {
+    "background_rejected",
+    "background_character_limit",
+    "background_file_size_limit",
+    "evidence_budget_exceeded",
+    "gitlink_preview_unsupported",
+    "gitlink_projection_unqualified",
+    "preview_unclassified",
+    "unclassified_preview_diagnostics",
     "failed",
     "failed_result",
     "preview_rejected",
@@ -93,14 +101,13 @@ SCRIPT = """
     section.scrollIntoView();
   }
   if (!tools) {
-    window.ocrFilterResults = () => { window.location.hash = 'results'; };
     function readEmptyHash() { if (window.location.hash.startsWith('#results?')) goToResults(); }
     window.addEventListener('hashchange', readEmptyHash);
     readEmptyHash();
     return;
   }
   const selects = [...tools.querySelectorAll('select')];
-  const items = [...section.querySelectorAll('[data-res-item]')];
+  const items = () => [...section.querySelectorAll('[data-res-item]')];
   const count = section.querySelector('.res-count');
   const more = section.querySelector('.res-more');
   const empty = section.querySelector('.res-no-matches');
@@ -110,7 +117,7 @@ SCRIPT = """
   const number = new Intl.NumberFormat(document.documentElement.lang);
   function update() {
     let matched = 0;
-    for (const item of items) {
+    for (const item of items()) {
       const matches = selects.every(({name}) => !filters[name] || filters[name] === item.dataset[name]);
       if (matches) matched++;
       item.hidden = !matches || matched > limit;
@@ -126,7 +133,8 @@ SCRIPT = """
     filters = Object.fromEntries(selects.map(select => {
       const value = typeof values[select.name] === 'string' ? values[select.name] : '';
       select.value = value;
-      return [select.name, value];
+      if (select.selectedIndex < 0) select.value = '';
+      return [select.name, select.value];
     }));
     limit = pageSize;
     update();
@@ -143,12 +151,7 @@ SCRIPT = """
   function rememberFilters() {
     window.history.replaceState(null, '', resultsHash());
   }
-  window.ocrFilterResults = (values = {}) => {
-    choose(values);
-    const hash = resultsHash();
-    if (window.location.hash === hash) goToResults();
-    else window.location.hash = hash;
-  };
+  section.addEventListener('ocr-sorted', update);
   tools.addEventListener('change', () => {
     choose(Object.fromEntries(selects.map(select => [select.name, select.value])));
     rememberFilters();
@@ -161,7 +164,7 @@ SCRIPT = """
     const previous = limit;
     limit += pageSize;
     update();
-    const next = items.filter(item => !item.hidden)[previous];
+    const next = items().filter(item => !item.hidden)[previous];
     if (next) {
       next.tabIndex = -1;
       next.focus();

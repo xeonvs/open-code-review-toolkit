@@ -64,6 +64,7 @@ for (const table of document.querySelectorAll('table')) {
         return (asc?1:-1)*(Number.isNaN(diff)?compare.compare(x,y):diff);
       });
       for (const row of rows) body.appendChild(row);
+      table.dispatchEvent(new Event('ocr-sorted', {bubbles:true}));
     };
   });
 }

@@ -67,7 +67,7 @@ def finding_counts(
 
 def posting_counts(
     metrics_text: str, *, canonical_status: bool
-) -> tuple[dict[str, int], dict[str, int]]:
+) -> tuple[dict[str, int], dict[str, int], bool]:
     """Read delivery counters and the terminal review-work partition."""
 
     def groups(pattern: str, names: tuple[str, ...]) -> dict[str, int]:
@@ -134,7 +134,7 @@ def posting_counts(
         or coverage.get("excluded", 0) > MAX_COVERAGE_RECORDS
     ):
         coverage = {}
-    return posting, coverage
+    return posting, coverage, bool(coverage_matches and not coverage)
 
 
 def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:

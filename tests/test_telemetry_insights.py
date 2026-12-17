@@ -335,8 +335,21 @@ def test_named_work_requires_real_coverage_for_clean_and_recheck():
         return details[0]["no_findings"], details[0]["needs_recheck"]
 
     assert work() == (False, True)
+    row["completeness"]["revisions"] = "partial"
+    assert work() == (False, True)
     row["revisions"][0]["commits"] = 0
+    assert work() == (False, None)
+    row["completeness"]["revisions"] = "complete"
     assert work() == (True, False)
+    for receipt in ({"state": "disabled"}, {"version": "v4", "state": "disabled"}):
+        complete_review["publication_filter"] = receipt
+        assert work() == (True, False)
+    complete_review["publication_filter"] = {"state": "publication-filtered"}
+    assert work() == (False, False)
+    del complete_review["publication_filter"]
+    complete_review["coverage_invalid"] = True
+    assert work() == (False, False)
+    del complete_review["coverage_invalid"]
     row["revisions"][0]["comparable"] = False
     complete_review["retained_findings"] = None
     assert work() == (False, None)
@@ -358,6 +371,8 @@ def test_quality_costs_keep_pricing_and_cohorts_explicit():
         reviews=[
             {"outcome": "complete", "model": "demo-model", "tokens": {"input": 100, "output": 50}},
             {"outcome": "failed", "tokens": {"input": 10, "output": 5}},
+            {"outcome": "failed", "result_kind": "status", "status_type": "failed_result"},
+            {"outcome": "failed", "result_kind": "status", "status_type": "failure"},
         ],
     )
     second = _record(2, reviews=[{"outcome": "complete", "tokens": {"input": 20, "output": 5}}])
@@ -376,7 +391,7 @@ def test_quality_costs_keep_pricing_and_cohorts_explicit():
     assert costs["per_successful_result"]["pricing_coverage"] == ratio(1, 2)
     assert costs["per_successful_result"]["by_source"]["publication_model"] == 1
     assert costs["failed_result_spend"]["estimated_usd"] == pytest.approx(0.02)
-    assert costs["failed_result_spend"]["pricing_coverage"] == ratio(1, 1)
+    assert costs["failed_result_spend"]["pricing_coverage"] == ratio(1, 2)
     assert costs["failed_result_spend"]["by_source"]["current_project_configuration"] == 1
     assert costs["per_applied_proposal"]["pricing_coverage"] == ratio(0, 2)
     assert costs["repeat_spend"]["pricing_coverage"] == ratio(0, 1)

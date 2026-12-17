@@ -105,6 +105,12 @@ def insight_costs(
         publications = 0
         for row in review_rows(record):
             if not model_publication(row):
+                if (
+                    row.get("result_kind") == "status"
+                    and row.get("status_type") == "failed_result"
+                    and row.get("outcome") == "failed"
+                ):
+                    known_failures += 1
                 continue
             publications += 1
             observation = observe_cost(row, prices, project_model=model)

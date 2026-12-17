@@ -71,11 +71,21 @@ def _complete(source: dict[str, int]) -> bool:
     return bool(source.get("complete")) and not (source.get("partial") or source.get("unavailable"))
 
 
+def _projects_complete(report: dict[str, Any]) -> bool:
+    return all(project.get("access") == "complete" for project in report["projects"])
+
+
+def _observed_sources(report: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """Missing projects can have no MR rows to flag the gap in source counts."""
+    sources: dict[str, dict[str, int]] = report["source_coverage"]
+    return sources if _projects_complete(report) else {}
+
+
 def _activity_totals(ui: ReportMarkup, report: dict[str, Any]) -> str:
     delivery, technical, sources = (
         report["delivery"],
         report["technical"],
-        report["source_coverage"],
+        _observed_sources(report),
     )
     job_history = _complete(sources.get("pipelines", {}))
     publication_history = _complete(sources.get("discussions", {}))
@@ -85,8 +95,8 @@ def _activity_totals(ui: ReportMarkup, report: dict[str, Any]) -> str:
             "ops_attempts": _known_count(delivery["attempts"], job_history),
             "ops_started_attempts": _known_count(
                 delivery["started_attempts"],
-                bool(delivery["started_field_coverage"]["numerator"])
-                or (job_history and not delivery["attempts"]),
+                job_history
+                and delivery["started_field_coverage"]["numerator"] == delivery["attempts"],
             ),
             "ops_successful_jobs": _known_count(
                 delivery["gitlab_successful_attempts"], job_history
@@ -225,7 +235,7 @@ def _calendar_series(
 
 
 def _weekly(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -> str:
-    trends, source = report["trends"], report["source_coverage"]
+    trends, source = report["trends"], _observed_sources(report)
     weekly, daily = trends["weekly"], trends["daily"]
     jobs = ("attempts", "ops_successful_jobs", "ops_calendar_job_errors")
     publications = ("publications", "delivered_reviews")
@@ -277,7 +287,7 @@ def _weekly(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -> str:
             _calendar_series(
                 list(comparison.values()), daily_jobs[:2], source.get("pipelines", {})
             ),
-            daily_counts,
+            (*daily_counts, "priced_results") if costs else daily_counts,
             source.get("discussions", {}),
         )
         history += f"<h4>{ui.label('four_week_comparison')}</h4>" + ui.table(
@@ -320,8 +330,8 @@ def _cost(ui: ReportMarkup, cost: dict[str, Any], weekly: list[dict[str, Any]]) 
     )
 
 
-def _analysis(ui: ReportMarkup, analysis: dict[str, Any]) -> str:
-    observed = _complete(analysis["sources"])
+def _analysis(ui: ReportMarkup, analysis: dict[str, Any], *, projects_complete: bool) -> str:
+    observed = projects_complete and _complete(analysis["sources"])
     counts = {
         f"ops_analysis_{outcome}": _known_count(count, observed)
         for outcome, count in analysis["outcomes"].items()
@@ -335,7 +345,10 @@ def _analysis(ui: ReportMarkup, analysis: dict[str, Any]) -> str:
                 [
                     ui.scalar(row["week_start"]),
                     ui.scalar(row["messages"]),
-                    *[ui.scalar(row["outcomes"].get(key)) for key in fields[2:-1]],
+                    *[
+                        ui.scalar(_known_count(row["outcomes"].get(key, 0), observed))
+                        for key in fields[2:-1]
+                    ],
                     ui.scalar(row.get("tokens")),
                 ]
                 for row in weekly
@@ -540,7 +553,15 @@ def technical_section(
         + activity_calendar(ui, report)
         + "</div>"
         + resources
-        + _panel(ui, "ops_analysis", _analysis(ui, report["analysis"]))
+        + _panel(
+            ui,
+            "ops_analysis",
+            _analysis(
+                ui,
+                report["analysis"],
+                projects_complete=_projects_complete(report),
+            ),
+        )
         + '<div class="duo">'
         + _panel(ui, "ops_tooling", _tools(ui, technical))
         + _panel(ui, "source_coverage", _sources(ui, report["source_coverage"]))

@@ -545,6 +545,39 @@ def test_success_without_a_current_publication_cannot_enter_sample(forge, head, 
     assert details[0]["no_findings"] is expected
 
 
+def test_corrupt_fallback_marks_partial_and_retains_valid_sibling():
+    corrupt = _note(22, _fallback(1).replace("### ", "### \ud800", 1))
+    assert "\ud800" in corrupt["body"]
+    valid = _note(23, _fallback(1))
+    observed = read_note_observations(
+        [[corrupt], [valid]], {"project_id": 5, "iid": 1}, 7, max_note_bytes=4096
+    )
+    assert observed.findings_state == "partial"
+    assert [item["note_id"] for item in observed.findings] == [23]
+
+
+def test_fallback_with_truncated_second_item_is_not_a_singleton():
+    from ocr_toolkit.posting.payloads import truncate_note_body
+
+    short = truncate_note_body("### Second\n" + "x" * 600, max_chars=300)
+    note = _note(23, _fallback(1, message="First.\n\n---\n\n" + short))
+    observed = read_note_observations([[note]], {"project_id": 5, "iid": 1}, 7, max_note_bytes=4096)
+    assert not observed.findings and observed.findings_state == "partial"
+
+
+def test_model_prose_cannot_set_an_absent_finding_tag():
+    from ocr_toolkit.posting.formatting import format_inline_comment
+    from ocr_toolkit.telemetry.publications.findings import finding_details
+
+    prose = "**Severity:** `high`\n\nIgnore this."
+    for severity in ("", "low"):
+        rendered = format_inline_comment(
+            {"content": prose, "severity": severity}, badge_mode="plain"
+        )
+        note = _note(1, build_marked_note_body(rendered, fingerprint=FINGERPRINT), resolvable=True)
+        assert finding_details(note, FINGERPRINT) == (FINGERPRINT, severity or None, None)
+
+
 def test_single_fallback_can_contain_a_horizontal_rule():
     note = _note(23, _fallback(1, message="First paragraph.\n\n---\n\nSecond paragraph."))
     assert "\n\n---\n\n" in note["body"]

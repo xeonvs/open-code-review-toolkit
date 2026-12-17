@@ -115,6 +115,10 @@ The list shows 40 items at a time and includes up to 400 prioritized
 findings. Each separate action list includes up to 100 MRs. Filters apply
 to the included list. Aggregates use the full observed population.
 Anonymized reports show groups without discussion links or author filters.
+Sorting applies before pagination. If a link names a filter value absent
+from this report, that filter resets to all values. A comparable final
+interval with new commits can place an MR in the recheck list even if an
+earlier interval was unavailable.
 
 ### Check the findings independently
 
@@ -126,6 +130,8 @@ and duplicates separately. Independently inspect up to 12 other changes
 with a verified complete review reporting zero findings. The sample requires
 a published revision marker matching the MR head at collection and a
 comparable revision history. Older unlinked summaries are ineligible.
+Contradictory coverage counters disqualify an otherwise empty sample.
+An explicit disabled publication filter records no omitted findings.
 Check for later pushes before judging a live MR. Record whether
 you found an issue. Leave inconclusive checks unknown.
 

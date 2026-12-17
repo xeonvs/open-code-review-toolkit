@@ -27,12 +27,12 @@ async function evaluateSample(page) {
   assert.equal(await finding.inputValue(), "unknown");
   const input = page.locator("[data-assess-file]");
   const payload = {name:"synthetic.json", mimeType:"application/json", buffer};
-  await page.evaluate(() => {
-    const read = File.prototype.text;
-    File.prototype.text = function () {
-      File.prototype.text = read;
-      return new Promise(resolve => { window.resumeRead = () => resolve(read.call(this)); });
-    };
+  await input.evaluate(element => {
+    element.addEventListener("change", () => {
+      const file = element.files[0];
+      const read = file.text.bind(file);
+      file.text = () => new Promise(resolve => { window.resumeRead = () => resolve(read()); });
+    }, {once:true, capture:true});
   });
   await input.setInputFiles(payload);
   await page.waitForFunction(() => !!window.resumeRead);
@@ -77,6 +77,14 @@ async function inspect(browser, file, width, anonymous, output) {
     }
     if (anonymous) {
       assert.equal(await page.locator('#assessment, a[href^="https:"]').count(),0);
+      await page.locator('nav a[href="#results"]').click();
+      const table = page.locator("#results table").filter({has:page.locator("[data-res-item]")});
+      const rows = table.locator("[data-res-item]");
+      assert(await rows.count() > 40);
+      for (let i=0; i<2; ++i) {
+        await table.locator("th button").last().click();
+        assert(await rows.evaluateAll(items => items.every((el, n) => el.hidden === (n >= 40))));
+      }
       for (const artifact of [file,path.join(path.dirname(file),"report.json")]) {
         const contents = fs.readFileSync(artifact,"utf8");
         assert(!/example\/|example-dev-|#note_[0-9]+|"(?:note_id|source_note_id)"/.test(contents));
@@ -105,6 +113,9 @@ async function inspect(browser, file, width, anonymous, output) {
       await page.locator(".res-more").click();
       assert.equal(await items.count(), 80);
       assert(await items.nth(40).evaluate(el => el === document.activeElement));
+      await page.evaluate(() => { location.hash = 'results?project=retired-project'; });
+      await page.waitForFunction(() => document.querySelectorAll("[data-res-item]:not([hidden])").length === 40);
+      assert.equal(await page.locator('select[name="project"]').inputValue(), "");
       await page.locator('nav a[href="#process"]').click();
       await evaluateSample(page);
     }

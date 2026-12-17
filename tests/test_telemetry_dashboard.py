@@ -47,6 +47,14 @@ def test_untrusted_finding_history_is_rejected(demo_bytes, bad):
     assert "private" not in str(error.value)
 
 
+def test_missing_review_identity_cannot_reach_refresh(demo_bytes):
+    source = json.loads(demo_bytes)
+    row = next(r for r in source["records"] if r["reviews"])
+    del row["reviews"][0]["source_note_id"]
+    with pytest.raises(TelemetryError, match="identity"):
+        _read(source)
+
+
 def test_validate_identity_limit_and_partial_proposals(demo_bytes):
     source = json.loads(demo_bytes)
     row = next(r for r in source["records"] if r.get("findings"))

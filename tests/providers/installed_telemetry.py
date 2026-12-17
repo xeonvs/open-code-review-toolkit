@@ -362,10 +362,14 @@ unrelated = {
     "ocr_toolkit.posting.workflow", "ocr_toolkit.preflight", "ocr_toolkit.review_runner",
     "ocr_toolkit.telemetry.prices",
 }
+class OfflineImports:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in unrelated:
+            (root / "denied").write_text(fullname)
+            raise RuntimeError("unrelated CLI dependency: " + fullname)
+        return None
+sys.meta_path.insert(0, OfflineImports())
 def guard(event, args):
-    if event == "import" and args[0] in unrelated:
-        (root / "denied").write_text(args[0])
-        raise RuntimeError("unrelated CLI dependency: " + args[0])
     if event in {"socket.connect", "socket.getaddrinfo", "socket.gethostbyname",
                  "socket.gethostbyaddr", "socket.sendto", "socket.sendmsg"}:
         (root / "denied").write_text(event)
@@ -386,6 +390,20 @@ sys.addaudithook(guard)
     )
     assert probe.returncode != 0 and "telemetry offline network guard" in probe.stderr
     assert active.is_file() and denied.read_text() == "socket.connect"
+    denied.unlink()
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import importlib; importlib.import_module('ocr_toolkit.telemetry.prices')",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert probe.returncode != 0 and "unrelated CLI dependency" in probe.stderr
+    assert denied.read_text() == "ocr_toolkit.telemetry.prices"
     denied.unlink()
     return active, denied
 
