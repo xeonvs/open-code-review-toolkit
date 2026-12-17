@@ -14,8 +14,8 @@ Keep unrelated review prose when it shares an ordinary word with an
 operator-defined MCP input property. Preserve independent protection.
 
 Help leaders decide whether to expand review, teams assess quality,
-developers find work and operators diagnose delivery. Finish at the tested
-0.18.2 draft #428 against dev.
+developers find work and operators diagnose delivery. Deliver 0.18.2
+through protected review, publication and independent verification.
 
 ### Plan Origin
 
@@ -50,6 +50,7 @@ In progress for v0.18.2 and correct publication, notes and diagnostics.
 Qualify OCR 1.14.15 and include it in the current patch on draft #428.
 Investigate token use on disposable GitLab runners, incremental state and
 standalone Analysis. Adopt only measured, compatible savings for 0.18.2.
+Complete #428, promote dev to main, prepare the release and verify delivery.
 
 ### Requirement Traceability
 
@@ -86,6 +87,8 @@ standalone Analysis. Adopt only measured, compatible savings for 0.18.2.
 | REQ-029 | Qualify OCR 1.14.15 and promote the verified patch for 0.18.2 (#435) | WQ-29 | done |
 | REQ-030 | Assess stateless savings, CI reuse and Analysis isolation | WQ-30 | done |
 | REQ-031 | Reduce repeated input where safe and verify draft readiness | WQ-31 | done |
+| REQ-032 | Review and integrate #428, promote to main and verify development publication | WQ-32 | in_progress |
+| REQ-033 | Prepare signed release inputs, archive and validate the handoff | WQ-33 | pending |
 
 ### Explicit Non-Goals
 
@@ -95,7 +98,7 @@ automatic approval under the existing omission policy.
 
 No automatic inference of prevented incidents, money saved or causal
 improvement. No employee rankings, universal quality score, model use for telemetry,
-CI log acquisition, site dispatch, promotion, merge or release.
+CI log acquisition for telemetry or manual site publication.
 
 ### Constraints
 
@@ -108,6 +111,8 @@ and dependency-free. No private inputs, excerpts or derived organization
 data in public examples, tests, issues, commits or external services.
 
 ### Inputs And Sources
+
+[Release lifecycle](docs/release.md) and [PR review](docs/contributor-intake.md#review-and-merge-a-pr).
 
 [GitLab cache availability](https://docs.gitlab.com/ci/caching/#availability-of-the-cache),
 [job artifact access](https://docs.gitlab.com/ci/jobs/job_artifacts/#download-job-artifacts),
@@ -144,6 +149,11 @@ Use the [current contract](docs/telemetry.md), [signal ownership](docs/engineeri
 and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 
 ### User Decisions And Answers
+
+The owner requested full 0.18.2 publication after the draft checkpoint.
+After verified delivery the owner approved aligning dev by explicit lease
+with a maintainer-only exception and immediate restoration. Stop for
+unexpected ref changes or open work targeting dev.
 
 Leave effort, both budgets, tool limits and concurrency unchanged. No
 upstream work. Treat CI jobs as disposable. Never persist private review
@@ -226,7 +236,9 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-29 / REQ-029 — `done` Check upstream consumers, Linux receipts, Darwin launch, reuse, Analysis and published guidance.
 - WQ-30 / REQ-030 — `done` Check native request routing, repeated prompt content and job boundaries.
 - WQ-31 / REQ-031 — `done` Compare compact tool guidance on the same fixtures, document limits and validate.
+- WQ-32 / REQ-032 — `in_progress` Check the final range and protected integrations through TestPyPI.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
+- WQ-33 / REQ-033 — `pending` Prepare markers, pins, notes and archive, then check release contracts.
 
 ### Locked Decisions
 
@@ -254,6 +266,10 @@ contradictory and unobserved evidence. Only human assessment can identify
 false positives in the sample. Never infer recall without independent truth.
 
 ### Verification
+
+Verify scoped pre-push checks, live PR heads, bases, required checks and
+squash trees. Check development artifacts and the main-only cleanup.
+Validate the focused release contracts against the final archive and pins.
 
 Count Review and Analysis requests through the qualified executable with
 a loopback peer. Compare identical synthetic tool sequences before and
@@ -557,6 +573,10 @@ the release PR updates both pins and the checksum.
 
 ### Risks And Recovery
 
+Do not bypass required checks. Reconcile partial publication against
+the release receipt before retrying. Restore dev protection even if the
+leased update fails. Retain the promotion head as the recovery point.
+
 Revert any reduction that weakens trust instructions or changes admitted
 content, completeness or tool routing. Never simulate a completed Review
 by suppressing model calls. Missing private state requires fresh work.
@@ -589,16 +609,12 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-07 remains pending. Before promotion, verify the final reviewed range
-with complete auxiliary evidence and assess the rerun race documented
-in the development guide.
-Keep #428 in draft for maintainer review. Only after an
-authorized promotion to main, verify log-only catch-up and retained checks.
-Keep the plan active for release preparation.
+WQ-32 starts with the final review of #428 against dev. Verify the
+promotion before continuing with WQ-07 and release preparation.
 
 ### Plan Fidelity Check
 
-All thirty-one outcomes have owners, verification and explicit limits.
+All thirty-three outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 
@@ -611,7 +627,10 @@ Keep the plan active at draft handoff. Archive during release preparation.
 
 ### Post-Close Delivery
 
-Stable delivery and branch reconciliation remain outside this draft.
+Required after repository handoff. Verify the protected release checks,
+squash, workflow, both registries, provenance, installs, annotated tag,
+immutable release, receipt and issue comments. Reconcile the milestone,
+site notification and dev alignment against the published main commit.
 
 After a future release PR, hand only synthetic illustrations to the site.
 
