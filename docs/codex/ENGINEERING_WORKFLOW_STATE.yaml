@@ -1,39 +1,119 @@
 schema_version: 2
 skill_name: engineering-workflow
-skill_version: "0.9.8"
-applied_at: "2026-09-23"
+skill_version: "0.12.0"
+applied_at: "2026-12-17T21:20:59Z"
 mode: upgrade_target_workflow
 source_repo: "https://github.com/xeonvs/codex-engineering-workflow"
-source_ref: "0.9.8"
-source_commit: "9a28224af9efc329ed420ddcbd25b1f0aa354565"
+source_ref: "v0.12.0"
+source_commit: "1e7ea357d8fbdf7265af86f48b881a6eb36e8ccf"
 managed_paths:
   - docs/codex/ENGINEERING_WORKFLOW_STATE.yaml
-  - docs/engineering/execution_history/plans/README.md
+  - "docs/engineering/execution_history/plans/README.md"
+  - "docs/engineering/execution_history/README.md"
+  - "docs/engineering/README.md"
+  - "docs/README.md"
 shared_paths:
-  - AGENTS.md
-  - PLANS.md
-  - docs/README.md
-  - docs/codex/README.md
-  - docs/engineering/README.md
-  - docs/engineering/project_principles.md
-  - docs/codex/TASKS_BACKLOG.md
-  - docs/codex/AGENT_EXECUTION_PITFALLS.md
-  - .codex/config.toml
-  - .codex/agents/utility.toml
-  - .codex/agents/explorer.toml
-  - .codex/agents/reviewer.toml
+  - ".codex/agents/explorer.toml"
+  - ".codex/agents/reviewer.toml"
+  - ".codex/agents/utility.toml"
+  - ".codex/config.toml"
+  - "AGENTS.md"
+  - "PLANS.md"
+  - "docs/codex/AGENT_EXECUTION_PITFALLS.md"
+  - "docs/codex/TASKS_BACKLOG.md"
+  - "docs/engineering/project_principles.md"
 protected_paths:
-  - docs/development.md
-  - docs/release.md
-  - docs/engineering/execution_history/releases.md
-plan_archive_path: docs/engineering/execution_history/plans
+  - ".github/PULL_REQUEST_TEMPLATE.md"
+  - "CHANGELOG.md"
+  - "CODE_OF_CONDUCT.md"
+  - "CONTRIBUTING.md"
+  - "README.md"
+  - "ROADMAP.md"
+  - "SECURITY.md"
+  - "changelog.d/README.md"
+  - "compatibility/archive/README.md"
+  - "docs/compatibility-archive.md"
+  - "docs/compatibility.md"
+  - "docs/configuration.md"
+  - "docs/contributor-intake.md"
+  - "docs/development.md"
+  - "docs/diagrams.md"
+  - "docs/dlp-audit.md"
+  - "docs/engineering/dlp_causal_review.md"
+  - "docs/engineering/execution_history/2026-10-22-toolkit-site-launch-and-release-notification.md"
+  - "docs/engineering/execution_history/evidence_migration_matrix.md"
+  - "docs/engineering/execution_history/plans/2026-10-23-toolkit-0-13-0-protected-default-policy-fallback-for-single-mr-review.md"
+  - "docs/engineering/execution_history/plans/2026-10-23-toolkit-0-13-1-partial-review-of-changes-containing-gitlinks.md"
+  - "docs/engineering/execution_history/plans/2026-10-25-two-day-github-actions-retention.md"
+  - "docs/engineering/execution_history/plans/2026-10-29-toolkit-0-14-0-range-identity-typed-diagrams-dlp-qualification-and-python-3-15.md"
+  - "docs/engineering/execution_history/plans/2026-10-29-toolkit-0-14-1-grouped-diagrams-and-private-debug-qualification.md"
+  - "docs/engineering/execution_history/plans/2026-10-30-toolkit-0-14-2-compact-bootstrap-diagram-only-reports-and-dlp-corrections.md"
+  - "docs/engineering/execution_history/plans/2026-10-30-toolkit-0-14-3-source-aware-dlp-and-private-corpus-audits.md"
+  - "docs/engineering/execution_history/plans/2026-10-31-toolkit-0-14-4-systematic-dlp-corrections-and-diagram-source-validation.md"
+  - "docs/engineering/execution_history/plans/2026-11-04-toolkit-0-14-5-dlp-precision-ocr-qualification-and-maintenance-quality.md"
+  - "docs/engineering/execution_history/plans/2026-11-06-internal-engineering-cycle-corrections.md"
+  - "docs/engineering/execution_history/plans/2026-11-06-toolkit-0-14-6-ocr-1-13-6-dlp-precision-and-efficient-delivery.md"
+  - "docs/engineering/execution_history/plans/2026-11-10-toolkit-0-14-7-ocr-1-13-7-recoverable-diagrams-and-private-diagnostics.md"
+  - "docs/engineering/execution_history/plans/2026-11-12-toolkit-0-14-8-ocr-1-13-8-provider-http-and-first-integration.md"
+  - "docs/engineering/execution_history/plans/2026-11-16-toolkit-0-15-0-complete-evidence-net-and-numeric-dlp.md"
+  - "docs/engineering/execution_history/plans/2026-11-16-toolkit-0-15-1-evidence-diagnostics-and-rejection-cleanup.md"
+  - "docs/engineering/execution_history/plans/2026-11-28-toolkit-0-15-2-ci-outcome-dlp-ocr-qualification-analysis-and-local-telemetry.md"
+  - "docs/engineering/execution_history/plans/2026-11-30-toolkit-0-16-0-gitlab-telemetry-and-local-review-recovery.md"
+  - "docs/engineering/execution_history/plans/2026-12-01-toolkit-0-16-1-contributor-intake-and-incremental-review.md"
+  - "docs/engineering/execution_history/plans/2026-12-02-toolkit-0-16-2-incremental-review-efficiency-runner-compatibility-and-ci-dedupli.md"
+  - "docs/engineering/execution_history/plans/2026-12-04-toolkit-0-16-3-resilient-incremental-reviews-and-ocr-qualification.md"
+  - "docs/engineering/execution_history/plans/2026-12-09-toolkit-0-16-4-large-mr-preflight-and-local-recovery.md"
+  - "docs/engineering/execution_history/plans/2026-12-10-toolkit-0-16-5-preserve-exact-repeated-gitlab-findings.md"
+  - "docs/engineering/execution_history/plans/2026-12-11-toolkit-0-17-0-local-review-reuse-gitlab-coverage-and-telemetry.md"
+  - "docs/engineering/execution_history/plans/2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md"
+  - "docs/engineering/execution_history/plans/2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md"
+  - "docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md"
+  - "docs/engineering/execution_history/plans/2026-12-17-toolkit-0-18-2-mcp-publication-actions-history-and-ai-review-analytics.md"
+  - "docs/engineering/execution_history/releases.md"
+  - "docs/engineering/execution_history/review_context_design_checkpoint.md"
+  - "docs/engineering/governed_federation_contracts.md"
+  - "docs/engineering/review_signal_ownership.md"
+  - "docs/engineering/test_evidence_matrix.md"
+  - "docs/engineering/toolkit_strategy.md"
+  - "docs/engineering/workspace-analysis-plan.md"
+  - "docs/gitlab-retest.md"
+  - "docs/gitlab.md"
+  - "docs/local.md"
+  - "docs/operations.md"
+  - "docs/release.md"
+  - "docs/review-context.md"
+  - "docs/review-decision-flow.md"
+  - "docs/security.md"
+  - "docs/telemetry.md"
+  - "examples/gitlab/README.md"
+  - "examples/gitlab/accepted-decisions.md"
+  - "examples/gitlab/context/README.md"
+plan_archive_path: "docs/engineering/execution_history/plans"
 plan_archive_indexes:
-  - docs/engineering/execution_history/plans/README.md
-  - docs/engineering/execution_history/README.md
-  - docs/engineering/README.md
-  - docs/README.md
+  - "docs/engineering/execution_history/plans/README.md"
+  - "docs/engineering/execution_history/README.md"
+  - "docs/engineering/README.md"
+  - "docs/README.md"
 active_plan: null
 runtime_agent_config_managed: true
+runtime_claude_agent_config_managed: false
 instruction_contract_version: 3
 planning_contract_version: 2
 orchestration_contract_version: 3
+documentation_roots:
+  - "docs"
+documentation_indexes: []
+adopted_change_ids:
+  - "approved-document-restructuring-v1"
+  - "codex-gpt62-profiles-v1"
+  - "documentation-maintenance-v1"
+  - "documentation-navigation-v1"
+  - "stable-skill-update-runtime-v1"
+  - "stable-update-target-adoption-v1"
+  - "target-routing-v1"
+adoption_evidence:
+  approved-document-restructuring-v1: "d2b989959adccff9207eca6d9dc815aa39b6dd9584e9540f95cc4c239e4fa673"
+  documentation-maintenance-v1: "d2b989959adccff9207eca6d9dc815aa39b6dd9584e9540f95cc4c239e4fa673"
+  documentation-navigation-v1: "d2b989959adccff9207eca6d9dc815aa39b6dd9584e9540f95cc4c239e4fa673"
+  stable-update-target-adoption-v1: "a3d2e1235396db2c8c66c15e7bf051906035ba50c6f6cd01d1b03b68af19b7b4"
+  target-routing-v1: "d6a90cd746ea708b210987c1db43c3d33d75baa0c211a32cf82448ac6da46dfa"
