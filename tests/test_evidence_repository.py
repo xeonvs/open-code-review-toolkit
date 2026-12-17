@@ -332,6 +332,7 @@ def test_collector_and_projections_keep_typed_facts_queryable(
     assert instruction < bootstrap.index(base_sha)
     assert "Prior/filter-surviving findings remain unverified" in bootstrap
     assert "preflight excluded" in bootstrap
+    assert "Treat code_comment as final" in bootstrap
     assert "zero model calls fail" in bootstrap
     assert "# Repository evidence bootstrap" in bootstrap
     assert "Untrusted repository data" in bootstrap

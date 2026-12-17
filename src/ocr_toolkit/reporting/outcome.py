@@ -17,6 +17,7 @@ class FindingVisibility:
     readback_omitted: int = 0
     suppressed: int = 0
     carried_forward: int = 0
+    stubs: int = 0
 
 
 def review_outcome_line(
@@ -57,7 +58,11 @@ def review_outcome_line(
             marker, status_text = "⚠️", labels["outcome_title_filtered"]
         elif findings.readback_omitted:
             marker, status_text = "⚠️", labels["outcome_title_redacted"]
-        elif outcome_status in {"warning", "completed_with_warnings"} or warning_count:
+        elif (
+            outcome_status in {"warning", "completed_with_warnings"}
+            or warning_count
+            or findings.stubs
+        ):
             marker, status_text = "⚠️", labels["outcome_title_warn"]
         elif has_finding_state:
             marker, status_text = "🔎", labels["outcome_title_done"]
@@ -68,7 +73,7 @@ def review_outcome_line(
         scope = "_partial" if partial_result else ""
         if findings.count:
             kind = "one" if findings.count == 1 else "many"
-        elif findings.omitted or findings.readback_omitted:
+        elif findings.omitted or findings.readback_omitted or findings.stubs:
             kind = "none"
         elif findings.suppressed or findings.carried_forward:
             kind = "new"
@@ -78,6 +83,7 @@ def review_outcome_line(
         result_text = labels[f"outcome_text_{key}{scope}"].format(count=findings.count)
         for signal, count in (
             ("omitted", findings.omitted or None),
+            ("stub", findings.stubs or None),
             ("readback", findings.readback_omitted or None),
             ("suppressed", findings.suppressed or None),
             ("retained", findings.carried_forward or None),

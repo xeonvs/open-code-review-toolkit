@@ -381,6 +381,9 @@ existing approval. Ineligible, partial, skipped, legacy, and disabled runs make
 no approval write, so project-owned reset and invalidation rules remain the only
 mechanism for withdrawing an earlier approval.
 
+Dropping an empty comment or [standalone stub](operations.md#what-one-review-run-publishes)
+at posting blocks automatic approval even if all other criteria pass.
+
 The initial policy is fixed: zero findings, or at most three findings whose
 severity is exactly `low` and category is exactly `style`, `documentation`, or
 `maintainability`, are eligible. Missing, unknown, differently cased, or

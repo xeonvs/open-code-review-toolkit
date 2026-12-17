@@ -57,6 +57,9 @@ file-review body, so both modes keep the same optional lines under the character
 and UTF-8 byte bounds.
 The default bootstrap bound is 3000 characters and 32 KiB; the separate native
 preview still qualifies the exact produced background before model execution.
+When space permits, the bootstrap asks OCR to treat each `code_comment`
+as final and submit only complete findings. GitLab posting checks for
+standalone placeholders independently of this instruction.
 The bound covers complete routing for combined metadata, enriched context,
 federation and protected-policy fallback without shortening those instructions.
 

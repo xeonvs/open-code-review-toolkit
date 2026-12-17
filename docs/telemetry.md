@@ -164,6 +164,11 @@ field supplies no observation. Field coverage shows the denominator. The
 collector reads GitLab publications; local review skips and their original
 run identifiers appear in the private local review outputs. Draft summaries record `missing_published_note` when a complete discussion readback found no matching inline note and the finding was delivered in fallback.
 
+The aggregate `fallback_reasons` also distinguishes `outside_gitlab_diff`,
+`collapsed`, `too_large` and `deleted_file` in current draft summaries.
+These are comment counts. Older `invalid_position` counts stay unchanged.
+See [fallback diagnostics](operations.md#reruns-failures-and-fallback-notes).
+
 Select a table heading to sort. Hover over a chart or focus it and use the arrow keys to inspect observations. In the calendar, left and right move by week, up and down by day. On a time series, Home and End select the endpoints. Escape closes the readout.
 
 | Data in GitLab | What the report can observe |

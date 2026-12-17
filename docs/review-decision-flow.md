@@ -461,10 +461,12 @@ flowchart TD
     ordinary_proof -- Yes --> fresh
     fresh -- No --> stale_error[Stale or unavailable;<br/>preserve prior review]
     fresh -- Yes --> projection{Publication projection}
-    direct --> publish[Publish findings and summary]
-    projection -- passed or private-sanitized --> exact_repeat[Count verified earlier threads before posting cap]
+    direct --> content[Discard empty and stub comments before counting;<br/>any discard blocks automatic approval]
+    projection --> content
+    content -- passed or private-sanitized --> exact_repeat[Count verified earlier threads before posting cap]
+    publish[Publish findings and summary]
     exact_repeat --> publish
-    projection -- publication-filtered --> publish_partial[Count verified repeats; publish safe subset and limitation]
+    content -- publication-filtered --> publish_partial[Count verified repeats; publish safe subset and limitation]
     publish --> writes{Posting transaction complete?}
     publish_partial --> writes
     writes -- No attempt or direct failure --> post_error[Posting failed;<br/>previous review state preserved]
@@ -490,7 +492,7 @@ flowchart TD
     class public_ok,action_ok,complete success;
     class publish_partial,action_warn warning;
     class schema_error,stale_error,post_error,draft_partial,action_stale,cleanup_partial error;
-    class handoff,direct,publish auxiliary;
+    class handoff,direct,content,publish auxiliary;
     class receipt,ci_context,exact,partial_check,source_proof,fresh,projection,writes,action,fresh_again,cleanup decision;
 ```
 

@@ -45,6 +45,8 @@ Default the separate Analysis budget to 100,000 tokens. Check help,
 examples and documentation across local sources, scripted review and CI.
 Show low-cost progress during native review in terminals and GitLab job
 logs by default. Keep a single opt-out and no extra model requests.
+Triage the three new GitLab posting issues, move confirmed work to
+In progress for v0.18.2 and correct publication, notes and diagnostics.
 
 ### Requirement Traceability
 
@@ -75,11 +77,15 @@ logs by default. Keep a single opt-out and no extra model requests.
 | REQ-023 | Admit larger Markdown plans without relaxing disclosure controls | WQ-23 | done |
 | REQ-024 | Align Analysis budget defaults, examples and command guidance | WQ-24 | done |
 | REQ-025 | Provide safe default progress for long reviews in #431 | WQ-25 | done |
+| REQ-026 | Exclude stub findings before counting or capping comments (#432) | WQ-26 | done |
+| REQ-027 | Publish a single localized omitted-comments heading (#433) | WQ-27 | done |
+| REQ-028 | Explain missing and restricted GitLab diff entries (#434) | WQ-28 | done |
 
 ### Explicit Non-Goals
 
-No publication to a forge from the toolkit, weakening of real tool-result
-isolation or approval changes.
+No live forge publication from the toolkit, weakening of real tool-result
+isolation or expansion of approval eligibility. A discarded stub blocks
+automatic approval under the existing omission policy.
 
 No automatic inference of prevented incidents, money saved or causal
 improvement. No employee rankings, universal quality score, model use for telemetry,
@@ -101,6 +107,9 @@ data in public examples, tests, issues, commits or external services.
 [#429](https://github.com/xeonvs/open-code-review-toolkit/issues/429),
 [#430](https://github.com/xeonvs/open-code-review-toolkit/issues/430),
 [#431](https://github.com/xeonvs/open-code-review-toolkit/issues/431),
+[#432](https://github.com/xeonvs/open-code-review-toolkit/issues/432),
+[#433](https://github.com/xeonvs/open-code-review-toolkit/issues/433),
+[#434](https://github.com/xeonvs/open-code-review-toolkit/issues/434),
 [private audits](docs/dlp-audit.md),
 [federation](docs/engineering/governed_federation_contracts.md),
 [security](docs/security.md), [development](docs/development.md),
@@ -119,6 +128,11 @@ Use the [current contract](docs/telemetry.md), [signal ownership](docs/engineeri
 and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 
 ### User Decisions And Answers
+
+The owner requested all applicable new issues in the current patch.
+GitHub confirmed #432–434 in progress on v0.18.2. Keep the original
+approval input. Never infer a withdrawal from surrounding prose or
+infer a GitLab limit from a line number or missing listing alone.
 
 The owner requested console and GitLab progress in this patch with
 logging enabled by default. Reuse OCR_REVIEW_PROGRESS. Keep native agent
@@ -183,6 +197,9 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-23 / REQ-023 — `done` Raise the file limit and test large plan delivery and filtering.
 - WQ-24 / REQ-024 — `done` Verify opt-in, overrides, automatic modes and documented examples.
 - WQ-25 / REQ-025 — `done` Check bounded progress, Linux pipes, native wait signals and opt-out.
+- WQ-26 / REQ-026 — `done` Filter whole stubs, block approval on discard and preserve valid prose.
+- WQ-27 / REQ-027 — `done` Give the bounded note one title and check both languages.
+- WQ-28 / REQ-028 — `done` Reuse version and Git evidence, aggregate logs and verify telemetry.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -211,6 +228,11 @@ contradictory and unobserved evidence. Only human assessment can identify
 false positives in the sample. Never infer recall without independent truth.
 
 ### Verification
+
+Exercise mixed and all-stub results, Unicode text, the cap, actual note
+composition, approval and summary counts. Test absent, flagged, ambiguous
+and empty listings, valid lines, direct mode, bounded logs, localized
+fallback delivery and historical telemetry. Check the full gate.
 
 Exercise a real Linux blocking pipe, terminal, unavailable and stalled
 destinations. Observe the 30-second heartbeat during review, the message
@@ -412,7 +434,22 @@ The full gate with OCR 1.14.14 passed 8,277 tests and 366 subtests with
 19 skips. Combined coverage reached 91.53% overall and 96.83% for
 review_progress. Its 27 focused Linux tests reached 96%.
 
+For #432–434 the synthetic GitLab HTTP peer received one localized cap
+heading, no stub and eight fallback findings on seven changed paths
+missing from one version read. The log grouped those paths once.
+Empty listings and unrelated paths kept invalid_position. The English
+reader recovered Russian reason counts and verified the fallback digest.
+Both installed package paths kept the context fixture within its original
+2,300-character bound at 2,287 characters. The final gate with OCR 1.14.14
+passed 8,322 tests and 366 subtests with 19 skips and 91.61% combined
+coverage. Posting comments, draft positions and fallback wording reached
+100%. No live GitLab review was published.
+
 ### Risks And Recovery
+
+Keep unknown positions generic on incomplete proof. Never move a finding
+between inline and fallback delivery based on a diagnostic. Check bounded
+notes and readback before cleanup. Revert a faulty projection independently.
 
 An unresponsive job log must never stall OCR. Use only a verified
 nonblocking writer. Disable progress on transport failure. Keep the
@@ -444,7 +481,7 @@ Keep the plan active for release preparation.
 
 ### Plan Fidelity Check
 
-All twenty-five outcomes have owners, verification and explicit limits.
+All twenty-eight outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

@@ -13,6 +13,8 @@ the independently bound review identity, native range and separate freshness che
 
 | Signal | Authoritative source | Toolkit projection | Privacy and authority boundary |
 | --- | --- | --- | --- |
+| Discarded stubs | Whole comment content at posting | Count in job log and localized summary | Excluded from publication and severity counts. Original findings remain in approval input and any discard blocks approval. |
+| Draft fallback reasons | Reviewed GitLab version and local Git range | Review-wide counts in notes and telemetry, capped path examples in the job log | Missing files may indicate a diff limit. Classification cannot authorize fallback or change approval. |
 | Live progress | Runner phases, monotonic clock, verified preview and bounded evidence action counters | Optional stderr milestones and 30-second updates | Counts are provisional. No native diagnostics, model content, paths, coverage decisions or approval signals. |
 | Workspace snapshot | Locked Git capture and verified native preview | Private `ocr.workspace/v1` JSON records the base, synthetic child, explicit file count and nested result. The local report identifies the base. | No reusable checkpoint or publication authority. Either the schema or the workspace marker blocks posting, including after failure. |
 | Local Analysis decision | Pinned Git change, statically recognized declarations and callers, explicit mode, budget and reuse request | `toolkit_analysis_advice`, the pre-dispatch explanation and local Markdown use the same decision. Actual Analysis counters remain separate. | No raw paths, claims or inferred prices. Uncertainty cannot trigger automatic spending. Advice never changes selection or grants approval. |

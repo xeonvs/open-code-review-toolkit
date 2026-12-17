@@ -5,6 +5,7 @@ from collections import Counter
 from typing import Any
 
 from ocr_toolkit.common.catalogs import LANGUAGES, catalog
+from ocr_toolkit.posting.fallback import FALLBACK_REASONS
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES as OCR_CATEGORIES
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 from ocr_toolkit.result_contract import MAX_COVERAGE_RECORDS
@@ -257,17 +258,12 @@ def presentation_signals(metrics_text: str, visible: str) -> dict[str, Any]:
         rf"(?m)^- {alternatives('diagram_status')}: `(disabled|unsupported|not-generated|not-applicable|generated|omitted-invalid)`(?: \([^\n]+\))?$",
         metrics_text,
     )
-    fallback_matches = re.findall(r"(?m)^- Fallback reasons: ([^\n]+)$", metrics_text)
+    fallback_matches = re.findall(
+        rf"(?m)^- {alternatives('fallback_reasons')}: ([^\n]+)$", metrics_text
+    )
     _, fallback_reasons = named_counts(
         fallback_matches[0] if len(fallback_matches) == 1 else None,
-        {
-            "missing_diff_refs",
-            "missing_path",
-            "missing_line",
-            "unknown",
-            "invalid_position",
-            "missing_published_note",
-        },
+        frozenset(FALLBACK_REASONS),
     )
     return {
         "fallback_reasons": fallback_reasons,

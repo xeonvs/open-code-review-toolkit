@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ocr_toolkit.posting.fallback import fallback_start_pattern, fallback_title_pattern
 from ocr_toolkit.posting.formatting import format_finding_tags
 from ocr_toolkit.posting.markers import (
     WRITE_MARKER_RE,
@@ -12,13 +13,8 @@ from ocr_toolkit.posting.markers import (
 )
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES
 
-_FALLBACK_TITLE = "**Open Code Review fallback comments ("
 _FALLBACK_MANIFEST = re.compile(
     r"<!-- open-code-review-fallback sha256=[0-9a-f]{64} findings=[0-9a-f]{64}:[a-z]* -->"
-)
-_FALLBACK_START = re.compile(
-    r"\*\*Open Code Review fallback comments \([1-9][0-9]{0,3}/[1-9][0-9]{0,3}\)\*\*\n\n"
-    r"Open Code Review found issues that could not be posted inline\.\n\n### [^\n]+\n\n"
 )
 _PLAIN_TAGS = re.compile(
     r"(?:\*\*Severity:\*\* `([a-z]+)`(?: · )?)?(?:\*\*Category:\*\* `([a-z]+)`)?"
@@ -65,7 +61,7 @@ def finding_details(
     if (
         _FALLBACK_MANIFEST.fullmatch(manifest)
         and "\n\n---\n\n### " not in report
-        and (start := _FALLBACK_START.match(report))
+        and (start := fallback_start_pattern().match(report))
     ):
         identities = published_fallback_identities(body)
         if len(identities) == 1:
@@ -82,4 +78,6 @@ def finding_details(
 def fallback_publication(body: str) -> bool:
     """Recognize grouped or historical fallback headings as a coverage limitation."""
 
-    return any(line.startswith(_FALLBACK_TITLE) for line in body.split("\n", 4)[:4])
+    return any(
+        fallback_title_pattern().fullmatch(line.rstrip("\r")) for line in body.split("\n", 4)[:4]
+    )

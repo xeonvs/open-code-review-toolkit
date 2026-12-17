@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ocr_toolkit.ocr_result import PUBLIC_FINDING_FIELDS
 from ocr_toolkit.posting.comments import clean_text, code_text, comment_line, line_number
+from ocr_toolkit.posting.fallback import fallback_title_pattern
 
 if TYPE_CHECKING:
     from ocr_toolkit.posting.gitlab import GitLabConfig
@@ -95,7 +96,7 @@ def published_fallback_identities(body: str) -> list[tuple[str, str]]:
     if not write_id_from_body(body):
         return []
     parts = body.replace("\r\n", "\n").split("\n", 3)
-    if len(parts) != 4 or not parts[3].startswith("**Open Code Review fallback comments ("):
+    if len(parts) != 4 or not fallback_title_pattern().match(parts[3]):
         return []
     match = re.fullmatch(
         r"<!-- open-code-review-fallback sha256=([0-9a-f]{64}) findings=([a-z0-9: ]*) -->",
