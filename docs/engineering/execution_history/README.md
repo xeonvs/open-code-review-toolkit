@@ -14,6 +14,7 @@
 
 | Stable tag | Primary archived plan | Related context in the same archive |
 | --- | --- | --- |
+| `v0.18.2` | [MCP publication, Actions history and AI review analytics](plans/2026-12-17-toolkit-0-18-2-mcp-publication-actions-history-and-ai-review-analytics.md) | [Promotion #436](https://github.com/xeonvs/open-code-review-toolkit/pull/436) and verified TestPyPI development build `0.19.0.dev173`. The archive records the prepublication handoff. Stable verification belongs to the immutable release receipt. |
 | `v0.18.1` | [Evidence startup and OCR 1.14.14](plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md) | [Promotion #425](https://github.com/xeonvs/open-code-review-toolkit/pull/425) and verified TestPyPI build `0.19.0.dev171`. Prepublication handoff for #422 and #423. |
 | `v0.18.0` | [Local review and impact analysis](plans/2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md) | [Promotion #420](https://github.com/xeonvs/open-code-review-toolkit/pull/420) and verified TestPyPI build `0.18.0.dev169`. Prepublication handoff for #415. |
 | `v0.17.1` | [Binary review, context admission and OCR compatibility](plans/2026-12-13-toolkit-0-17-1-binary-review-exclusions-context-admission-and-ocr-compatibility-.md) | [Promotion #417](https://github.com/xeonvs/open-code-review-toolkit/pull/417) and verified TestPyPI build `0.18.0.dev167`. Prepublication handoff for #412 and #414. |
