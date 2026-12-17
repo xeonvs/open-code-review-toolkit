@@ -98,6 +98,7 @@ def test_state_refuses_shared_symlink_worktree_and_parent_escape(tmp_path: Path)
     root = tmp_path.resolve()
     shared = root / "shared"
     shared.mkdir(mode=0o755)
+    shared.chmod(0o755)  # A restrictive umask must not turn this fixture into a private directory.
     with pytest.raises(AuditError, match="private"):
         State(shared, create=True)
     link = root / "link"

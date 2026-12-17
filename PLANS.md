@@ -62,7 +62,7 @@ then profile a local Toolkit self-review of the committed range against dev.
 | REQ-018 | Synthetic demo, docs, aggregate review and draft | WQ-18 | done |
 | REQ-019 | Default to the active patch milestone, check upstream OCR | WQ-19 | done |
 | REQ-020 | Review the draft, reproduce gaps and increase coverage | WQ-20 | done |
-| REQ-021 | Profile the committed Toolkit review and assess its findings | WQ-21 | in_progress |
+| REQ-021 | Profile the committed Toolkit review and assess its findings | WQ-21 | done |
 
 ### Explicit Non-Goals
 
@@ -159,7 +159,7 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-17 / REQ-017 — `done` Exercise installed packages, browser, calculations, access and privacy.
 - WQ-18 / REQ-018 — `done` Include the demo, documentation, release fragment and reviewed analytics in draft #428.
 - WQ-20 / REQ-020 — `done` Check draft behavior and add regression and recovery coverage before committing.
-- WQ-21 / REQ-021 — `in_progress` Profile the committed range, inspect coverage and findings, distinguish CPU work from waits.
+- WQ-21 / REQ-021 — `done` Profile the committed range, inspect coverage and findings, distinguish CPU work from waits.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -174,8 +174,8 @@ Only GitHub expires run metadata. Keep manual cleanup dry by default,
 the existing weekly cache policy and main-only write access. The old
 scheduled deletion must stay disabled.
 Use reviewed package data only. Private audit observations are aggregate
-diagnostics under a synthetic schema. They cannot modify the real hit set,
-annotations, exit status or publication authority. No corpus-derived additions.
+diagnostics under a synthetic schema. They cannot modify a completed scan’s hit set,
+annotations or publication authority. They share the scan deadline. No corpus-derived additions.
 
 Put the decision, scale, received value, costs and caveats first.
 Explain elapsed time in words. Reserve statistics for detail. Use blue
@@ -313,7 +313,7 @@ All ten action pins matched their upstream releases. No open Dependabot
 alerts or PRs. The dependency audit found no known vulnerabilities in
 audited packages and excluded the unpublished local build.
 
-The full local gate passed 8,062 tests and 366 subtests with 156 skips
+Before WQ-20, the full local gate passed 8,062 tests and 366 subtests with 156 skips
 and 90.38% combined coverage. Follow-up checks covered the final print
 layout, all translated outcomes, README link and malformed input cases.
 A focused telemetry run plus two additional boundary tests passed 278
@@ -330,6 +330,22 @@ grew from 278 to 308 tests and from 88.90% to 89.91% combined coverage.
 The nine new modules covered 817/822 statements and 278/288 branches.
 The recovery checks exercise missing access, transient failures, checkpoint
 selection and preservation of the prior snapshot.
+
+The profiled local Review on d370d93..64ef29c completed all 84 changed
+files with OCR 1.14.14. The main cost was waiting for native review.
+One auxiliary code search failed and the bounded trace omitted the
+request. This run does not establish release acceptance or cover later
+corrections. The private triage covers all 37 observations.
+
+Follow-up commits a3f5851, 2839b56 and b3a3d0a tightened schema references,
+separated scheduled cleanup steps, bound sampling to the published head
+and corrected reporting and recovery behavior. The final gate, including
+the shared-directory fixture fix tested under both umasks, passed 8,119
+tests and 366 subtests with 156 skips. Combined coverage reached 90.67%
+overall and 90.75% for telemetry. The focused telemetry run passed 320
+tests at 90.33%, covering 1,252/1,255 changed statements and 404/412
+changed branches. The nine new modules reached 99.37% combined coverage.
+All 15 offline browser checks passed on the updated demo.
 
 ### Risks And Recovery
 
@@ -349,7 +365,9 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-21 — profile the committed range against dev and triage the result.
+WQ-07 remains pending. Before promotion, verify the final reviewed range
+with complete auxiliary evidence and assess the rerun race documented
+in the development guide.
 Keep #428 in draft for maintainer review. Only after an
 authorized promotion to main, verify log-only catch-up and retained checks.
 Keep the plan active for release preparation.
