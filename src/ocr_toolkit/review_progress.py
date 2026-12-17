@@ -169,15 +169,16 @@ class ReviewProgress:
             self._tick()
 
     def close(self) -> None:
-        """Stop the timer and leave no live heartbeat after returning."""
+        """Stop writes even when a daemon is still waiting for a receipt read."""
 
         self._stop.set()
         if self._thread is not None:
-            self._thread.join()
+            self._thread.join(timeout=0.25)
             self._thread = None
-        if self._owned_descriptor is not None:
-            try:
-                os.close(self._owned_descriptor)
-            except OSError:
-                pass
-            self._owned_descriptor = None
+        with self._lock:
+            if self._owned_descriptor is not None:
+                try:
+                    os.close(self._owned_descriptor)
+                except OSError:
+                    pass
+                self._owned_descriptor = None

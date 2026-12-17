@@ -1443,6 +1443,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     comments = [comment for comment in comments if not stub_content(comment.get("content"))]
     stub_count = len(approval_comments) - len(comments)
     if stub_count:
+        # A dropped item cannot replace previous findings, even when the
+        # native review completed and the new summary has no visible items.
+        outcome = replace(outcome, publication_incomplete=True)
         print(f"OCR comments dropped reason=stub_content count={stub_count}", file=sys.stderr)
     annotate_comment_fingerprints(comments)
 

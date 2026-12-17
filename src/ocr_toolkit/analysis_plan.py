@@ -170,6 +170,10 @@ def capture_plan(
         allow_horizontal_tabs=True,
         forbidden=forbidden,
     )
+    if checked.reason == "limit":
+        raise ValueError(
+            "Analysis plan exceeded input checks capacity. Simplify Markdown or shorten the plan."
+        )
     if not checked.admitted or not checked.text or time.monotonic() > deadline:
         raise ValueError("Analysis plan did not pass input checks")
     return AnalysisPlan(checked.text)

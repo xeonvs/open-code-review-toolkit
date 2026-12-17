@@ -14,7 +14,7 @@ from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.telemetry.publications import parse_publication
 from ocr_toolkit.telemetry.publications.findings import fallback_publication, finding_details
 from tests.support import gitlab_config
-from tests.test_posting_v11_flow import _result
+from tests.test_posting_v11_flow import _identity, _result
 
 
 @pytest.mark.parametrize(
@@ -52,7 +52,17 @@ def test_summaries_exclude_stubs_before_cap_and_block_approval(
     monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
     monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
     monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
-    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+    previous = BotCommentRefs(
+        plain_note_ids=[91, 92], summary_plain_note_ids=[92], discussions_to_resolve=["old"]
+    )
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: previous)
+    removed = []
+    monkeypatch.setattr(
+        gitlab, "delete_plain_note", lambda _, note_id: removed.append(note_id) or True
+    )
+    monkeypatch.setattr(
+        workflow, "resolve_discussion", lambda *_: pytest.fail("lost prior finding")
+    )
     notes, inline, eligibility = [], [], []
 
     def create(**kwargs):
@@ -64,6 +74,9 @@ def test_summaries_exclude_stubs_before_cap_and_block_approval(
         return {"id": len(notes)}
 
     def finalize(*args, **kwargs):
+        assert workflow.finalize_previous_review_state(
+            args[0], args[1], args[2], review_identity=_identity(), transaction=args[3]
+        )
         eligibility.append(args[4])
         return 0
 
@@ -77,6 +90,7 @@ def test_summaries_exclude_stubs_before_cap_and_block_approval(
         *[{**item, "content": text} for text in ["Check TODO handling.", "Another issue."][:valid]],
     ]
     assert workflow.post_results(gitlab_config(), result) == 0
+    assert removed == [92]
     assert len(eligibility) == 1 and not eligibility[0].eligible
     assert "omitted from publication" in eligibility[0].result.reason
     assert len(inline) == min(valid, 1)

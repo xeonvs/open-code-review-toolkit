@@ -352,7 +352,7 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
     completed = subprocess.run(
         [str(builtin["command"]), *map(str, builtin["args"])],
         cwd=tmp_path,
-        env={"PATH": ""},
+        env={"PATH": "", "PYTHONIOENCODING": "ascii"},
         input="".join(json.dumps(request) + "\n" for request in requests),
         text=True,
         capture_output=True,

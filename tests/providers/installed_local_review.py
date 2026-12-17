@@ -14,6 +14,22 @@ from pathlib import Path
 from typing import Any
 
 
+def pipe_progress_supported() -> bool:
+    """Probe the actual procfs reopen capability independently of the observer."""
+    if sys.platform != "linux":
+        return False
+    reader, writer = os.pipe()
+    try:
+        duplicate = os.open(f"/proc/self/fd/{writer}", os.O_WRONLY | os.O_NONBLOCK)
+        os.close(duplicate)
+    except OSError:
+        return False
+    finally:
+        os.close(reader)
+        os.close(writer)
+    return True
+
+
 def rpc(process: subprocess.Popen[str], request: dict[str, Any]) -> dict[str, Any]:
     """Exchange a single request with the real installed evidence server."""
 
@@ -445,7 +461,8 @@ def main(root: Path, cli: Path) -> int:
             line for line in completed.stderr.splitlines() if line.startswith("OCR progress:")
         ]
         # capture_output supplies the same blocking pipe as a Linux job log.
-        if progress and sys.platform == "linux":
+        if progress and pipe_progress_supported():
+            assert progress_lines
             assert progress_lines[0].startswith("OCR progress: phase=configuration elapsed=")
             assert any(
                 "phase=subprocess" in line and "task=review" in line for line in progress_lines

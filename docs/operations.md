@@ -125,7 +125,8 @@ comments, text without a Unicode letter and standalone `placeholder`,
 An explanation mentioning one of these words stays intact. The job logs
 `reason=stub_content` and a count. The summary warns about discarded
 comments separately from severity totals and limit omissions. Any such
-discard blocks automatic approval.
+discard blocks automatic approval and preserves previous findings, including
+on a rerun that returns only placeholders.
 
 `OCR_MAX_POST_COMMENTS` limits individually published findings. The default
 is 50 and the hard limit is 200. The summary counts omissions and a

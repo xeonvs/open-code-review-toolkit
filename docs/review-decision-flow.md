@@ -461,7 +461,7 @@ flowchart TD
     ordinary_proof -- Yes --> fresh
     fresh -- No --> stale_error[Stale or unavailable;<br/>preserve prior review]
     fresh -- Yes --> projection{Publication projection}
-    direct --> content[Discard empty and stub comments before counting;<br/>any discard blocks automatic approval]
+    direct --> content[Discard empty and stub comments before counting;<br/>preserve previous findings and block approval on any discard]
     projection --> content
     content -- passed or private-sanitized --> exact_repeat[Count verified earlier threads before posting cap]
     publish[Publish findings and summary]

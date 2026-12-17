@@ -255,7 +255,10 @@ _PARSER = _Markdown(
 def interpret_markdown(value: str) -> MarkupText:
     """Return bounded material views and original delimiter positions, without HTML output."""
 
-    if not any(c in value for c in "<>&`*_~[]\\"):
+    # Indentation alone can create a block_code token without inline delimiters.
+    if not any(c in value for c in "<>&`*_~[]\\") and not re.search(
+        r"(?:^|[\r\n])(?: {4}| {0,3}\t)", value
+    ):
         return MarkupText(value, value)
     # Parser rules/compiled patterns are shared, but every parse creates fresh
     # state, references and budgets. The parser retains no document/cache text.
