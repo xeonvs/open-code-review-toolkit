@@ -10,8 +10,6 @@ from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common.language import resolve_review_language
-from ocr_toolkit.telemetry.checkpoint import Checkpoint
-from ocr_toolkit.telemetry.prices import capture_prices
 from ocr_toolkit.telemetry.state import (
     SNAPSHOT,
     TelemetryError,
@@ -79,7 +77,9 @@ def _language(explicit: str | None) -> str:
 
 
 def _collect(directory: int, args: argparse.Namespace) -> None:
+    from ocr_toolkit.telemetry.checkpoint import Checkpoint
     from ocr_toolkit.telemetry.collection import collect
+    from ocr_toolkit.telemetry.prices import capture_prices
 
     if not args.update and SNAPSHOT in os.listdir(directory):
         raise TelemetryError("A snapshot already exists. Use --update or a fresh --state-dir.")

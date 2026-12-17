@@ -48,7 +48,7 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
         in workflow
     )
     assert (
-        "for audit_module in cli corpus scanner state limits worker_process report proof; do"
+        "for audit_module in arguments cli corpus scanner state limits worker_process report proof; do"
         in script
     )
     assert (
@@ -59,8 +59,8 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
         assert command in script
         assert workflow.count(f"uv run --no-sync {command}") == 1
     for modules in (
-        "audit_module in cli corpus scanner state limits worker_process report proof",
-        "source_module in native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings",
+        "audit_module in arguments cli corpus scanner state limits worker_process report proof",
+        "source_module in local_arguments native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings",
     ):
         variable, _, *required = modules.split()
 

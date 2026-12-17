@@ -37,6 +37,12 @@ sample assessment, deliver a synthetic demo and review the complete draft.
 
 Review the full draft again, improve behavioral coverage, commit fixes,
 then profile a local Toolkit self-review of the committed range against dev.
+Apply the measured startup optimization to offline reporting and CLI help
+while preserving the shared parser and command behavior.
+Raise the explicit Analysis plan limit to 512,000 UTF-8 bytes and
+8,192 lines, with room for an ASCII document up to the byte limit.
+Default the separate Analysis budget to 100,000 tokens. Check help,
+examples and documentation across local sources, scripted review and CI.
 
 ### Requirement Traceability
 
@@ -63,6 +69,9 @@ then profile a local Toolkit self-review of the committed range against dev.
 | REQ-019 | Default to the active patch milestone, check upstream OCR | WQ-19 | done |
 | REQ-020 | Review the draft, reproduce gaps and increase coverage | WQ-20 | done |
 | REQ-021 | Profile the committed Toolkit review and assess its findings | WQ-21 | done |
+| REQ-022 | Defer unrelated runtime imports for offline reports and help | WQ-22 | done |
+| REQ-023 | Admit larger Markdown plans without relaxing disclosure controls | WQ-23 | in_progress |
+| REQ-024 | Align Analysis budget defaults, examples and command guidance | WQ-24 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -160,6 +169,9 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-18 / REQ-018 — `done` Include the demo, documentation, release fragment and reviewed analytics in draft #428.
 - WQ-20 / REQ-020 — `done` Check draft behavior and add regression and recovery coverage before committing.
 - WQ-21 / REQ-021 — `done` Profile the committed range, inspect coverage and findings, distinguish CPU work from waits.
+- WQ-22 / REQ-022 — `done` Separate parser registration from execution and verify fresh-process imports.
+- WQ-23 / REQ-023 — `in_progress` Raise the file limit and test large plan delivery and filtering.
+- WQ-24 / REQ-024 — `in_progress` Verify opt-in, overrides, automatic modes and documented examples.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -188,6 +200,17 @@ contradictory and unobserved evidence. Only human assessment can identify
 false positives in the sample. Never infer recall without independent truth.
 
 ### Verification
+
+Compare fresh CLI processes on one synthetic snapshot, byte-compare
+localized HTML, JSON and help, and guard against unrelated runtime imports
+in a fresh interpreter. Exercise installed commands and the full gate.
+
+Check exact and excessive plan sizes, line counts, multibyte input,
+private material near the end and quote filtering. Verify complete
+Analysis-only relay delivery with a controlled provider and qualified OCR.
+Check the independent primary limit, default-disabled Analysis, default
+and overridden soft limits, explicit unlimited mode and refusals in auto
+and label modes. Parse documented commands through the real CLI.
 
 Exercise the literal issue pair with zero calls, optional and required
 nested fields, explicit references, sensitive names, defaults, examples,
@@ -347,6 +370,15 @@ tests at 90.33%, covering 1,252/1,255 changed statements and 404/412
 changed branches. The nine new modules reached 99.37% combined coverage.
 All 15 offline browser checks passed on the updated demo.
 
+On one synthetic 270-MR snapshot, 12 fresh processes per measurement
+averaged 815 ms before and 297 ms after for the Russian offline report.
+Help went from 690 ms to 46 ms. These are local timings. Russian and
+anonymous English HTML and JSON matched byte for byte, as did top-level,
+local workspace and audit scan help.
+The full gate with OCR 1.14.14 passed 8,256 tests and 366 subtests with
+19 skips and 91.52% combined coverage. Both installed package paths
+exercised offline import and network guards.
+
 ### Risks And Recovery
 
 Missing observations must never look like measured zeros. Treat snapshot
@@ -365,6 +397,7 @@ reports without inventing observations for them.
 
 ### Resume Point
 
+Complete WQ-23 and WQ-24 with unchanged primary and relay limits.
 WQ-07 remains pending. Before promotion, verify the final reviewed range
 with complete auxiliary evidence and assess the rerun race documented
 in the development guide.
@@ -374,7 +407,7 @@ Keep the plan active for release preparation.
 
 ### Plan Fidelity Check
 
-All twenty-one outcomes have owners, verification and explicit limits.
+All twenty-four outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

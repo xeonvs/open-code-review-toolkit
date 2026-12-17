@@ -644,11 +644,14 @@ def test_audit_dispatch_does_not_acquire_review_or_provider_configuration(
     def forbidden(*_args, **_kwargs):
         raise AssertionError("local audit must not acquire review/provider configuration")
 
-    monkeypatch.setattr(public_cli.preflight, "main", forbidden)
-    monkeypatch.setattr(public_cli.configure, "main", forbidden)
-    monkeypatch.setattr(public_cli.mcp_config, "configure_mcp_servers", forbidden)
-    monkeypatch.setattr(public_cli.review_runner, "run_evidence_review", forbidden)
-    monkeypatch.setattr(public_cli, "posting_main", forbidden)
+    from ocr_toolkit import configure, mcp_config, preflight, review_runner
+    from ocr_toolkit.posting import workflow
+
+    monkeypatch.setattr(preflight, "main", forbidden)
+    monkeypatch.setattr(configure, "main", forbidden)
+    monkeypatch.setattr(mcp_config, "configure_mcp_servers", forbidden)
+    monkeypatch.setattr(review_runner, "run_evidence_review", forbidden)
+    monkeypatch.setattr(workflow, "main", forbidden)
     directory = tmp_path.resolve() / "state"
     with State(directory, create=True) as owner:
         identity = captured(owner, "amount = 1\n")

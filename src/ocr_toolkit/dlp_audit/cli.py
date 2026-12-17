@@ -8,24 +8,15 @@ import os
 import subprocess
 import sys
 import time
-from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from ocr_toolkit.common.filesystem import open_private_parent_directory
 
+from .arguments import LABELS, error_result
 from .corpus import capture, cleanup, manifest, read_input, selected_file
 from .limits import MAX_HIT_BYTES, MAX_HITS, ExecutionLimits
 from .scanner import PROFILE, REASONS, load_run, scan, secret_fingerprint
 from .state import DIGEST, AuditError, State, encode, fields
-
-LABELS = frozenset({"expected-protection", "confirmed-benign", "conservative-ambiguity"})
-
-
-class Parser(argparse.ArgumentParser):
-    """Never echo rejected operator arguments or paths into console errors."""
-
-    def error(self, _message: str) -> NoReturn:
-        raise AuditError("invalid command arguments; use --help")
 
 
 def expectations(state: State, corpus_id: str) -> dict[str, dict[str, Any]]:
@@ -168,54 +159,6 @@ def compare(state: State, before_id: str, after_id: str) -> tuple[int, dict[str,
     }
     informational = {"newly_admitted", "newly_rejected", "changed_decisions"}
     return int(any(result[name] for name in result if name not in informational)), result
-
-
-def configure_parser(result: argparse.ArgumentParser) -> None:
-    """Register the local audit commands in the owning CLI or focused parser."""
-
-    result.add_argument("--state-dir", type=Path, required=True)
-    sub = result.add_subparsers(dest="operation", required=True, parser_class=Parser)
-    scanning = sub.add_parser("scan", help="capture selected sources or replay a captured corpus")
-    selection = scanning.add_mutually_exclusive_group(required=True)
-    selection.add_argument("--git-ref")
-    selection.add_argument("--files-from0", type=Path)
-    selection.add_argument("--stdin", action="store_true")
-    selection.add_argument("--snapshot")
-    scanning.add_argument("--root", type=Path)
-    scanning.add_argument(
-        "--metadata-only",
-        action="store_true",
-        help="bind original file bytes without copying sources",
-    )
-    scanning.add_argument(
-        "--seconds", type=int, default=900, choices=range(1, 86_401), metavar="1..86400"
-    )
-    scanning.add_argument(
-        "--file-seconds", type=int, default=60, choices=range(1, 3601), metavar="1..3600"
-    )
-    scanning.add_argument(
-        "--git-seconds", type=int, default=120, choices=range(1, 3601), metavar="1..3600"
-    )
-    comparison = sub.add_parser("compare", help="compare two complete runs on the same corpus")
-    comparison.add_argument("before")
-    comparison.add_argument("after")
-    annotation = sub.add_parser(
-        "annotate", help="classify exact rejected identities without suppressing scanning"
-    )
-    annotation.add_argument("run")
-    annotation.add_argument("--label", choices=sorted(LABELS), required=True)
-    annotation.add_argument("--hit", action="append", required=True)
-    removal = sub.add_parser(
-        "cleanup", help="delete owned raw source snapshots, retain source-free evidence"
-    )
-    removal.add_argument("corpus")
-
-
-def error_result() -> int:
-    """Emit one source-free failure at either parser or execution boundary."""
-
-    print('{"error":"audit invalid or incomplete; no source values emitted"}', file=sys.stderr)
-    return 2
 
 
 def run(args: argparse.Namespace) -> int:
