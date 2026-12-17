@@ -474,7 +474,6 @@ raise SystemExit(cli.main())
                         OCR_ANALYSIS="label" if one_shot else "true",
                         OCR_REVIEW_LANGUAGE="Russian" if russian else "English",
                         OCR_POST_MODE="draft" if draft_mode else "direct",
-                        OCR_ANALYSIS_MAX_TOKENS_BUDGET="20000",
                         CI_JOB_TOKEN="synthetic-current-job-token",
                     )
                 result = root / "native.json"
@@ -509,6 +508,7 @@ raise SystemExit(cli.main())
                 post_args = [str(cli), "post", *outputs]
                 if investigate:
                     admitted = artifact["toolkit_analysis"]
+                    assert admitted["budget"] == 100_000
                     assert admitted["status"] == "completed"
                     assert admitted["declared_completion"] == "partial"
                     assert "The configured value increased." in admitted["markdown"]
@@ -566,6 +566,7 @@ raise SystemExit(cli.main())
                         assert f"[{link_title}](#note_{report['id']})" in summary
                         assert "The configured value increased." not in summary
                         assert "The configured value increased." in report["body"]
+                        assert "100,000" in report["body"]
                         assert (
                             "Частичная проверка" if russian else "Partial verification"
                         ) in report["body"]
@@ -1410,7 +1411,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
         for invalid in (
             ["workspace", "--plan", "PLAN.md"],
             ["workspace", "--reuse"],
-            ["commit", "HEAD", "--analysis=auto"],
+            ["commit", "HEAD", "--analysis=auto", "--analysis-max-tokens-budget", "0"],
             ["range", base, head, "--", "--from", "HEAD"],
             ["commit", "HEAD", "--continue-local"],
             ["range", base, head, "--", "--incremental"],
@@ -1419,6 +1420,11 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 [str(cli), "local", *invalid], cwd=repo, env=env, capture_output=True, timeout=15
             )
             assert process.returncode == 2 and not events and not reports.exists()
+            if "--analysis=auto" in invalid:
+                assert (
+                    b"--analysis=auto requires a positive separate Analysis token budget"
+                    in process.stderr
+                )
         workspace = ["workspace", "--include-untracked", "new.py"]
         commit = ["commit", "HEAD"]
         comparison = ["range", base, "HEAD"]
@@ -1435,13 +1441,18 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                     [*workspace, "--analysis=advice"],
                     ["workspace", "--analysis=advice"],
                     ["workspace", "--analysis=auto", "--analysis-max-tokens-budget", "1"],
-                    [*comparison, "--analysis=auto", "--analysis-max-tokens-budget", "20000"],
+                    [*comparison, "--analysis=auto"],
+                    [*comparison, "--analysis=off"],
                     [*comparison, "--reuse"],
                     [*comparison, "--reuse", "--analysis=advice"],
                 ]
             )
         for flags in cases:
             russian = flags == [*commit, *plan]
+            if "--analysis=off" in flags:
+                env["OCR_ANALYSIS"] = "true"
+            else:
+                env.pop("OCR_ANALYSIS", None)
             env["OCR_REVIEW_LANGUAGE"] = "ru" if russian else "English"
             events.clear()
             before = set(reports.iterdir()) if reports.exists() else set()
@@ -1506,13 +1517,17 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
             )
             if "--plan" in flags:
                 assert all(stage == claim for stage, claim, _, _ in events)
+                assert "100,000" in report.read_text()
                 assert result["toolkit_analysis"]["plan"]["comparison"] == "reported"
                 assert COMPARISON in report.read_text()
             if "--analysis=auto" in flags:
                 assert result["toolkit_analysis_advice"]["analysis_requested"]
+                assert result["toolkit_analysis"]["budget"] == (1 if "1" in flags else 100_000)
                 if "1" in flags:
                     assert result["toolkit_analysis"]["status"] == "partial"
                     assert "Usage exceeded the soft budget" in report.read_text()
+            if "--analysis=off" in flags:
+                assert "toolkit_analysis" not in result
             assert sum(event[0] for event in events) == (
                 2 if "--plan" in flags or "--analysis=auto" in flags else 0
             )

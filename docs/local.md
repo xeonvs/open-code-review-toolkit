@@ -29,6 +29,11 @@ that differ only in case or Unicode normalization. See
 `ocr-ci local workspace --help` or the corresponding source page for
 options. Put native OCR options such as `--no-filter` after `--`.
 
+During a long review, look for [progress updates](configuration.md#review-progress)
+on the terminal every 30 seconds. To silence them for one run, use
+`OCR_REVIEW_PROGRESS=false ocr-ci local workspace`. The report still goes
+to its usual destination.
+
 ## Review the workspace
 
 ```sh
@@ -64,8 +69,8 @@ to GitLab.
 
 To investigate how a change affects callers, add `--analysis` to a local review.
 The investigation uses the same immutable range and runs alongside the main review. It can make
-multiple model requests as it reads evidence. Set a separate soft token budget
-when you want to limit investigation costs.
+multiple model requests as it reads evidence. The same modes apply to
+`workspace`, `commit`, `range` and scripted `review --local` runs.
 
 | Local option | What happens |
 | --- | --- |
@@ -80,10 +85,13 @@ Set `OCR_REVIEW_LANGUAGE=Russian` or `ru-RU` for Russian Analysis labels
 and diagnostics. Other languages without a catalog use English labels.
 The toolkit preserves the model's admitted text.
 The explicit forms `--analysis=true` and `--analysis=false` also work.
-Set the separate budget with `--analysis-max-tokens-budget` or
-`OCR_ANALYSIS_MAX_TOKENS_BUDGET`. The final request can exceed the
-budget. The report distinguishes observed token usage from the configured
-limit. Missing provider prices stay unknown.
+The separate Analysis budget defaults to **100,000 tokens** in 0.18.2.
+`--analysis-max-tokens-budget` overrides `OCR_ANALYSIS_MAX_TOKENS_BUDGET`.
+Setting a budget alone leaves Analysis off. Explicit `0` keeps unlimited
+Analysis with `--analysis` or `OCR_ANALYSIS=true`. Auto rejects zero.
+An omitted budget lets auto run when recommended. The final request can
+exceed the budget. The report distinguishes observed usage from the
+configured limit. Missing provider prices stay unknown.
 
 The primary limit after `--` works independently. Before starting a group,
 OCR compares tokens already used plus the estimated group cost with
@@ -99,9 +107,12 @@ settings. Unsupported or ambiguous evidence can leave an important change
 unrecognized. Choose explicit Analysis when you need an investigation.
 
 ```console
-ocr-ci local commit HEAD --analysis --analysis-max-tokens-budget 20000
-ocr-ci local workspace --analysis=auto --analysis-max-tokens-budget 20000
+ocr-ci local workspace --analysis=advice
+ocr-ci local commit HEAD --analysis --analysis-max-tokens-budget 100000
+ocr-ci local range BASE HEAD --analysis=auto
+ocr-ci local commit HEAD --analysis=off
 ocr-ci local workspace --analysis --plan PLANS.md
+ocr-ci local range BASE HEAD --analysis --plan PLANS.md -- --max-tokens-budget 0
 ```
 
 Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
@@ -122,8 +133,15 @@ Use `--analysis --plan FILE` with API authentication and an
 Only supply a plan you can share with your configured provider. The
 [isolated input](security.md#security-and-trust-model) checks a single
 UTF-8 Markdown file and treats it as untrusted claims. It accepts a direct
-`.md` or `.markdown` file up to 128,000 bytes, 64,000 characters and 2,048
-lines. It refuses links, ambiguous paths and sensitive input. The plan
+`.md` or `.markdown` file up to **512,000 bytes and 8,192 lines**.
+Input checks also bound Markdown complexity to 32,768 parser tokens.
+Long formatted checklists can exhaust that limit even below the file size
+limit. Simplify the formatting or shorten the plan if this happens.
+The byte limit includes the original line endings and any UTF-8 BOM.
+The complete admitted plan goes into each Analysis request. A large plan
+can exhaust the provider's context window or increase token costs even
+when the file fits. The toolkit rejects oversized files without truncation.
+It refuses links, ambiguous paths and sensitive input. The plan
 cannot enable Analysis implicitly. Advice, auto, disabled Analysis and
 native ChatGPT login cannot be combined with a plan.
 
@@ -217,7 +235,9 @@ owns the required distinction between those claims.
 
 For scripts using `ocr-ci review --local`, replace `--commit HEAD` with
 `--from BASE --to HEAD` for a range. Both ends are resolved to immutable
-commits before execution. Use `ocr-ci local workspace` for uncommitted edits.
+commits before execution. To compare a plan, insert `--analysis --plan PLANS.md`
+before the `--` separator. Keep the primary budget after it. Use
+`ocr-ci local workspace` for uncommitted edits.
 Repository scans, native `--resume` and competing repository/background inputs are unsupported.
 The toolkit owns JSON output and agent audience; contradictory `--format` or
 `--audience` options fail before execution.
@@ -702,8 +722,9 @@ environment. Keep the example's stable toolkit pin unchanged until release.
 - Debug: repeat with a fresh `--debug-dir`, compare normalized outcomes with
   ordinary local execution, and inspect actual journal phases, DLP decisions,
   raw/safe separation, truncation and cleanup. Never publish raw private files.
-- Progress: compare enabled/disabled outcomes and artifact contents. Only bounded
-  toolkit phases and heartbeats should be added to stderr.
+- Compare outcomes and artifacts with progress enabled and disabled.
+  Only bounded [progress updates](configuration.md#review-progress) should
+  be added to stderr.
 - Federation: qualify each registered upstream through the toolkit gateway.
   Local may use explicit HTTPS or stdio; GitLab uses HTTPS only. Verify SDK v1/v2
   peers and negotiated wire revisions independently, bounded cleanup, and

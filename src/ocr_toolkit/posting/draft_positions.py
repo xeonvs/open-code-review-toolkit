@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from functools import cached_property
 from typing import Any
 
@@ -63,11 +64,13 @@ class DraftPositions:
         refs: dict[str, str],
         version_id: int | None,
         line_counts: dict[str, int],
+        changed_paths: Callable[[], list[str]],
     ):
         self.config = config
         self.refs = refs
         self.version_id = version_id
         self.line_counts = line_counts
+        self._changed_paths = changed_paths
 
     def _matches(self, version: Any) -> bool:
         return isinstance(version, dict) and all(
@@ -96,9 +99,25 @@ class DraftPositions:
             return {}
         files: dict[str, Any] = {}
         for entry in version["diffs"]:
-            if isinstance(entry, dict) and isinstance(path := entry.get("new_path"), str):
+            if isinstance(entry, dict) and isinstance(path := entry.get("new_path"), str) and path:
                 files[path] = None if path in files else entry
         return files
+
+    @cached_property
+    def _changed(self) -> set[str]:
+        return set(self._changed_paths())
+
+    def rejection_reason(self, path: str) -> str:
+        """Explain a rejected position using the same cached version as resolve()."""
+
+        if self.files and path not in self.files and path in self._changed:
+            return "outside_gitlab_diff"
+        entry = self.files.get(path)
+        if entry:
+            for flag in ("deleted_file", "too_large", "collapsed"):
+                if entry.get(flag) is True:
+                    return flag
+        return "invalid_position"
 
     def resolve(self, path: str, line: int) -> dict[str, Any] | None:
         entry = self.files.get(path)

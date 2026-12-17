@@ -5,6 +5,7 @@ from collections import Counter
 from typing import Any
 
 from ocr_toolkit.common.catalogs import LANGUAGES, catalog
+from ocr_toolkit.posting.fallback import FALLBACK_REASONS
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORIES as OCR_CATEGORIES
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 from ocr_toolkit.result_contract import MAX_COVERAGE_RECORDS
@@ -13,7 +14,7 @@ from .grammar import (
     OCR_CORE_ADVISORY_MAX_COUNT,
     OCR_PUBLICATION_DLP_MAX_COUNT,
 )
-from .translations import alternatives, coverage_patterns, warning_overflow
+from .translations import alternatives, coverage_patterns, coverage_prefixes, warning_overflow
 from .usage import named_counts
 
 
@@ -66,7 +67,7 @@ def finding_counts(
 
 def posting_counts(
     metrics_text: str, *, canonical_status: bool
-) -> tuple[dict[str, int], dict[str, int]]:
+) -> tuple[dict[str, int], dict[str, int], bool]:
     """Read delivery counters and the terminal review-work partition."""
 
     def groups(pattern: str, names: tuple[str, ...]) -> dict[str, int]:
@@ -114,8 +115,12 @@ def posting_counts(
                     for key in ("selected", "completed", "reused", "failed", "waived", "excluded")
                 )
             )
+    declarations = sum(
+        line.removeprefix("- ").startswith(coverage_prefixes())
+        for line in metrics_text.splitlines()
+    )
     coverage = {}
-    if len(coverage_matches) == 1:
+    if len(coverage_matches) == declarations == 1:
         values = coverage_matches[0]
         coverage = {
             name: int(value)
@@ -133,7 +138,7 @@ def posting_counts(
         or coverage.get("excluded", 0) > MAX_COVERAGE_RECORDS
     ):
         coverage = {}
-    return posting, coverage
+    return posting, coverage, bool((declarations or coverage_matches) and not coverage)
 
 
 def retained_findings(header: str, technical: str) -> tuple[int | None, bool]:
@@ -257,17 +262,12 @@ def presentation_signals(metrics_text: str, visible: str) -> dict[str, Any]:
         rf"(?m)^- {alternatives('diagram_status')}: `(disabled|unsupported|not-generated|not-applicable|generated|omitted-invalid)`(?: \([^\n]+\))?$",
         metrics_text,
     )
-    fallback_matches = re.findall(r"(?m)^- Fallback reasons: ([^\n]+)$", metrics_text)
+    fallback_matches = re.findall(
+        rf"(?m)^- {alternatives('fallback_reasons')}: ([^\n]+)$", metrics_text
+    )
     _, fallback_reasons = named_counts(
         fallback_matches[0] if len(fallback_matches) == 1 else None,
-        {
-            "missing_diff_refs",
-            "missing_path",
-            "missing_line",
-            "unknown",
-            "invalid_position",
-            "missing_published_note",
-        },
+        frozenset(FALLBACK_REASONS),
     )
     return {
         "fallback_reasons": fallback_reasons,

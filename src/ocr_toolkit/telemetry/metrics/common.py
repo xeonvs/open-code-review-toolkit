@@ -14,9 +14,9 @@ def timestamp(value: object) -> datetime | None:
         return None
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+        return parsed.replace(tzinfo=parsed.tzinfo or UTC).astimezone(UTC)
+    except (ValueError, OverflowError):
         return None
-    return parsed.replace(tzinfo=parsed.tzinfo or UTC).astimezone(UTC)
 
 
 def data(value: object) -> dict[str, Any]:
@@ -103,11 +103,12 @@ def completion(record: dict[str, Any], horizon: datetime) -> bool | None:
         return None
     if finished and opened <= finished <= horizon:
         return record.get("state") == "merged" and finished - opened <= WINDOW
+    if horizon - opened < WINDOW:
+        return None
     cutoff = opened + WINDOW
     observed = timestamp(record.get("lifecycle_observed_at"))
-    if cutoff <= horizon and (
-        (finished is not None and cutoff <= finished)
-        or (observed is not None and cutoff <= observed)
+    if (finished is not None and cutoff <= finished) or (
+        observed is not None and cutoff <= observed
     ):
         return False
     return None

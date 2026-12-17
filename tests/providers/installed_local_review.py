@@ -14,6 +14,22 @@ from pathlib import Path
 from typing import Any
 
 
+def pipe_progress_supported() -> bool:
+    """Probe the actual procfs reopen capability independently of the observer."""
+    if sys.platform != "linux":
+        return False
+    reader, writer = os.pipe()
+    try:
+        duplicate = os.open(f"/proc/self/fd/{writer}", os.O_WRONLY | os.O_NONBLOCK)
+        os.close(duplicate)
+    except OSError:
+        return False
+    finally:
+        os.close(reader)
+        os.close(writer)
+    return True
+
+
 def rpc(process: subprocess.Popen[str], request: dict[str, Any]) -> dict[str, Any]:
     """Exchange a single request with the real installed evidence server."""
 
@@ -444,12 +460,19 @@ def main(root: Path, cli: Path) -> int:
         progress_lines = [
             line for line in completed.stderr.splitlines() if line.startswith("OCR progress:")
         ]
-        # capture_output=True supplies a conventional blocking stderr pipe. The
-        # observer must not risk blocking the review or mutate that descriptor.
-        assert not progress_lines
+        # capture_output supplies the same blocking pipe as a Linux job log.
+        if progress and pipe_progress_supported():
+            assert progress_lines
+            assert progress_lines[0].startswith("OCR progress: phase=configuration elapsed=")
+            assert any(
+                "phase=subprocess" in line and "task=review" in line for line in progress_lines
+            )
+        else:
+            assert not progress_lines
         assert len(progress_lines) <= 120
         assert "synthetic@example.invalid" not in "\n".join(progress_lines)
         assert "OCR progress:" not in stderr.read_text()
+        assert "OCR progress:" not in completed.stdout
         markdown = Path(str(result) + ".md")
         assert markdown.read_text() == completed.stdout
         assert markdown.stat().st_mode & 0o777 == 0o600

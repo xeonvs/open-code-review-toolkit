@@ -221,6 +221,9 @@ def format_inline_comment(
     content = neutralize_suggestion_fences(neutralize_quick_actions(raw_content))
     content = "\n".join(escape_control_chars(line) for line in content.split("\n"))
     tags = format_finding_tags(comment, emoji=emoji, badge_mode=badge_mode)
+    if not tags and rendered_finding_severity(content.partition("\n")[0]) is not None:
+        # A leading model-authored label must not occupy the producer's tag slot.
+        content = "> " + content
     body = f"{tags}\n\n{content}" if tags else content
     if include_suggestion:
         body += format_suggestion_block(
@@ -363,15 +366,8 @@ def format_omitted_comments_summary(
 ) -> str:
     """Return a bounded note body for comments omitted by the publish cap."""
 
-    return (
-        "**Open Code Review omitted comments**\n\n"
-        f"After reviewer suppression filters, Open Code Review has "
-        f"{publishable_total} publishable comment(s). This CI job publishes "
-        f"at most {publish_limit} comment(s) per run. The remaining {omitted} "
-        "comment(s) were "
-        "omitted to avoid excessive GitLab API calls and MR noise. Raise "
-        "`OCR_MAX_POST_COMMENTS` deliberately and rerun if more comments need "
-        "to be expanded in the MR."
+    return report_labels()["omitted_body"].format(
+        total=publishable_total, limit=publish_limit, omitted=omitted
     )
 
 
@@ -764,6 +760,7 @@ def _review_outcome_line(
     labels: dict[str, str],
     total: int,
     omitted_count: int,
+    stub_count: int,
     readback_omitted_count: int,
     suppressed_count: int,
     carried_forward_count: int,
@@ -781,6 +778,7 @@ def _review_outcome_line(
             count=total,
             published=True,
             omitted=omitted_count,
+            stubs=stub_count,
             readback_omitted=readback_omitted_count,
             suppressed=suppressed_count,
             carried_forward=carried_forward_count,
@@ -801,6 +799,7 @@ def summarize_result(
     *,
     comments: Sequence[dict[str, Any]] = (),
     omitted_count: int = 0,
+    stub_count: int = 0,
     readback_omitted_count: int = 0,
     tool_calls_summary: str = "",
     mcp_usage_summary: str = "",
@@ -843,6 +842,7 @@ def summarize_result(
         labels=labels,
         total=total,
         omitted_count=omitted_count,
+        stub_count=stub_count,
         readback_omitted_count=readback_omitted_count,
         suppressed_count=suppressed_count,
         carried_forward_count=carried_forward_count,
@@ -930,7 +930,7 @@ def summarize_result(
             if count > 0
         )
         if reasons:
-            technical.append(f"- Fallback reasons: {reasons}")
+            technical.append(f"- {labels['fallback_reasons']}: {reasons}")
     for summary in (
         mcp_usage_summary,
         tool_calls_summary,

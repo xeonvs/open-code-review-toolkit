@@ -506,6 +506,25 @@ def test_historical_run_labels_and_visible_technical_lines_are_read_without_iden
     assert result and result["recognized"]
     assert result["tokens"] == {"total": 40, "input": 30, "output": 10}
     assert result["coverage"]["completed"] == 1
+    from ocr_toolkit.telemetry.metrics.technical import technical_summary
+
+    def clean(parsed):
+        row = dict(
+            parsed, outcome="complete", findings=0, findings_reported=True, retained_findings=0
+        )
+        return technical_summary([row], {}, prices={}, costs=False)["clean_model_results"]
+
+    assert clean(result) == 1
+    for rejected in (
+        note.replace("selected 1", "selected 2"),
+        note.replace("selected 1", "selected ?"),
+        note.replace("completed 1; ", ""),
+        note.rstrip() + "\n" + note.splitlines()[-1],
+        note.rstrip() + "\n- Покрытие. Выбрано — ?",
+    ):
+        invalid = parse_publication(rejected)
+        assert invalid and invalid["coverage"] == {} and invalid["coverage_invalid"] is True
+        assert clean(invalid) == 0
     assert "historic_synthetic" not in json.dumps(result)
 
 

@@ -72,8 +72,10 @@ from ocr_toolkit.posting.comments import (
     clean_text,
     code_text,
     comment_line,
+    stub_content,
 )
 from ocr_toolkit.posting.draft_positions import DraftPositions
+from ocr_toolkit.posting.fallback import fallback_intro
 from ocr_toolkit.posting.formatting import (
     fallback_comment_batches,
     format_inline_comment,
@@ -1438,6 +1440,14 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         print_posting_failure_banner()
         return 1 if strict_posting() else 0
 
+    comments = [comment for comment in comments if not stub_content(comment.get("content"))]
+    stub_count = len(approval_comments) - len(comments)
+    if stub_count:
+        # A dropped item cannot replace previous findings, even when the
+        # native review completed and the new summary has no visible items.
+        transaction.stubs_only_omission = not preserves_previous_findings(outcome, receipt_identity)
+        outcome = replace(outcome, publication_incomplete=True)
+        print(f"OCR comments dropped reason=stub_content count={stub_count}", file=sys.stderr)
     annotate_comment_fingerprints(comments)
 
     comments, suppressed_count = filter_suppressed_comments(comments, previous_bot_comment_refs)
@@ -1526,7 +1536,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         outcome,
         approval_comments,
         warnings,
-        omitted_count,
+        omitted_count + stub_count,
         result.get(TOOLKIT_RESULT_KEY),
     )
     summary_run_id = secrets.token_hex(16)
@@ -1578,6 +1588,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 inline_count=0,
                 fallback_count=0,
                 warning_count=len(warnings),
+                stub_count=stub_count,
                 readback_omitted_count=readback_omitted,
                 comments=(),
                 tool_calls_summary=tool_calls_summary,
@@ -1677,6 +1688,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             refs,
             receipt_identity.diff_version_id if receipt_identity else None,
             suggestion_sources.line_counts(located_comments),
+            lambda: changed_new_paths(refs, changed_path_cache),
         )
         if refs and post_mode() == "draft"
         else None
@@ -1688,6 +1700,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     inline_count = 0
     failed_comments: list[tuple[dict[str, Any], SuggestionDecision]] = []
     fallback_reasons: Counter[str] = Counter()
+    outside_paths: set[str] = set()
     for raw_comment in located_comments:
         path = clean_text(raw_comment.get("path"))
         old_path = clean_text(raw_comment.get("old_path")) or None
@@ -1746,12 +1759,16 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             else:
                 inline_count += 1
         elif inline_result.invalid_position:
-            print(
-                f"Inline posting skipped reason=invalid_position, path={path!r}, line={line!r}; "
-                "will publish as fallback.",
-                file=sys.stderr,
-            )
-            fallback_reasons["invalid_position"] += 1
+            reason = positions.rejection_reason(path) if positions else "invalid_position"
+            if reason == "outside_gitlab_diff":
+                outside_paths.add(path)
+            else:
+                print(
+                    f"Inline posting skipped reason={reason}, path={path!r}, line={line!r}; "
+                    "will publish as fallback.",
+                    file=sys.stderr,
+                )
+            fallback_reasons[reason] += 1
             failed_comments.append((raw_comment, suggestion_decision))
         else:
             print(
@@ -1763,6 +1780,15 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             rollback_current_run_comments(config, previous_bot_comment_refs, transaction)
             print_posting_failure_banner()
             return 1
+
+    if outside_paths:
+        examples = ", ".join(ascii(p[:100]) for p in sorted(outside_paths)[:5])
+        print(
+            "Inline posting skipped reason=outside_gitlab_diff "
+            f"comments={fallback_reasons['outside_gitlab_diff']} paths={len(outside_paths)} "
+            f"examples=[{examples}]; will publish as fallback.",
+            file=sys.stderr,
+        )
 
     if pending_inline:
         if not publish_finding_drafts(
@@ -1789,6 +1815,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         transaction = transaction.next_draft_batch()
 
     if failed_comments:
+        labels = report_labels()
+        intro = fallback_intro(labels, fallback_reasons)
         fallback_chunks = fallback_comment_batches(
             failed_comments,
             emoji=emoji,
@@ -1796,13 +1824,10 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         )
 
         for index, (fallback_chunk, identities) in enumerate(fallback_chunks, start=1):
-            fallback_title = (
-                f"**Open Code Review fallback comments ({index}/{len(fallback_chunks)})**"
+            fallback_title = labels["fallback_title"].format(
+                index=index, total=len(fallback_chunks)
             )
-            fallback_body = (
-                "Open Code Review found issues that could not be posted inline.\n\n"
-                f"{fallback_chunk}"
-            )
+            fallback_body = f"{intro}\n\n{fallback_chunk}"
 
             if not current_publication_or_rollback(
                 config, receipt_identity, previous_bot_comment_refs, transaction
@@ -1847,7 +1872,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             return 1
         omitted_response = post_review_note_bounded(
             config,
-            "**Open Code Review omitted comments**",
+            report_labels()["omitted_title"],
             format_omitted_comments_summary(
                 publishable_total=publishable_comment_count,
                 publish_limit=publish_limit,
@@ -1870,6 +1895,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             warning_count=len(warnings),
             comments=comments,
             omitted_count=omitted_count,
+            stub_count=stub_count,
             readback_omitted_count=readback_omitted,
             tool_calls_summary=tool_calls_summary,
             mcp_usage_summary=mcp_usage_summary,
@@ -2050,7 +2076,8 @@ def finalize_previous_review_state(
             for note_id in previous_refs.terminal_plain_note_ids:
                 if not remove_if_current(gitlab_api.delete_plain_note, note_id):
                     return False
-        if not preserve_findings:
+        # A reviewer command is independent of automatic replacement.
+        if not preserve_findings or transaction.stubs_only_omission:
             for discussion_id in previous_refs.discussions_to_resolve:
                 if not remove_if_current(resolve_discussion, discussion_id):
                     return False
@@ -2064,6 +2091,8 @@ def finalize_previous_review_state(
                 f"OCR coverage is {coverage}; publication projection is incomplete, "
                 "so previous review comments are preserved."
             )
+        elif outcome.publication_incomplete and outcome.kind != "partial":
+            print("OCR publication is incomplete. Previous review comments are preserved.")
         else:
             print(
                 "OCR coverage is partial; preserving previous review comments until a complete run."

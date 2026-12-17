@@ -375,6 +375,34 @@ def test_analysis_option_forms_keep_model_only_flags_out_of_review_args(flag, ex
     assert review_args == ["--from", "base", "--to", "head"]
 
 
+@pytest.mark.parametrize(
+    ("flags", "environment", "expected"),
+    [
+        ([], {}, []),
+        (["--analysis-max-tokens-budget", "100000"], {}, []),
+        (["--analysis"], {}, ["--analysis", "--analysis-max-tokens-budget", "100000"]),
+        ([], {"OCR_ANALYSIS": "true"}, ["--analysis", "--analysis-max-tokens-budget", "100000"]),
+        (
+            ["--analysis", "--analysis-max-tokens-budget=0"],
+            {},
+            ["--analysis", "--analysis-max-tokens-budget", "0"],
+        ),
+        (
+            ["--analysis"],
+            {"OCR_ANALYSIS_MAX_TOKENS_BUDGET": "0"},
+            ["--analysis", "--analysis-max-tokens-budget", "0"],
+        ),
+    ],
+)
+def test_analysis_default_and_explicit_unlimited_leave_primary_budget_alone(
+    flags, environment, expected
+):
+    primary = ["--max-tokens-budget", "0"]
+    remaining, options = review_analysis.extract_options([*flags, *primary], environment)
+    assert remaining == primary
+    assert options.native_args() == expected
+
+
 def test_explicit_opt_out_keeps_configured_budget_out_of_native_execution():
     remaining, options = review_analysis.extract_options(
         ["--analysis=false", "--commit", "HEAD"],
@@ -519,9 +547,13 @@ def test_local_policy_is_never_an_implicit_environment_trigger(mode):
         review_analysis.extract_options([], {"OCR_ANALYSIS": mode}, local=True)
     with pytest.raises(ValueError, match="at most once"):
         review_analysis.extract_options([option, "--analysis"], {}, local=True)
+    _, default = review_analysis.extract_options([option], {}, local=True)
+    assert default.policy == mode and default.budget == 100_000 and not default.native_args()
     if mode == "auto":
         with pytest.raises(ValueError, match="positive"):
-            review_analysis.extract_options([option], {}, local=True)
+            review_analysis.extract_options(
+                [option], {"OCR_ANALYSIS_MAX_TOKENS_BUDGET": "0"}, local=True
+            )
     remaining, settings = review_analysis.extract_options(
         [option, "--commit", "HEAD"],
         {"OCR_ANALYSIS": "true", "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "1200"},

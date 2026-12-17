@@ -45,6 +45,7 @@ def calendar_trends(
     week_durations: dict[date, list[float]] = defaultdict(list)
     week_mrs: dict[date, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
     daily_price: dict[date, Decimal] = defaultdict(Decimal)
+    review_dates_complete = True
 
     def event_day(observed: datetime | None) -> date | None:
         return observed.date() if observed is not None and start <= observed <= horizon else None
@@ -80,7 +81,10 @@ def calendar_trends(
                 daily[ran]["failed_attempts"] += 1
                 cohort["mrs_with_failed_attempt"].add(index)
         for review in review_rows(record):
-            published = event_day(timestamp(review.get("created_at")))
+            observed = timestamp(review.get("created_at"))
+            if observed is None and review.get("recognized", True) is not False:
+                review_dates_complete = False
+            published = event_day(observed)
             if published is None or review.get("recognized", True) is False:
                 continue
             values = daily[published]
@@ -146,15 +150,17 @@ def calendar_trends(
         weeks[monday].update(values)
         week_prices[monday] += daily_price[day]
         rolling.update(values)
-        rolling.subtract(daily.get(day - 14 * DAY, Counter()))
-        rolling_price += daily_price[day] - daily_price[day - 14 * DAY]
+        rolling_price += daily_price[day]
+        if day - first >= WINDOW:
+            rolling.subtract(daily[day - WINDOW])
+            rolling_price -= daily_price[day - WINDOW]
         if day - first >= 13 * DAY:
             trend_row: dict[str, Any] = {
                 "date": day.isoformat(),
                 **{name: rolling[name] for name in fields},
                 "tokens": rolling["tokens"] if rolling["results_with_tokens"] else None,
             }
-            if datetime.combine(day, time.max, tzinfo=UTC) + WINDOW <= horizon:
+            if horizon - datetime.combine(day, time.max, tzinfo=UTC) >= WINDOW:
                 trend_row["merge_completion_rate"] = ratio(
                     rolling["merged_within_14_days"], rolling["eligible_for_14_day_completion"]
                 )
@@ -167,7 +173,8 @@ def calendar_trends(
         {
             "week_start": day.isoformat(),
             "complete_week": day >= first
-            and (day + 7 * DAY) <= (horizon + datetime.resolution).date(),
+            and horizon - datetime.combine(day, time.min, tzinfo=UTC)
+            >= 7 * DAY - datetime.resolution,
             **{name: values[name] for name in fields},
             "tokens": values["tokens"] if values["results_with_tokens"] else None,
             **{name: len(members) for name, members in week_mrs[day].items()},
@@ -214,4 +221,5 @@ def calendar_trends(
         "rolling_14_days": rolling_rows,
         "weekly": weekly_rows,
         "four_week_comparison": comparison,
+        "review_dates_complete": review_dates_complete,
     }

@@ -16,6 +16,7 @@ class PostingTransaction:
     _discussion_note_refs: list[tuple[str, int]] = field(default_factory=list, init=False)
     _earlier_draft_ids: set[int] = field(default_factory=set, init=False)
     _draft_publish_cursor: int = field(default=0, init=False)
+    stubs_only_omission: bool = field(default=False, init=False)
 
     @property
     def draft_note_ids(self) -> tuple[int, ...]:

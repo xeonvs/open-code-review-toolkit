@@ -75,7 +75,9 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
         "ocr-ci local commit HEAD": ("commit", "HEAD"),
         "ocr-ci local range BASE HEAD --reuse": ("range", "BASE", "HEAD", True),
         "ocr-ci local workspace --analysis=advice": ("workspace", "advice"),
+        "ocr-ci local range BASE HEAD --analysis=auto": ("range", "BASE", "HEAD", "auto"),
         "ocr-ci local commit HEAD --analysis": ("commit", "HEAD", "on"),
+        "ocr-ci local commit HEAD --analysis=off": ("commit", "HEAD", "off"),
         "ocr-ci local workspace --analysis --plan PLANS.md": ("workspace", "on", "PLANS.md"),
     }
     assert set(commands) == set(expected)
@@ -450,7 +452,8 @@ def test_canonical_decision_flow_has_stable_palette_and_runtime_boundaries() -> 
         "publication owns review-signal delivery",
         "ordinary receipt",
         "OCR_REVIEW_PROGRESS",
-        "Blocking pipe or unavailable",
+        "Linux blocking pipe",
+        "Independent nonblocking writer",
         "Review continues unchanged",
     ):
         assert phrase in flow
@@ -1048,8 +1051,8 @@ def test_numeric_ocr_controls_use_behavioral_qualification_and_template_delegati
     assert "help text\n  alone is not compatibility evidence" in development
 
 
-def test_actions_storage_maintenance_bounds_completed_run_metadata() -> None:
-    workflow = (PROJECT_ROOT / ".github" / "workflows" / "actions-maintenance.yml").read_text(
+def test_actions_storage_maintenance_preserves_completed_run_metadata() -> None:
+    workflow = (PROJECT_ROOT / ".github" / "workflows" / "actions-storage.yml").read_text(
         encoding="utf-8"
     )
     ci = (PROJECT_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -1063,8 +1066,8 @@ def test_actions_storage_maintenance_bounds_completed_run_metadata() -> None:
     assert "trap-caching: false" in codeql
     assert "CODEQL_OVERLAY_DATABASE_MODE: none" in codeql
     assert "separately controlled v4 overlay-database mode are disabled" in development
-    assert "completed runs after two days" in development
-    assert "Active and newer runs remain untouched" in development
+    assert "60 days" in development
+    assert "48 hours" in development
     assert "fail-closed ten-page limit per day" in development
 
 

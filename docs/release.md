@@ -14,6 +14,34 @@ Towncrier renders `🚀 Features`, `🐛 Bug Fixes`, `🛠 Maintenance`, `🔧 R
 
 After publication, a factual classification or wording correction is `no-release`: correct `CHANGELOG.md` through the protected pull-request path and, when GitHub permits editing release metadata, make the existing Release body byte-identical to the corrected section. Do not create a version for the correction or mutate the annotated tag, distributions, hashes, attestations, provenance, or immutable receipt. If Release metadata is no longer editable, preserve immutability and record the canonical correction only in the repository rather than replacing the Release or its assets.
 
+<!-- ew:invariant id="release.intake" -->
+## Choose a release branch and milestone
+
+Before assigning an issue or creating a versioned branch, read the latest
+published stable GitHub Release, active plan, open milestones and open PRs
+targeting `dev`. Ignore drafts of GitHub Releases, prereleases and older
+milestones. The default target increments only the stable patch number.
+After `v0.18.2`, for example, use `v0.18.3`. A feature, redesign or
+development build never authorizes a minor or major bump. Change that
+line only on an explicit owner request recorded in the plan.
+
+Reuse the matching open milestone, active draft and its head branch for
+work assigned to the current release. Attach both the issue and PR to that
+milestone. If the milestone is absent, create it for the agreed target.
+For a fresh intake use `codex/X.Y.Z-topic` from aligned `dev`. Reserve
+`release/vX.Y.Z` for stable delivery. When the active plan, milestone or
+draft disagree, reconcile them against the owner's decision before writing
+to GitHub. Never silently move another contributor's work or open a second
+release line. During publication, finish reconciliation before new intake.
+
+Verify the issue, PR base and head, milestone and plan target by readback.
+The TestPyPI marker `.next-version` does not select a stable branch. During
+release preparation set it to the next patch after the version being
+prepared, subject to the same explicit owner override. For example, prepare
+`v0.18.2` with `.next-version` set to `0.18.3`. Install TestPyPI builds by
+exact version when switching lines. An older `0.19.0.devN` build sorts
+above every `0.18.3.devN` build regardless of its run number.
+
 <!-- ew:invariant id="release.delivery-lifecycle" -->
 ## Release-required changes
 
@@ -55,7 +83,7 @@ and exact resume action.
 
 ## Development builds
 
-Every non-release push to protected `main` with a product or release-relevant change runs the **TestPyPI development build** workflow. A proved documentation-only or internal CI/test-only push skips that build; the closed development classifier accepts only explicitly allowed Markdown, workflow, classifier, and Python test paths in the exact GitHub push range from event.before to github.sha and fails into the artifact route on unknown evidence, renames, or product/package changes. The pull-request classifier remains narrower: only Markdown can skip full PR checks. The immutable workflow run number produces `<next-version>.devN` (for example `0.3.0.devN` after the 0.2.0 release); rerunning the same run reuses the version and succeeds only when the already-published filenames and SHA-256 values match the reviewed artifacts. Source tests, coverage, security, CodeQL, dependency review, and the package smoke gate already bind the protected pull-request tree, so this main-push workflow does not repeat them. It owns the new boundary instead: TestPyPI Trusted Publishing, attestations, exact `testpypi.yml` PEP 740 publisher and subject verification, bounded HTTPS readback, and smoke-installation of the exact development wheel and sdist with `--no-deps` after installing the reviewed hash-locked binary runtime dependencies. Each environment runs `pip check` and real installed MCP/schema probes.
+Every non-release push to protected `main` with a product or release-relevant change runs the **TestPyPI development build** workflow. A proved documentation-only or internal CI/test-only push skips that build; the closed development classifier accepts only explicitly allowed Markdown, workflow, classifier, and Python test paths in the exact GitHub push range from event.before to github.sha and fails into the artifact route on unknown evidence, renames, or product/package changes. The pull-request classifier remains narrower: only Markdown can skip full PR checks. The immutable workflow run number produces `<next-version>.devN` (for example `0.2.1.devN` after the 0.2.0 release); rerunning the same run reuses the version and succeeds only when the already-published filenames and SHA-256 values match the reviewed artifacts. Source tests, coverage, security, CodeQL, dependency review, and the package smoke gate already bind the protected pull-request tree, so this main-push workflow does not repeat them. It owns the new boundary instead: TestPyPI Trusted Publishing, attestations, exact `testpypi.yml` PEP 740 publisher and subject verification, bounded HTTPS readback, and smoke-installation of the exact development wheel and sdist with `--no-deps` after installing the reviewed hash-locked binary runtime dependencies. Each environment runs `pip check` and real installed MCP/schema probes.
 
 For a contributor retest before promotion, use the [on-demand GitLab bundle](gitlab-retest.md).
 

@@ -35,6 +35,55 @@ def test_capture_normalizes_one_document_and_binds_only_its_digest(tmp_path, mon
     assert capture_plan(str(name), explicit_analysis=True).digest != plan.digest
 
 
+def test_full_ascii_plan_and_line_limit_keep_the_last_claim_private(tmp_path):
+    path = tmp_path / "large.md"
+    last = "Inspect the final release candidate before promotion."
+    # 4,096 pairs of lines, 125 bytes per pair including separators.
+    pair = (
+        "Check the response after the retry.".ljust(61)
+        + "\n"
+        + "Check the next step.".ljust(62)
+        + "\n"
+    )
+    text = pair * 4095 + "Review the next change.".ljust(124 - len(last)) + "\n" + last
+    assert len(text) == 512_000 and len(text.splitlines()) == 8192
+    path.write_bytes(text.encode())
+    plan = capture_plan(str(path), explicit_analysis=True)
+    assert plan.text == text
+    with dlp_mode(False), pytest.raises(ValueError, match="source checks"):
+        plan.check_sources((last,))
+    result = {"markdown": "Echo " + last[-32:], "status": "partial"}
+    plan.bind(result, delivered=True)
+    assert "markdown" not in result and result["report_state"] == "filtered"
+
+
+def test_formatted_plan_reports_input_complexity_without_disclosing_text(tmp_path):
+    path = tmp_path / "dense.md"
+    text = "- **Verify** the `response` after retry.\n" * 6000
+    assert len(text.encode()) < 512_000
+    path.write_text(text)
+    with pytest.raises(ValueError, match="Simplify Markdown") as error:
+        capture_plan(str(path), explicit_analysis=True)
+    assert "response" not in str(error.value)
+
+
+def test_plan_limit_counts_raw_utf8_bytes_and_rejects_sensitive_tail(tmp_path):
+    path = tmp_path / "large.md"
+    line = "Проверить выполнение плана перед отправкой отчёта.\n"
+    count, extra = divmod(512_000, len(line.encode()))
+    prefix = line * count
+    text = prefix + "я" * (extra // 2) + "x" * (extra % 2)
+    assert len(text.encode()) == 512_000
+    path.write_bytes(text.encode())
+    assert capture_plan(str(path), explicit_analysis=True).text == text
+    path.write_bytes(text.encode() + b"x")
+    with pytest.raises(ValueError, match="stable"):
+        capture_plan(str(path), explicit_analysis=True)
+    path.write_text(line * (count - 1) + "Contact alice@example.invalid")
+    with dlp_mode(False), pytest.raises(ValueError, match="input checks"):
+        capture_plan(str(path), explicit_analysis=True)
+
+
 def test_implicit_analysis_never_opens_plan(monkeypatch):
     monkeypatch.setattr(analysis_plan, "_read_markdown", lambda *_: pytest.fail("opened a plan"))
     with pytest.raises(ValueError, match="explicit"):
@@ -75,7 +124,6 @@ def test_ambiguous_names_do_not_open_files(name, monkeypatch):
         "hardlink",
         "fifo",
         "oversize",
-        "chars",
         "lines",
         "binary",
         "empty",
@@ -90,9 +138,8 @@ def test_ambiguous_names_do_not_open_files(name, monkeypatch):
 def test_rejected_plan_is_never_disclosed(case, tmp_path, monkeypatch):
     name = tmp_path / "private-name.markdown"
     contents = {
-        "oversize": "a" * 128001,
-        "chars": " " * 64001,
-        "lines": "x\n" * 2049,
+        "oversize": "a" * 512001,
+        "lines": "x\n" * 8193,
         "empty": "",
         "blank": "   ",
         "control": "line\0one",

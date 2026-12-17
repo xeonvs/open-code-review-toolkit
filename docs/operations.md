@@ -119,7 +119,18 @@ actionable fence. The explanatory finding remains visible with a bounded reason
 that does not reproduce repository content. Exact no-op suggestions are also
 suppressed.
 
-`OCR_MAX_POST_COMMENTS` limits individually published findings. The default is 50 and the hard limit is 200. Omitted findings are counted in the summary rather than silently disappearing.
+Before applying `OCR_MAX_POST_COMMENTS`, GitLab posting discards empty
+comments, text without a Unicode letter and standalone `placeholder`,
+`TODO`, `TBD` or `N/A` markers, ignoring case and surrounding punctuation.
+An explanation mentioning one of these words stays intact. The job logs
+`reason=stub_content` and a count. The summary warns about discarded
+comments separately from severity totals and limit omissions. Any such
+discard blocks automatic approval and preserves previous findings, including
+on a rerun that returns only placeholders.
+
+`OCR_MAX_POST_COMMENTS` limits individually published findings. The default
+is 50 and the hard limit is 200. The summary counts omissions and a
+separate note shows the number ready to publish, the limit and the excess.
 
 Publication reporting keeps three stages separate: OCR manifest coverage,
 publication-DLP projection, and GitLab posting outcomes. A complete OCR run stays
@@ -155,10 +166,34 @@ the toolkit cannot retract prior egress or writes. Diagnose locally with
 OCR; unset, empty and whitespace-only values keep DLP enabled. Non-DLP bounds,
 identity, evidence, cleanup and posting transaction gates remain active.
 
+### Investigate high token use
+
+Start with one job and one source SHA. Compare the Review summary's
+input, cached input, output and coverage with the separate Analysis
+report. Cached input is a subset of input. A missing cache count leaves
+cache savings unknown. Check the provider's usage and rates before
+estimating charges. The [offline report](telemetry.md#cost-and-model-coverage)
+aggregates published results and cannot reconstruct every retry.
+
+Use the tool counts to identify repeated reads and searches. They do
+not measure tokens per call. Follow-up requests may repeat earlier
+messages, tool responses and definitions. Compare similar changes and
+check unreviewed files and missed findings alongside costs.
+
+Each fresh GitLab review checks the MR range again. A disposable runner
+cannot carry [local reuse](local.md#review-a-fix-after-an-earlier-review)
+to a new checkout. Keep private sessions, results and identity keys out
+of GitLab caches, artifacts and comments. An existing bot summary cannot
+establish dependency coverage for a new job.
+
 `OCR_MAX_TOKENS_BUDGET` can set an aggregate input-plus-output token ceiling for the OCR diff review. The default `0` is unlimited. A positive ceiling is approximate rather than a hard billing cutoff because already-running work may complete; when it stops further dispatch, completed findings remain publishable and unreviewed files stay explicit as budget-attributed failed coverage. Such a run is partial and cannot automatically approve.
 
-With `OCR_ANALYSIS=true`, set `OCR_ANALYSIS_MAX_TOKENS_BUDGET` separately
-to set a soft token budget for the Behavior/Impact investigation. Its default of `0` is unlimited.
+Analysis stays off by default. Starting with 0.18.2, omitting
+`OCR_ANALYSIS_MAX_TOKENS_BUDGET` gives an enabled investigation a soft
+budget of 100,000 tokens. Earlier releases defaulted to unlimited. An
+existing explicit `0` keeps unlimited explicit Analysis. Remove that
+override to use the new default. Local auto and GitLab label mode
+accept the default and reject zero. The primary review limit is unchanged.
 The investigation can add one concurrent model request. Check its own usage
 and status in the private result JSON. A completed investigation provides no
 evidence that the main review covered every file.
@@ -482,6 +517,18 @@ The toolkit calls `GET /user` before posting and refuses to write if it cannot i
 Before a rerun, the toolkit takes a complete bounded snapshot of OCR-owned notes, discussions, and drafts. If it cannot collect that state reliably, it refuses to publish a replacement so resolved, suppressed, and human-owned decisions are not lost. Reads and writes have bounded response sizes and timeouts; non-idempotent creates are never blindly retried.
 
 Inline creation returns `posted`, `invalid_position`, `definite_failure`, or `ambiguous_create`. Of these create outcomes, only a definite invalid position enters fallback. An unresolved ambiguous create permits no retry and no fallback.
+
+For rejected draft positions, check **Fallback reasons** in the technical
+details. The fallback note explains the diff conditions across the review.
+
+| Reason | Evidence |
+| --- | --- |
+| `outside_gitlab_diff` | Git lists the changed path in the reviewed range but the nonempty GitLab version omits it. A diff limit is one possible explanation. The job logs one aggregate with comment and path counts and up to five example paths. |
+| `collapsed`, `too_large`, `deleted_file` | GitLab explicitly flagged that entry in the reviewed version. |
+| `invalid_position` | The line could not be anchored or the listing was empty, unavailable or inconclusive. Direct mode also uses this reason for position rejections. |
+
+These details reuse the version fetched for draft positioning. They do
+not trigger additional GitLab requests or change where a comment goes.
 
 Draft mode reads the reviewed GitLab diff version once. Added lines use the new coordinate. Unchanged lines use both coordinates, including lines between hunks and verified source lines after the last hunk. Unresolvable positions enter bounded fallback. After publishing inline drafts, the toolkit reads the MR discussions and checks each write marker and author. A successful publish followed by confirmed absence sends the finding to fallback once. When a missing marker could have moved between offset-paginated pages, delivery remains unconfirmed. A published marker must match the submitted body and reviewed position. The toolkit verifies fallback notes before publishing counts, and reads back the summary before retiring prior notes. Exact unchanged fallback chunks can retain their individual findings on a partial retry. An incomplete publication readback, conflicting identity or unresolved ambiguous write stops the transaction and preserves the previous review. Direct mode retains its invalid-position fallback. An ambiguous inline create in either mode receives one endpoint-specific marker and author check.
 

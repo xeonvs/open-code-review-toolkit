@@ -35,10 +35,10 @@ RUNTIME_DEFAULTS = {
     "OCR_ANTHROPIC_DISABLE_THINKING": "false",
     "OCR_REVIEW_LANGUAGE": "English",
     "OCR_ANALYSIS": "false",
-    "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "0",
+    "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "100000",
     "OCR_REVIEW_EFFORT": "medium",
     "OCR_REVIEW_DIAGRAM_MODE": "on",
-    "OCR_REVIEW_PROGRESS": "Empty / `false`",
+    "OCR_REVIEW_PROGRESS": "true",
     "OCR_LLM_VALIDATE_MODEL": "false",
     "OCR_LLM_MODELS_URL": "Derived from `OCR_LLM_URL`",
     "OCR_LLM_ALLOWED_MODELS": "Empty list",
@@ -333,7 +333,8 @@ def test_example_local_defaults_match_the_pipeline() -> None:
     for name, value in {
         "OCR_TOOLKIT_VERSION": STABLE_TOOLKIT_VERSION,
         "OCR_ANALYSIS": "false",
-        "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "0",
+        "OCR_ANALYSIS_MAX_TOKENS_BUDGET": "100000",
+        "OCR_REVIEW_PROGRESS": "true",
         "OCR_MAX_TOOLS": "0",
         "OCR_MAX_TOKENS_BUDGET": "0",
         "OCR_REVIEW_EFFORT": "medium",
@@ -409,8 +410,33 @@ def test_documented_analysis_job_reuses_the_pinned_pipeline_and_serializes_reque
         "CI_JOB_TOKEN": "synthetic",
     }
     _, options = extract_options([], environment)
-    assert options.label and options.budget > 0
+    assert options.label and options.budget == 100_000
     assert job["script"][:-1] == standard["script"][:-1]
     assert job["script"][-1] == standard["script"][-1].replace(
         "ocr-ci post ", "ocr-ci post --include-analysis "
     )
+    plan = guide.split("### Compare a plan in CI", 1)[1].split("```yaml", 1)[1].split("```", 1)[0]
+    assert yaml.safe_load(plan) == [
+        job["script"][-2].replace("ocr-ci review ", "ocr-ci review --plan PLANS.md ")
+    ]
+    variables = pipeline["variables"]
+    assert (
+        variables["OCR_POST_MODE"],
+        variables["OCR_REVIEW_PROGRESS"],
+        variables["OCR_ANALYSIS"],
+    ) == ("draft", "true", "false")
+    assert (
+        variables["OCR_ANALYSIS_MAX_TOKENS_BUDGET"]
+        == job["variables"]["OCR_ANALYSIS_MAX_TOKENS_BUDGET"]
+    )
+    examples = (PROJECT_ROOT / "examples/gitlab/README.md").read_text()
+    options_yaml = (
+        examples.split("## Review and Analysis in CI", 1)[1]
+        .split("```yaml", 1)[1]
+        .split("```", 1)[0]
+    )
+    assert yaml.safe_load(options_yaml)["variables"] == {
+        "OCR_POST_MODE": "direct",
+        "OCR_REVIEW_DIAGRAM_MODE": "spoiler",
+        "OCR_REVIEW_PROGRESS": "false",
+    }

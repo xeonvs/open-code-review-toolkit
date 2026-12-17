@@ -29,12 +29,12 @@ variables:
   # Optional aggregate review ceiling; 0 keeps OCR's unlimited default.
   OCR_MAX_TOKENS_BUDGET: "0"
   # Optional Behavior/Impact investigation with its own soft token budget.
-  # For releases with label support, see docs/gitlab.md#one-shot-analysis for the complete
-  # serialized job with same-job publication. Keep the two settings together.
+  # For "label" or public "true", use the serialized job in docs/gitlab.md#one-shot-analysis.
+  # Keep the MR resource group and post --include-analysis in the same job.
   OCR_ANALYSIS: "false"
-  OCR_ANALYSIS_MAX_TOKENS_BUDGET: "0"
-  # Do not set OCR_REVIEW_PROGRESS for the standard GitLab stderr job-log pipe:
-  # optional progress is safely unavailable there rather than risking a blocked review.
+  OCR_ANALYSIS_MAX_TOKENS_BUDGET: "100000"
+  # Review progress is on by default from 0.18.2. Set "false" for quiet job logs.
+  OCR_REVIEW_PROGRESS: "true"
   # Reviews default to English. To request another language, for example Russian, set:
   # OCR_REVIEW_LANGUAGE: "Russian"
 

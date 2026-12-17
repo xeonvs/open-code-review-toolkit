@@ -1,74 +1,74 @@
-"""Observed workflow, process timing and within-project comparisons."""
+"""Team quality signals and the surrounding merge request process."""
 
 from typing import Any
 
 from .chart import bars, trend
 from .markup import ReportMarkup
+from .quality import STYLE as QUALITY_STYLE
+from .quality import quality_panels
+
+STYLE = (
+    QUALITY_STYLE
+    + """
+.quality-process>summary{padding-block:.25rem}
+.quality-process h3:first-child,.quality-panel h3:first-child{margin-top:0}
+.quality-history{margin-top:1rem}
+.quality-process .s0{color:var(--accent)}
+.quality-panel .distribution{grid-template-columns:minmax(5rem,1fr) 2fr max-content;gap:.65rem}
+.quality-panel .distribution>:last-child{white-space:nowrap}
+.quality-panel .distribution svg{background:var(--fill)}
+.quality-panel .distribution rect{fill:var(--accent)}
+"""
+)
 
 
-def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
-    process, adoption = report["process"], report["adoption"]
-    weekly, effect = report["trends"]["weekly"], adoption["effect"]
-    durations = process["calendar_durations"]
-    stages = ["count", "mean_seconds", "p50_seconds", "p75_seconds", "p90_seconds"]
-    workflow = ui.table(
-        [ui.label(key.removesuffix("_seconds")) for key in ["stage", *stages]],
+def _process_timeline(ui: ReportMarkup, report: dict[str, Any]) -> str:
+    process = report["process"]
+    trends = report["trends"]
+    ready = process["stage_timing"]["ready"]
+    fields = ("count", "mean_seconds", "p50_seconds", "p75_seconds", "p90_seconds")
+    measured = process["stage_timing"]["stages"]
+    durations = ui.table(
+        [ui.label("stage"), *[ui.label(key.removesuffix("_seconds")) for key in fields]],
         [
             [
                 ui.label(name),
-                *[
-                    ui.elapsed(values.get(field))
-                    if field.endswith("_seconds")
-                    else ui.scalar(values.get(field))
-                    for field in stages
-                ],
+                ui.scalar(values.get("count")),
+                *[ui.elapsed(values.get(field)) for field in fields[1:]],
             ]
-            for name, values in durations.items()
-            if name not in process["stage_timing"]["stages"]
+            for name, values in process["calendar_durations"].items()
+            if name not in measured
         ],
     )
-    workflow += (
+    durations += (
         f"<h3>{ui.label('stage_timing')}</h3>"
-        + ui.note("stage_observed" if process["stage_timing"]["ready"] else "stage_low_coverage")
+        + ui.note("stage_observed" if ready else "stage_low_coverage")
         + ui.table(
             [ui.label(key) for key in ("stage", "coverage", "mean", "p90")],
             [
                 [
                     ui.label(stage),
                     ui.value(stats["coverage"]),
-                    ui.elapsed(stats["mean_seconds"]) if process["stage_timing"]["ready"] else "—",
-                    ui.elapsed(stats["p90_seconds"]) if process["stage_timing"]["ready"] else "—",
+                    ui.elapsed(stats["mean_seconds"]) if ready else "—",
+                    ui.elapsed(stats["p90_seconds"]) if ready else "—",
                 ]
-                for stage, stats in process["stage_timing"]["stages"].items()
+                for stage, stats in measured.items()
             ],
         )
     )
-    workflow += (
-        '<div class="report-grid">'
-        + "".join(bars(ui, key, process[key]) for key in ("time_to_merge_bands", "open_inactivity"))
-        + "</div>"
+    rolling = trends["rolling_14_days"]
+    completion = trend(
+        ui,
+        "completion_rate_chart",
+        [
+            {"date": row["date"], "completion_percent": rate * 100 if rate is not None else None}
+            for row in rolling
+            for rate in (row.get("merge_completion_rate", {}).get("value"),)
+        ],
+        ["completion_percent"],
+        ceiling=100,
     )
-    for key in (
-        "reviewer_intensity",
-        "feedback_evidence",
-        "revision_flow",
-        "change_size",
-        "process_counts",
-        "process_field_coverage",
-    ):
-        workflow += ui.breakdown(key, process[key])
-    workflow += (
-        f"<h3>{ui.label('participants')}</h3>"
-        + ui.note("participant_population")
-        + ui.value(process["participants"])
-    )
-    rolling = [
-        {"date": row["date"], "completion_percent": rate * 100 if rate is not None else None}
-        for row in report["trends"]["rolling_14_days"]
-        for rate in (row.get("merge_completion_rate", {}).get("value"),)
-    ]
-    workflow += trend(ui, "completion_rate_chart", rolling, ["completion_percent"], ceiling=100)
-    workflow += ui.table(
+    completion += ui.table(
         [ui.label(key) for key in ("by_delivery", "merged_within_14_days", "awaiting_window")],
         [
             [
@@ -79,9 +79,36 @@ def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
             for key, group in process["by_delivery"].items()
         ],
     )
+    completion += ui.folded(
+        ui.label("rolling_14_days"),
+        ui.table(
+            [ui.label("date"), ui.label("merge_completion_rate")],
+            [
+                [ui.scalar(row["date"]), ui.value(row.get("merge_completion_rate"))]
+                for row in rolling
+            ],
+        ),
+    )
+    elapsed = trend(
+        ui,
+        "duration_chart",
+        [
+            {
+                "week_start": row["week_start"],
+                "opening_to_completion_median": row["opening_to_completion"]["p50_seconds"],
+            }
+            for row in trends["weekly"]
+        ],
+        ["opening_to_completion_median"],
+    )
+    return durations + f'<div class="duo"><div>{completion}</div><div>{elapsed}</div></div>'
+
+
+def _process_activity(ui: ReportMarkup, report: dict[str, Any]) -> str:
+    process = report["process"]
     scenarios = process["interaction_scenarios"]
-    workflow += f"<h3>{ui.label('interaction_scenarios')}</h3>" + ui.cards(scenarios)
-    workflow += ui.table(
+    activity = f"<h3>{ui.label('interaction_scenarios')}</h3>" + ui.cards(scenarios)
+    activity += ui.table(
         [ui.label(key) for key in ("project", *scenarios)],
         [
             [
@@ -91,34 +118,30 @@ def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
             for project in report["projects"]
         ],
     )
-    workflow += ui.folded(
-        ui.label("rolling_14_days"),
-        ui.table(
-            [ui.label("date"), ui.label("merge_completion_rate")],
-            [
-                [ui.scalar(row["date"]), ui.value(row.get("merge_completion_rate"))]
-                for row in report["trends"]["rolling_14_days"]
-            ],
-        ),
+    activity += bars(ui, "open_inactivity", process["open_inactivity"])
+    for key in (
+        "reviewer_intensity",
+        "feedback_evidence",
+        "revision_flow",
+        "change_size",
+        "process_counts",
+        "process_field_coverage",
+    ):
+        activity += ui.folded(ui.label(key), ui.mapping(process[key]))
+    activity += ui.folded(
+        ui.label("participants"),
+        ui.note("participant_population") + ui.value(process["participants"]),
     )
-    workflow += trend(
-        ui,
-        "duration_chart",
-        [
-            {
-                "week_start": row["week_start"],
-                "opening_to_completion_median": row["opening_to_completion"]["p50_seconds"],
-            }
-            for row in weekly
-        ],
-        ["opening_to_completion_median"],
-    )
-    workflow += f'<h3 id="history">{ui.label("adoption")}</h3>' + ui.note("adoption_note")
+    return activity
+
+
+def _adoption_comparison(ui: ReportMarkup, adoption: dict[str, Any]) -> str:
+    effect = adoption["effect"]
     if adoption["projects"]:
-        workflow += ui.cards(
+        comparison = ui.cards(
             {key: effect[key] for key in ("before", "after", "pooled_delta", "project_equal_delta")}
         )
-        workflow += ui.table(
+        comparison += ui.table(
             [
                 ui.label(key)
                 for key in ("project", "adoption_at", "sample_per_period", "before", "after")
@@ -134,13 +157,28 @@ def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
                 for row in adoption["projects"]
             ],
         )
-        workflow += ui.breakdown("by_change_size", adoption["by_change_size"])
-        workflow += ui.breakdown("confidence_interval_95", effect["confidence_interval_95"])
-        workflow += ui.folded(
-            ui.label("leave_one_project_out"), ui.value(effect["leave_one_project_out"])
+        comparison += ui.breakdown("confidence_interval_95", effect["confidence_interval_95"])
+        comparison += ui.folded(
+            ui.label("team_sensitivity"),
+            ui.breakdown("by_change_size", adoption["by_change_size"])
+            + f"<h3>{ui.label('leave_one_project_out')}</h3>"
+            + ui.value(effect["leave_one_project_out"]),
         )
     else:
-        workflow += ui.note("insufficient_history")
-    workflow += ui.folded(ui.label("exclusions"), ui.mapping(adoption["exclusions"]))
+        comparison = ui.note("insufficient_history")
+    return comparison + ui.folded(ui.label("exclusions"), ui.mapping(adoption["exclusions"]))
 
-    return workflow
+
+def _details(ui: ReportMarkup, key: str, content: str) -> str:
+    return f'<details class="quality-process"><summary>{ui.label(key)}</summary>{content}</details>'
+
+
+def workflow_section(ui: ReportMarkup, report: dict[str, Any]) -> str:
+    return (
+        quality_panels(ui, report)
+        + _details(ui, "team_process_timeline", _process_timeline(ui, report))
+        + _details(ui, "team_process_activity", _process_activity(ui, report))
+        + f'<h3 id="history" class="quality-history">{ui.label("adoption")}</h3>'
+        + ui.note("adoption_note")
+        + _details(ui, "team_adoption_details", _adoption_comparison(ui, report["adoption"]))
+    )

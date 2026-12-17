@@ -20,7 +20,7 @@ You get a report showing what was checked, what needs attention and where covera
 | 🔁 Check a fix | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review) and see which files needed a fresh review. |
 | 🔎 Trace the impact | Ask [Analysis](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#optional-behaviorimpact-analysis) about affected callers or add a [change diagram](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md). |
 | 💬 Review a merge request | Line-level discussions, a coverage summary and continuity across pushes. |
-| 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) on review activity and delivery across a GitLab project. |
+| 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) show reach, applied suggestions, turnaround, estimated cost and delivery failures. [Try the offline demo](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md#try-the-offline-demo). |
 
 This unofficial integration ships the `ocr-ci` command. Install the upstream
 `ocr` binary separately using the version and checksum below.
@@ -96,12 +96,15 @@ coverage first. A review with unfinished files can have zero findings.
 | The latest commit | `ocr-ci local commit HEAD` |
 | Successive fixes against the same ancestor | `ocr-ci local range BASE HEAD --reuse` |
 | Whether a deeper investigation would help | `ocr-ci local workspace --analysis=advice` |
+| Investigate only when recommended | `ocr-ci local range BASE HEAD --analysis=auto` |
 | Impact on callers | `ocr-ci local commit HEAD --analysis` |
 | Implementation against a Markdown plan | `ocr-ci local workspace --analysis --plan PLANS.md` |
+| Skip configured Analysis for one run | `ocr-ci local commit HEAD --analysis=off` |
 
 Use the branch point as `BASE`. Keep `--reuse` from the first review to
 [continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
-Analysis can make extra model requests. Advice adds none. Plan comparison
+Analysis is off by default. When enabled, it has a separate soft budget
+of 100,000 tokens. Advice adds no model requests. Plan comparison
 requires API authentication and sends the admitted plan to that provider.
 Use a plan outside the reviewed changes if it should reach only Analysis.
 A tracked edit to `PLANS.md` is also part of a normal workspace review.
@@ -112,7 +115,7 @@ for full commands, report examples and troubleshooting.
 ## Compare GitLab options
 
 Both integrations use the same OCR engine, post inline discussions and
-summarize the review. The [official GitLab example](https://github.com/alibaba/open-code-review/blob/v1.14.14/examples/gitlab_ci/README.md)
+summarize the review. The [official GitLab example](https://github.com/alibaba/open-code-review/blob/v1.14.15/examples/gitlab_ci/README.md)
 has fewer moving parts. The toolkit adds checks for teams that review the
 same MR across several pushes or use review results for approval.
 
@@ -123,7 +126,7 @@ same MR across several pushes or use review results for approval.
 | Repeat findings | Optionally skip comments on overlapping lines with `OCR_INCREMENTAL`. | Match the finding and its location across pushes. Keep human replies and resolutions. |
 | Publishing | Post discussions directly and update a summary note. | Stage drafts by default, publish them in sequence and verify delivery. |
 | Team policy | Route by category or severity and optionally fail CI at a severity threshold. | Check coverage, evidence and target protection before allowing automatic approval. |
-| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.14.14/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
+| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.14.15/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
 
 Need a bot that also writes MR descriptions or runs commands from comments?
 [PR-Agent for GitLab](https://github.com/The-PR-Agent/pr-agent/blob/4cde855327df6ae430543c3a4f69e126844d9325/docs/docs/installation/gitlab.md)

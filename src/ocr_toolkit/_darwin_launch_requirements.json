@@ -1,4 +1,9 @@
 {
+  "10da495ae69c0b542a2fbdf9d6994847606d3e8042b18c66f385d925561be66a": {
+    "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQU5A9Q9y99mY62hAwjHrW5SgqhvEQwCQwEdmVycwIBAQ==",
+    "size": 61180034,
+    "version": "1.14.15"
+  },
   "191ed975393ae3ff54580cd67ff516f08d5745b0b4f0c2a62a0d20daff0f9b60": {
     "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUQ8MsWRA8Rdm4Y9KqFNgnP45OD1IwCQwEdmVycwIBAQ==",
     "size": 61012546,

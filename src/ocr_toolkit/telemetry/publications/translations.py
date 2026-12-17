@@ -76,6 +76,17 @@ def canonical_outcome_line(header: str) -> str:
 
 
 @cache
+def coverage_prefixes() -> tuple[str, ...]:
+    return tuple(
+        {
+            catalog("reporting", code)[key].partition("{")[0]
+            for code in LANGUAGES
+            for key in ("review_exclusions", "review_coverage")
+        }
+    )
+
+
+@cache
 def coverage_patterns() -> tuple[re.Pattern[str], ...]:
     """Bind localized counts by name even when a translator changes field order."""
     patterns = []

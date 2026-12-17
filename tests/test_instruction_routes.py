@@ -19,7 +19,9 @@ def test_agent_routes_reference_existing_paths_and_test_selectors():
             if "/" in trigger or trigger.endswith((".md", ".py", ".toml", ".lock")):
                 assert any(PROJECT_ROOT.glob(trigger)), (metadata["id"], trigger)
         for guard in metadata["guards"].split("|"):
-            if not guard.startswith(("test:tests/", "test:scripts/", "release_gate:.github/")):
+            if not guard.startswith(
+                ("harness:tests/", "test:tests/", "test:scripts/", "release_gate:.github/")
+            ):
                 continue
             command = guard.partition(":")[2]
             path, *selectors = shlex.split(command)[0].split("::")
@@ -48,3 +50,41 @@ def test_agent_routes_reference_existing_paths_and_test_selectors():
                     ):
                         variable = ast.literal_eval(call.args[0])
                         assert variable in metadata["guards"], (metadata["id"], guard, variable)
+
+
+def test_changed_boundaries_select_their_behavioral_guards():
+    """A valid selector is useless when the changed producer cannot reach it."""
+    from pathlib import PurePosixPath
+
+    routes = [
+        dict(field.split("=", 1) for field in shlex.split(marker))
+        for marker in re.findall(
+            r"<!-- ew:route (.*?) -->", (PROJECT_ROOT / "AGENTS.md").read_text()
+        )
+    ]
+    expected = {
+        "examples/gitlab/README.md": "test:tests/test_environment_contract.py",
+        "src/ocr_toolkit/review_analysis.py": "test:tests/test_environment_contract.py",
+        "src/ocr_toolkit/context/dlp/markup.py": "test:tests/federation/test_schema_publication.py",
+        "src/ocr_toolkit/posting/workflow.py": "test:tests/test_posting_content.py",
+        "src/ocr_toolkit/telemetry/publications/summary.py": "test:tests/test_telemetry_insights.py",
+        "src/ocr_toolkit/telemetry/presentation/results.py": "harness:tests/providers/telemetry_demo_browser.cjs",
+        "scripts/telemetry_demo.py": "test:tests/test_telemetry_demo.py",
+        "src/ocr_toolkit/evidence/__main__.py": "test:tests/test_context_mcp.py",
+        "src/ocr_toolkit/review_progress.py": "test:tests/test_review_progress.py",
+        ".github/workflows/actions-storage.yml": "test:tests/test_actions_cleanup.py",
+        "scripts/actions_cleanup.py": "test:tests/test_actions_cleanup.py",
+    }
+    for source, guard in expected.items():
+        assert (PROJECT_ROOT / source).is_file()
+        assert any(
+            guard in route["guards"].split("|")
+            and "docs/development.md" in route["owners"].split("|")
+            and any(
+                source.startswith(pattern[:-2])
+                if pattern.endswith("/**")
+                else PurePosixPath(source).match(pattern)
+                for pattern in route["triggers"].split("|")
+            )
+            for route in routes
+        ), (source, guard)

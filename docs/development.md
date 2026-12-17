@@ -140,9 +140,24 @@ pin and old-base PR runs have been refreshed.
 
 `tests/test_installed_policy_e2e.py` builds both the direct wheel path and the sdist-to-wheel path, installs each into a clean environment, and exercises target decisions and nested guidance through the real stdio MCP. The required Ubuntu/Python 3.12 PR job owns this expensive behavioral check once; the other Python/OS jobs retain source tests, and the build and registry gates retain their distinct installed-artifact checks. It runs with a hostile repository shadow package, restricted `PATH`, owner-only artifacts, and the installed console entry point; keep package-boundary changes inside that test rather than replacing it with editable-install mocks.
 
-GitHub Actions storage is repository-owned infrastructure. The repository's Actions setting applies two-day retention to new checks, workflow runs, statuses, artifacts and logs. Individual artifact uploads also specify two days. First-party PR jobs can restore setup-uv caches, with saving disabled. Fork jobs disable both operations, and their distribution smoke check keeps artifacts local to the job. Keep base caches free of private packages and credentials. Protected-main publication may refresh shared dependency state. CodeQL TRAP caching and the separately controlled v4 overlay-database mode are disabled. Ready PRs receive full analysis and SARIF reporting to GitHub code scanning. Gitleaks downloads its verified binary without a cache.
+GitHub Actions storage is repository-owned infrastructure. The repository's [Actions retention setting](https://docs.github.com/en/rest/actions/permissions#set-artifact-and-log-retention-settings-for-a-repository) keeps new checks, workflow runs and commit statuses for 60 days. Each artifact upload overrides the default with `retention-days: 2`. The setting applies only to new records. First-party PR jobs can restore setup-uv caches, with saving disabled. Fork jobs disable both operations, and their distribution smoke check keeps artifacts local to the job. Keep base caches free of private packages and credentials. Protected-main publication may refresh shared dependency state. CodeQL TRAP caching and the separately controlled v4 overlay-database mode are disabled. Ready PRs receive full analysis and SARIF reporting to GitHub code scanning. Gitleaks downloads its verified binary without a cache.
 
-The weekly **Actions storage maintenance** workflow grants `actions: write` to its cleanup job on `main`. It deletes all CodeQL caches, non-main or superseded setup-uv caches, superseded Gitleaks caches, artifacts older than two days, and completed runs after two days. Deleting a run removes its metadata, logs, artifacts and check metadata. Active and newer runs remain untouched. The scheduled collector reads a closed 16-day UTC window in daily shards, retaining a fail-closed ten-page limit per day. Manual dispatch on `main` is a dry run until the operator selects `execute`. The local `python scripts/actions_cleanup.py` plan requires `--execute` for deletion and accepts `--include-all-old-logs` for a deliberate one-time historical cleanup.
+The [Actions storage cleanup](../.github/workflows/actions-storage.yml) jobs on `main` alone receive `actions: write` in this workflow. At 06:23 UTC each day it deletes [log archives](https://docs.github.com/en/rest/actions/workflow-runs#delete-workflow-run-logs) for completed runs whose last update was at least 48 hours ago. Allow up to another day for the scheduled pass, plus any GitHub scheduling delays. Run records and check history expire through GitHub. On Sunday a separate job with its own timeout and concurrency group runs even if the log job stalls or fails. It removes CodeQL caches, non-main or superseded setup-uv caches, superseded Gitleaks caches and expired or two-day-old artifacts.
+
+The collector looks up runs by UTC creation day across the retention period with a fail-closed ten-page limit per day. The 48-hour cutoff is best effort. The job rechecks status and last update immediately before deletion. A rerun starting between the check and deletion can still lose fresh logs because the delete request addresses the entire run. Daily cleanup retries for three days. When the workflow file lands or changes on `main`, a log-only pass includes older eligible archives. For recovery, dispatch on `main` with `catch_up` selected, inspect the plan, then select `execute` to apply it. The equivalent local dry run is `python scripts/actions_cleanup.py --logs-only --include-all-old-logs` with `GITHUB_REPOSITORY` and `GITHUB_TOKEN` set. Deletion requires `--execute`.
+
+The daily schedule assumes sufficient API quota and time to process the
+eligible runs. Backlogs or reruns can extend that window. Manual full cleanup
+shares the weekly job's concurrency group.
+
+Log-only catch-up processes up to 300 runs in increasing ID order. Preview
+and execute with the same starting ID. Only advance after execution. A remaining
+tail fails the executing job with a resume ID. After a rate limit or timeout,
+wait for quota to recover and resume with the last completed `after_run_id`
+(or zero if no checkpoint was printed). Select `catch_up` and check the new
+plan before executing. The CLI equivalent adds `--after-run-id ID` to the
+log-only catch-up command. Resume skips earlier IDs, so start a fresh sweep
+for newly eligible older runs. Avoid rerunning jobs during cleanup.
 
 For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Ready pull requests still run secrets, dependency review, and CodeQL for documentation-only changes. The pinned pre-push secret gate remains required. Ready feature PRs run the source matrix for code, workflow, marker and unknown changes. Protected promotions and release preparation can reuse prior full Linux test results under the [release CI policy](release.md#reuse-of-source-tests).
 
@@ -394,6 +409,28 @@ Use periodic polling only when no completion notification or persistent waiter e
 <!-- ew:invariant id="development.boundary-validation" -->
 ## Local validation
 
+Keep the source and tests fixed from pytest startup through the last coverage
+report. A report produced against edited lines cannot qualify the change.
+Check the commit and working tree at both ends. If they differ, identify
+the affected inputs and repeat the gate on a stable revision.
+
+Before marking a change ready, exercise the guards on each matching route.
+For an affected boundary, follow a real producer example into its final
+consumer. Include a negative control that fails without the correction.
+Record any unavailable check and its effect on acceptance.
+
+| Changed boundary | Required evidence |
+| --- | --- |
+| Publication | Compare ordinary prose with equivalent code, quoted fields and hidden text before and after normalization. Exercise a repeat publication with prior notes, a mixed result and an empty replacement. Verify writes, retained notes and approval. |
+| Telemetry | Round-trip producer output and historical data through the snapshot reader. Compare observed zero, missing, contradictory and partial evidence including a missing project. Check the same population in totals, dates, costs and samples. Compare the demo with collector field semantics. |
+| Offline interaction | Run the synthetic browser matrix below when changing the report or demo. Exercise a second page after sorting, stale saved filters, language changes, assessment import and anonymous output. |
+| Process and storage | Exercise real streams with adverse encoding or capabilities, delayed shutdown and interrupted recovery. For scheduled jobs check that one timeout or a pending dispatch cannot displace unrelated maintenance. |
+
+For a requested native review, triage every observation against the reviewed
+tree before promotion. Group duplicates by root cause. Link confirmed cases
+to regression evidence and explain any retained limitation. If implementation
+changes, validate the new head and keep the original review range explicit.
+
 To check the offline telemetry report in Chrome, build the synthetic reports with the installed-package test. Run these commands from the repository with Chrome, Node.js and npm available. Dependencies and generated reports stay in a temporary directory.
 
 ```sh
@@ -401,6 +438,19 @@ report_check=$(mktemp -d)
 uv run pytest -q tests/test_installed_policy_e2e.py::test_installed_telemetry_cli --basetemp="$report_check/run"
 npm install --prefix "$report_check/browser" playwright-core
 NODE_PATH="$report_check/browser/node_modules" node tests/providers/telemetry_browser.cjs "$report_check/run/test_installed_telemetry_cli0/wheel/telemetry-state"
+```
+
+For the four views, start with the same temporary browser installation.
+The demo checks keyboard navigation, drill-down, filters, sample import and
+export, anonymous output and print at five widths. Use synthetic data only.
+
+```sh
+demo=$(mktemp -d "$HOME/ocr-demo.XXXXXXXX") && demo=$(cd "$demo" && pwd -P) || exit 1
+(umask 077 && uv run --frozen python scripts/telemetry_demo.py > "$demo/snapshot.json")
+ru=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang ru)
+en=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang en)
+anon=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang en --anonymize --no-costs)
+NODE_PATH="$report_check/browser/node_modules" node tests/providers/telemetry_demo_browser.cjs "$ru/report.html" "$en/report.html" "$anon/report.html" "$demo"
 ```
 
 ### Qualification stages
@@ -526,6 +576,15 @@ after acceptance. Raw-hit counts and coverage percentages are not precision
 or recall measurements. Each audit-helper module has its own branch-aware 90%
 coverage floor in the local quality gate.
 
+Maintain common MCP field names in the
+[versioned vocabulary](../src/ocr_toolkit/context/dlp/schema_words.json).
+Keep each reviewed lowercase word in one group. For every addition, reproduce
+the unrelated prose and verify the quoted field, independent secret, delivered
+key and value controls in `tests/federation/test_schema_publication.py`.
+Check [private audit overlap](dlp-audit.md#mcp-field-names) on replay.
+High frequency alone does not justify an exception. Verify wheel and sdist
+delivery after changing the resource or its loader.
+
 Source interpretation is tested at the real immutable-source proof and
 publication projection, including a temporary repository containing only C,
 JavaScript and JSON. Filename changes must not grant syntax authority. Vary
@@ -642,6 +701,11 @@ Use the repository's [self-review Rules](engineering/review-rules.json) with
 `--rule docs/engineering/review-rules.json` after the `ocr-ci review --local`
 argument separator. They add toolkit-specific checks while merging native
 system rules and including maintained documentation/changelog text.
+For a separate test review, list the exact changed test paths in an operator
+Rules copy and exclude the other diff paths. Confirm the selected paths with
+`ocr review --preview --format json` on the same refs and Rules file.
+Report test observations separately from product findings. Avoid repeating
+reviews of unchanged files unless an untested interaction requires them.
 Test-specific guidance is available, but tests are not blanket-included: select
 changed contract, property or integration tests explicitly when their meaning
 or boundary claims matter to the task. Native default selection can omit
@@ -829,7 +893,9 @@ Performance evidence must separate cold-start validation from steady-state reque
 <!-- ew:invariant id="development.prepush-dependency-audit" -->
 ## Dependency Audit Before Push
 
-Before every push, check dependency and GitHub Actions freshness alongside the vulnerability audit. Inspect the locked Python tree with `uv tree --frozen --universal --outdated`, then compare the pinned Actions revisions with the upstream maintainers' supported releases and their exact commit SHAs. Review the open Dependabot PRs for both ecosystems and any applicable security advisories. A monthly Dependabot schedule can lag an upstream release. Apply applicable security updates through the maintainer or Dependabot path before pushing affected release work. Track ordinary available upgrades in their dedicated PRs, with compatibility or qualification reasons for retaining a pin.
+Before every push, check dependency and GitHub Actions freshness alongside the vulnerability audit. Inspect the locked Python tree with `uv tree --frozen --universal --outdated`, then compare the pinned Actions revisions with the upstream maintainers' supported releases and their exact commit SHAs. Review the open Dependabot PRs for both ecosystems and any applicable security advisories. A monthly Dependabot schedule can lag an upstream release. Apply applicable security updates through the maintainer or Dependabot path before pushing affected release work.
+
+Include compatible GitHub Actions updates in the current release draft as soon as they are identified. Reuse an existing update PR where applicable. Otherwise update every consumer of the same action together in a separate commit and check the affected workflows. Record the compatibility or qualification reason for any retained pin. Track routine Python package upgrades in their dedicated PRs.
 
 Repository maintainers own changes to dependency sources and integrity values, manifests and lockfiles, build backends and build tools, Python and uv pins, Actions, and installer scripts. The configured Dependabot integration can update its governed uv locks and fixed-SHA Action references. Review executable installation and workflow paths alongside manifests. Verify the upstream source, pinned object, permissions and combined lock resolution before merge. An external contributor can identify a needed update and link its evidence. The OCR qualification workflow prepares the evidence and patch for a maintainer to review and submit through protected intake.
 

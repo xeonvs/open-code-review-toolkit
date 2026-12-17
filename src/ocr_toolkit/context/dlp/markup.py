@@ -242,6 +242,7 @@ class MarkupText:
     links: tuple[str, ...] = ()
     hidden_nonlinks: tuple[str, ...] = ()
     exact_code_bodies: tuple[tuple[int, int, int], ...] = ()
+    code_fragments: tuple[str, ...] = ()
 
 
 _PARSER = _Markdown(
@@ -254,7 +255,10 @@ _PARSER = _Markdown(
 def interpret_markdown(value: str) -> MarkupText:
     """Return bounded material views and original delimiter positions, without HTML output."""
 
-    if not any(c in value for c in "<>&`*_~[]\\"):
+    # Indentation alone can create a block_code token without inline delimiters.
+    if not any(c in value for c in "<>&`*_~[]\\") and not re.search(
+        r"(?:^|[\r\n])(?: {4}| {0,3}\t| {0,3}(?:[-+]|[0-9]{1,9}[.)])[ \t]{5})", value
+    ):
         return MarkupText(value, value)
     # Parser rules/compiled patterns are shared, but every parse creates fresh
     # state, references and budgets. The parser retains no document/cache text.
@@ -264,6 +268,7 @@ def interpret_markdown(value: str) -> MarkupText:
     contacts: list[str] = []
     openings: list[tuple[int, int]] = []
     exact_code_bodies: list[tuple[int, int, int]] = []
+    code_fragments: list[str] = []
     hidden: dict[str, None] = {}
     links: dict[str, None] = {}
     hidden_nonlinks: dict[str, None] = {}
@@ -300,6 +305,8 @@ def interpret_markdown(value: str) -> MarkupText:
     def walk(items: list[dict[str, Any]]) -> None:
         for token in items:
             kind = token["type"]
+            if kind in {"codespan", "block_code"}:
+                code_fragments.append(token.get("raw", ""))
             if kind in {"link", "image"}:
                 attrs = token["attrs"]
                 links[attrs["url"]] = None
@@ -354,6 +361,7 @@ def interpret_markdown(value: str) -> MarkupText:
         tuple(links),
         tuple(hidden_nonlinks),
         tuple(exact_code_bodies),
+        tuple(code_fragments),
     )
 
 

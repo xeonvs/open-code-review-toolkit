@@ -11,8 +11,9 @@ access to mutable files.
 Local [Analysis options](local.md#optional-behaviorimpact-analysis) use the
 existing `OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET` settings.
 Keep the environment switch boolean. Select advice or budgeted auto on
-the command line. A plan requires explicit `--analysis --plan FILE` and API
-authentication. For this mode omit `model`, `tools`, `messages`, `system`,
+the command line. A local plan requires explicit `--analysis --plan FILE`
+and API authentication. In GitLab use the [CI plan options](gitlab.md#compare-a-plan-in-ci)
+for the selected trigger. For plan comparison omit `model`, `tools`, `messages`, `system`,
 `instructions`, `input`, `tool_choice`, `functions`, `previous_response_id`
 and `conversation` from `OCR_LLM_EXTRA_BODY`. Omit `stream` or set it to
 JSON `false`. These checks apply before the provider receives a request.
@@ -47,10 +48,10 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 | `OCR_ANTHROPIC_DISABLE_THINKING` | Operator / `ocr-ci configure` | No | `false` | With the Anthropic protocol, exact `true` adds `thinking.type=disabled`. |
 | `OCR_REVIEW_LANGUAGE` | Operator / shared language resolver | No | `English` | Allowed language label or BCP-47 tag used for the review. Analysis labels use English or Russian catalogs with English fallback. Model text keeps its original language. |
 | `OCR_ANALYSIS` | Operator / review runner | No | `false` | `true` enables a separate investigation. GitLab MR CI also accepts [`label`](gitlab.md#one-shot-analysis) for one request per addition. Use `ocr-ci post --include-analysis` in the same job to publish. |
-| `OCR_ANALYSIS_MAX_TOKENS_BUDGET` | Operator / review runner | No | `0` | Soft token budget for the additional investigation. Supply a non-negative decimal integer up to 9223372036854775807. Zero is unlimited for explicit Analysis. Label mode and local auto require a positive limit. An explicitly blank value fails validation, including when Analysis is off. The main review has its own budget. |
+| `OCR_ANALYSIS_MAX_TOKENS_BUDGET` | Operator / review runner | No | `100000` | Soft token budget for the additional investigation. Supply a non-negative decimal integer up to 9223372036854775807. Zero is unlimited for explicit Analysis. Label mode and local auto require a positive limit. An explicitly blank value fails validation, including when Analysis is off. The main review has its own budget. |
 | `OCR_REVIEW_EFFORT` | Operator / `ocr-ci configure` | No | `medium` | Closed OCR quality preset: `low`, `medium`, or `high`; maps to one, two, or three review rounds. |
 | `OCR_REVIEW_DIAGRAM_MODE` | Operator / review and posting | No | `on` | Unset selects the default. Exact `on`, `off`, `spoiler`, or `local`; blank/unknown fails before acquisition. GitLab requests expanded/collapsed output with `on`/`spoiler`; standalone requests only `local`. See [optional diagrams](diagrams.md). |
-| `OCR_REVIEW_PROGRESS` | Operator / `ocr-ci review` | No | Empty / `false` | Case-insensitive `true` enables toolkit-only phase messages and a 30-second heartbeat on an interactive terminal or explicitly nonblocking embedding stream, capped at 120 messages per run. Conventional CI stderr pipes are deliberately unsupported. |
+| `OCR_REVIEW_PROGRESS` | Operator / review runner | No | `true` | Print [review progress](#review-progress) to supported stderr streams. Set `false` to silence progress. An empty value uses the default. |
 | `OCR_LLM_VALIDATE_MODEL` | Operator / `ocr-ci preflight` | No | `false` | `true` validates through `/models`; `auto` may use the offline allowlist; false values skip metadata validation. API-mode preflight still requires URL, token, and model; skipping metadata does not prove inference works. |
 | `OCR_LLM_MODELS_URL` | Operator / `ocr-ci preflight` | No | Derived from `OCR_LLM_URL` | Optional explicit absolute credential-free HTTPS metadata URL when validation is enabled; this separate toolkit-owned metadata URL may contain a query. |
 | `OCR_LLM_ALLOWED_MODELS` | Operator / `ocr-ci preflight` | No | Empty list | Comma-separated exact model identifiers for offline or `auto` validation. |
@@ -166,26 +167,41 @@ background and output replacements are rejected.
 
 `OCR_REVIEW_EFFORT` defaults to `medium` and is written to OCR's root `effort` configuration key. OCR maps `low`, `medium`, and `high` to one, two, and three review rounds and scales its 15-minute subtask base to 15, 30, or 45 minutes. The environment is operator-owned; merge-request text cannot change it. An explicit caller `--effort` passed after `ocr-ci review --` has normal OCR CLI precedence over the generated config, while an unknown environment value fails configuration before preview or model execution.
 
-`OCR_REVIEW_PROGRESS=true` observes the same review in local and CI execution.
-Messages contain only closed toolkit phase names; the observer never reads OCR
-results, stderr artifacts or sessions, and does not change the agent audience.
-Progress is not copied into results, Markdown, receipts or DLP inputs. The timer
-stops on completion, exceptions, signals or the 120-message cap.
-
-For a conventional blocking stderr pipe, including a GitLab runner job-log pipe,
-the optional observer disables itself. A short write can still block after a
-readiness check, while `dup()` and common `/dev/fd` reopens may share the
-caller-owned descriptor's status flags; the toolkit does neither. A full
-nonblocking pipe also disables progress rather than blocking the review. This has
-no review, admission, output, or exit-status effect and does not suppress normal
-final reports or CI logs. The toolkit does not create a tee, FIFO, background
-writer, or another process to simulate a logging transport. Values other than
-empty, `false` or `true` fail before review execution without echoing their
-contents.
-
 OCR may present filter-surviving comments to a later round as previously confirmed, but the toolkit does not accept that wording as validation. Its mandatory background prefix travels with every main request and requires prior/filter-surviving findings to remain unverified until current code, tests, or trusted evidence support them. Survival cannot change severity, suppress or resolve a finding, authorize approval, or enter a receipt as independent validation.
 
 Effort controls review depth, not the prompt/context ceiling, per-call completion cap, aggregate token budget, or per-round tool limit. Semantic grouping and filtering can add requests even at `low`; higher effort can add further rounds until OCR stops early, reaches a coverage/budget boundary, or completes the configured depth.
+
+### Review progress
+
+From 0.18.2, `ocr-ci local` and `ocr-ci review` print progress to stderr
+by default. Set `OCR_REVIEW_PROGRESS=false` to hide it. Unset, empty and
+`true` enable it. Boolean values are case-insensitive. Other values stop
+the review before OCR execution without echoing the setting.
+
+The toolkit reports major phase changes and sends an update every
+30 seconds during long waits, up to 120 lines per run. For example,
+
+```text
+OCR progress: phase=subprocess elapsed=4s task=review+analysis selected_files=12
+OCR progress: waiting phase=subprocess elapsed=30s phase_elapsed=26s task=review+analysis selected_files=12 evidence_calls=3
+```
+
+- `elapsed` measures time since progress started. `phase_elapsed` measures
+  time in the current phase. `subprocess` covers the native OCR step.
+- `selected_files` comes from a verified preview when available. It describes
+  scope. It cannot establish how many files have been reviewed.
+- `evidence_calls` counts completed calls to the toolkit's built-in evidence
+  tool observed so far. The count is provisional. It can stay unchanged
+  while OCR waits for a provider, uses other tools or works through a
+  review round. A missing or unreadable count is omitted.
+
+Progress uses an independent nonblocking writer on interactive terminals
+and Linux stderr pipes that can be reopened through `/proc/self/fd`.
+Existing nonblocking streams also work. A regular redirected file,
+unsupported pipe, unavailable writer or full channel can leave progress
+silent. The observer never changes the caller's descriptor flags. It adds
+no model calls and does not read native stderr, session text or results.
+Switching it off leaves normal diagnostics and final reports intact.
 
 ## GitLab and provider variables
 
@@ -364,6 +380,9 @@ bounded diagnostic without printing the value. The toolkit never removes an
 existing approval. Ineligible, partial, skipped, legacy, and disabled runs make
 no approval write, so project-owned reset and invalidation rules remain the only
 mechanism for withdrawing an earlier approval.
+
+Dropping an empty comment or [standalone stub](operations.md#what-one-review-run-publishes)
+at posting blocks automatic approval even if all other criteria pass.
 
 The initial policy is fixed: zero findings, or at most three findings whose
 severity is exactly `low` and category is exactly `style`, `documentation`, or

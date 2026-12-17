@@ -17,10 +17,26 @@ Use a `linux/amd64` runner with an executor that honors the GitLab `image:` sett
 image at a pinned Docker Hub manifest digest and installs the Linux amd64 OCR
 binary.
 
+## Follow a running review
+
+Starting with 0.18.2, look for `OCR progress:` in the job log after
+preflight. A supported Linux runner shows major stages and a line every
+30 seconds during long waits. The [progress fields](configuration.md#review-progress)
+include elapsed time and, when available, completed evidence calls.
+An unchanged count can be normal while OCR waits for a model response.
+No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
+silence these lines. Runners that cannot reopen the stderr pipe safely
+still run the review without these updates.
+
 ## One-shot Analysis
 
 Use the existing review job. With a [compatible release](compatibility.md), **no new CI
 variables** are needed. The two Analysis settings already exist.
+
+Both triggers add Analysis to a fresh Review, including on an already
+reviewed SHA. There is no standalone Analysis job. Setting the primary
+budget to zero allows unlimited Review. A very small limit can leave
+Review incomplete while Analysis still spends its own budget.
 
 | `OCR_ANALYSIS` | When the investigation runs |
 | --- | --- |
@@ -32,8 +48,8 @@ After upgrading the pinned pipeline, replace **only** its `open_code_review`
 job with this example. Keep the installer, lint stage, protected credentials
 and manual self-test. A label does not start a pipeline. The next eligible
 MR job rechecks the live label and its event history, even with review
-context off. Restrict who can request paid work. The sample 20,000 tokens
-illustrate a positive soft budget. The last request can overshoot it.
+context off. Restrict who can request paid work. The example uses the
+0.18.2 default of 100,000 tokens. The last request can overshoot it.
 
 ```yaml
 open_code_review:
@@ -42,7 +58,7 @@ open_code_review:
   resource_group: "ocr-review-$CI_MERGE_REQUEST_IID"
   variables:
     OCR_ANALYSIS: "label"
-    OCR_ANALYSIS_MAX_TOKENS_BUDGET: "20000"
+    OCR_ANALYSIS_MAX_TOKENS_BUDGET: "100000"
   rules:
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)no-ai-review(,|$)/'
       when: never
@@ -96,6 +112,35 @@ To keep continuous Analysis private, omit `--include-analysis`. For label
 mode always include it so the bot can confirm delivery and consume the
 request. See [recovery after interruption](operations.md#recover-a-label-request)
 before retrying a failed job.
+
+### Compare a plan in CI
+
+With API authentication, insert the following options in the job's
+`ocr-ci review` command **before** the native `--` separator.
+
+| Trigger | Options | When the toolkit reads the plan |
+| --- | --- | --- |
+| `OCR_ANALYSIS=true` | `--analysis --plan PLANS.md` | Each eligible run. The environment switch alone cannot authorize reading a file. |
+| `OCR_ANALYSIS=label` | `--plan PLANS.md` | Only for a fresh label request. Omit `--analysis` to preserve the label check. |
+
+For example, replace the review step in the serialized **label** job with
+this YAML list item. Keep the following `post --include-analysis` step.
+
+```yaml
+- >-
+  ocr-ci review --plan PLANS.md
+  --result "/tmp/ocr-result-${CI_JOB_ID}.json"
+  --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
+  -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}"
+  --rule examples/gitlab/rules.json --format json
+  --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}"
+  || export OCR_EXIT_CODE=$?
+```
+
+Use a project-controlled path to a [shareable Markdown file](local.md#optional-behaviorimpact-analysis)
+of at most 512,000 bytes and 8,192 lines. The provider receives the plan
+with each Analysis request. A tracked change to the same file can also
+enter the ordinary diff. Advice and auto are local-only modes.
 
 ## Required configuration
 

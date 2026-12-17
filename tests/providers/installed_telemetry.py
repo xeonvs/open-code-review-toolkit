@@ -349,13 +349,26 @@ def fake_glab(args: list[str]) -> None:
         print(json.dumps([prior]))
 
 
-def deny_report_network(environment: dict[str, str]) -> tuple[Path, Path]:
+def guard_offline_cli(environment: dict[str, str]) -> tuple[Path, Path]:
     hook = Path.cwd() / "offline-site"
     hook.mkdir()
     (hook / "sitecustomize.py").write_text(
         """import sys
 from pathlib import Path
 root = Path(__file__).parent
+unrelated = {
+    "mcp", "ocr_toolkit.configure", "ocr_toolkit.dlp_audit.scanner",
+    "ocr_toolkit.federation", "ocr_toolkit.local_cli", "ocr_toolkit.mcp_config",
+    "ocr_toolkit.posting.workflow", "ocr_toolkit.preflight", "ocr_toolkit.review_runner",
+    "ocr_toolkit.telemetry.prices",
+}
+class OfflineImports:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in unrelated:
+            (root / "denied").write_text(fullname)
+            raise RuntimeError("unrelated CLI dependency: " + fullname)
+        return None
+sys.meta_path.insert(0, OfflineImports())
 def guard(event, args):
     if event in {"socket.connect", "socket.getaddrinfo", "socket.gethostbyname",
                  "socket.gethostbyaddr", "socket.sendto", "socket.sendmsg"}:
@@ -377,6 +390,20 @@ sys.addaudithook(guard)
     )
     assert probe.returncode != 0 and "telemetry offline network guard" in probe.stderr
     assert active.is_file() and denied.read_text() == "socket.connect"
+    denied.unlink()
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import importlib; importlib.import_module('ocr_toolkit.telemetry.prices')",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert probe.returncode != 0 and "unrelated CLI dependency" in probe.stderr
+    assert denied.read_text() == "ocr_toolkit.telemetry.prices"
     denied.unlink()
     return active, denied
 
@@ -477,7 +504,13 @@ def main(cli: Path) -> None:
     sealed_snapshot = (state / "snapshot.json").read_bytes()
     assert PRIVATE_TEXT.encode() not in sealed_snapshot
     reports = []
-    active, denied = deny_report_network(environment)
+    active, denied = guard_offline_cli(environment)
+    active.unlink()
+    help_result = subprocess.run(
+        [str(cli), "--help"], env=environment, capture_output=True, text=True, timeout=10
+    )
+    assert help_result.returncode == 0 and "telemetry" in help_result.stdout, help_result.stderr
+    assert active.is_file() and not denied.exists()
     for lang in ("en", "ru"):
         for anonymous in (False, True):
             flags = ("--anonymize",) if anonymous else ()

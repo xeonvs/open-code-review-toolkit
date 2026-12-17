@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from ocr_toolkit import cli, local_continuation, provider_config
+from ocr_toolkit import cli, local_continuation, provider_config, review_runner
 from ocr_toolkit.review_range import ReviewRange
 from tests.test_ocr_compat import load_script
 
@@ -562,7 +562,7 @@ def _native_partial_retry(
         result, stderr, report = (tmp_path / f"{label}.{ext}" for ext in ("json", "stderr", "md"))
         if qualifying_candidate:
             # Candidate promotion qualifies the native handoffs independently.
-            code = cli.review_runner.run_evidence_review(
+            code = review_runner.run_evidence_review(
                 result,
                 stderr,
                 ["--from", base, "--to", head, "--concurrency", "2", "--no-filter"],
@@ -650,7 +650,7 @@ def _native_partial_retry(
             rules.parent.mkdir()
             rules.write_text('{"exclude":["unused-example.py"]}')
         observed_executables = []
-        preview = cli.review_runner._qualify_review_background
+        preview = review_runner._qualify_review_background
 
         def replace_installed_after_preview(*args, **kwargs):
             qualified = preview(*args, **kwargs)
@@ -665,7 +665,7 @@ def _native_partial_retry(
         with monkeypatch.context() as patch:
             if not change_rules:
                 patch.setattr(
-                    cli.review_runner, "_qualify_review_background", replace_installed_after_preview
+                    review_runner, "_qualify_review_background", replace_installed_after_preview
                 )
             with check_darwin_recovery_launches(resume=not change_rules):
                 code, result, report = run("retry")

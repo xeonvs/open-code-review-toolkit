@@ -332,6 +332,10 @@ authenticated ownership inventory; metadata-only inputs are revalidated before
 and after evaluation. Cleanup removes only owned snapshot entries and preserves
 original projects. Private manifests retain source locators; diagnostic reports
 omit source snippets and matched values.
+The [MCP field simulation](dlp-audit.md#mcp-field-names) counts overlaps
+only in admitted text. Neither the scanned corpus nor an external tool can
+add entries to the installed vocabulary. Audit results cannot relax publication
+checks or override independent secret or tool-result registrations.
 
 The serial worker uses a fixed interpreter/module, isolated Python imports and
 bounded nonce-framed pipes. Deadlines, byte/item limits and kill/reap handling
@@ -384,7 +388,13 @@ excerpts cannot be sent as model-selected values to a different configured serve
 The operator schema authorizes the keys in destination arguments. Same-server reuse
 remains available. This isolation also applies when generic DLP is explicitly
 disabled and follows cache hits and shared-flight delivery. Publication DLP checks
-short external structural keys at token boundaries.
+short external structural keys at token boundaries. An operator input schema
+may use a common field name such as `version`. That declaration alone no
+longer hides a review sentence containing the ordinary word. The
+[schema matching rules](engineering/governed_federation_contracts.md#publication-of-mcp-schema-names)
+keep sensitive or unknown names, explicit field references and independently
+protected data subject to DLP. Actual tool results and registered secrets
+retain their own protection even when a spelling also appears in a schema.
 
 The official Python MCP SDK v2 is the primary integration boundary, while the
 wire protocol is negotiated independently for OCR and each upstream. Explicitly

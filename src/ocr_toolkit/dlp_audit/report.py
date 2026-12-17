@@ -6,7 +6,7 @@ from collections import Counter
 from typing import Any
 
 
-def render_report(identity: str, run: dict[str, Any]) -> str:
+def render_report(identity: str, run: dict[str, Any], *, labels: dict[str, str]) -> str:
     """Group roles/proof and aggregate probes without treating hits as defects."""
 
     hits = run["hits"]
@@ -28,29 +28,38 @@ def render_report(identity: str, run: dict[str, Any]) -> str:
         )
         for roles in units.values()
     )
-    lines = [
-        "# Private DLP audit",
-        "",
-        f"Run: `{identity}`",
-        f"Complete: {run['complete']}",
-        f"Evaluated units: {run['units']}/{run['expected_units']} (each in two roles)",
-        f"Rejected role units: {len(hits)}",
-        "",
-        f"Distinct line locations: {sum(unit != 0 for _slot, unit in units)}",
-        f"Whole-file role probes: {len(whole)}",
-        f"Whole-file probes sharing a child primary reason: {repeated}",
-        f"Whole-file probes without a child primary reason: {len(whole) - repeated}",
-        f"Locations with one rejecting role: {single_role}",
-        f"Locations with differing rejecting role facts: {different}",
-        "",
-        "## Top ten primary detector / role / source-proof groups",
-        "",
+    summary = [
+        labels["audit_run"].format(identity=identity),
+        labels["audit_complete"].format(
+            complete=labels["audit_yes" if run["complete"] else "audit_no"]
+        ),
+        labels["audit_units"].format(evaluated=run["units"], expected=run["expected_units"]),
+        labels["audit_rejected"].format(count=len(hits)),
     ]
+    if hits:
+        summary.extend(
+            (
+                labels["audit_locations"].format(count=sum(unit != 0 for _slot, unit in units)),
+                labels["audit_whole"].format(count=len(whole)),
+                labels["audit_shared"].format(count=repeated),
+                labels["audit_separate"].format(count=len(whole) - repeated),
+                labels["audit_single"].format(count=single_role),
+                labels["audit_differing"].format(count=different),
+            )
+        )
+    lines = ["# " + labels["audit_title"], "", *("- " + item for item in summary)]
+    if "schema_overlap" in run:
+        lines.extend(("", "## " + labels["audit_overlap"], "", labels["audit_simulation"], ""))
+        for key in ("plain", "reference", "unmatched", "limited"):
+            lines.append("- " + labels[f"audit_{key}"].format(count=run["schema_overlap"][key]))
+    if hits:
+        lines.extend(("", "## " + labels["audit_groups"], ""))
     for (reason, detector, role, proof), count in sorted(
         groups.items(), key=lambda row: (-row[1], row[0])
     )[:10]:
         lines.append(f"- {reason} / {detector} / {role} / source-proof={proof}: {count}")
-    lines.extend(("", "## Source proof diagnoses", ""))
+    if hits:
+        lines.extend(("", "## " + labels["audit_proof"], ""))
     for (source, syntax), count in sorted(
         Counter(
             (
@@ -62,16 +71,16 @@ def render_report(identity: str, run: dict[str, Any]) -> str:
     ):
         lines.append(f"- {source} / syntax={syntax}: {count}")
     if run["errors"]:
-        lines.extend(("", "## Incomplete evaluation", ""))
+        lines.extend(("", "## " + labels["audit_incomplete"], ""))
         for reason, count in sorted(Counter(error["reason"] for error in run["errors"]).items()):
             lines.append(f"- {reason}: {count}")
     lines.extend(
         (
             "",
-            "Locations and exact identities are in the authenticated JSON report and corpus manifest.",
-            "Groups describe primary observations, not causal verdicts or a false-positive rate.",
-            "A whole-file probe may repeat a line observation; proof absence does not prove a detector defect.",
-            "Incomplete runs cannot establish admissions or protection loss. Raw source and matched values are absent.",
+            labels["audit_records"],
+            labels["audit_observations"],
+            labels["audit_repeat"],
+            labels["audit_privacy"],
         )
     )
     return "\n".join(lines) + "\n"

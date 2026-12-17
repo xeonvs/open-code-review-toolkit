@@ -57,6 +57,9 @@ file-review body, so both modes keep the same optional lines under the character
 and UTF-8 byte bounds.
 The default bootstrap bound is 3000 characters and 32 KiB; the separate native
 preview still qualifies the exact produced background before model execution.
+When space permits, the bootstrap asks OCR to treat each `code_comment`
+as final and submit only complete findings. GitLab posting checks for
+standalone placeholders independently of this instruction.
 The bound covers complete routing for combined metadata, enriched context,
 federation and protected-policy fallback without shortening those instructions.
 
@@ -228,6 +231,11 @@ Forbidden values are registered with a closed source class at acquisition:
 most once. Classes may overlap, so source-class counts do not need to sum to the
 total omitted-item count. The toolkit never retains rejected text merely to infer
 its class later.
+
+An unused MCP tool can contribute interface metadata to `external_context`.
+Common input field names alone can occur as ordinary words in review prose.
+An independent match from a delivered result or a secret still suppresses
+the affected unit. See the [federation boundary](security.md#governed-federation-boundary).
 
 Previous review comments are preserved with the actual incomplete publication
 reason. Posting counters describe admitted findings only; DLP omissions are shown

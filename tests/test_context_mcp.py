@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import hashlib
+import base64
 import json
 import subprocess
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from ocr_toolkit import mcp_config
+from ocr_toolkit.context import mcp as context_mcp
 from ocr_toolkit.context.dlp import dlp_mode
 from ocr_toolkit.context.mcp import ContextMCPError, call_context_tool, tool_definitions
 from ocr_toolkit.evidence.mcp import TOOL_NAME, handle_request
@@ -40,6 +40,10 @@ def test_context_tools_list_and_get_only_minted_handles(tmp_path: Path) -> None:
     fetched = payload(call_context_tool(store, "context_get", {"handle": handle}, now=150))
     assert fetched["record"]["text"] == "Synthetic admitted issue context."
     assert "private-object-1" not in json.dumps((listed, fetched))
+    with pytest.raises(ContextMCPError, match="object"):
+        call_context_tool(store, "context_get", [handle], now=150)
+    with pytest.raises(ContextMCPError, match="tool is invalid"):
+        call_context_tool(store, "context_write", {"handle": handle}, now=150)
     for arguments in (
         {"handle": "DEMO-7"},
         {"handle": "https://example.invalid/issue/7"},
@@ -52,6 +56,12 @@ def test_context_tools_list_and_get_only_minted_handles(tmp_path: Path) -> None:
         {"cursor": []},
         {"cursor": "%%%%"},
         {"cursor": "A==="},
+        {"cursor": base64.urlsafe_b64encode(b"[]").decode()},
+        {"cursor": base64.urlsafe_b64encode(b'["[]",""]').decode()},
+        {"source": "unknown"},
+        {"page_size": True},
+        {"page_size": 21},
+        {"unexpected": True},
     ):
         with pytest.raises(ContextMCPError):
             call_context_tool(store, "context_list", arguments, now=150)
@@ -70,23 +80,18 @@ def test_context_tools_list_and_get_only_minted_handles(tmp_path: Path) -> None:
     assert malformed["result"]["isError"] is True  # type: ignore[index]
 
 
-def test_context_get_revalidates_model_views_without_rewriting_safe_text(tmp_path: Path) -> None:
-    safe = "Use A &amp; B as literal documentation."
-    digest = hashlib.sha256(safe.encode()).hexdigest()
-    base = pending()
-    record = replace(
-        base,
-        digest=digest,
-        projections={
-            **base.projections,
-            "model": {"descriptor": "issue", "text": safe},
-            "retain": {**base.projections["retain"], "digest": digest},
-        },
-    )
-    store = commit(tmp_path / "context.json", records=[record])
+@pytest.mark.parametrize(
+    "safe", ["Use A &amp; B as literal documentation.", "Проверьте сроки. 更新内容。"]
+)
+def test_context_get_revalidates_model_views_without_rewriting_safe_text(
+    tmp_path: Path, safe: str
+) -> None:
+    store = commit(tmp_path / "context.json", records=[pending(text=safe)])
     handle = store.records[0].handle
 
-    fetched = payload(call_context_tool(store, "context_get", {"handle": handle}, now=150))
+    result = call_context_tool(store, "context_get", {"handle": handle}, now=150)
+    fetched = payload(result)
+    assert safe in result["content"][0]["text"]
     assert fetched["record"]["text"] == safe
 
     model = store.records[0].projections["model"]
@@ -94,6 +99,14 @@ def test_context_get_revalidates_model_views_without_rewriting_safe_text(tmp_pat
     model["text"] = "reviewer&#64;example.invalid"
     with pytest.raises(ContextMCPError, match="unavailable"):
         call_context_tool(store, "context_get", {"handle": handle}, now=150)
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085", "\u202e", "\ud800"])
+def test_context_json_keeps_nonprintable_characters_escaped(separator: str) -> None:
+    value = {"text": "before" + separator + "after"}
+    result = context_mcp._text(value)
+    assert separator not in result["content"][0]["text"]
+    assert payload(result) == value
 
 
 def test_context_tools_expose_fixed_remediation_resource_without_provider_identity(
@@ -184,6 +197,20 @@ def test_context_tools_enforce_live_expiry_and_colon_source_cursor(tmp_path: Pat
     )
     cursor = listed["next_cursor"]
     assert cursor
+    with pytest.raises(ContextMCPError, match="cursor is invalid"):
+        call_context_tool(
+            store,
+            "context_list",
+            {
+                "source": "reference:tracker",
+                "cursor": context_mcp._cursor(
+                    3,
+                    context_mcp._query_key(None, "reference:tracker"),
+                    context_mcp._records_key([record.handle for record in store.records]),
+                ),
+            },
+            now=150,
+        )
     payload(
         call_context_tool(
             store,
@@ -288,12 +315,13 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
     context_path = artifact_dir / "context.json"
     now = int(time.time())
     run_id = "-synthetic_run_0001"
+    text = 'Проверьте "границы".\n更新内容。'
     context_store = commit(
         context_path,
         run_id=run_id,
         created_at=now,
         expiry=now + 100,
-        records=[pending(expiry=now + 100)],
+        records=[pending(expiry=now + 100, text=text)],
     )
     handle = context_store.records[0].handle
     composition = mcp_config.compose_mcp_servers(
@@ -316,17 +344,19 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
         },
         {
             "jsonrpc": "2.0",
-            "id": 3,
+            "id": "ответ-更新",
             "method": "tools/call",
             "params": {"name": "context_get", "arguments": {"handle": handle}},
         },
     ]
+    command = [str(builtin["command"]), *map(str, builtin["args"])]
+    command[1:1] = ["-X", "utf8=0"]
     completed = subprocess.run(
-        [str(builtin["command"]), *map(str, builtin["args"])],
+        command,
         cwd=tmp_path,
-        env={"PATH": ""},
-        input="".join(json.dumps(request) + "\n" for request in requests),
-        text=True,
+        env={"PATH": "", "LC_ALL": "C"},
+        input="".join(json.dumps(request, ensure_ascii=False) + "\n" for request in requests),
+        encoding="utf-8",
         capture_output=True,
         check=False,
         timeout=10,
@@ -342,7 +372,10 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
         "context_get",
     ]
     assert handle in responses[1]["result"]["content"][0]["text"]
-    assert "Synthetic admitted issue context." in responses[2]["result"]["content"][0]["text"]
+    assert responses[2]["id"] == "ответ-更新"
+    result = responses[2]["result"]
+    assert payload(result)["record"]["text"] == text
+    assert "границы" in result["content"][0]["text"] and "更新内容" in result["content"][0]["text"]
 
 
 def test_real_stdio_mcp_preserves_explicit_disabled_dlp_mode(tmp_path: Path) -> None:
@@ -352,17 +385,7 @@ def test_real_stdio_mcp_preserves_explicit_disabled_dlp_mode(tmp_path: Path) -> 
     context_path = artifact_dir / "context.json"
     now = int(time.time())
     text = "synthetic@example.invalid"
-    digest = hashlib.sha256(text.encode()).hexdigest()
-    base = pending(expiry=now + 100)
-    record = replace(
-        base,
-        digest=digest,
-        projections={
-            **base.projections,
-            "model": {"descriptor": "issue", "text": text},
-            "retain": {**base.projections["retain"], "digest": digest},
-        },
-    )
+    record = pending(expiry=now + 100, text=text)
     with dlp_mode(False):
         context_store = commit(
             context_path,

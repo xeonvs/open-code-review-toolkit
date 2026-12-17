@@ -17,95 +17,13 @@ from ocr_toolkit.common.filesystem import open_private_parent_directory, same_fi
 from ocr_toolkit.evidence.artifacts import ReviewRunBusy, repository_artifacts
 from ocr_toolkit.evidence.repository import RepositoryEvidenceError
 from ocr_toolkit.evidence.workspace import capture_workspace
+from ocr_toolkit.local_arguments import OUTPUT_FILES
 from ocr_toolkit.providers.local import FreshLocalOutputs, prepare_local_report_path
 from ocr_toolkit.review_signals import ReviewRunnerError
 
-_EXAMPLES = {
-    "workspace": "ocr-ci local workspace\nocr-ci local workspace --include-untracked src/new.py\nocr-ci local workspace --analysis --plan PLANS.md",
-    "commit": "ocr-ci local commit HEAD\nocr-ci local commit HEAD --analysis=advice",
-    "range": "ocr-ci local range main HEAD\nocr-ci local range main HEAD --reuse",
-}
-_FILES = {"report": "review.md", "result": "review.json", "stderr": "review.stderr"}
 _UNSAFE = (
     "Local outputs require fresh, separate physical paths outside the checkout and recovery state."
 )
-
-
-def add_analysis_arguments(parser: argparse.ArgumentParser) -> None:
-    group = parser.add_argument_group("Behavior/Impact Analysis")
-    group.add_argument(
-        "--analysis",
-        nargs="?",
-        const="on",
-        action="append",
-        metavar="MODE",
-        help="Investigate the full change. Use --analysis=off to disable. Locally, --analysis=advice explains impact and --analysis=auto needs a positive budget.",
-    )
-    group.add_argument(
-        "--plan",
-        action="append",
-        metavar="FILE",
-        help="Use --analysis --plan FILE to compare against one Markdown plan (API authentication only).",
-    )
-    group.add_argument(
-        "--analysis-max-tokens-budget",
-        action="append",
-        metavar="N",
-        help="Separate soft token budget. Zero means unlimited for explicit Analysis.",
-    )
-
-
-def configure_parser(parser: argparse.ArgumentParser) -> None:
-    parser.description = "\n".join(
-        (
-            "Examples",
-            "  ocr-ci local workspace",
-            "  ocr-ci local commit HEAD",
-            "  ocr-ci local range main HEAD --reuse",
-        )
-    )
-    commands = parser.add_subparsers(dest="source", required=True)
-    for name, description in (
-        ("workspace", "Review final tracked edits against HEAD."),
-        ("commit", "Review one commit against its first parent."),
-        ("range", "Compare an ancestor with a later revision."),
-    ):
-        command = commands.add_parser(
-            name,
-            help=description,
-            allow_abbrev=False,
-            description="Examples\n  " + _EXAMPLES[name].replace("\n", "\n  "),
-            formatter_class=argparse.RawDescriptionHelpFormatter,
-            epilog="Private reports go to ~/.ocr-toolkit/reports/. Put supported native options after --.",
-        )
-        if name == "workspace":
-            command.add_argument(
-                "--include-untracked",
-                action="append",
-                default=[],
-                metavar="PATH",
-                help="Include one non-ignored untracked file. Repeat for more files.",
-            )
-        else:
-            if name == "commit":
-                command.add_argument("commit", metavar="REV")
-            else:
-                command.add_argument("base", metavar="BASE")
-                command.add_argument("head", metavar="HEAD")
-            command.add_argument(
-                "--reuse",
-                action="store_true",
-                help="Reuse eligible reviewed files and resume unfinished work.",
-            )
-        add_analysis_arguments(command)
-        advanced = command.add_argument_group("Advanced output and diagnostics")
-        for key, filename in _FILES.items():
-            advanced.add_argument(
-                "--" + key, metavar="FILE", help="Choose a fresh destination for " + filename + "."
-            )
-        advanced.add_argument(
-            "--debug-dir", metavar="DIR", help="Write a private diagnostic bundle."
-        )
 
 
 def options(args: argparse.Namespace, native: list[str]) -> tuple[list[str], str | None]:
@@ -181,11 +99,11 @@ def _paths(args: argparse.Namespace, stack: ExitStack) -> tuple[dict[str, Path],
     )
     explicit = {
         key: Path(value).absolute()
-        for key in (*_FILES, "debug_dir")
+        for key in (*OUTPUT_FILES, "debug_dir")
         if (value := getattr(args, key)) is not None
     }
     debug = explicit.pop("debug_dir", None)
-    auto = len(explicit) != len(_FILES)
+    auto = len(explicit) != len(OUTPUT_FILES)
     paths = [
         *explicit.values(),
         *([debug] if debug else []),
@@ -197,7 +115,7 @@ def _paths(args: argparse.Namespace, stack: ExitStack) -> tuple[dict[str, Path],
             raise ValueError(_UNSAFE)
     if auto:
         folder = stack.enter_context(_report_directory(home))
-        for key, filename in _FILES.items():
+        for key, filename in OUTPUT_FILES.items():
             explicit.setdefault(key, folder / filename)
     destinations = [_comparison_path(path) for path in explicit.values()]
     if debug:
