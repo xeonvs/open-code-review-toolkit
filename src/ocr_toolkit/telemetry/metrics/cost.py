@@ -1,13 +1,28 @@
 """Estimate USD cost from usage, catalog rates, and an explicit model source."""
 
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Literal
 
+from ocr_toolkit.telemetry.publications.grammar import model_publication
 from ocr_toolkit.telemetry.rates import cost_token_counts, publication_model, rates
 
+from .common import ratio, review_rows, rows
+from .delivery import SUCCESS_OUTCOMES
+
 CostSource = Literal["publication_model", "current_project_configuration", "unavailable"]
+type PricedUnit = tuple[Decimal, CostSource]
 COST_SOURCES = ("publication_model", "current_project_configuration", "unavailable")
+_FAILED_MODEL_OUTCOMES = ("failed", "failed_result")
+_REPEAT_ATTEMPTS = (
+    "retry_same_pipeline",
+    "rerun_same_revision",
+    "retry_in_pipeline",
+    "same_revision_new_pipeline",
+    "repeat_same_pipeline",
+    "repeat_new_pipeline",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,3 +67,77 @@ def estimated_cost(row: dict[str, Any], prices: dict[str, Any]) -> Decimal | Non
     """Return the explicit-publication estimate without a project fallback."""
 
     return observe_cost(row, prices).estimate
+
+
+def _priced_population(
+    estimates: list[PricedUnit], eligible: int, *, average: bool
+) -> dict[str, Any]:
+    """Use only priced units in the estimate and expose the eligible cohort size."""
+
+    units = len(estimates)
+    total = sum((amount for amount, _ in estimates), Decimal(0))
+    sources = Counter(source for _, source in estimates)
+    sources["unavailable"] = eligible - units
+    return {
+        "estimated_usd": float(total / units if average else total) if units else None,
+        "pricing_coverage": ratio(units, eligible),
+        "units": units,
+        "by_source": {source: sources[source] for source in COST_SOURCES},
+    }
+
+
+def insight_costs(
+    records: list[dict[str, Any]],
+    prices: dict[str, Any],
+    project_models: dict[int, str],
+    *,
+    applied: int,
+) -> dict[str, Any]:
+    """Estimate published Review usage where the pricing and event units are linked."""
+
+    changes: list[PricedUnit] = []
+    successes: list[PricedUnit] = []
+    failures: list[PricedUnit] = []
+    known_changes = known_successes = known_failures = repeats = 0
+    for record in records:
+        model = project_models.get(record["project_id"])
+        priced: list[PricedUnit] = []
+        publications = 0
+        for row in review_rows(record):
+            if not model_publication(row):
+                continue
+            publications += 1
+            observation = observe_cost(row, prices, project_model=model)
+            outcome = row.get("outcome")
+            success = isinstance(outcome, str) and outcome in SUCCESS_OUTCOMES
+            failed = outcome in _FAILED_MODEL_OUTCOMES
+            known_successes += success
+            known_failures += failed
+            if observation.estimate is not None:
+                unit = (observation.estimate, observation.source)
+                priced.append(unit)
+                if success:
+                    successes.append(unit)
+                if failed:
+                    failures.append(unit)
+        if publications:
+            known_changes += 1
+            if len(priced) == publications:
+                source: CostSource = (
+                    "current_project_configuration"
+                    if any(source == "current_project_configuration" for _, source in priced)
+                    else "publication_model"
+                )
+                changes.append((sum((amount for amount, _ in priced), Decimal(0)), source))
+        repeats += sum(
+            row.get("attempt_kind") in _REPEAT_ATTEMPTS for row in rows(record.get("runs"))
+        )
+    # GitLab note usage is attributable to a publication. The snapshot does not
+    # identify the priced execution responsible for a specific proposal or retry.
+    return {
+        "per_change": _priced_population(changes, known_changes, average=True),
+        "per_successful_result": _priced_population(successes, known_successes, average=True),
+        "per_applied_proposal": _priced_population([], applied, average=True),
+        "failed_result_spend": _priced_population(failures, known_failures, average=False),
+        "repeat_spend": _priced_population([], repeats, average=False),
+    }

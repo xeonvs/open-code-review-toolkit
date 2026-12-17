@@ -1,0 +1,477 @@
+"""Exercise additive per-note GitLab telemetry against synthetic provider reads."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from ocr_toolkit.posting import analysis_report
+from ocr_toolkit.posting.analysis import ATTEMPT, Channel, Revision
+from ocr_toolkit.posting.analysis_report import render
+from ocr_toolkit.posting.formatting import fallback_comment_batches, format_inline_comment
+from ocr_toolkit.posting.gitlab import GitLabConfig
+from ocr_toolkit.posting.markers import (
+    build_write_marker,
+    fallback_manifest,
+    published_fallback_identities,
+)
+from ocr_toolkit.posting.payloads import build_marked_note_body
+from ocr_toolkit.posting.suggestions import SuggestionDecision, SuggestionState
+from ocr_toolkit.telemetry.collection import CollectionError
+from ocr_toolkit.telemetry.collection.facts import timestamp
+from ocr_toolkit.telemetry.collection.observations import (
+    merge_note_history,
+    polarity,
+    read_note_observations,
+)
+from ocr_toolkit.telemetry.publications.analysis import parse_analysis
+from tests.test_telemetry_collection import (
+    CURRENT_NOTE,
+    HEAD,
+    OLD_NOTE,
+    PUBLISHED,
+    _collect,
+    _note,
+    _responses,
+    _write,
+)
+from tests.test_telemetry_collection import (
+    forge as forge,
+)
+
+ENDPOINT = "projects/5/merge_requests/1"
+RESOURCE = 80
+FINGERPRINT = "e" * 32
+MARKDOWN = "Synthetic private findings and Analysis content."
+
+
+def _analysis(value: dict[str, Any], *, emoji: bool, resource: int = RESOURCE) -> str:
+    config = GitLabConfig("https://example.invalid", "5", "1", "unused", "unused", 7, "bot")
+    revision = Revision(config, HEAD, 8, "3" * 40, 4, lambda: None)
+    channel = Channel(revision, resource, ())
+    return channel._body(0, render(value, HEAD, emoji=emoji))
+
+
+def _award(identifier: int, account: int, name: str, *, bot: bool = False) -> dict[str, Any]:
+    return {"id": identifier, "user": {"id": account, "bot": bot}, "name": name}
+
+
+def _fallback(count: int, *, first_suggestion: SuggestionState = SuggestionState.ABSENT) -> str:
+    decisions = [
+        (
+            {
+                "line": 2,
+                "path": "synthetic-private.c",
+                "severity": "high",
+                "category": "bug" if i == 0 else "security",
+                "content": MARKDOWN,
+                "_ocr_fallback_digest": str(i + 1) * 64,
+            },
+            SuggestionDecision(first_suggestion if i == 0 else SuggestionState.ABSENT),
+        )
+        for i in range(count)
+    ]
+    [(chunk, identities)] = fallback_comment_batches(decisions, badge_mode="plain")
+    content = (
+        "**Open Code Review fallback comments (1/1)**\n\n"
+        "Open Code Review found issues that could not be posted inline.\n\n" + chunk
+    )
+    return build_marked_note_body(
+        f"{build_write_marker('f' * 32)}\n{fallback_manifest(identities, content)}\n{content}"
+    )
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+@pytest.mark.parametrize("emoji", [False, True])
+def test_analysis_checks_scope_digest_and_generated_totals(language, emoji, monkeypatch):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+    report = _analysis(
+        {
+            "status": "partial",
+            "declared_completion": "partial",
+            "stop_reason": "token_budget",
+            "request": {"event": 12},
+            "usage": {"input_tokens": 650, "output_tokens": 351, "total_tokens": 1001},
+            "budget": 1100,
+            "markdown": MARKDOWN,
+        },
+        emoji=emoji,
+    )
+    scope = {"project_id": 5, "iid": 1, "mr_id": RESOURCE}
+    assert parse_analysis(report, **scope) == {
+        "outcome": "partial",
+        "reason": "token_budget",
+        "tokens": 1001,
+    }
+    assert parse_analysis(report + " ", **scope) is None
+    assert parse_analysis(report, **{**scope, "mr_id": 81}) is None
+    assert parse_analysis(report, **{**scope, "mr_id": None}) is None
+    assert parse_analysis(report.replace(" event=0", " event=1"), **scope) is None
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+@pytest.mark.parametrize("emoji", [False, True])
+def test_analysis_retains_filtered_status_with_or_without_emoji(language, emoji, monkeypatch):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+    monkeypatch.setattr(analysis_report, "_LIMIT", 128)
+    value = {"status": "failed", "stop_reason": "timeout", "usage": {"total_tokens": 10}}
+    report = _analysis(value, emoji=emoji)
+    assert ("🔒 " in report) is emoji
+    assert "<details>" not in report
+    assert parse_analysis(report, project_id=5, iid=1, mr_id=RESOURCE) == {
+        "outcome": "failed",
+        "reason": None,
+        "tokens": None,
+    }
+
+
+def test_fallback_with_one_identity_and_two_findings_stays_grouped():
+    body = _fallback(2, first_suggestion=SuggestionState.NO_OP)
+    assert len(published_fallback_identities(body)) == 1
+    assert body.count("**Severity:** `high`") == 2
+    assert "**Category:** `bug`" in body and "**Category:** `security`" in body
+    observations = read_note_observations(
+        [[_note(24, body)]],
+        {"project_id": 5, "iid": 1},
+        7,
+        max_note_bytes=2048,
+    )
+    assert observations.findings == []
+    assert observations.findings_state == "partial"
+
+
+@pytest.mark.parametrize(
+    ("status", "native", "outcome", "reason"),
+    [
+        ("completed", {}, "complete", None),
+        (
+            "failed",
+            {"stop_reason": "provider_limit", "submission_status": "rejected"},
+            "failed",
+            "provider_limit",
+        ),
+        ("failed", {"stop_reason": "opaque-provider-message"}, "failed", None),
+        ("skipped", {"reason": "git_view"}, "skipped", "git_view"),
+        ("interrupted", {}, "interrupted", None),
+        ("unavailable", {}, "unavailable", None),
+    ],
+)
+def test_analysis_uses_only_generated_status_and_accounting(status, native, outcome, reason):
+    report = _analysis(
+        {"status": status, "markdown": "- Total tokens — 3,999\n\nAnalysis timed out", **native},
+        emoji=False,
+    )
+    assert parse_analysis(report, project_id=5, iid=1, mr_id=RESOURCE) == {
+        "outcome": outcome,
+        "reason": reason,
+        "tokens": None,
+    }
+
+
+def test_verified_findings_collect_feedback_while_analysis_stays_independent(forge):
+    config, _log = forge
+    responses = _responses()
+    responses[ENDPOINT]["id"] = RESOURCE
+    root = _note(
+        24,
+        build_marked_note_body(
+            format_inline_comment(
+                {"severity": "medium", "category": "security", "content": MARKDOWN},
+                badge_mode="shields",
+            ),
+            fingerprint=FINGERPRINT,
+            write_id="d" * 32,
+            inline=True,
+        ),
+        resolvable=True,
+        resolved=True,
+        position={"position_type": "text", "new_path": "synthetic-private.c"},
+        suggestions=[
+            {"id": 71, "applied": True, "to_content": MARKDOWN},
+            {"id": 71, "applied": True},
+            {"id": 72, "applied": False},
+            {"id": 73},
+        ],
+    )
+    repeated = _note(
+        25,
+        root["body"],
+        resolvable=True,
+        resolved=False,
+        suggestions=[{"id": 77, "applied": True}, {"id": 77, "applied": False}],
+    )
+    report = _analysis(
+        {"status": "completed", "usage": {"total_tokens": 120}, "markdown": MARKDOWN}, emoji=True
+    )
+    discussions = responses[f"{ENDPOINT}/discussions"]
+    discussions[4:6] = [
+        {"notes": [root, _note(70, "Synthetic author reply.", author=40)]},
+        {"notes": [repeated, _note(78, "Unknown account.", author=None)]},
+    ]
+    discussions.extend(
+        [
+            {"notes": [_note(81, report)]},
+            {"notes": [_note(81, report)]},
+            {"notes": [_note(80, report, author=40)]},
+            {"notes": [_note(83, f"{ATTEMPT}5/1/80 event=5 -->")]},
+            {"notes": [_note(84, report + " amended")]},
+            {"notes": [_note(85, report, last_edited_by={"id": 5})]},
+            {"notes": [_note(91, _fallback(1))]},
+            {"notes": [_note(92, _fallback(2))]},
+        ]
+    )
+    responses[f"{ENDPOINT}/notes/24/award_emoji"] = [
+        _award(21, 81455001, "thumbsup"),
+        _award(21, 81455001, "thumbsup"),
+        _award(22, 81455001, "thumbsup"),
+        _award(23, 81455001, "thumbsdown"),
+        _award(24, 7, "thumbsdown"),
+        _award(25, 81455002, "thumbsdown", bot=True),
+        _award(26, 81455003, "synthetic-other-award"),
+    ]
+    responses[f"{ENDPOINT}/notes/25/award_emoji"] = {"failure": 403}
+    responses[f"{ENDPOINT}/notes/91/award_emoji"] = []
+    responses[f"{ENDPOINT}/notes/92/award_emoji"] = []
+    _write(config, responses)
+    mr = _collect()["records"][0]
+    assert mr["completeness"]["analyses"] == mr["completeness"]["findings"] == "partial"
+    assert {row["source_note_id"] for row in mr["reviews"]} == {OLD_NOTE, CURRENT_NOTE}
+    assert mr["analyses"] == [
+        {
+            "note_id": 81,
+            "outcome": "complete",
+            "reason": None,
+            "tokens": 120,
+            "created_at": timestamp(PUBLISHED),
+            "updated_at": timestamp(PUBLISHED),
+        }
+    ]
+    assert mr["findings"] == [
+        {
+            "note_id": 24,
+            "severity": "medium",
+            "category": "security",
+            "resolved": True,
+            "author_reply": True,
+            "positive": 1,
+            "negative": 1,
+            "proposals": 3,
+            "proposals_known": 2,
+            "applied": 1,
+            "created_at": timestamp(PUBLISHED),
+            "repeated": None,
+        },
+        {
+            "note_id": 25,
+            "severity": "medium",
+            "category": "security",
+            "resolved": False,
+            "author_reply": None,
+            "positive": None,
+            "negative": None,
+            "proposals": 1,
+            "proposals_known": 0,
+            "applied": None,
+            "created_at": timestamp(PUBLISHED),
+            "repeated": True,
+        },
+        {
+            "note_id": 91,
+            "severity": "high",
+            "category": "bug",
+            "resolved": None,
+            "author_reply": False,
+            "positive": 0,
+            "negative": 0,
+            "proposals": None,
+            "applied": None,
+            "created_at": timestamp(PUBLISHED),
+            "repeated": None,
+        },
+    ]
+    serialized = json.dumps(mr)
+    for private in (
+        MARKDOWN,
+        HEAD,
+        FINGERPRINT,
+        "synthetic-private.c",
+        "Synthetic author reply",
+        "8145500",
+        "synthetic-other-award",
+    ):
+        assert private not in serialized
+
+
+def test_old_or_unavailable_notes_differ_from_checked_empty_and_refresh_without_new_events(forge):
+    config, _log = forge
+    responses = _responses()
+    responses[ENDPOINT]["id"] = RESOURCE
+    endpoint = f"{ENDPOINT}/discussions"
+    responses[endpoint] = {"failure": 403}
+    _write(config, responses)
+    unavailable = _collect()
+    mr = unavailable["records"][0]
+    assert "findings" not in mr and "analyses" not in mr
+    assert mr["completeness"]["findings"] == mr["completeness"]["analyses"] == "unavailable"
+    for key in ("findings", "analyses"):
+        del mr["completeness"][key]
+    responses["projects/5/merge_requests"] = []
+    responses["projects/5/pipelines"] = []
+    responses[endpoint] = []
+    _write(config, responses)
+    empty = _collect(unavailable)
+    mr = empty["records"][0]
+    assert mr["findings"] == mr["analyses"] == []
+    assert mr["completeness"]["findings"] == mr["completeness"]["analyses"] == "complete"
+
+
+def test_analysis_only_and_finding_history_refresh_and_retention(forge):
+    config, _log = forge
+    responses = _responses()
+    responses[ENDPOINT]["id"] = RESOURCE
+    endpoint = f"{ENDPOINT}/discussions"
+    initial_report = _analysis({"status": "failed", "stop_reason": "timeout"}, emoji=False)
+    responses[endpoint] = [{"notes": [_note(81, initial_report)]}]
+    _write(config, responses)
+    original = _collect()
+    mr = original["records"][0]
+    assert not mr["reviews"] and not mr["discussions"]
+    assert mr["analyses"][0]["reason"] == "timeout"
+    responses["projects/5/merge_requests"] = []
+    responses["projects/5/pipelines"] = []
+    report = _analysis({"status": "completed", "usage": {"total_tokens": 0}}, emoji=False)
+    finding = _note(
+        24, build_marked_note_body("Synthetic prose.", fingerprint=FINGERPRINT), resolvable=True
+    )
+    publication_time = "2026-11-09T01:00:00Z"
+    responses[endpoint] = [
+        {"notes": [_note(81, report, updated_at=publication_time)]},
+        {"notes": [finding]},
+    ]
+    _write(config, responses)
+    updated = _collect(original)
+    mr = updated["records"][0]
+    assert len(mr["analyses"]) == len(mr["findings"]) == 1
+    assert mr["analyses"][0]["outcome"] == "complete" and mr["analyses"][0]["tokens"] == 0
+    assert mr["analyses"][0]["created_at"] == timestamp(PUBLISHED)
+    assert mr["analyses"][0]["updated_at"] == timestamp(publication_time)
+    assert mr["findings"][0]["positive"] == 0
+    responses[f"{ENDPOINT}/notes/24/award_emoji"] = [_award(82, 40, "thumbsup")]
+    responses[endpoint] = [{"notes": [_note(81, initial_report)]}, {"notes": [finding]}]
+    _write(config, responses)
+    refreshed = _collect(updated)
+    mr = refreshed["records"][0]
+    assert mr["analyses"] == updated["records"][0]["analyses"]
+    assert mr["findings"][0]["positive"] == 1
+    responses[endpoint] = [{"notes": [finding]}]
+    _write(config, responses)
+    refreshed = _collect(refreshed)
+    assert refreshed["records"][0]["analyses"] == mr["analyses"]
+    responses[endpoint] = {"failure": 404}
+    _write(config, responses)
+    failed = _collect(refreshed)["records"][0]
+    assert mr["findings"] == failed["findings"] and mr["analyses"] == failed["analyses"]
+    assert failed["completeness"]["findings"] == failed["completeness"]["analyses"] == "unavailable"
+    responses[endpoint] = [{"notes": [{**finding, "created_at": "2026-11-02T23:57:00Z"}]}]
+    _write(config, responses)
+    with pytest.raises(CollectionError, match="creation identity"):
+        _collect(refreshed)
+
+
+@pytest.mark.parametrize(
+    "awards",
+    [
+        [{"name": "thumbsup", "user": {"id": 40}}],
+        [_award(1, 40, "thumbsup"), _award(1, 41, "thumbsdown")],
+        [{"id": 9, "name": "thumbsup", "user": {"id": True}}],
+        [{"id": 9}],
+    ],
+)
+def test_incomplete_or_conflicting_thumb_rows_are_unknown(awards):
+    assert polarity(awards, 7) is None
+
+
+@pytest.mark.parametrize(
+    ("suggestions", "counts"),
+    [
+        (None, {"proposals": None, "applied": None}),
+        ([], {"proposals": 0, "applied": 0}),
+        ([{"id": 1, "applied": False}], {"proposals": 1, "applied": 0}),
+        (
+            [{"id": 1, "applied": False}, {"id": 2, "applied": 1}],
+            {"proposals": 2, "proposals_known": 1, "applied": 0},
+        ),
+        (
+            [{"id": 1, "applied": True}, {"id": 2, "applied": False}, {"id": 2, "applied": True}],
+            {"proposals": 2, "proposals_known": 1, "applied": 1},
+        ),
+    ],
+)
+def test_suggestion_application_coverage_preserves_measured_zero_and_known_outcomes(
+    suggestions, counts
+):
+    body = build_marked_note_body("Synthetic prose.", fingerprint=FINGERPRINT)
+    findings = read_note_observations(
+        [[_note(24, body, resolvable=True, suggestions=suggestions)]],
+        {"project_id": 5, "iid": 1},
+        7,
+        max_note_bytes=1024,
+    ).findings
+    counts_observed = {
+        key: value
+        for key, value in findings[0].items()
+        if key in {"applied", "proposals", "proposals_known"}
+    }
+    assert counts_observed == counts
+
+
+def test_missing_creation_time_cannot_prove_a_repeat():
+    body = build_marked_note_body("Synthetic prose.", fingerprint=FINGERPRINT)
+    findings = read_note_observations(
+        [
+            [_note(24, body, resolvable=True, created_at=None)],
+            [_note(25, body, position={"position_type": "text"})],
+            [_note(26, body, resolvable=True, created_at="2026-11-02T23:57:00Z")],
+        ],
+        {"project_id": 5, "iid": 1},
+        7,
+        max_note_bytes=1024,
+    ).findings
+    assert [row["repeated"] for row in findings] == [None, None, True]
+    assert all(row["author_reply"] is None for row in findings)
+
+
+def test_disappeared_findings_leave_unproven_repeats_unknown():
+    body = build_marked_note_body("Synthetic prose.", fingerprint=FINGERPRINT)
+    first = [_note(24, body, resolvable=True)]
+    second = [_note(25, body, resolvable=True, created_at="2026-11-02T23:57:00Z")]
+
+    def observe(*threads):
+        return read_note_observations(
+            list(threads), {"project_id": 5, "iid": 1}, 7, max_note_bytes=1024
+        ).findings
+
+    archived = observe(first)
+    assert archived[0]["repeated"] is False
+    second_only = observe(second)
+    history = merge_note_history(archived, second_only, maximum=8)
+    assert [row["repeated"] for row in history] == [False, None]
+    assert second_only[0]["repeated"] is False
+    recovered = merge_note_history(history, observe(first, second), maximum=8)
+    assert [row["repeated"] for row in recovered] == [False, True]
+    assert merge_note_history(recovered, second_only, maximum=8)[1]["repeated"] is True
+
+
+@pytest.mark.parametrize("updated", [None, "invalid", "2026-11-02T23:55:00Z"])
+def test_invalid_or_earlier_analysis_update_stays_unknown(updated):
+    report = _analysis({"status": "completed"}, emoji=False)
+    observations = read_note_observations(
+        [[_note(24, report, updated_at=updated)]],
+        {"project_id": 5, "iid": 1, "id": RESOURCE},
+        7,
+        max_note_bytes=1024,
+    )
+    assert observations.analyses[0]["created_at"] == timestamp(PUBLISHED)
+    assert observations.analyses[0]["updated_at"] is None

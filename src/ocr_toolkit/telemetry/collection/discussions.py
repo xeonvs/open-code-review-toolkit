@@ -9,7 +9,9 @@ from typing import Any
 from ocr_toolkit.posting.markers import fingerprint_from_marker, note_starts_with_marker
 
 from ..publications import parse_publication
+from ..publications.analysis import analysis_namespace
 from .facts import actor, identity, timestamp
+from .observations import NoteObservations, polarity, read_note_observations
 from .scope import BOT
 from .transport import CollectionError, GitLabClient, RequestError
 
@@ -66,6 +68,7 @@ def _reaction_counts(
     note_ids: list[tuple[int, str]],
     bot_id: int,
     author_id: int | None,
+    findings: list[dict[str, Any]],
 ) -> tuple[dict[str, int | None], str]:
     """Count reactions from authenticated account identities and explicit availability."""
 
@@ -75,6 +78,7 @@ def _reaction_counts(
         "author_reactions": 0 if author_id is not None else None,
         "author_reactions_to_assigned_review": 0 if author_id is not None else None,
     }
+    finding_by_note = {finding["note_id"]: finding for finding in findings}
     state = "complete"
     for index, (note_id, role) in enumerate(note_ids):
         if index == MAX_AWARD_READS:
@@ -87,6 +91,8 @@ def _reaction_counts(
                 raise
             state = "partial"
             continue
+        if note_id in finding_by_note and (thumbs := polarity(awards, bot_id)) is not None:
+            finding_by_note[note_id].update(positive=thumbs[0], negative=thumbs[1])
         seen_awards: dict[int, int | None] = {}
         actors = []
         for award in awards:
@@ -152,6 +158,7 @@ def _bot_publication(
         or not isinstance(body, str)
         or len(body) > MAX_NOTE_BYTES
         or len(body.encode("utf-8", errors="replace")) > MAX_NOTE_BYTES
+        or analysis_namespace(body)
     ):
         return False, None, None
     publication = parse_publication(body)
@@ -174,6 +181,7 @@ def read_discussions(
     dict[str, int | None],
     str,
     dict[str, list[str]],
+    NoteObservations,
 ]:
     """Collect selected bot activity, human process facts and reaction observations."""
 
@@ -362,7 +370,10 @@ def read_discussions(
             if account in assigned:
                 assigned_actions.append(approved_at)
 
-    reactions, reaction_state = _reaction_counts(client, endpoint, award_notes, bot_id, author)
+    notes_observed = read_note_observations(threads, mr, bot_id, max_note_bytes=MAX_NOTE_BYTES)
+    reactions, reaction_state = _reaction_counts(
+        client, endpoint, award_notes, bot_id, author, notes_observed.findings
+    )
     terminal = (
         actor(mr.get("merge_user")) or actor(mr.get("merged_by")) or actor(mr.get("closed_by"))
     )
@@ -429,4 +440,5 @@ def read_discussions(
         reactions,
         reaction_state,
         {"assigned_review": assigned_actions, "author_action": author_actions},
+        notes_observed,
     )

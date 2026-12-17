@@ -159,11 +159,20 @@ def observation_work(
             for iid, record in known.items()
             if record["reviews"]
             or record["discussions"]
+            or record.get("findings")
+            or record.get("analyses")
             or "participants" not in record["process"]
             or record["process"].get("assigned_review_threads")
             or any(
                 record["completeness"].get(source) != "complete"
-                for source in ("discussions", "graphql", "approvals", "reactions")
+                for source in (
+                    "discussions",
+                    "graphql",
+                    "approvals",
+                    "reactions",
+                    "findings",
+                    "analyses",
+                )
             )
         }
         work.extend((project, iid, iid in changed) for iid in sorted(changed | refresh))
