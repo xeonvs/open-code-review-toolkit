@@ -6,7 +6,7 @@ section[id],h3[id]{scroll-margin-top:var(--nav-height,4rem)}.trend svg{width:100
 background:repeating-linear-gradient(to top,#dde6ec 0 1px,transparent 1px 25%)}
 .series{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .series.s1{stroke-dasharray:8 4}.series.s2{stroke-dasharray:2 6}.series.s3{stroke-dasharray:6 3 2 3}
-.s0{color:#195d94}.s1{color:#b45517}.s2{color:#307353}.s3{color:#794890}
+.s0{color:#195d94}.s1{color:#b45517}.s2{color:#307353}.s3{color:#526175}
 .limits{display:flex;gap:1rem;justify-content:space-between}.legend{font-size:.9rem}
 output{display:block;background:#edf4fa;padding:.4rem}output[hidden]{display:none}
 thead button{font:inherit;font-weight:600;text-align:left;color:inherit;background:none;border:0;cursor:pointer}
@@ -80,7 +80,7 @@ section h3{margin-top:1.7rem}.legend span{font-weight:600}
 STYLE += """
 .activity-grid{max-width:100%;overflow-x:auto;padding:6px}.activity-grid svg{display:block}
 .activity-grid text{font:10px system-ui;fill:#46586c}.activity-grid rect:focus{outline:2px solid #162c3c}
-.level0{fill:#e5eaf0}.level1{fill:#b1ddc0}.level2{fill:#71bc91}.level3{fill:#358759}.level4{fill:#135b37}
+.level0{fill:#e5eaf0}.level1{fill:#c8defa}.level2{fill:#86b4ef}.level3{fill:#427bc9}.level4{fill:#16478d}
 """
 
 SCRIPT += """

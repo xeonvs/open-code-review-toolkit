@@ -20,7 +20,7 @@ You get a report showing what was checked, what needs attention and where covera
 | 🔁 Check a fix | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review) and see which files needed a fresh review. |
 | 🔎 Trace the impact | Ask [Analysis](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#optional-behaviorimpact-analysis) about affected callers or add a [change diagram](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md). |
 | 💬 Review a merge request | Line-level discussions, a coverage summary and continuity across pushes. |
-| 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) on review activity and delivery across a GitLab project. |
+| 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) show reach, applied suggestions, turnaround, estimated cost and delivery failures. [Try the offline demo](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md#try-the-offline-demo). |
 
 This unofficial integration ships the `ocr-ci` command. Install the upstream
 `ocr` binary separately using the version and checksum below.

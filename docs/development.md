@@ -405,6 +405,19 @@ npm install --prefix "$report_check/browser" playwright-core
 NODE_PATH="$report_check/browser/node_modules" node tests/providers/telemetry_browser.cjs "$report_check/run/test_installed_telemetry_cli0/wheel/telemetry-state"
 ```
 
+For the four views, start with the same temporary browser installation.
+The demo checks keyboard navigation, drill-down, filters, sample import and
+export, anonymous output and print at five widths. Use synthetic data only.
+
+```sh
+demo=$(mktemp -d)
+(umask 077 && python3 scripts/telemetry_demo.py > "$demo/snapshot.json")
+ru=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang ru)
+en=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang en)
+anon=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang en --anonymize --no-costs)
+NODE_PATH="$report_check/browser/node_modules" node tests/providers/telemetry_demo_browser.cjs "$ru/report.html" "$en/report.html" "$anon/report.html" "$demo"
+```
+
 ### Qualification stages
 
 Before implementation, define the changed contract and its uncertainty boundary:
