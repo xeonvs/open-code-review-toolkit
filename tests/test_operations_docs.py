@@ -3,7 +3,9 @@
 import re
 import shlex
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
+import mistune
 import pytest
 import yaml
 
@@ -154,6 +156,28 @@ def test_current_operator_guidance_uses_manifest_for_toolkit_and_ocr_pins() -> N
     assert "not resolved dynamically" in configuration
     assert "Manifest SHA-256 for `opencodereview-linux-amd64`" in configuration
     assert not re.search(r"\b[a-f0-9]{64}\b", configuration)
+
+
+def test_archived_plan_links_resolve_from_their_archived_location() -> None:
+    archive = PROJECT_ROOT / "docs/engineering/execution_history/plans"
+    parse = mistune.create_markdown(renderer="ast", plugins=["table"])
+    missing = []
+    plans = sorted(archive.glob("*.md"))
+    assert any(plan.name != "README.md" for plan in plans)
+    for plan in plans:
+        nodes = list(parse(plan.read_text(encoding="utf-8")))
+        while nodes:
+            node = nodes.pop()
+            nodes.extend(node.get("children", []))
+            if node["type"] not in {"link", "image"}:
+                continue
+            url = urlsplit(node["attrs"]["url"])
+            if url.scheme or url.netloc or not url.path:
+                continue
+            target = (plan.parent / unquote(url.path)).resolve()
+            if not target.is_relative_to(PROJECT_ROOT) or not target.exists():
+                missing.append((plan.name, url.path))
+    assert not missing, f"{len(missing)} invalid archive links, first five: {missing[:5]}"
 
 
 def test_documentation_indexes_route_to_canonical_owners() -> None:

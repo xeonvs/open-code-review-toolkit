@@ -20,6 +20,16 @@ _INTERNAL_WORKFLOWS = frozenset(
         ".github/workflows/testpypi.yml",
     }
 )
+_AGENT_MAINTENANCE = frozenset(
+    {
+        "AGENTS.md",
+        ".codex/config.toml",
+        ".codex/agents/explorer.toml",
+        ".codex/agents/reviewer.toml",
+        ".codex/agents/utility.toml",
+        "docs/codex/ENGINEERING_WORKFLOW_STATE.yaml",
+    }
+)
 
 
 def documentation_path(path: str) -> bool:
@@ -74,6 +84,7 @@ def development_only_path(path: str) -> bool:
     return (
         documentation_path(path)
         or path in _INTERNAL_WORKFLOWS
+        or path in _AGENT_MAINTENANCE
         or path in {"scripts/docs_only.py", "scripts/ci_matrix.py"}
         or (path.startswith("tests/") and path.endswith(".py"))
     )
