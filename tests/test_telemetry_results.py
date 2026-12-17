@@ -198,13 +198,14 @@ def test_results_anonymous_renders_only_aggregate_groups_even_with_named_details
 def test_results_bounds_findings_before_markup_and_keeps_high_priority() -> None:
     ui = ReportMarkup("en", anonymize=False)
     details = [
-        _mr([_finding(1, severity="low")] * 420),
+        _mr([_finding(i, severity="low") for i in range(3, 423)]),
         _mr([_finding(2, severity="critical")], project="core/urgent"),
     ]
     document = results_section(ui, {}, details)
     markup = _Markup(document)
 
     assert len(markup.items) == 400
+    assert len({link for link in markup.hrefs if "#note_" in link}) == 400
     assert markup.items[0]["data-project"] == "core/urgent"
     assert ui.label("res_limit").replace("{limit}", "400") in document
     assert f"{_MR_URL}#note_2" in markup.hrefs

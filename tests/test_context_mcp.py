@@ -349,10 +349,12 @@ def test_real_stdio_mcp_serves_evidence_and_committed_context_in_one_process(
             "params": {"name": "context_get", "arguments": {"handle": handle}},
         },
     ]
+    command = [str(builtin["command"]), *map(str, builtin["args"])]
+    command[1:1] = ["-X", "utf8=0"]
     completed = subprocess.run(
-        [str(builtin["command"]), *map(str, builtin["args"])],
+        command,
         cwd=tmp_path,
-        env={"PATH": "", "PYTHONIOENCODING": "ascii"},
+        env={"PATH": "", "LC_ALL": "C"},
         input="".join(json.dumps(request, ensure_ascii=False) + "\n" for request in requests),
         encoding="utf-8",
         capture_output=True,

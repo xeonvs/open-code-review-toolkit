@@ -231,7 +231,8 @@ def test_every_packaged_word_has_independent_publication_controls(word):
         *publication_values({word: 1}),
         *publication_values([word]),
     ):
-        assert _project(prose, *schema, private)[2]
+        projected, _, filtered = _project(prose, *schema, private)
+        assert filtered and projected["comments"] == [{"content": "Check the fallback."}]
 
 
 def test_packaged_vocabulary_has_only_reviewed_groups():

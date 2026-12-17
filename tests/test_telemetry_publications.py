@@ -519,8 +519,8 @@ def test_historical_run_labels_and_visible_technical_lines_are_read_without_iden
         note.replace("selected 1", "selected 2"),
         note.replace("selected 1", "selected ?"),
         note.replace("completed 1; ", ""),
-        note + note.splitlines()[-1],
-        note + "- Покрытие. Выбрано — ?",
+        note.rstrip() + "\n" + note.splitlines()[-1],
+        note.rstrip() + "\n- Покрытие. Выбрано — ?",
     ):
         invalid = parse_publication(rejected)
         assert invalid and invalid["coverage"] == {} and invalid["coverage_invalid"] is True

@@ -131,6 +131,7 @@ def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, proto
                 if protocol == "anthropic":
                     content = content[-1]["text"]
                 assert content.endswith(plan.claims())
+                assert content.endswith(json.dumps(CLAIM + body + end, ensure_ascii=False))
             for message in user_input:
                 if message.get("role") != "user":
                     assert CLAIM not in json.dumps(message)

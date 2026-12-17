@@ -311,7 +311,7 @@ def test_unused_input_schema_preserves_unrelated_review(key: str) -> None:
 
     payload = {
         "status": "success",
-        "comments": [{"content": "The version is wrong."}],
+        "comments": [{"content": f"The {key} value is wrong."}],
         "warnings": [],
     }
     projected, receipt, filtered = review_runner._publication_projection(

@@ -48,20 +48,28 @@ def test_untrusted_finding_history_is_rejected(demo_bytes, bad):
 
 
 def test_missing_review_identity_can_render_but_cannot_reach_refresh(
-    demo_bytes, tmp_path, monkeypatch
+    demo_bytes, tmp_path, monkeypatch, capsys
 ):
-    import argparse
-
     from ocr_toolkit.telemetry import cli
+    from tests.test_telemetry_state import _run_cli
 
     source = json.loads(demo_bytes)
     row = next(r for r in source["records"] if r["reviews"])
     del row["reviews"][0]["source_note_id"]
     previous = _read(source)
     assert build_report(previous, anonymize=False, costs=False, lang="en")[0]
-    monkeypatch.setattr(cli, "read_snapshot", lambda fd: previous)
-    with pytest.raises(TelemetryError, match="lacks review note IDs"):
-        cli._collect(-1, argparse.Namespace(update=True))
+    root = tmp_path.resolve() / "private"
+    root.mkdir(mode=0o700)
+    snapshot = root / cli.SNAPSHOT
+    raw = json.dumps(source).encode()
+    snapshot.write_bytes(raw)
+    snapshot.chmod(0o600)
+    monkeypatch.setattr(
+        "ocr_toolkit.telemetry.checkpoint.Checkpoint", lambda *_: pytest.fail("unexpected refresh")
+    )
+    assert _run_cli(root, "collect", "--update") == 2
+    assert "lacks review note IDs" in capsys.readouterr().err
+    assert list(root.iterdir()) == [snapshot] and snapshot.read_bytes() == raw
 
 
 def test_validate_identity_limit_and_partial_proposals(demo_bytes):

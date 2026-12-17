@@ -329,19 +329,19 @@ def test_coverage_is_summarized_filtered_and_addressable() -> None:
 def test_literal_search_returns_only_stable_metadata_and_normalizes_unicode() -> None:
     """Locate admitted facts without echoing the query or matched scalar values."""
 
-    store = _store(0)
-    assert store.add(
-        EvidenceRecord(
-            kind="dependency.declared",
-            value={"identity": "requirements.txt:CaféPackage", "name": "CaféPackage"},
-            source_path="services/café/requirements.txt",
-            ref=RefRole.HEAD,
-            commit_sha=SHA,
-            component="python-api",
-            provenance="synthetic parser",
-            trust=TrustClass.SOURCE_REPOSITORY,
-        )
+    store = _store(1)
+    match = EvidenceRecord(
+        kind="dependency.declared",
+        value={"identity": "requirements.txt:CaféPackage", "name": "CaféPackage"},
+        source_path="services/café/requirements.txt",
+        ref=RefRole.HEAD,
+        commit_sha=SHA,
+        component="python-api",
+        provenance="synthetic parser",
+        trust=TrustClass.SOURCE_REPOSITORY,
     )
+    assert store.add(match)
+    assert store.records[0].id != match.id
 
     result = handle_request(
         store,
@@ -362,7 +362,7 @@ def test_literal_search_returns_only_stable_metadata_and_normalizes_unicode() ->
         "schema_version": "ocr.evidence-search/v1",
         "matches": [
             {
-                "id": store.records[0].id,
+                "id": match.id,
                 "kind": "dependency.declared",
                 "component": "python-api",
                 "ref": "head",
@@ -377,7 +377,7 @@ def test_literal_search_returns_only_stable_metadata_and_normalizes_unicode() ->
     assert "CaféPackage" not in serialized and "CAFE" not in serialized
     # A search result is already addressable without a second discovery request.
     fetched = _payload(call_tool(store, {"action": "get", "id": payload["matches"][0]["id"]}))
-    assert fetched["record"] == store.records[0].to_dict()
+    assert fetched["record"] == match.to_dict()
 
 
 @pytest.mark.parametrize(

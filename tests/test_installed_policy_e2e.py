@@ -1420,6 +1420,11 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 [str(cli), "local", *invalid], cwd=repo, env=env, capture_output=True, timeout=15
             )
             assert process.returncode == 2 and not events and not reports.exists()
+            if "--analysis=auto" in invalid:
+                assert (
+                    b"--analysis=auto requires a positive separate Analysis token budget"
+                    in process.stderr
+                )
         workspace = ["workspace", "--include-untracked", "new.py"]
         commit = ["commit", "HEAD"]
         comparison = ["range", base, "HEAD"]
@@ -1437,12 +1442,17 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                     ["workspace", "--analysis=advice"],
                     ["workspace", "--analysis=auto", "--analysis-max-tokens-budget", "1"],
                     [*comparison, "--analysis=auto"],
+                    [*comparison, "--analysis=off"],
                     [*comparison, "--reuse"],
                     [*comparison, "--reuse", "--analysis=advice"],
                 ]
             )
         for flags in cases:
             russian = flags == [*commit, *plan]
+            if "--analysis=off" in flags:
+                env["OCR_ANALYSIS"] = "true"
+            else:
+                env.pop("OCR_ANALYSIS", None)
             env["OCR_REVIEW_LANGUAGE"] = "ru" if russian else "English"
             events.clear()
             before = set(reports.iterdir()) if reports.exists() else set()
@@ -1512,9 +1522,12 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 assert COMPARISON in report.read_text()
             if "--analysis=auto" in flags:
                 assert result["toolkit_analysis_advice"]["analysis_requested"]
+                assert result["toolkit_analysis"]["budget"] == (1 if "1" in flags else 100_000)
                 if "1" in flags:
                     assert result["toolkit_analysis"]["status"] == "partial"
                     assert "Usage exceeded the soft budget" in report.read_text()
+            if "--analysis=off" in flags:
+                assert "toolkit_analysis" not in result
             assert sum(event[0] for event in events) == (
                 2 if "--plan" in flags or "--analysis=auto" in flags else 0
             )

@@ -467,7 +467,9 @@ def test_native_background_reaches_both_stages(tmp_path, qualified_native_ocr):
         pytest.skip("This research control describes OCR 1.14.12 through 1.14.15")
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
-    repo, base, head = compat.execution._synthetic_repo(tmp_path, env)
+    repo, base, head = compat.execution._synthetic_repo(
+        tmp_path, env, changed="def value():\n    return 2\n# third line sentinel\n"
+    )
     marker = "synthetic-claim-892734"
     background = tmp_path / "background.md"
     background.write_text(marker)
@@ -516,4 +518,5 @@ def test_native_background_reaches_both_stages(tmp_path, qualified_native_ocr):
     assert observations and seen == {"main", "analysis"}
     if bounds:
         assert "LINE_RANGE: 2-2" in observations[0]
+        assert "third line sentinel" not in observations[0]
         assert "return 2" in observations[0] and "def value" not in observations[0]

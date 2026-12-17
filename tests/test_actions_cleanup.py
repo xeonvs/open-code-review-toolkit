@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import subprocess
 import sys
 import urllib.error
@@ -295,18 +297,29 @@ def test_run_deletion_is_unsupported_and_unknown_log_age_fails_closed():
 def test_catch_up_cli_can_only_delete_log_archives(monkeypatch, execute):
     module = load_script()
     monkeypatch.setenv("GITHUB_TOKEN", "synthetic-token")
-    deleted = []
+    requests = []
     runs = [dict(id=44, name="CI", status="completed", updated_at="2020-01-01T00:00:00Z")]
     monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *args, **kwargs: runs)
-    monkeypatch.setattr(module, "_api_json", lambda url, _token: runs[0])
+
+    def respond(request, timeout):
+        requests.append((request.get_method(), request.full_url))
+        response = io.BytesIO(
+            json.dumps(runs[0]).encode() if request.get_method() == "GET" else b""
+        )
+        response.headers = {}
+        response.status = 200 if request.get_method() == "GET" else 204
+        return response
+
+    monkeypatch.setattr(module.API_OPENER, "open", respond)
     monkeypatch.setattr(
         module, "_list_paginated", lambda *args: pytest.fail("unexpected inventory")
     )
-    monkeypatch.setattr(module, "_delete", lambda url, _token: deleted.append(url) or True)
     args = ["--repository", "synthetic/repository", "--logs-only", "--include-all-old-logs"]
     assert module.main(args + (["--execute"] if execute else [])) == 0
     expected = "https://api.github.com/repos/synthetic/repository/actions/runs/44/logs"
-    assert deleted == ([expected] if execute else [])
+    assert requests == (
+        [("GET", expected.removesuffix("/logs")), ("DELETE", expected)] if execute else []
+    )
 
 
 @pytest.mark.parametrize(
@@ -374,7 +387,7 @@ def test_log_recovery_does_not_repeat_a_full_batch_or_skip_a_throttled_run(monke
     monkeypatch.setattr(module, "LOG_BATCH_SIZE", 2)
     runs = {
         i: dict(id=i, name="CI", status="completed", updated_at="2020-01-01T00:00:00Z")
-        for i in (45, 42, 43)
+        for i in (45, 42, 43, 46)
     }
     monkeypatch.setattr(module, "_list_recent_completed_runs", lambda *a, **kw: list(runs.values()))
     monkeypatch.setattr(module, "_api_json", lambda url, token: runs[int(url.split("/")[-1])])
@@ -382,7 +395,7 @@ def test_log_recovery_does_not_repeat_a_full_batch_or_skip_a_throttled_run(monke
 
     def delete(url, token):
         visited.append(int(url.split("/")[-2]))
-        if len(visited) == 3:
+        if len(visited) == 4:
             raise module.CleanupError("throttled")
         return False
 
@@ -400,9 +413,9 @@ def test_log_recovery_does_not_repeat_a_full_batch_or_skip_a_throttled_run(monke
     assert module.main(args) == 1
     assert "after_run_id=43" in capsys.readouterr().out
     assert module.main([*args, "--after-run-id", "43"]) == 1
-    assert "after_run_id=43" in capsys.readouterr().err
-    assert module.main([*args, "--after-run-id", "43"]) == 0
-    assert visited == [42, 43, 45, 45]
+    assert "after_run_id=45" in capsys.readouterr().err
+    assert module.main([*args, "--after-run-id", "45"]) == 0
+    assert visited == [42, 43, 45, 46, 46]
 
 
 def test_daily_pass_includes_the_tail_even_if_earlier_archives_are_gone(monkeypatch, capsys):
@@ -493,11 +506,12 @@ def test_workflow_routes_daily_weekly_and_catch_up(catch_up, daily, execute, exp
     job = workflow["jobs"]["cleanup"]
     assert job["if"] == "github.ref == 'refs/heads/main'"
     step = job["steps"][-1]
-    assert "github.event_name == 'schedule'" in step["env"]["DAILY_LOGS"]
-    assert "github.event_name == 'push' || inputs.catch_up" in step["env"]["CATCH_UP"]
+    assert events["workflow_dispatch"]["inputs"]["catch_up"]["default"] == "false"
+    assert step["env"]["DAILY_LOGS"] == "${{ github.event_name == 'schedule' }}"
+    assert step["env"]["CATCH_UP"] == "${{ github.event_name == 'push' || inputs.catch_up }}"
     assert (
-        "github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute"
-        in step["env"]["EXECUTE_CLEANUP"]
+        step["env"]["EXECUTE_CLEANUP"]
+        == "${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute }}"
     )
     result = subprocess.run(
         ["bash", "-eu", "-c", 'python() { printf "%s\\n" "$@"; }\n' + step["run"]],

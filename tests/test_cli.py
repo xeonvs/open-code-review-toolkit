@@ -322,7 +322,7 @@ def test_advice_cannot_change_review_rejection_codes(monkeypatch, reason):
     ],
 )
 def test_local_conflicts_and_unlimited_auto_stop_before_model(
-    tmp_path, monkeypatch, isolated_review_workspace, flags, tail
+    tmp_path, monkeypatch, isolated_review_workspace, flags, tail, capsys
 ):
     monkeypatch.delenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", raising=False)
     monkeypatch.setattr(
@@ -346,3 +346,8 @@ def test_local_conflicts_and_unlimited_auto_stop_before_model(
         )
         == 2
     )
+    if "--analysis=auto" in flags:
+        assert (
+            "--analysis=auto requires a positive separate Analysis token budget"
+            in capsys.readouterr().err
+        )

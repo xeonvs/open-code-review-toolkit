@@ -259,7 +259,11 @@ def test_price_count_uses_the_same_coverage_as_review_count(history, undated, pr
     row["reviews"] = [{**row["reviews"][0], "created_at": None}] if undated else []
     row["completeness"]["discussions"] = history
     document, report = build_report(snapshot, anonymize=False, costs=True, lang="en")
-    for period in report["trends"]["four_week_comparison"]:
+    assert set(report["trends"]["four_week_comparison"]) == {
+        "earlier_four_weeks",
+        "latest_four_weeks",
+    }
+    for period in ("earlier_four_weeks", "latest_four_weeks"):
         prefix = "<tr><td>" + _label(period) + "</td>"
         cells = _operations(document).split(prefix, 1)[1].split("</tr>", 1)[0]
         assert re.findall(r"<td>(.*?)</td>", cells)[-2:] == [priced, "—"]
