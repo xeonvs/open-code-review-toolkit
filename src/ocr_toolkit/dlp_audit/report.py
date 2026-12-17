@@ -5,13 +5,10 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from ocr_toolkit.common.catalogs import report_labels
 
-
-def render_report(identity: str, run: dict[str, Any]) -> str:
+def render_report(identity: str, run: dict[str, Any], *, labels: dict[str, str]) -> str:
     """Group roles/proof and aggregate probes without treating hits as defects."""
 
-    labels = report_labels()
     hits = run["hits"]
     groups = Counter((hit["reason"], hit["detector"], hit["role"], hit["proof"]) for hit in hits)
     units: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}

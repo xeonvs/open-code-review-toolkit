@@ -63,6 +63,13 @@ def test_common_nested_words_do_not_suppress_prose(required, wrapped):
         "Check the ` version ` field.",
         'Use {"version": 1}.',
         "Read config.version first.",
+        "Read record . version first.",
+        "Check the field « version ».",
+        "Check the field “ version ”.",
+        "Use `return version or fallback` here.",
+        "Use this:\n\n```py\nreturn version or fallback\n```",
+        'Check [docs](https://example.invalid/guide "The version is wrong").',
+        "Read config[version].",
         "Set version = 1.",
         "The version differs from `version`.",
         "Check &#96;version&#96;.",
@@ -74,6 +81,19 @@ def test_copied_field_references_still_filter_only_the_affected_unit(content):
     )
     assert filtered and projected["comments"] == [{"content": "Check the fallback."}]
     assert receipt["source_attribution"]["counts"]["external_context"] == 1
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Check the metadata (version) before release.",
+        "Check the metadata — version first.",
+        "Check the fallback. Version differs.",
+    ],
+)
+def test_parenthetical_prose_is_not_field_access(wording):
+    projected, _, filtered = _project(wording, *publication_values(_schema("version"), schema=True))
+    assert not filtered and projected["comments"][0]["content"] == wording
 
 
 @pytest.mark.parametrize(

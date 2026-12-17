@@ -718,3 +718,47 @@ def test_optional_real_sdk_v1_v2_mixed_run() -> None:
     finally:
         receipt = gateway.close()
     assert all(counts["completed"] == 1 for counts in receipt["tools"].values())
+
+
+def test_cache_first_delivery_registers_result_after_the_only_waiter_cancels():
+    from mcp import types
+
+    gateway = start_gateway(
+        parse_registry(json.dumps(registry_value())), environment={}, run_id="a" * 32
+    )
+    tool = "synthetic__echo"
+    args = {"text": "text", "delay": 0.1}
+    payload = {"status": "success", "comments": [{"content": "The text is truncated."}]}
+
+    async def prime_without_delivery():
+        server = gateway._gateway
+        request = types.CallToolRequestParams(name=tool, arguments=args)
+        waiter = asyncio.create_task(server.call_tool(None, request))
+        await asyncio.sleep(0)
+        (dispatch,) = server.dispatches.values()
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+        await dispatch
+        assert server.cache and server.counts[tool]["completed"] == 0
+
+    async def receive():
+        async with relay_client(gateway) as client:
+            response = await client.call_tool(tool, args)
+            assert response.content[0].text == "text"
+
+    try:
+        asyncio.run_coroutine_threadsafe(prime_without_delivery(), gateway._loop).result(timeout=10)
+        before, _, filtered = review_runner._publication_projection(
+            payload, forbidden=gateway.forbidden_publication, allowed_tools=frozenset()
+        )
+        assert not filtered and before == payload
+        asyncio.run(receive())
+        after, receipt, filtered = review_runner._publication_projection(
+            payload, forbidden=gateway.forbidden_publication, allowed_tools=frozenset()
+        )
+        assert filtered and not after["comments"]
+        assert receipt["source_attribution"]["counts"]["external_context"] == 1
+    finally:
+        counts = gateway.close()["tools"][tool]
+    assert counts["cache_hits"] == counts["completed"] == counts["failed"] == 1

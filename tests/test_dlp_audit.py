@@ -1817,14 +1817,14 @@ def test_schema_probe_is_aggregate_and_does_not_change_replay(state, monkeypatch
     del legacy["schema_overlap"]
     state.save("run", "e" * 32, legacy)
     assert cli.compare(state, "e" * 32, second)[0] == 0
-    assert "MCP" not in scanner.render_report(first, legacy)
+    assert "MCP" not in scanner.render_report(first, legacy, labels=scanner.report_labels())
     for language, title in (
         ("ru", "Имена полей MCP"),
         ("en", "MCP field names"),
         ("fr", "MCP field names"),
     ):
         monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
-        report = scanner.render_report(first, run)
+        report = scanner.render_report(first, run, labels=scanner.report_labels())
         assert title in report and "version" not in report and "— 2" in report
 
 

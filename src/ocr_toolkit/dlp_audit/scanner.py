@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common import redaction
+from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.context import dlp
 from ocr_toolkit.context.code_text import TextSink
 from ocr_toolkit.context.contracts import TextBudgets
@@ -471,7 +472,7 @@ def scan(
     }
     identity = uuid.uuid4().hex
     state.save("run", identity, run)
-    state.markdown(identity, render_report(identity, run))
+    state.markdown(identity, render_report(identity, run, labels=report_labels()))
     return identity, run
 
 

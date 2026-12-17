@@ -244,6 +244,17 @@ class ForbiddenMatcher:
                     return "limit", ()
                 if _schema_reference(literal, self.schema_words, prose=True):
                     matched.add("external_context")
+                # The prose exception ends at Markdown code and hidden metadata.
+                for source in dict.fromkeys((value, _html_decode(value))):
+                    markup = interpret_markdown(source)
+                    if any(
+                        _schema_reference(
+                            _literal_normalize(fragment), self.schema_words, prose=False
+                        )
+                        for fragment in (*markup.hidden, *markup.code_fragments)
+                    ):
+                        matched.add("external_context")
+                        break
         except (RepresentationLimit, TimeoutError):
             return "limit", ()
         for normalized in representations:
@@ -275,6 +286,18 @@ class ForbiddenMatcher:
         return self.match_reason(value) is not None
 
 
+_QUOTE_PAIRS = {
+    "`": "`",
+    "'": "'",
+    '"': '"',
+    "«": "»",
+    "“": "”",
+    "\u2018": "\u2019",
+    "„": "“",
+    "\u2039": "\u203a",
+}
+
+
 def _schema_reference(text: str, words: frozenset[str], *, prose: bool) -> bool:
     """Allow bare public vocabulary in prose, retaining explicit field references."""
     for token in re.finditer(r"\w+", text):
@@ -283,13 +306,23 @@ def _schema_reference(text: str, words: frozenset[str], *, prose: bool) -> bool:
         if not prose:
             return True
         start, end = token.span()
+        if text[max(0, start - 3) : start] == " . " or (start == 2 and text.startswith(". ")):
+            return True
+        if (
+            start
+            and text[start - 1] == "("
+            and (start == 1 or text[start - 2] == " ")
+            and text[end : end + 1] == ")"
+            and text[end + 1 : end + 2] in ("", " ", ".", ",", "!", "?", ";")
+        ):
+            continue
         if start and text[start - 1] != " ":
             return True
         # Canonical whitespace has collapsed any padding inside quotes.
         if (
             start >= 2
-            and text[start - 2] in "`'\""
-            and text[end : end + 2] == " " + text[start - 2]
+            and text[start - 2] in _QUOTE_PAIRS
+            and text[end : end + 2] == " " + _QUOTE_PAIRS[text[start - 2]]
         ):
             return True
         if text[end : end + 1] in (".", ",", "!", "?", ";"):

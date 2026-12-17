@@ -161,7 +161,10 @@ contributes to exactly one category.
 
 These are simulated overlaps. The audit never loads a real MCP registry or
 connects to a tool. Counts exclude rejected text, retain no words or excerpts
-and have no effect on hits, annotations, comparison verdicts or exit codes.
+and do not alter the verdict of a completed scan. The extra pass consumes
+the same file and scan deadlines. A worker timeout can leave the file
+incomplete and return exit code 2. A missing vocabulary can also prevent
+completion.
 Earlier reports have no overlap counters. Replay the same private snapshot
 to measure it with the installed vocabulary. A missing or invalid vocabulary
 prevents a new scan from claiming a complete result.
