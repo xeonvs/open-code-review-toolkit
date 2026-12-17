@@ -452,7 +452,8 @@ def test_canonical_decision_flow_has_stable_palette_and_runtime_boundaries() -> 
         "publication owns review-signal delivery",
         "ordinary receipt",
         "OCR_REVIEW_PROGRESS",
-        "Blocking pipe or unavailable",
+        "Linux blocking pipe",
+        "Independent nonblocking writer",
         "Review continues unchanged",
     ):
         assert phrase in flow

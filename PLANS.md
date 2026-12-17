@@ -43,6 +43,8 @@ Raise the explicit Analysis plan limit to 512,000 UTF-8 bytes and
 8,192 lines, with room for an ASCII document up to the byte limit.
 Default the separate Analysis budget to 100,000 tokens. Check help,
 examples and documentation across local sources, scripted review and CI.
+Show low-cost progress during native review in terminals and GitLab job
+logs by default. Keep a single opt-out and no extra model requests.
 
 ### Requirement Traceability
 
@@ -72,6 +74,7 @@ examples and documentation across local sources, scripted review and CI.
 | REQ-022 | Defer unrelated runtime imports for offline reports and help | WQ-22 | done |
 | REQ-023 | Admit larger Markdown plans without relaxing disclosure controls | WQ-23 | done |
 | REQ-024 | Align Analysis budget defaults, examples and command guidance | WQ-24 | done |
+| REQ-025 | Provide safe default progress for long reviews in #431 | WQ-25 | done |
 
 ### Explicit Non-Goals
 
@@ -97,6 +100,7 @@ data in public examples, tests, issues, commits or external services.
 [#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427),
 [#429](https://github.com/xeonvs/open-code-review-toolkit/issues/429),
 [#430](https://github.com/xeonvs/open-code-review-toolkit/issues/430),
+[#431](https://github.com/xeonvs/open-code-review-toolkit/issues/431),
 [private audits](docs/dlp-audit.md),
 [federation](docs/engineering/governed_federation_contracts.md),
 [security](docs/security.md), [development](docs/development.md),
@@ -115,6 +119,12 @@ Use the [current contract](docs/telemetry.md), [signal ownership](docs/engineeri
 and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 
 ### User Decisions And Answers
+
+The owner requested console and GitLab progress in this patch with
+logging enabled by default. Reuse OCR_REVIEW_PROGRESS. Keep native agent
+output private. Avoid parsing human stderr or estimating completion.
+The owner accepted phases, elapsed time and observed evidence calls.
+Total work and provider latency are unknown. Omit percentages and ETA.
 
 The owner assigned #427 to milestone 38 after 0.18.1 and requested a
 fix, related investigation and a draft for the next patch.
@@ -172,6 +182,7 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-22 / REQ-022 — `done` Separate parser registration from execution and verify fresh-process imports.
 - WQ-23 / REQ-023 — `done` Raise the file limit and test large plan delivery and filtering.
 - WQ-24 / REQ-024 — `done` Verify opt-in, overrides, automatic modes and documented examples.
+- WQ-25 / REQ-025 — `done` Check bounded progress, Linux pipes, native wait signals and opt-out.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -200,6 +211,11 @@ contradictory and unobserved evidence. Only human assessment can identify
 false positives in the sample. Never infer recall without independent truth.
 
 ### Verification
+
+Exercise a real Linux blocking pipe, terminal, unavailable and stalled
+destinations. Observe the 30-second heartbeat during review, the message
+cap, missing and malformed counters, safe cleanup and output parity.
+Verify installed commands, CI examples and the complete quality gate.
 
 Compare fresh CLI processes on one synthetic snapshot, byte-compare
 localized HTML, JSON and help, and guard against unrelated runtime imports
@@ -388,7 +404,20 @@ The final full gate passed 8,267 tests and 366 subtests with 19 skips and
 91.52% combined coverage. Plan admission and Analysis option handling
 both reached 100%. Provider context capacity remains model-dependent.
 
+For #431 the installed wheel passed 42 offline Linux scenarios. With
+a delayed synthetic OCR peer, the job log showed one completed evidence
+call at 30 seconds before the review finished at 38 seconds. Tests also
+covered a real PTY and blocked pipes. Hosted GitLab remains unverified.
+The full gate with OCR 1.14.14 passed 8,277 tests and 366 subtests with
+19 skips. Combined coverage reached 91.53% overall and 96.83% for
+review_progress. Its 27 focused Linux tests reached 96%.
+
 ### Risks And Recovery
+
+An unresponsive job log must never stall OCR. Use only a verified
+nonblocking writer. Disable progress on transport failure. Keep the
+status and result independent of optional counters. Operators may
+disable observation with OCR_REVIEW_PROGRESS=false.
 
 Missing observations must never look like measured zeros. Treat snapshot
 values and imported judgments as untrusted. Omit unsafe links and unknown
@@ -415,7 +444,7 @@ Keep the plan active for release preparation.
 
 ### Plan Fidelity Check
 
-All twenty-four outcomes have owners, verification and explicit limits.
+All twenty-five outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

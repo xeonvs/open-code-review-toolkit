@@ -38,22 +38,24 @@ views.
 
 ## Optional progress observer
 
-`OCR_REVIEW_PROGRESS` is an observer, not an input to OCR or an execution gate.
-It can emit only closed toolkit phase labels and never reads review content,
-artifacts, or session state. A conventional GitLab stderr job-log pipe remains a
-valid review transport but is not a valid optional-progress transport: the
-observer stops instead of risking a blocked review or changing the caller-owned
-file-descriptor flags.
+[`OCR_REVIEW_PROGRESS`](configuration.md#review-progress) observes toolkit phases
+and elapsed time. The native step may also expose the verified preview size
+and the sum of completed built-in evidence actions in a validated, bounded
+receipt. These provisional counts grant no coverage or publication authority.
+The observer cannot read OCR results, session text or native diagnostics.
 
 ```mermaid
 flowchart TD
-    requested[Review starts] --> enabled{Progress explicitly enabled?}
-    enabled -- No --> absent[No observer]
-    enabled -- Yes --> stream{Safe output transport?}
+    requested[Review starts] --> enabled{Progress enabled?}
+    enabled -- Explicit false --> absent[No observer]
+    enabled -- True, empty or omitted --> stream{Safe output transport?}
     stream -- Interactive terminal --> terminal[Open an owned nonblocking terminal writer]
     stream -- Explicitly nonblocking --> nonblocking[Use the supplied nonblocking stream]
-    stream -- Blocking pipe or unavailable --> disabled[Disable optional observer]
-    terminal --> emit[Emit bounded closed phase and heartbeat messages]
+    stream -- Linux blocking pipe --> pipe{Independent nonblocking writer<br/>verified on the same pipe?}
+    pipe -- No --> disabled[Disable optional observer]
+    stream -- Other blocking or unavailable --> disabled
+    terminal --> emit[Emit bounded milestones and timed updates]
+    pipe -- Yes --> emit
     nonblocking --> emit
     emit --> writable{Write accepted?}
     writable -- Yes --> next[Continue until review ends or message cap]
@@ -71,7 +73,7 @@ flowchart TD
 
     class emit,next success;
     class disabled,absent,stopped,review,requested,terminal,nonblocking auxiliary;
-    class enabled,stream,writable decision;
+    class enabled,stream,pipe,writable decision;
 ```
 
 ## End-to-end control flow

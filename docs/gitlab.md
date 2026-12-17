@@ -17,6 +17,17 @@ Use a `linux/amd64` runner with an executor that honors the GitLab `image:` sett
 image at a pinned Docker Hub manifest digest and installs the Linux amd64 OCR
 binary.
 
+## Follow a running review
+
+Starting with 0.18.2, look for `OCR progress:` in the job log after
+preflight. A supported Linux runner shows major stages and a line every
+30 seconds during long waits. The [progress fields](configuration.md#review-progress)
+include elapsed time and, when available, completed evidence calls.
+An unchanged count can be normal while OCR waits for a model response.
+No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
+silence these lines. Runners that cannot reopen the stderr pipe safely
+still run the review without these updates.
+
 ## One-shot Analysis
 
 Use the existing review job. With a [compatible release](compatibility.md), **no new CI

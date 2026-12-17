@@ -29,6 +29,11 @@ that differ only in case or Unicode normalization. See
 `ocr-ci local workspace --help` or the corresponding source page for
 options. Put native OCR options such as `--no-filter` after `--`.
 
+During a long review, look for [progress updates](configuration.md#review-progress)
+on the terminal every 30 seconds. To silence them for one run, use
+`OCR_REVIEW_PROGRESS=false ocr-ci local workspace`. The report still goes
+to its usual destination.
+
 ## Review the workspace
 
 ```sh
@@ -714,8 +719,9 @@ environment. Keep the example's stable toolkit pin unchanged until release.
 - Debug: repeat with a fresh `--debug-dir`, compare normalized outcomes with
   ordinary local execution, and inspect actual journal phases, DLP decisions,
   raw/safe separation, truncation and cleanup. Never publish raw private files.
-- Progress: compare enabled/disabled outcomes and artifact contents. Only bounded
-  toolkit phases and heartbeats should be added to stderr.
+- Compare outcomes and artifacts with progress enabled and disabled.
+  Only bounded [progress updates](configuration.md#review-progress) should
+  be added to stderr.
 - Federation: qualify each registered upstream through the toolkit gateway.
   Local may use explicit HTTPS or stdio; GitLab uses HTTPS only. Verify SDK v1/v2
   peers and negotiated wire revisions independently, bounded cleanup, and
