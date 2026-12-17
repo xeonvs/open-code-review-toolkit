@@ -91,6 +91,69 @@ def test_qualified_native_read_limits_match_immutable_git(tmp_path, qualified_na
         ({"file_path": "over.txt"}, "true", "1-128", "Output truncated at 262144 bytes."),
         ({"file_path": "combined.txt"}, "true", "1-128", "Results truncated to 500 lines."),
     ]
+    results, _ = _native_reads(
+        compat, binary, root, base, head, environment, [case[0] for case in cases]
+    )
+    review_range = ReviewRange(base, head)
+    observations = set()
+    for index, (args, truncated, expected_range, marker) in enumerate(cases):
+        result = results[index]
+        assert f"IS_TRUNCATED: {truncated}\nLINE_RANGE: {expected_range}\n" in result
+        assert marker in result
+        if args["file_path"] == "example.py":
+            assert "🧪" not in result and "10 more bytes omitted" in result
+        observations.add(_read_observation(args, result, review_range, ok=True))
+    assert results[2].startswith(f"SIDE: old\nREVISION: {base}\n")
+    assert len(results[4].split("\n", 3)[-1].encode()) == 262_144
+    assert results[6].index(_UTF8_NOTICE) < results[6].index("Output truncated at 262144 bytes.")
+    dependencies, observation = NativeDependencies.inspect(home, root, review_range)
+    assert observation.status == "passed"
+    assert dependencies is not None
+    assert dependencies.groups["example.py"].reads == observations
+    reader = GitRepositoryReader(
+        root, max_file_bytes=MAX_SOURCE_BYTES, deadline=monotonic() + 10, local_only=True
+    )
+    assert dependencies._verify_reads(reader, observations) == observations
+
+
+def test_native_string_ranges_do_not_authorize_incremental_reuse(tmp_path, qualified_native_ocr):
+    binary, version = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    compat = load_script()
+    home = tmp_path / "home"
+    environment = compat.execution._isolated_probe_environment(home)
+    root, base, head = compat.execution._synthetic_repo(
+        tmp_path, environment, context_files={"lines.txt": "first\nsecond\nthird"}
+    )
+    results, calls = _native_reads(
+        compat,
+        binary,
+        root,
+        base,
+        head,
+        environment,
+        [
+            {"file_path": "lines.txt", "start_line": " 2 ", "end_line": "2"},
+            {"file_path": "lines.txt", "start_line": "2.5"},
+        ],
+    )
+    if compat.core._version(version) >= (1, 14, 15):
+        assert results[0].endswith("LINE_RANGE: 2-2\n2|second\n")
+        assert "start_line must be an integer" in results[1]
+        assert "LINE_RANGE:" not in results[1]
+        assert calls["failure_by_tool"]["file_read"] == 1
+    else:
+        assert all("LINE_RANGE: 1-3\n" in result for result in results.values())
+    dependencies, observation = NativeDependencies.inspect(home, root, ReviewRange(base, head))
+    assert observation.status == "passed"
+    assert dependencies is not None
+    group = dependencies.groups["example.py"]
+    assert not group.reads
+    assert "read_verification" in group.reasons
+
+
+def _native_reads(compat, binary, root, base, head, environment, cases):
     results = {}
 
     def tool_script(request):
@@ -100,7 +163,7 @@ def test_qualified_native_read_limits_match_immutable_git(tmp_path, qualified_na
                 results[int(identity.removeprefix("read-"))] = message["content"]
         index = len(results)
         if index < len(cases):
-            return {"name": "file_read", "arguments": json.dumps(cases[index][0])}, f"read-{index}"
+            return {"name": "file_read", "arguments": json.dumps(cases[index])}, f"read-{index}"
         return {"name": "task_done", "arguments": "{}"}, "done"
 
     with compat.peer._stub_gateway(tool_script=tool_script) as url:
@@ -131,25 +194,7 @@ def test_qualified_native_read_limits_match_immutable_git(tmp_path, qualified_na
             cwd=root,
             env=environment,
         )
-    assert json.loads(output)["tool_calls"]["by_tool"]["file_read"] == len(cases)
+    calls = json.loads(output)["tool_calls"]
+    assert calls["by_tool"]["file_read"] == len(cases)
     assert len(results) == len(cases)
-    review_range = ReviewRange(base, head)
-    observations = set()
-    for index, (args, truncated, expected_range, marker) in enumerate(cases):
-        result = results[index]
-        assert f"IS_TRUNCATED: {truncated}\nLINE_RANGE: {expected_range}\n" in result
-        assert marker in result
-        if args["file_path"] == "example.py":
-            assert "🧪" not in result and "10 more bytes omitted" in result
-        observations.add(_read_observation(args, result, review_range, ok=True))
-    assert results[2].startswith(f"SIDE: old\nREVISION: {base}\n")
-    assert len(results[4].split("\n", 3)[-1].encode()) == 262_144
-    assert results[6].index(_UTF8_NOTICE) < results[6].index("Output truncated at 262144 bytes.")
-    dependencies, observation = NativeDependencies.inspect(home, root, review_range)
-    assert observation.status == "passed"
-    assert dependencies is not None
-    assert dependencies.groups["example.py"].reads == observations
-    reader = GitRepositoryReader(
-        root, max_file_bytes=MAX_SOURCE_BYTES, deadline=monotonic() + 10, local_only=True
-    )
-    assert dependencies._verify_reads(reader, observations) == observations
+    return results, calls

@@ -47,6 +47,7 @@ Show low-cost progress during native review in terminals and GitLab job
 logs by default. Keep a single opt-out and no extra model requests.
 Triage the three new GitLab posting issues, move confirmed work to
 In progress for v0.18.2 and correct publication, notes and diagnostics.
+Qualify OCR 1.14.15 and include it in the current patch on draft #428.
 
 ### Requirement Traceability
 
@@ -80,6 +81,7 @@ In progress for v0.18.2 and correct publication, notes and diagnostics.
 | REQ-026 | Exclude stub findings before counting or capping comments (#432) | WQ-26 | done |
 | REQ-027 | Publish a single localized omitted-comments heading (#433) | WQ-27 | done |
 | REQ-028 | Explain missing and restricted GitLab diff entries (#434) | WQ-28 | done |
+| REQ-029 | Qualify OCR 1.14.15 and promote the verified patch for 0.18.2 (#435) | WQ-29 | done |
 
 ### Explicit Non-Goals
 
@@ -110,6 +112,10 @@ data in public examples, tests, issues, commits or external services.
 [#432](https://github.com/xeonvs/open-code-review-toolkit/issues/432),
 [#433](https://github.com/xeonvs/open-code-review-toolkit/issues/433),
 [#434](https://github.com/xeonvs/open-code-review-toolkit/issues/434),
+[#435](https://github.com/xeonvs/open-code-review-toolkit/issues/435),
+[OCR release](https://github.com/alibaba/open-code-review/releases/tag/v1.14.15),
+[adjacent comparison](https://github.com/alibaba/open-code-review/compare/v1.14.14...v1.14.15),
+[qualification run](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/50113800501),
 [private audits](docs/dlp-audit.md),
 [federation](docs/engineering/governed_federation_contracts.md),
 [security](docs/security.md), [development](docs/development.md),
@@ -128,6 +134,9 @@ Use the [current contract](docs/telemetry.md), [signal ownership](docs/engineeri
 and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 
 ### User Decisions And Answers
+
+The owner requested qualification and adoption in 0.18.2. Keep the
+1.14.12 minimum. The published GitLab pair advances at release preparation.
 
 The owner requested all applicable new issues in the current patch.
 GitHub confirmed #432–434 in progress on v0.18.2. Keep the original
@@ -200,6 +209,7 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-26 / REQ-026 — `done` Filter whole stubs, block approval on discard and preserve valid prose.
 - WQ-27 / REQ-027 — `done` Give the bounded note one title and check both languages.
 - WQ-28 / REQ-028 — `done` Reuse version and Git evidence, aggregate logs and verify telemetry.
+- WQ-29 / REQ-029 — `done` Check upstream consumers, Linux receipts, Darwin launch, reuse, Analysis and published guidance.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -228,6 +238,12 @@ contradictory and unobserved evidence. Only human assessment can identify
 false positives in the sample. Never infer recall without independent truth.
 
 ### Verification
+
+Validate the exact-tag workflow and checksums, compare source and tests,
+inspect line-range handling in native file reads, and verify all three
+plan protocols. Exercise the installed macOS asset and substitution control,
+continuation, incremental review and Git-ignore preview. Validate the
+manifest, packaged capabilities, installed clients and full quality gate.
 
 Exercise mixed and all-stub results, Unicode text, the cap, actual note
 composition, approval and summary counts. Test absent, flagged, ambiguous
@@ -350,7 +366,7 @@ Ordinary prose and a neutral link remain distinct. All 334 focused tests
 passed. The installed English and Russian reports exclude the source URL.
 Both changelog fragments rendered and all ten upstream Action pins matched.
 
-Upstream latest and release list both showed the qualified OCR 1.14.14.
+At the analytics checkpoint, upstream latest and the release list showed OCR 1.14.14.
 The active milestone, draft and release plan agree on v0.18.2.
 The private collector and the offline reader now preserve confirmed
 applications when other suggestions lack an outcome. A multi-finding
@@ -445,7 +461,54 @@ passed 8,322 tests and 366 subtests with 19 skips and 91.61% combined
 coverage. Posting comments, draft positions and fallback wording reached
 100%. No live GitLab review was published.
 
+For #435, workflow 50113800501 on main returned compatible and required
+human review. All seven asset identities match the upstream release.
+The complete 1.14.14 to 1.14.15 comparison (9cb5ae13 to 814bc272,
+six commits and 42 paths) changes two production files. Adopt #1900
+through the verified executable. Native Review and Analysis now honor
+integer strings in file_read bounds. The schema still advertises integers.
+Earlier Review ignored string bounds. Keep the existing fresh review for
+groups with non-integer JSON bounds in the trace. Tool response text alone
+cannot establish the input semantics of an older run.
+
+The CLI guidance in #2320 clarifies that complete runs can contain rejected
+code_comment calls. The existing failure telemetry checks failure_by_tool
+and failure_details separately from completion and removes private arguments.
+Only admitted findings reach posting. Turn-level thinking stays private.
+The relative rule file cases in #2056 add tests only. Indonesian guides
+(#2314, #2315) and screenshots (#2321) have no runtime consumer.
+No change to the GitLab job, Actions, CLI flags, defaults, rule selection,
+provider resolution, native store ownership, locking, refresh, request
+controls or MCP SDK. The offline login-required and store checks passed.
+
+Preview is unchanged. diffStatus prioritizes binary, added, deleted,
+renamed (including path changes), then modified. Git resolves
+provider_directory before gitignore. whyExcluded checks snapshot_size_limit,
+binary, secret_exclude on either path, user_exclude, explicit inclusion,
+unsupported_ext and default_path. Survivors face deleted before too_large.
+Only an empty reason selects a file. Deletions remain in context. Each
+entry contributes once to selected or excluded counts. The mixed preview
+and immutable side probes preserve rename identity and Git projection.
+Manifest readback, reuse, posting and telemetry keep their existing
+partitions. No new rule or CI setting is needed.
+
+Linux amd64 and Darwin arm64 passed plan isolation for all three protocols,
+Workspace reporting, Git-ignore omission, continuation (3 reused of 17)
+and incremental review (15 reused of 17). Both recovery paths invalidated
+reuse on rule changes. The macOS launch control rejected a substituted
+image. On 1.14.14 the string-range control returned all three lines.
+On 1.14.15 Review and Analysis returned only the requested second line.
+Review rejected a fractional string and counted the failed call.
+All 81 focused cases passed without skips, including installed wheel and
+sdist checks. The full gate passed 8,324 tests and 366 subtests with 19
+skips and 91.61% combined coverage. The manifest and packaged handoffs
+validate. Keep the published GitLab pair at 0.18.1 and 1.14.14 until
+the release PR updates both pins and the checksum.
+
 ### Risks And Recovery
+
+Retain 1.14.14 if the exact candidate fails a blocking contract. Do not
+copy recovery claims across platforms or change the minimum on promotion.
 
 Keep unknown positions generic on incomplete proof. Never move a finding
 between inline and fallback delivery based on a diagnostic. Check bounded
@@ -481,7 +544,7 @@ Keep the plan active for release preparation.
 
 ### Plan Fidelity Check
 
-All twenty-eight outcomes have owners, verification and explicit limits.
+All twenty-nine outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 
