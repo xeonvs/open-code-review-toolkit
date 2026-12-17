@@ -409,6 +409,11 @@ Use periodic polling only when no completion notification or persistent waiter e
 <!-- ew:invariant id="development.boundary-validation" -->
 ## Local validation
 
+Keep the source and tests fixed from pytest startup through the last coverage
+report. A report produced against edited lines cannot qualify the change.
+Check the commit and working tree at both ends. If they differ, identify
+the affected inputs and repeat the gate on a stable revision.
+
 Before marking a change ready, exercise the guards on each matching route.
 For an affected boundary, follow a real producer example into its final
 consumer. Include a negative control that fails without the correction.
@@ -696,6 +701,11 @@ Use the repository's [self-review Rules](engineering/review-rules.json) with
 `--rule docs/engineering/review-rules.json` after the `ocr-ci review --local`
 argument separator. They add toolkit-specific checks while merging native
 system rules and including maintained documentation/changelog text.
+For a separate test review, list the exact changed test paths in an operator
+Rules copy and exclude the other diff paths. Confirm the selected paths with
+`ocr review --preview --format json` on the same refs and Rules file.
+Report test observations separately from product findings. Avoid repeating
+reviews of unchanged files unless an untested interaction requires them.
 Test-specific guidance is available, but tests are not blanket-included: select
 changed contract, property or integration tests explicitly when their meaning
 or boundary claims matter to the task. Native default selection can omit

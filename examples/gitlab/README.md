@@ -17,24 +17,48 @@ threads. A gitlink-only diff starts no model review and posts an advisory
 status; set the existing `OCR_STRICT_POSTING=true` only if that advisory should
 fail the job. No extra CI variable or MCP capability is needed.
 
-For a release with Analysis label support, use the [serialized Analysis job](../../docs/gitlab.md#one-shot-analysis)
-for a separate impact report on request or on every review. Keep the
-default off until the pinned installer supports this job. Changing a
-variable alone does not configure publication and recovery.
+## Review and Analysis in CI
 
-An unset `OCR_REVIEW_DIAGRAM_MODE` requests one
-expanded flowchart or sequence summary in GitLab. To collapse it, add this to
-the main pipeline's variables (use `off` to suppress it):
+The standard job runs Review with drafts and progress enabled. No additional
+project variables are required when upgrading to 0.18.2. To request a
+separate impact report, replace the review job with the
+[serialized job](../../docs/gitlab.md#one-shot-analysis). It keeps the
+per-MR lock and publishes both results in the same job. Both triggers run
+Review as well as Analysis.
+
+| Desired result | Job | `OCR_ANALYSIS` | Posting |
+| --- | --- | --- | --- |
+| Review only | Standard | `"false"` | `ocr-ci post` |
+| One impact report on the next eligible run after applying `ocr-analysis` | Serialized | `"label"` | `ocr-ci post --include-analysis` |
+| Impact report on each eligible run | Serialized | `"true"` | `ocr-ci post --include-analysis` |
+
+Keep the separate Analysis budget at `"100000"` for the default. Label
+requests require a positive budget. The main Review budget defaults to
+`"0"` (unlimited). A label does not start a pipeline. The bot removes it
+after confirmed delivery, including a partial or failed report.
+See [plan comparison](../../docs/gitlab.md#compare-a-plan-in-ci) and
+[request recovery](../../docs/operations.md#recover-a-label-request).
+
+For example, to publish directly, collapse the diagram and silence the
+progress messages, merge these entries into the top-level variables.
+Use `"draft"` instead of `"direct"` to stage new reports with Review.
 
 ```yaml
 variables:
+  OCR_POST_MODE: "direct"
   OCR_REVIEW_DIAGRAM_MODE: "spoiler"
+  OCR_REVIEW_PROGRESS: "false"
 ```
+
+An unset `OCR_REVIEW_DIAGRAM_MODE` requests one expanded diagram.
+Use `"off"` to suppress it.
 
 This selector is independent of the context recipes below. Missing or failed
 diagrams leave findings, coverage and approval unchanged. `local` is reserved
 for standalone private reports and is invalid in GitLab. See the
 [mode table, examples and bounds](../../docs/diagrams.md).
+
+## Context recipes
 
 Automatic review remains enabled by default. An optional exact `no-ai-review`
 label rule is documented in the

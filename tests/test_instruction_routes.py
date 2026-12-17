@@ -63,6 +63,8 @@ def test_changed_boundaries_select_their_behavioral_guards():
         )
     ]
     expected = {
+        "examples/gitlab/README.md": "test:tests/test_environment_contract.py",
+        "src/ocr_toolkit/review_analysis.py": "test:tests/test_environment_contract.py",
         "src/ocr_toolkit/context/dlp/markup.py": "test:tests/federation/test_schema_publication.py",
         "src/ocr_toolkit/posting/workflow.py": "test:tests/test_posting_content.py",
         "src/ocr_toolkit/telemetry/publications/summary.py": "test:tests/test_telemetry_insights.py",

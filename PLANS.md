@@ -90,6 +90,7 @@ Complete #428, promote dev to main, prepare the release and verify delivery.
 | REQ-032 | Review and integrate #428, promote to main and verify development publication | WQ-32 | in_progress |
 | REQ-033 | Prepare signed release inputs, archive and validate the handoff | WQ-33 | pending |
 | REQ-034 | Triage the final native Review and correct confirmed publication and reporting defects before promotion | WQ-34 | in_progress |
+| REQ-035 | Check separate test review, CI recipes and repository instructions against current workflow guidance | WQ-35 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -243,6 +244,7 @@ size, maturity, confidence and sensitivity to individual projects.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 - WQ-33 / REQ-033 — `pending` Prepare markers, pins, notes and archive, then check release contracts.
 - WQ-34 / REQ-034 — `in_progress` Check schema prose, stub cleanup, telemetry evidence and offline views on the protected development tree.
+- WQ-35 / REQ-035 — `in_progress` Check test quality, CI examples, route selection and the unchanged source coverage run. Preserve this release plan during the workflow adoption audit.
 
 ### Locked Decisions
 
@@ -663,6 +665,27 @@ be recovered by extending retention.
 Invalid vocabulary data must never grant an exception. Preserve historical
 reports without inventing observations for them.
 
+#### Focused test review for d370d93..6db2d85
+
+The preview and manifest agree on 38 test files. Of the 48 changed
+test files, 26 had no prior review and 12 changed after review. The
+other ten retained their reviewed content. All 38 completed. A code
+excerpt was withheld and all 30 test observations were retained.
+
+| Observations | Disposition |
+| --- | --- |
+| 1, 4, 8–12, 16, 17 | Distinguish a search hit from a decoy, exercise each schema word, compare the transmitted plan with the original fixture, bound both ends of a real read, split native sessions, enforce adverse locale and check Analysis flags through installed commands. |
+| 2, 13–15, 20 | Assert literal localized counters, real worker evidence, bounded matcher behavior, current replay population and survival of the unrelated finding. |
+| 5–7 | Inspect HTTP methods and endpoints, check exact schedule expressions and resume after progress inside a failed batch. |
+| 18, 21, 22, 25–27 | Exercise legacy refresh through the CLI, compare approval execution with a positive control, verify multibyte batches and their manifests, resume two-project collection and use matching note digests. |
+| 3, 19, 24, 28–30 | Verify the page cap on the larger named population and numeric ordering on anonymous groups. Check exact exports, cross-language import, distinct rows, project filters and both calendar periods. Unknown labels and encoded project names have separate parser fixtures. |
+| 23 | The original note already ended with a newline. Make the separator explicit to avoid depending on fixture whitespace. |
+
+The marketplace and installed workflow match 1.0.15 and 0.12.0 respectively.
+The installed version and the last automated target adoption are independent.
+Keep the active release plan and managed state intact. Check the customized
+rules and CI documentation with the repository instruction contracts.
+
 ### Resume Point
 
 For WQ-32, first verify the WQ-34 correction branch against dev with
@@ -672,7 +695,7 @@ dev head before promotion.
 
 ### Plan Fidelity Check
 
-All thirty-four outcomes have owners, verification and explicit limits.
+All thirty-five outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 

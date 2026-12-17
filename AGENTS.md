@@ -46,6 +46,9 @@ Use this file as the short repository map and route table for Open Code Review T
 
 Read the matching owners and run their applicable guards. The general repository route applies alongside a more specific route; a shared owner or unchanged-state guard needs only one current read or check.
 
+<!-- ew:route id="gitlab-recipes" triggers="examples/gitlab/**|docs/gitlab.md|docs/configuration.md|src/ocr_toolkit/review_analysis.py|src/ocr_toolkit/review_progress.py" owners="docs/development.md|docs/gitlab.md|docs/configuration.md|examples/gitlab/README.md" guards="test:tests/test_environment_contract.py|test:tests/test_operations_docs.py|manual_review:compare serialized job, defaults and CLI options through review and publication" -->
+| `gitlab-recipes` | CI settings, job examples or Analysis triggers | Development, GitLab, configuration and mode recipes | Parsed YAML, CLI options and same-job handoff |
+
 <!-- ew:route id="evidence-packs" triggers="src/ocr_toolkit/evidence/ecosystems/**|src/ocr_toolkit/evidence/collectors/**|src/ocr_toolkit/evidence/frameworks/**|src/ocr_toolkit/evidence/categorize.py|src/ocr_toolkit/evidence/container_paths.py|ecosystem evidence" owners="docs/development.md|docs/review-context.md|docs/engineering/toolkit_strategy.md" guards="test:tests/test_evidence_collectors.py|test:tests/test_evidence_framework_plugins.py|manual_review:compare source grammar scoped completeness immutable provenance and generic MCP handoffs" -->
 | `evidence-packs` | Ecosystem adapters, scoped facts and framework derivation | Development, context and strategy owners | Grammar, scope and real Git/store/MCP boundary evidence |
 
