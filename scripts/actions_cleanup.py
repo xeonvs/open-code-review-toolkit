@@ -389,20 +389,23 @@ def collect_plan(
     *,
     include_all_old_logs: bool = False,
     logs_only: bool = False,
+    skip_logs: bool = False,
 ) -> list[CleanupCandidate]:
     """Collect one deterministic cleanup plan from current repository state."""
 
-    # GitHub filters by creation date. Include old runs with recent attempts.
-    now_utc = now.astimezone(UTC)
-    runs = _list_recent_completed_runs(
-        repository,
-        token,
-        start=now_utc - timedelta(days=HISTORY_DAYS),
-        end=now_utc - timedelta(days=LOG_RETENTION_DAYS),
-    )
-    logs = plan_log_cleanup(runs, now, include_all_old=include_all_old_logs)
-    if logs_only:
-        return logs
+    logs = []
+    if not skip_logs:
+        # GitHub filters by creation date. Include old runs with recent attempts.
+        now_utc = now.astimezone(UTC)
+        runs = _list_recent_completed_runs(
+            repository,
+            token,
+            start=now_utc - timedelta(days=HISTORY_DAYS),
+            end=now_utc - timedelta(days=LOG_RETENTION_DAYS),
+        )
+        logs = plan_log_cleanup(runs, now, include_all_old=include_all_old_logs)
+        if logs_only:
+            return logs
     caches = _list_paginated(repository, "actions/caches", "actions_caches", token)
     artifacts = _list_paginated(repository, "actions/artifacts", "artifacts", token)
     return [*logs, *plan_cache_cleanup(caches), *plan_artifact_cleanup(artifacts, now)]
@@ -414,7 +417,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--execute", action="store_true")
-    parser.add_argument("--logs-only", action="store_true", help="skip caches and artifacts")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--skip-logs", action="store_true", help="only inspect caches and artifacts")
+    scope.add_argument("--logs-only", action="store_true", help="skip caches and artifacts")
     parser.add_argument(
         "--include-all-old-logs",
         action="store_true",
@@ -433,6 +438,7 @@ def main(argv: list[str] | None = None) -> int:
             datetime.now(UTC),
             include_all_old_logs=args.include_all_old_logs,
             logs_only=args.logs_only,
+            skip_logs=args.skip_logs,
         )
         known_bytes = sum(candidate.size_bytes for candidate in plan)
         print(

@@ -44,11 +44,12 @@ jobs:
         with:
           python-version: "3.14"
       - name: Plan or execute bounded cleanup
+        id: cleanup
         env:
           GITHUB_TOKEN: ${{ github.token }}
           EXECUTE_CLEANUP: ${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute }}
           CATCH_UP: ${{ github.event_name == 'push' || inputs.catch_up }}
-          DAILY_LOGS: ${{ github.event.schedule == '23 6 * * 1-6' }}
+          DAILY_LOGS: ${{ github.event_name == 'schedule' }}
         run: |
           args=(scripts/actions_cleanup.py)
           if [ "${CATCH_UP}" = "true" ]; then
@@ -60,3 +61,9 @@ jobs:
             args+=(--execute)
           fi
           python "${args[@]}"
+
+      - name: Weekly cache and artifact cleanup
+        if: ${{ !cancelled() && github.event.schedule == '23 6 * * 0' && (steps.cleanup.outcome == 'success' || steps.cleanup.outcome == 'failure') }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/actions_cleanup.py --skip-logs --execute

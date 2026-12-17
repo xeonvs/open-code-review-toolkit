@@ -429,8 +429,8 @@ def test_workflow_routes_daily_weekly_and_catch_up(catch_up, daily, execute, exp
     assert events["workflow_dispatch"]["inputs"]["execute"]["default"] == "false"
     job = workflow["jobs"]["cleanup"]
     assert job["if"] == "github.ref == 'refs/heads/main'"
-    step = job["steps"][-1]
-    assert "github.event.schedule == '23 6 * * 1-6'" in step["env"]["DAILY_LOGS"]
+    step = job["steps"][-2]
+    assert "github.event_name == 'schedule'" in step["env"]["DAILY_LOGS"]
     assert "github.event_name == 'push' || inputs.catch_up" in step["env"]["CATCH_UP"]
     assert (
         "github.event_name == 'schedule' || github.event_name == 'push' || inputs.execute"
@@ -457,3 +457,33 @@ def test_every_workflow_artifact_sets_two_day_expiry():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("actions/upload-artifact@"):
                     assert step["with"]["retention-days"] == 2, path.name
+
+
+def test_weekly_cleanup_survives_log_inventory_failure(monkeypatch):
+    workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+    logs, weekly = workflow["jobs"]["cleanup"]["steps"][-2:]
+    assert logs["id"] == "cleanup"
+    assert "steps.cleanup.outcome == 'failure'" in weekly["if"]
+    assert (
+        "!cancelled()" in weekly["if"] and "github.event.schedule == '23 6 * * 0'" in weekly["if"]
+    )
+    assert weekly["run"] == "python scripts/actions_cleanup.py --skip-logs --execute"
+    module = load_script()
+    monkeypatch.setenv("GITHUB_REPOSITORY", "synthetic/repository")
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic")
+    deleted = []
+
+    def listing(_repo, _endpoint, field, _token):
+        if field == "workflow_runs":
+            raise module.CleanupError("log inventory failed")
+        if field == "actions_caches":
+            return [cache(3, "codeql-overlay-base-database-python")]
+        assert field == "artifacts"
+        return []
+
+    monkeypatch.setattr(module, "_list_paginated", listing)
+    monkeypatch.setattr(module, "_delete", lambda url, token: deleted.append(url) or True)
+    assert module.main(["--execute", "--logs-only"]) == 1
+    assert not deleted
+    assert module.main(weekly["run"].split()[2:]) == 0
+    assert len(deleted) == 1 and deleted[0].endswith("/caches/3")

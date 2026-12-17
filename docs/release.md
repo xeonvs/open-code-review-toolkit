@@ -36,8 +36,11 @@ release line. During publication, finish reconciliation before new intake.
 
 Verify the issue, PR base and head, milestone and plan target by readback.
 The TestPyPI marker `.next-version` does not select a stable branch. During
-release preparation set it to the next patch by default, subject to the
-same explicit owner override.
+release preparation set it to the next patch after the version being
+prepared, subject to the same explicit owner override. For example, prepare
+`v0.18.2` with `.next-version` set to `0.18.3`. Install TestPyPI builds by
+exact version when switching lines. An older `0.19.0.devN` build sorts
+above every `0.18.3.devN` build regardless of its run number.
 
 <!-- ew:invariant id="release.delivery-lifecycle" -->
 ## Release-required changes
