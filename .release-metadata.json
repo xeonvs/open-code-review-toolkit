@@ -1,8 +1,14 @@
 {
   "schema_version": "ocr-toolkit.release-authorization/v1",
-  "version": "0.18.1",
+  "version": "0.18.2",
   "issues": [
-    422,
-    423
+    427,
+    429,
+    430,
+    431,
+    432,
+    433,
+    434,
+    435
   ]
 }

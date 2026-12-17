@@ -1,3 +1,36 @@
+## 0.18.2 - 2026-12-17
+
+### 🚀 Features
+
+- Analysis remains opt-in and keeps the primary review budget independent.
+
+  - Changed the default for `OCR_ANALYSIS_MAX_TOKENS_BUDGET` from unlimited to 100,000 tokens. Set `0` for unlimited explicit Analysis. Local `auto` and GitLab `label` accept the new default and reject zero.
+  - Raised the `--plan` limit from 128,000 bytes, 64,000 characters and 2,048 lines to 512,000 UTF-8 bytes and 8,192 lines. The provider receives the complete admitted plan on each Analysis request.
+
+  ([#428](https://github.com/xeonvs/open-code-review-toolkit/issues/428))
+- Private `ocr-ci dlp-audit scan` reports now distinguish ordinary mentions of common MCP field names from field references and strict matches, including decoded links. The simulation uses the same packaged vocabulary as publication DLP and does not change the verdict of a completed scan. It shares the scan time limits. Markdown follows `OCR_REVIEW_LANGUAGE` in English and Russian. ([#429](https://github.com/xeonvs/open-code-review-toolkit/issues/429))
+- Explore GitLab review impact, feedback, findings and bot operations in four offline views.
+
+  - Compare delivery and costs, follow applied suggestions and inspect separate Analysis outcomes.
+  - Check a private sample of reviews with and without findings. The report supports English, Russian and a printable summary.
+  - `ocr-ci telemetry report` and `ocr-ci --help` start faster by skipping review engine and MCP initialization.
+
+  ([#430](https://github.com/xeonvs/open-code-review-toolkit/issues/430))
+- Local reviews and supported Linux GitLab Runner jobs now show progress by default. Long waits include elapsed time and available evidence call counts every 30 seconds. Set `OCR_REVIEW_PROGRESS=false` to silence progress. ([#431](https://github.com/xeonvs/open-code-review-toolkit/issues/431))
+- Draft reviews explain when GitLab omits, collapses or limits a changed file or marks it deleted. The job groups missing paths in one message and telemetry preserves the reason counts. ([#434](https://github.com/xeonvs/open-code-review-toolkit/issues/434))
+
+### 🐛 Bug Fixes
+
+- Keep unrelated review comments when a common word such as `version` also names an MCP input field. Explicit field references, returned tool data and independently registered secrets remain protected. ([#427](https://github.com/xeonvs/open-code-review-toolkit/issues/427))
+- GitLab posting discards empty comments and standalone placeholders before counting findings or applying the posting limit. The summary warns about discarded comments, preserves earlier findings and blocks automatic approval. ([#432](https://github.com/xeonvs/open-code-review-toolkit/issues/432))
+- The GitLab notice about comments omitted by the posting limit now has a single localized heading. ([#433](https://github.com/xeonvs/open-code-review-toolkit/issues/433))
+
+### 🛠 Maintenance
+
+- Reduce repeated Review input with shorter evidence tool descriptions, direct reads of known record IDs and compact UTF-8 for printable text in `context_get` results. ([#428](https://github.com/xeonvs/open-code-review-toolkit/issues/428))
+- Recommend Open Code Review 1.14.15, which honors line numbers sent as integer strings in Review and Analysis. The minimum remains 1.14.12. ([#435](https://github.com/xeonvs/open-code-review-toolkit/issues/435))
+
+
 ## 0.18.1 - 2026-12-16
 
 ### 🐛 Bug Fixes
