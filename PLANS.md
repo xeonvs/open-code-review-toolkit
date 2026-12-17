@@ -1,10 +1,10 @@
 # Execution Plans
 
-## Active Plan: Toolkit 0.18.2 — MCP schema names in publication DLP
+## Active Plan: Toolkit 0.18.2 — MCP publication, Actions history and AI review analytics
 
 plan_schema_version: 2
 Status: active
-Last Updated: 2026-12-16
+Last Updated: 2026-12-17
 Release classification: release-required
 Target release: 0.18.2
 
@@ -13,9 +13,13 @@ Target release: 0.18.2
 Keep unrelated review prose when it shares an ordinary word with an
 operator-defined MCP input property. Preserve independent protection.
 
+Help leaders decide whether to expand review, teams assess quality,
+developers find work and operators diagnose delivery. Finish at the tested
+0.18.2 draft #428 against dev.
+
 ### Plan Origin
 
-direct_execution
+plan_mode_approved
 
 ### Requested Scope
 
@@ -26,6 +30,10 @@ Keep Actions history for 60 days and logs and artifacts for two days.
 Deliver the retention change in a separate commit on draft #428.
 Share the reviewed MCP vocabulary with a private audit diagnostic in #429.
 Self-review the complete draft and resolve discrepancies before handoff.
+
+Open an enhancement issue, implement four views in the offline report,
+collect minimal additional evidence, measure usefulness, offer private
+sample assessment, deliver a synthetic demo and review the complete draft.
 
 ### Requirement Traceability
 
@@ -40,16 +48,35 @@ Self-review the complete draft and resolve discrepancies before handoff.
 | REQ-007 | Verify the new schedule on main at promotion | WQ-07 | pending |
 | REQ-008 | Package a versioned vocabulary and report offline schema overlaps | WQ-08 | done |
 | REQ-009 | Review the aggregate patch, audit parity and Actions recovery | WQ-09 | done |
+| REQ-010 | Research, issue and baseline inventory | WQ-10 | done |
+| REQ-011 | Business summary, semantic palette, print and prototype | WQ-11 | in_progress |
+| REQ-012 | Bounded GitLab observations and compatible history | WQ-12 | in_progress |
+| REQ-013 | Quality, process and cost measures with explicit populations | WQ-13 | in_progress |
+| REQ-014 | Team quality and developer action views | WQ-14 | in_progress |
+| REQ-015 | Operations, diagnostics and independent Analysis | WQ-15 | in_progress |
+| REQ-016 | Optional private sampling and assessment | WQ-16 | in_progress |
+| REQ-017 | Installed, browser, privacy and numerical acceptance | WQ-17 | pending |
+| REQ-018 | Synthetic demo, docs, aggregate review and draft | WQ-18 | pending |
+| REQ-019 | Default to the active patch milestone, check upstream OCR | WQ-19 | done |
 
 ### Explicit Non-Goals
 
 No live model invocation, publication to a forge from the toolkit, weakening
 of real tool-result isolation, approval changes, release dispatch or merge.
 
+No automatic inference of prevented incidents, money saved or causal
+improvement. No employee rankings, universal quality score, live model,
+CI log acquisition, site dispatch, promotion, merge or release.
+
 ### Constraints
 
 Keep DLP on. Keep secret detection, source counts, input bounds, data
 inside schemas and independent registrations. Use synthetic fixtures only.
+
+Preserve collect, update, report, language, anonymization, cost opt-out,
+v1 snapshots and additive v2 aggregates. Keep rendering offline, bounded
+and dependency-free. No private inputs, excerpts or derived organization
+data in public examples, tests, issues, commits or external services.
 
 ### Inputs And Sources
 
@@ -63,6 +90,15 @@ inside schemas and independent registrations. Use synthetic fixtures only.
 [CodeQL Action](https://github.com/github/codeql-action/releases/tag/v4.39.7)
 and [setup-uv](https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2).
 
+Use the [current contract](docs/telemetry.md), [signal ownership](docs/engineering/review_signal_ownership.md),
+[GitLab discussions](https://docs.gitlab.com/api/discussions/),
+[GitHub feedback outcomes](https://docs.github.com/en/copilot/reference/copilot-usage-metrics/repository-insights-metrics),
+[DORA measurement](https://dora.dev/insights/measurement-frameworks/),
+[Linear](https://linear.app/docs/insights), [GitLab flow](https://docs.gitlab.com/user/group/value_stream_analytics/),
+[Grafana](https://grafana.com/docs/learning-hub/build-a-dashboard/03-measurement-methods/02-the-red-method/),
+[Datawrapper](https://www.datawrapper.de/blog/new-arrow-and-range-plots)
+and [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
+
 ### User Decisions And Answers
 
 The owner assigned #427 to milestone 38 after 0.18.1 and requested a
@@ -73,11 +109,24 @@ Each workflow artifact keeps its explicit two-day expiry.
 Wait for main to collect overdue logs. Do not schedule local cleanup.
 Track #429 separately and implement both the vocabulary and audit in #428.
 
+Use plain business language, no purple, accessible semantic color and
+different layouts by audience. Treat historical examples as private
+research material only. Include #430 in the current draft #428 for 0.18.2.
+
+Use the open patch release and its draft. Increment only the patch after
+publication unless the owner explicitly requests a different line.
+
 ### Completed Baseline State
 
 Both protected branches and v0.18.1 start at d370d93. The schema walk
 registers property names and required entries before a single tool call.
 The same structural token rule applies to returned keys.
+
+dev starts at d370d93. The collector reads bot discussions, responses,
+jobs, summaries, revisions, prices and process history. Reaction polarity
+and applied suggestions are lost. Three long sections obscure decisions.
+Existing adoption comparisons already account for project mix, change
+size, maturity, confidence and sensitivity to individual projects.
 
 ### Current Work Queue
 
@@ -89,6 +138,16 @@ The same structural token rule applies to returned keys.
 - WQ-06 / REQ-006 — `done` Replaced run deletion, verified cleanup and updated GitHub retention.
 - WQ-08 / REQ-008 — `done` Shared the vocabulary and verified private audit, replay and installation.
 - WQ-09 / REQ-009 — `done` Fixed audit parity and cleanup recovery, checked release notes and draft status.
+- WQ-10 / REQ-010 — `done` Created [#430](https://github.com/xeonvs/open-code-review-toolkit/issues/430) for v0.18.2.
+- WQ-19 / REQ-019 — `done` Route new work to the current milestone, then the next patch. Verified upstream OCR.
+- WQ-11 / REQ-011 — `in_progress` Validate a synthetic leadership screen before scaling its design.
+- WQ-12 / REQ-012 — `in_progress` Retain allowlisted per-note evidence, missing states and separate Analysis counts.
+- WQ-13 / REQ-013 — `in_progress` Derive ratios, reach, uncertainty, costs and independent outcomes.
+- WQ-14 / REQ-014 — `in_progress` Link quality and timelines to filterable MR and discussion work.
+- WQ-15 / REQ-015 — `in_progress` Separate jobs, delivery, errors, resources, DLP, MCP and source completeness.
+- WQ-16 / REQ-016 — `in_progress` Sample by project, severity and category plus reviews without findings. Verify import and export.
+- WQ-17 / REQ-017 — `pending` Exercise installed packages, browser, calculations, access and privacy.
+- WQ-18 / REQ-018 — `pending` Update English docs, demo and release fragment, review and publish draft.
 - WQ-07 / REQ-007 — `pending` At promotion verify the new main workflow and its log-only catch-up.
 
 ### Locked Decisions
@@ -105,6 +164,16 @@ scheduled deletion must stay disabled.
 Use reviewed package data only. Private audit observations are aggregate
 diagnostics under a synthetic schema. They cannot modify the real hit set,
 annotations, exit status or publication authority. No corpus-derived additions.
+
+Put the decision, scale, received value, costs and caveats first.
+Explain elapsed time in words. Reserve statistics for detail. Use blue
+for activity, neutral for money and unavailable evidence, emerald for
+confirmed success, amber for constraints and red for confirmed failures.
+Pair color with text and shape. Keep separate populations for proposals,
+findings, discussions, attempts and changes. Show direct action separately
+from author response, resolution and subsequent edits. Preserve unknown,
+contradictory and unobserved evidence. Only human assessment can identify
+false positives in the sample. Never infer recall without independent truth.
 
 ### Verification
 
@@ -125,6 +194,17 @@ and prepared prose, encoded destinations and punctuation. Verify source-free
 output, independent rejections and the final changed range.
 Simulate a run disappearing during cleanup and distinguish it from
 inventory, authorization and server failures.
+
+Check source extraction and old and incomplete snapshots, duplicate and
+contradictory feedback, unavailable APIs, repeated attempts, mixed projects,
+opposite trends, small samples, pricing gaps and costly failures. Compare
+HTML with aggregate JSON in English and Russian. Exercise wheel and rebuilt
+sdist, anonymized and no-cost outputs including hidden markup and scripts.
+Check keyboard, filtering, print, offline requests and widths 390, 768,
+1280, 1440 and 1920. Use synthetic long and sparse data. Privately check
+real rendering if an authorized source snapshot is available. Aim for 95%
+on new code and review uncovered branches. Run quality, secrets, dependency
+and action freshness checks and inspect the complete changed range.
 
 ### Latest Validation Results
 
@@ -192,7 +272,16 @@ Ordinary prose and a neutral link remain distinct. All 334 focused tests
 passed. The installed English and Russian reports exclude the source URL.
 Both changelog fragments rendered and all ten upstream Action pins matched.
 
+Upstream latest and release list both showed the qualified OCR 1.14.14.
+The active milestone, draft and release plan agree on v0.18.2.
+Baseline and open work inspected. No overlapping open telemetry issue.
+
 ### Risks And Recovery
+
+Missing observations must never look like measured zeros. Treat snapshot
+values and imported judgments as untrusted. Omit unsafe links and unknown
+metadata. Keep the last complete snapshot on failed updates. Revert an
+affected view independently if parity or isolation fails.
 
 Unknown or sensitive names must stay protected. Avoid a blanket exemption
 for short keys or all schemas. Revert the scoped change if a protected
@@ -205,16 +294,15 @@ reports without inventing observations for them.
 
 ### Resume Point
 
-WQ-07 — when actions-storage.yml lands on main, verify its active state,
-log-only catch-up and preservation of check records on older PR heads.
-Use manual catch-up on main if the first automatic pass was missed.
+WQ-11 — inspect the synthetic prototype while independent source and metric work proceeds.
 
 ### Plan Fidelity Check
 
-All nine outcomes have owners, verification and explicit limits.
+All nineteen outcomes have owners, verification and explicit limits.
 
 ### Reconciliation Check
 
+The owner explicitly placed analytics in #428. No separate release or PR.
 0.18.1 remains archived. The new patch starts from the aligned release tag.
 
 ### Closure Gate
@@ -224,6 +312,8 @@ Keep the plan active at draft handoff. Archive during release preparation.
 ### Post-Close Delivery
 
 Stable delivery and branch reconciliation remain outside this draft.
+
+After a future release PR, hand only synthetic illustrations to the site.
 
 ### Handoff Notes
 
