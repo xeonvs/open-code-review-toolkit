@@ -12,7 +12,7 @@ Target release: 0.18.3
 
 ### Goal
 
-Explain why Analysis withheld a report. Let reviewers cite a shared technical identifier when independent evidence supports the citation and the agreed plan privacy rule still holds. This draft proposes the work for [#441](https://github.com/xeonvs/open-code-review-toolkit/issues/441). The owner requested planning and a draft PR. Implementation and delivery await a decision on the privacy boundary.
+Explain why Analysis withheld a report. Let reviewers cite technical identifiers confirmed by another reviewed file. This draft proposes the work for [#441](https://github.com/xeonvs/open-code-review-toolkit/issues/441). The owner requested planning and a draft PR. Implementation still awaits approval.
 
 ### Plan Origin
 
@@ -22,7 +22,7 @@ direct_execution
 
 - Separate Analysis execution, report admission, plan comparison and GitLab publication. A completed investigation can have no shareable body. Primary Review DLP can pass independently.
 - Cover local range, commit and workspace reviews plus GitLab explicit and label requests. Explain decisions through existing outputs without another model call.
-- Evaluate an exception for identifiers shared by the supplied plan and the selected changes. Preserve protection for copied prose, including prose around a shared identifier.
+- Limit the exception to individual technical identifiers confirmed by another reviewed file. Preserve protection for copied prose, including prose around a shared identifier.
 
 ### Requirement Traceability
 
@@ -31,7 +31,7 @@ direct_execution
 | REQ-001 | Establish cause and policy boundary | Owner and #441 | WQ-01 | Synthetic cases distinguish the two filters and reproduce the reported collision | in_progress |
 | REQ-002 | Explain withheld reports consistently | #441 | WQ-02 | Private JSON, console, local Markdown and authenticated MR output agree on cause and stage | pending |
 | REQ-003 | Diagnose without copying rejected content | #441 | WQ-02 | Owner-only debug evidence distinguishes admitted, filtered and unexecuted checks | pending |
-| REQ-004 | Allow only approved, independently proven overlap | #441 proposal | WQ-03, WQ-04 | Shared assignment survives, private quotes and unproven matches stay withheld | pending |
+| REQ-004 | Exempt only technical identifiers confirmed by another reviewed file | Owner | WQ-03, WQ-04 | A shared assignment alone passes. Private quotes and unproven matches retain protection | pending |
 | REQ-005 | Document and verify compatibility | #441 | WQ-05 | Installed clients, catalogs, historical artifacts and operator instructions agree | pending |
 
 ### Explicit Non-Goals
@@ -54,9 +54,9 @@ The planning PR changes no runtime, schemas, release pins or package versions. I
 
 The owner requested a thorough investigation and a draft plan. The issue's proposed algorithm remains open for review.
 
-**Open privacy decision.** Should only a complete technical token of at least 16 characters, independently present in another selected file at the reviewed head, qualify? The proposal excludes ordinary long words and the supplied plan itself as sole proof. A broader exception would admit some prose and needs explicit agreement.
+**Agreed identifier rule.** Only a technical identifier independently confirmed in another selected file at the reviewed head can qualify. Neither the supplied plan nor an identical copy can establish independent origin. Ordinary long words do not qualify. If proof is missing, keep the current quote check. The proposed minimum of 16 characters follows the existing line threshold. Length alone never proves that a token is technical.
 
-**Proposed first version.** Keep withholding the entire body on any remaining protected quote. Collect only closed diagnostic facts. Partial redaction and raw report retention would each require a separate disclosure decision.
+**Open delivery decision.** If the report also quotes protected prose, should the toolkit withhold the body or publish independently safe sections? The proposed first version retains whole-body withholding with a clear reason and text-free diagnostics. Partial publication would require checking cross-section matches and revalidating the final assembled report.
 
 ### Completed Baseline State
 
@@ -66,7 +66,7 @@ The owner requested a thorough investigation and a draft plan. The issue's propo
 
 ### Current Work Queue
 
-- [ ] WQ-01 — Agree the privacy rule for REQ-001. After approval, reproduce the shared identifier and independent DLP cases using synthetic Git history and controlled OCR responses. Capture the old outputs first. `in_progress`
+- [ ] WQ-01 — Settle the residual quote behavior for REQ-001. After approval, reproduce the shared identifier and independent DLP cases using synthetic Git history and controlled OCR responses. Capture the old outputs first. `in_progress`
 - [ ] WQ-02 — For REQ-002 and REQ-003, carry a closed reason from the first rejecting check before signing. Render it through shared localized labels. Record separate bounded debug facts at each check and test legacy and malformed results. This step works independently of any exception. `pending`
 - [ ] WQ-03 — For REQ-004, prove the exact selection for ordinary local reviews first. Reconcile preview, native range, excluded paths and omissions before any exception. Reuse verified head objects for workspace snapshots, gitlink projections and GitLab. Measure bounded reads and fallback behavior. `pending`
 - [ ] WQ-04 — For REQ-004, implement the approved match rule only after the proof is available. Preserve the original report bytes, compare every overlap and withhold the body if any protected match remains. Test independent matches and contexts before signing. `pending`
@@ -82,7 +82,8 @@ No inferred cause for historical `filtered` results. A matching identifier prove
 
 | Case | Expected observation |
 | --- | --- |
-| Plan and report use `EXAMPLE_REVIEW_TIMEOUT_SECONDS=120` in backticks. A selected README contains the bare assignment. | Under the proposed exception the body survives with or without adjacent punctuation. Repeated and overlapping windows count as one shared span for the decision. |
+| Plan and report use `EXAMPLE_REVIEW_TIMEOUT_SECONDS=120` in backticks. A selected README contains the bare assignment. | The identifier alone does not suppress the report, with or without adjacent punctuation. Verify repeated mentions and overlapping windows. |
+| An ordinary long word appears in the plan, report and another selected file. | Keep the original quote check even when the word is formatted as inline code. |
 | Only the plan contains the token, even when the plan is in the diff. Another occurrence is excluded, deleted, unchanged, binary, a symlink or present only in the working tree. | No independent proof. Preserve the original quote decision. Cover copied plan blobs and missing, stale or over-budget evidence. |
 | A report repeats the whole plan, a protected line or surrounding prose as well as a shared token. | Withhold the body. Exercise 15/16/31/32 boundaries, whitespace, Unicode, Markdown tables, multiple tokens, substrings and a second independent quote. Keep the whole-plan guard even for a short plan. |
 | Analysis DLP rejects text that also overlaps the plan. | DLP wins. The plan check did not run. Keep status, declared completion, stop reason and usage independent. No Markdown and comparison unavailable. |
@@ -104,7 +105,7 @@ Treat proof and disclosure as separate decisions. Confirm plan identity without 
 
 ### Resume Point
 
-WQ-01 — Confirm the independent-source and token boundary with the owner before changing runtime or tests. Then reproduce the collision in a plain local range with no gitlinks.
+WQ-01 — Decide how to handle a remaining protected quote alongside a confirmed identifier. After implementation approval, reproduce the collision in a plain local range with no gitlinks.
 
 ### Plan Fidelity Check
 
