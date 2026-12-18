@@ -12,7 +12,7 @@ Target release: 0.18.3
 
 ### Goal
 
-Deliver the nine issues in [v0.18.3](https://github.com/xeonvs/open-code-review-toolkit/milestone/40) through [draft #442](https://github.com/xeonvs/open-code-review-toolkit/pull/442). Preserve usable Analysis findings, support isolated Analysis in linked worktrees, reduce evidence startup work, explain GitLab review and approval outcomes, and show where time and cost go. The proposed receipt change in #447 requires a coordinated release. This planning draft awaits implementation approval.
+Deliver the eleven issues in [v0.18.3](https://github.com/xeonvs/open-code-review-toolkit/milestone/40) through [draft #442](https://github.com/xeonvs/open-code-review-toolkit/pull/442). Preserve usable Analysis findings, support isolated Analysis in linked worktrees, reduce evidence startup work, explain GitLab review and approval outcomes, and show where time and cost go. The proposed receipt change in #447 requires a coordinated release. This planning draft awaits implementation approval.
 
 ### Plan Origin
 
@@ -20,8 +20,9 @@ direct_execution
 
 ### Requested Scope
 
-- Include #443–#450 alongside [#441](https://github.com/xeonvs/open-code-review-toolkit/issues/441). Reuse the active patch branch, milestone and draft. Keep review presentation, approval policy and historical measurements distinct.
+- Include #443–#452 alongside [#441](https://github.com/xeonvs/open-code-review-toolkit/issues/441). Reuse the active patch branch, milestone and draft. Keep review presentation, approval policy and historical measurements distinct.
 - For #450, support standard linked worktrees when the local Git layout can be verified. Explain the applicable alternatives on refusal. Preserve existing workspace and GitLab boundaries.
+- For #451 and #452, separate numeric interpretation, publication, file completion and the next reuse decision. Make both lost findings and repeated work observable without retaining rejected text.
 - For #441, preserve independent findings when a report quotes the plan and explain any omissions.
 - Separate Analysis execution, report admission, plan comparison and GitLab publication. A completed investigation can have no shareable body. Primary Review DLP can pass independently.
 - Cover local range, commit and workspace reviews plus GitLab explicit and label requests. Explain decisions through existing outputs without another model call.
@@ -44,8 +45,10 @@ direct_execution
 | REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | pending |
 | REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | pending |
 | REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | pending |
-| REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-14 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | pending |
+| REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-17 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | pending |
 | REQ-015 | Isolate local Analysis in linked Git worktrees | [#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450) | WQ-14, WQ-13 | Verified full review can seed reuse. Changed submodule pointers remain isolated without reuse. Unsupported layouts give accurate recovery advice. | pending |
+| REQ-016 | Explain file history decisions and avoid redundant work when independently safe | [#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451) | WQ-15, WQ-16 | Both reports explain withheld history. The next selection agrees with verified completions. A suppressed finding never qualifies its file for a skip. | pending |
+| REQ-017 | Interpret a complete ISO day adjacent to a short count | [#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452) | WQ-17, WQ-13 | Six reported forms and inverse controls classified under an explicit policy, checked through audit, publication and reuse | pending |
 
 ### Explicit Non-Goals
 
@@ -65,7 +68,7 @@ This planning revision changes no runtime, schemas, release pins or package vers
 
 ### User Decisions And Answers
 
-The owner requested the additional issues in this release and flagged #450 during review. GitHub lists no explicit blocking edges for these nine issues. The dependencies below come from the current producers and readers. All implementation choices below for #443–#450 are proposals until approved.
+The owner requested the additional issues in this release and flagged #450, #451 and #452 during review. GitHub lists no explicit blocking edges for these eleven issues. The dependencies below come from the current producers and readers. All implementation choices below for #443–#452 are proposals until approved.
 
 The owner requested separate commits by logical change, immediate review and prompt pushes to #442. Keep the existing planning history. The sequence below applies to implementation after approval.
 
@@ -119,6 +122,8 @@ Use the same verified body for local and GitLab output. Share the transformation
 | #445, #446, #448 → #449 | [Title parsing](src/ocr_toolkit/telemetry/publications/summary.py) infers outcome from displayed text. [Metrics](src/ocr_toolkit/telemetry/publications/metrics.py) require one coverage declaration and retain only approval state. | Test each new rendered summary against the reader in the same change. A completed title cannot upgrade technical coverage. Count each primary refusal once. |
 | #449 independent parts | [Attempts](src/ocr_toolkit/telemetry/collection/attempts.py) omit queued duration. [Delivery](src/ocr_toolkit/telemetry/metrics/delivery.py) calls the whole pre-start interval queue. [Pricing](src/ocr_toolkit/telemetry/metrics/cost.py) prefers recorded models and rejects unsafe fallback. | Queue and pricing can start independently. Preserve older estimates, source labels and unknown values. |
 | #441 → #450 | The [runner](src/ocr_toolkit/review_runner.py) builds a [projection](src/ocr_toolkit/evidence/gitlink_projection.py) early for a changed submodule pointer and during Analysis isolation for an ordinary range with eligible reuse. The [private view](src/ocr_toolkit/evidence/analysis_view.py) separately assumes a direct Git directory. [Artifact routing](src/ocr_toolkit/evidence/artifacts.py) already reads worktree pointers for locks. | Retest #441 selection proof against the isolated view. A valid lock directory alone cannot establish the common object store. No dependency on telemetry or the approval policy. |
+| #450 → #451 | [LocalReuse.begin](src/ocr_toolkit/local_reuse.py) invalidates newly assigned work before dispatch. [Incremental admission](src/ocr_toolkit/local_incremental.py) withholds all fresh completions on filtered output. Worktree support makes the same transition reachable in a second layout. | Use the direct checkout first and repeat the eligible case in a linked tree. Keep changed gitlinks outside reuse. |
+| #451 ↔ #452 | The [numeric detector](src/ocr_toolkit/context/dlp/numeric.py) consumes the date and adjacent digits as one candidate. [Publication](src/ocr_toolkit/review_runner.py) can omit a finding and leave only aggregate counts. | Test #451 with a genuine synthetic rejection first. A date fix must not hide a broken history transition. Repeat with an admitted date and with an independent rejection after #452. |
 
 ### Current Work Queue
 
@@ -135,7 +140,10 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [ ] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `pending`
 - [ ] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `pending`
 - [ ] WQ-14 — For REQ-015, reproduce both linked worktree paths, make refusals actionable, then verify the common store and private Analysis view end to end. Run before the existing WQ-13 integration check. `pending`
-- [ ] WQ-13 — For REQ-014, verify each implementation commit including WQ-14 was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `pending`
+- [ ] WQ-15 — For REQ-016, reproduce two consecutive runs. Explain fresh history eligibility and distinguish the next selection from finding carry. Verify both languages, actual outputs and docs. `pending`
+- [ ] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `pending`
+- [ ] WQ-17 — For REQ-017, reconcile #358 controls with the chosen date policy. Exercise real omission and admission across audit, publication and a subsequent review. `pending`
+- [ ] WQ-13 — For REQ-014, verify each implementation commit including WQ-14 through WQ-17 was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `pending`
 
 ### Commit and review sequence
 
@@ -159,6 +167,10 @@ Each row is a proposed independently passing commit. Include the relevant tests,
 | 14 | #449 WQ-12. Add opt-in job timing collection, recovery and Operations distributions. | `test_telemetry_collection`, `test_telemetry_operations`, `test_telemetry_demo`. Verify consent transitions, zero trace calls by default and no raw text retained. |
 | 15 | #450 WQ-14. Reproduce the two projection paths, explain linked worktree refusals in the CLI and report and correct the guide. | `test_local_cli`, `test_gitlinks`, `test_installed_policy_e2e`. Check preview failure separately from the early gitlink stop and test which alternatives apply. |
 | 16 | #450 WQ-14. Share verified Git layout resolution across projection and private view. Update success cases, refusal tests and docs together. | `test_analysis_view`, `test_gitlinks`, `test_local_reuse`, `test_analysis_plan_wire`, `test_installed_policy_e2e`. Verify a real linked checkout, input drift, baseline readback and workspace isolation. |
+| 17 | #451 WQ-15. Explain history eligibility in the current run independently of checkpoints. | `test_local_incremental`, `providers/test_local_artifact`, `reporting/test_report_catalogs`. Compare console, Markdown and private result before and after delivery failure. |
+| 18 | #451 WQ-15. Derive full-review and finding-carry reasons from their actual decisions. | `test_local_reuse`, `test_local_incremental`. Contrast zero matches after filtering with a real count change against the same prior review. |
+| 19 | #451 WQ-16. Save only independently proven fresh file completions after filtering. | `test_local_reuse`, `test_local_continuation`, `test_installed_policy_e2e`. Inspect actual model assignments on the next run, including retained origins, ambiguous attribution and interrupted writes. |
+| 20 | #452 WQ-17. Share bounded date interpretation across publication views and offline replay. | `test_dlp_date_ranges`, `test_dlp_publication_edges`, `test_dlp_audit`, `test_review_runner`, `test_local_reuse`. Verify both sides of the privacy boundary and rerun the two-review scenario. |
 
 For rows 11–14, deliver snapshot compatibility, both localized outputs and the corresponding demo/browser checks in each row. WQ-13 is an integration check. Any correction gets its own scoped commit with regression coverage as soon as it is ready.
 
@@ -251,17 +263,33 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 1. Use a real `git worktree add` fixture with branch and detached heads. Resolve the checkout, its administrative directory and the common directory once per verified snapshot. Check bounded regular pointers, ownership, the reciprocal backlink, relative and absolute paths, and directory identities. Handle Git's relative `commondir` safely. Reject ambiguous layouts, symlink traversal, mismatched pointers and replacement during reads. Keep locks, state and outputs scoped to the physical worktree. Document separate Git directories and bare common repositories as outside the initial support target.
 2. Read common `config`, `info/attributes`, `info/exclude`, `shallow` and objects separately from per-worktree `config.worktree` and checkout inputs. Bind all relevant inputs to projection verification and view readback. Preserve local include and conditional include refusals, object store checks for both kinds of alternates, transport restrictions and disabled lazy fetch. Keep the existing GitLab config exception scoped to its current path. Generate minimal private config, HEAD and index with a single verified alternate to the common objects. Never modify source refs, config or index.
-3. Compare original and isolated preview bytes, immutable endpoints, selected files and binary exclusions. Verify before dispatch and after execution. Keep tracked attribute proof isolated from local overrides. Test conflicting metadata, stale objects, config and pointer changes between checks, and private view tampering. Stop before model execution on failed prechecks. Reject stale results after execution. Preserve any previous good baseline and clean up private temporary state on failure.
+3. Compare original and isolated preview bytes, immutable endpoints, selected files and binary exclusions. Verify before dispatch and after execution. Keep tracked attribute proof isolated from local overrides. Test conflicting metadata, stale objects, config and pointer changes between checks, and private view tampering. Stop before model execution on failed prechecks. Reject stale results after execution. Keep the last valid strict baseline, preserve pre-dispatch invalidation of assigned files and clean up private temporary state on failure.
 4. Exercise the installed command with a qualified native binary and controlled provider on a supported host. Check full Analysis with eligible reuse, with and without `--plan`, then demonstrate reuse of the saved baseline on a subsequent eligible primary review. Test ordinary Analysis, reuse alone, ineligible reuse, eligible commit reviews, mixed changes with a changed submodule pointer with and without reuse, and the pointer-only no-model case. Mixed reviews must retain partial coverage without reading or fetching the submodule. Retain the direct checkout, GitLab and workspace controls. Report host-specific skips explicitly.
 5. In localized output and [local guidance](docs/local.md), identify an unverifiable linked layout without leaking paths. Suggest a direct checkout at the same head. Offer omitting `--reuse` only when reuse was the sole reason for isolation and explain the lost baseline opportunity. Never retry automatically or silently drop Analysis. Update the linked worktree and reuse paragraphs, [operations](docs/operations.md#how-analysis-reads-git), [security](docs/security.md) and [decision flow](docs/review-decision-flow.md) together.
 
 **Avoid false passes.** From WQ-03 onward, keep plain linked Analysis with a plan working without requiring a new projection. In WQ-14, prove that the eligible run really entered isolation with an incremental session and fresh selection. A fallback full run without that session cannot demonstrate reuse support. Test enabled worktree config overriding common `core.ignoreCase` and the disabled case against Git's effective selection. Reject unsupported routing instead of copying ambient config.
 
+**#451 — From publication to the next review.** Keep separate decisions for native execution, disclosure, file history, strict finding carry and native continuation. Capture closed reasons at each decision and render them through the existing catalogs. Use [signal ownership](docs/engineering/review_signal_ownership.md) to map each reason to its producer and consumers. Never infer the cause from a missing line, an empty finding list or an unrelated preview.
+
+- Before dispatch, preserve invalidation of assigned work and the original identities of genuinely retained entries. An interruption must not bring obsolete work back. Distinguish no new completions from no history at all. In [local guidance](docs/local.md) explain filtered results, disabled or ineligible reuse, unstable inputs and recovery options.
+- In the console and private Markdown, identify when publication withheld findings and prevented saving fresh history. Distinguish omitted warnings or fields from findings, private sanitization from publication loss, and filtered Analysis from filtered primary Review. Report eligibility before delivery. Only confirm a write after it succeeds. Exercise write failure separately without changing delivery order or misreporting a saved checkpoint.
+- On the next run, show the actual full-selection reason. The preview shape and counts in the file record can outlive every usable match. Require evidence against the same prior review for a causal line-count explanation. Keep the valid mixed-file carry explanation and suppress it when no earlier file matched or another condition decided. With no trustworthy previous cause, say that no compatible history is available.
+- **Proposed selective saving.** Before projection discards the original manifest, verify immutable selected and completed identities and the mapping of all affected findings to files and groups. Pass only bounded, in-memory eligibility to the local history writer. A failed proof and a valid partial run can both return false from native verification. Require explicit evidence for each completion. Do not retain rejected material, new sensitive identifiers or raw diagnostics. Withhold affected files and dependent groups. Unknown attribution, global losses or inconsistent proof block fresh reuse. Never grant strict finding carry, resume, approval or complete coverage from this file-only decision.
+- Use a controlled installed CLI sequence with independent groups. First complete a review with one real omission. Edit an unrelated file and check actual next-run model inputs, console, Markdown, bounded JSON and retained origins. The affected file must return to OCR. Only proven independent unchanged files may be skipped. Repeat with all files affected, missing proof, stale state, interrupted dispatch, repeated filtering and a clean recovery. Preserve legacy history compatibility. Compare counts of fresh and skipped files without extrapolating token savings.
+
+**#452 — Dates next to numbers.** The [#358](https://github.com/xeonvs/open-code-review-toolkit/issues/358) fix covered date ranges and dated local anchors. Both [admission tests](tests/test_dlp_date_ranges.py) and [audit tests](tests/test_dlp_audit.py) explicitly reject the bare hyphenated form. Changing that outcome requires a policy decision.
+
+- Proposed for publication only, recognize a whole bounded pair of a calendar-valid ISO day and a separate one- or two-digit count. Allow a space on either side or a single hyphen before the date as in the six examples. Resolve the ambiguous bare form with the owner before changing its expectation. Reuse [calendar validation](src/ocr_toolkit/context/dlp/datetimes.py). Never strip dates globally or accept a substring of a longer candidate. Keep explicit contact context, plus prefixes, adjoining phones, credentials and independent DLP checks authoritative.
+- Pair each accepted family with inverse controls. Cover valid and invalid leap days, truncation, longer numeric continuations, contact labels, nearby phones and secrets, Unicode and markup transformations, prose and code, and bounded work on repeated candidates. Preserve the existing bare numeric link-fragment refusal and non-publication behavior. Check original and rendered representations, offline replay, local reports, GitLab readback and the subsequent reuse decision. Document the boundary in [security](docs/security.md) and [audit guidance](docs/dlp-audit.md).
+- Make these examples a shared synthetic regression set. Require both the expected disclosure and the next operation for changes to DLP or reuse. Update the applicable repository routes and decision flow with those checks. Count valid examples withheld and protected examples admitted separately. A pass in one direction cannot offset a failure in the other.
+
 ### Latest Validation Results
 
 2026-12-18 — Compared #441 with the runner, filter order, debug bundle, localized outputs, comparison parser and existing tests. The three run observations belong to the reporter. Reproduction and runtime acceptance remain pending.
 
-2026-12-18 — Checked #443–#449 against their producer and consumer paths. Added #450 after tracing both projection paths and the separate private view. Confirmed milestone 40 on all nine open issues and draft #442 against dev. The linked worktree outcomes are reporter observations. Reproduction, benchmarks, native qualification and live CI trace collection remain outside planning.
+2026-12-18 — Checked #443–#449 against their producer and consumer paths. Added #450 after tracing both projection paths and the separate private view. The linked worktree outcomes are reporter observations. Native qualification and live CI trace collection remain outside planning.
+
+2026-12-18 — Confirmed milestone 40 on all eleven issues and draft #442 against dev. Replayed #452 directly through publication admission in prose and literal code. All six examples in each mode returned `phone:normalized`. The three safe controls passed and the phone control was rejected in both modes. Traced #451 through dispatch, admission, reporting and persistence. The original omitted text is unavailable. Neither its cause nor the cost attributable to a date is established. The two-run CLI reproduction is pending.
 
 ### Risks And Recovery
 
@@ -273,13 +301,13 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-WQ-01 — Await implementation approval. Then reproduce the collision in a plain local merge range without gitlinks, with the plan and README both selected.
+Resolve the bare date policy in #452 and obtain implementation approval. Start at WQ-01 and reproduce the collision in a plain local merge range without gitlinks, with the plan and README both selected.
 
 ### Plan Fidelity Check
 
 - [x] All issue acceptance cases have a queue item and observable outcome. Owner decisions narrow the identifier exception and replace blanket withholding with three levels of removal. Implementation still requires approval.
 - [x] Each additional issue has a source, requirement, work item and acceptance checks. Only #447 proposes a change in approval eligibility. #445 changes presentation and #446 explains the policy.
-- [x] Compared all nine current issue bodies with the planned acceptance cases. Added rendering after budget binding, freshness and redirect accounting, receipt migration, trace consent across updates and both linked worktree paths. Each proposed commit names its focused checks.
+- [x] Compared all eleven current issue bodies with the planned acceptance cases. Added rendering after budget binding, freshness and redirect accounting, receipt migration, trace consent across updates, both linked worktree paths, date interpretation and history across runs. Each proposed commit names its focused checks.
 
 ### Reconciliation Check
 
@@ -291,11 +319,11 @@ WQ-01 — Await implementation approval. Then reproduce the collision in a plain
 
 ### Post-Close Delivery
 
-This draft authorizes no merge or publication. Follow the [release sequence](docs/release.md#release-required-changes) after authorization, including promotion, package checks, signed release PR, immutable receipt, issue and milestone reconciliation and separately authorized branch alignment. Keep all nine issues linked until confirmed delivery.
+This draft authorizes no merge or publication. Follow the [release sequence](docs/release.md#release-required-changes) after authorization, including promotion, package checks, signed release PR, immutable receipt, issue and milestone reconciliation and separately authorized branch alignment. Keep all eleven issues linked until confirmed delivery.
 
 ### Handoff Notes
 
-Keep the nine issues and the draft linked. Preserve the distinction between an observed rejection and an inferred cause when reporting progress.
+Keep the eleven issues and the draft linked. Preserve the distinction between an observed rejection and an inferred cause when reporting progress.
 
 ## Recently Completed
 
