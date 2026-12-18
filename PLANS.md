@@ -43,10 +43,11 @@ direct_execution
 | REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | pending |
 | REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | pending |
 | REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | pending |
+| REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-13 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | pending |
 
 ### Explicit Non-Goals
 
-The planning PR changes no runtime, schemas, release pins or package versions. It does not publish a release or authorize a paid run.
+This planning revision changes no runtime, schemas, release pins or package versions. No model run is needed for planning. The owner delegated local review and budget selection for implementation. Release publication and history rewrites remain separate decisions.
 
 ### Constraints
 
@@ -63,6 +64,8 @@ The planning PR changes no runtime, schemas, release pins or package versions. I
 ### User Decisions And Answers
 
 The owner assigned all seven new issues to the existing release. GitHub lists no explicit blocking edges for these eight issues. The dependencies below come from the current producers and readers. All implementation choices below for #443–#449 are proposals until approved.
+
+The owner requested separate commits by logical change, immediate review and prompt pushes to #442. Keep the existing planning history. The sequence below applies to implementation after approval.
 
 ### Analysis decisions for #441
 
@@ -84,7 +87,7 @@ After mandatory Analysis DLP, find protected matches across the entire report. P
 
 Recheck the assembled body, including all joins, for plan matches and DLP before storage and signing. Each retry must remove more original content within a fixed work bound. On exhaustion withhold the body and distinguish incomplete verification from a confirmed quote. Never ask the model to rewrite text.
 
-Use the same verified body for local and GitLab output. Check transformations of model content while plan evidence is available, including escaping, headings, fences and truncation. Verify output parity for each supported rendering. Posting must not reopen the plan. Retain independent checks on the publication body and complete note.
+Use the same verified body for local and GitLab output. Share the transformation of model content between validation and rendering. At review time, account for the final request and budget fields before signing. Test both languages, emoji settings, escaping, headings, fences and UTF-8 truncation close to the note limit. Verify that every supported posting variant stays within the checked projection. Posting must not reopen the plan. Retain independent checks on the publication body and complete note.
 
 ### Completed Baseline State
 
@@ -128,7 +131,45 @@ Use the same verified body for local and GitLab output. Check transformations of
 - [ ] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `pending`
 - [ ] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `pending`
 - [ ] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `pending`
-- [ ] WQ-13 — For all requirements, review the combined range, verify installed delivery, update documentation and Towncrier fragments, and reconcile the milestone before requesting release readiness. `pending`
+- [ ] WQ-13 — For REQ-014, verify each WQ-01 through WQ-12 commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `pending`
+
+### Commit and review sequence
+
+Each row is a proposed independently passing commit. Include the relevant tests, translations, documentation and release fragment with the behavior they describe. Keep a producer and the readers it changes together. Split further if a smaller change is independently useful and testable. Do not accumulate completed rows locally. Test names below refer to modules under `tests/` and supplement the applicable [repository routes](AGENTS.md).
+
+| Order | Work and boundary | Focused checks before push |
+| --- | --- | --- |
+| 1 | #441 WQ-01/02. Capture the old collision, distinguish rejection stages and add safe diagnostics across all outputs. Keep strict filtering. | `test_review_analysis`, `test_analysis_report`, `test_review_runner_publication_boundaries`. Reject fabricated reasons and preserve legacy results. |
+| 2 | #441 WQ-03/04. Bind independent evidence to the exact selection and admit only proven technical tokens. Keep residual quotes protected. | `test_analysis_plan`, `test_review_coverage`, `test_workspace_review`. Compare a plain range with excluded and copied sources. |
+| 3 | #441 WQ-04/05. Remove quotes selectively, recheck rendered variants and sign the surviving result. | `test_analysis_plan_wire`, `test_analysis_report`, `test_installed_policy_e2e`. Check joins, marker-only comparisons, actual note readback and retries. |
+| 4 | #443 WQ-06. Scope one secret snapshot to the full evidence read. | `test_evidence_store`, `test_evidence_mcp`. Compare cold reads, rejection, environment changes and first versus second call. |
+| 5 | #444 WQ-07. Time the command and count transport attempts. Freeze a synthetic log fixture. | `test_posting_freshness`, `test_gitlab_provider`, `test_posting_v11_flow`. Compare counters with the HTTPS peer on success and failure. |
+| 6 | #448 WQ-08. Localize the reviewer guide and embedded coverage. | `reporting/test_report_catalogs`, `test_posting_helpers`, `test_telemetry_publications`. Compare English output and Russian rendered text. |
+| 7 | #445 WQ-09. Present verified binary exclusions and preserve the technical outcome in the reader. | `test_review_coverage`, `test_posting_v11_flow`, `test_telemetry_publications`. Check mixed exclusions, retained discussions and zero approval writes. |
+| 8 | #447 WQ-10. Qualify the two native failure forms and record exact-version support without changing approval. | `test_ocr_compat`, `test_ocr_qualification_boundaries`, `test_native_capabilities`. Verify actual result details and negative forms. |
+| 9 | #447 WQ-10. Switch the ordinary receipt producer, validation, readback, policy and presentation together. | `test_review_runner`, `test_ocr_result_contract`, `test_posting_approval`, `test_installed_policy_e2e`. Recheck #441 on the new receipt and #445 with a miss. |
+| 10 | #446 WQ-11. Explain secondary blockers without changing the decision. | `test_posting_approval`, `test_posting_v11_flow`, `test_telemetry_publications`. Compare decisions, provisional and final notes. |
+| 11 | #449 WQ-12. Carry closed primary refusal codes from publication to both reports. | `test_telemetry_publications`, `test_telemetry_operations`. Cover unknown and duplicate lines, including old notes. |
+| 12 | #449 WQ-12. Split runner queue and other pre-start wait per attempt. | `test_telemetry_collection`, `test_telemetry_metrics`. Verify missing, inconsistent, fractional and retried jobs. |
+| 13 | #449 WQ-12. Add dated model assumptions and separate pricing provenance. | `test_telemetry_metrics`, `test_telemetry_results`, `test_installed_policy_e2e`. Verify precedence, dates, lookup and offline totals. |
+| 14 | #449 WQ-12. Add opt-in job timing collection, recovery and Operations distributions. | `test_telemetry_collection`, `test_telemetry_operations`, `test_telemetry_demo`. Verify consent transitions, zero trace calls by default and no raw text retained. |
+
+For rows 11–14, deliver snapshot compatibility, both localized outputs and the corresponding demo/browser checks in each row. WQ-13 is an integration check. Any correction gets its own scoped commit with regression coverage as soon as it is ready.
+
+**Per commit.** Follow [qualification stages](docs/development.md#qualification-stages). Inspect the staged diff and generated result, including one valid case and a distinct failure at the changed boundary. Run affected tests, static checks and repository-wide Ruff format verification for Python. Fix findings and recheck before committing. Inspect the resulting commit against its parent. Apply the [pre-push checks](docs/development.md#dependency-audit-before-push), including dependency and Actions freshness, dependency audit and redacted secret scanning. Push the ready commit immediately to #442, verify the remote SHA and inspect the checks for that SHA. Keep CI failures visible and address them promptly. A draft check that skips source jobs cannot establish runtime acceptance.
+
+**Review after integration.** Reconcile each issue against the full PR diff and actual outputs. Inspect the approval and telemetry paths together. Review new and corrected code in context, record the disposition of each finding and test the original failure. Run the aggregate quality gate on the final runtime head. Keep exact reviewed revisions, relevant results and outstanding gaps in this plan or the PR without private artifacts or per-command logs.
+
+### Local Toolkit review budget
+
+Use semantic review and focused tests on every commit. For targeted OCR follow-up on fixes, use a fixed base and eligible `--reuse` with Analysis and diagrams off. Budget for possible full selection before invocation because reuse can fall back automatically. If that would repeat expensive unchanged work, narrow the review to the correction. Check newly reviewed, carried, skipped and unfinished files.
+
+At WQ-13, schedule one combined local Review and Analysis against the committed PR range. It exercises #441 itself and checks the receipt, approval and telemetry changes against this plan. Freeze the base and head, inspect the native preview with [repository Rules](docs/engineering/review-rules.json) and explicitly account for excluded tests. Review changed tests separately when the preview omits them. Use the supported API route, qualified binary, fresh private outputs, low effort and `OCR_REVIEW_DIAGRAM_MODE=local`. Follow [local validation](docs/development.md#local-validation) for the aggregate review, diagram and acceptance checks.
+
+- Use `--analysis --plan PLANS.md --analysis-max-tokens-budget 1300000` before the separator and `--max-tokens-budget 0` after it. Zero leaves the primary Review uncapped. This is a run-specific decision and leaves the product defaults intact.
+- [0.18.1](docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md) completed Analysis at 621,405 tokens. The larger completed run in #441 used 1,008,644. The initial Analysis estimate allows about 29% above the latter. It is a soft limit. The final request can overshoot and the plan is sent repeatedly. Reassess the estimate against the actual selected range and plan length before dispatch.
+- [0.18.2](docs/engineering/execution_history/plans/2026-12-17-toolkit-0-18-2-mcp-publication-actions-history-and-ai-review-analytics.md) used 17,010,452 primary tokens for 86 selected files. Use the actual preview to estimate scale separately from Analysis. File count alone cannot guarantee spend. No automatic full rerun.
+- Inspect the terminal result, real diagram, admitted findings, auxiliary reads, stop reasons, delivery and comparison evidence separately. Check all four comparison categories against the actual changes. A partial run, fully withheld body or missing report cannot prove successful comparison. A selective omission outside an intact comparison preserves its evidence. Preserve explicit gaps if Analysis privacy controls limit diagnosis. Verify fixes with focused regressions and scoped review. Record any material gap before repeating a full pass.
 
 ### Locked Decisions
 
@@ -163,9 +204,13 @@ No inferred cause for historical `filtered` results. A matching identifier prove
 
 ### Release acceptance beyond Analysis
 
-**#443 — Evidence read performance.** Profile a synthetic store of about 1,000 records under small and 200-variable environments. Compare repeated reads against the baseline. Count one snapshot per populated read, including nested values. Require identical admitted JSON and identical rejection of unsafe records. Change the environment between reads and exercise exceptions to detect stale state. Measure context separately before sharing a snapshot there. Keep lazy loading unless a separate experiment proves a remaining benefit and preserves fast initialize/list, single validation, first-call ordering and cleanup on failure. No wall-clock threshold in unit tests.
+**#443 — Evidence read performance.** Profile a synthetic store of about 1,000 records under small and 200-variable environments. Measure cold reads outside the collection and write scopes. Count one snapshot per populated read across records, keys, diagnostics and deltas. Compare redacted JSON, environment-secret matches and rejection of unsafe records against the baseline. Change the environment between reads and exercise exceptions to detect stale state.
 
-**#444 — Posting measurements.** Time the command with a monotonic clock, including setup and cleanup. Emit one fixed-format line even on late failure. Partition snapshot, drafts, publishing, readback, summary, approval and remaining work without overlapping time. Count actual HTTP attempts across both transport paths by stage and in total. GET retries and sleep are subsets, approval polling is separate. Preserve write-once behavior. Test a controlled clock, delayed transport, rate limits, server failures, zero comments, both delivery modes and unsuccessful exit. Require sums within rounding tolerance and exclude URLs, bodies, identifiers, paths and raw errors.
+Measure context separately before sharing a snapshot there. Verify the MCP transition from initialize and listing without a load to one validated load at the first valid call and reuse at the second. Keep lazy loading unless a separate experiment proves a remaining benefit and preserves fast discovery, single validation, first-call ordering and cleanup on failure. No wall-clock threshold in unit tests.
+
+**#444 — Posting measurements.** Start a monotonic timer at the post entry point before configuration. Include cleanup, Analysis delivery and recovery. Emit one fixed-format line even on late failure. Partition snapshot, drafts, publishing, readback, summary, approval and remaining work without overlapping time. Sum exclusive durations within rounding tolerance. Timing output failure must leave the exit code and publication unchanged.
+
+Count outbound HTTP attempts by stage and in total, including GET redirect follow-ups, detailed writes and the separate [freshness](src/ocr_toolkit/posting/freshness.py) → [provider](src/ocr_toolkit/providers/gitlab.py) requests. A rejected redirect adds no follow-up. GET retries and sleep are subsets. Approval polling is separate. Preserve write-once behavior. Compare an HTTPS peer's observations with a controlled clock and delayed responses. Cover rate limits, server failures, zero comments, both delivery modes and unsuccessful exit. Exclude URLs, bodies, identifiers, paths and raw errors.
 
 **#448 and #445 — GitLab presentation.** Route every guide, security, visibility and focus template through EN/RU catalogs. Reuse localized coverage, preserve default English, ranking, escaping, snippets, model prose and machine fields. Check long Russian output against note limits. Test no findings and multiple findings, a security signal, omissions and retained findings. Keep exactly one technical coverage declaration.
 
@@ -173,11 +218,15 @@ Show completed text review with a separate binary count only when selected work 
 
 **#447 — Approval policy boundary.** First reproduce missing-file and past-EOF responses with controlled native probes per qualified OCR version. [Comparison probes](scripts/ocr_qualification/comparison.py) check tool responses. They do not prove the exact failure details in the final result. Test classification before those details are discarded. Require verified additive telemetry, `file_read`, an exact qualified form and consistent path, revision and range evidence. Reject similar text, a different tool, version drift and mixed or inconsistent failures. Never persist raw paths or errors in new fields.
 
-Propose ordinary receipt v16 with a verified integer `read_misses` between zero and `failed`, null otherwise. Reject booleans, bad bounds, contradictory subtotals and non-null unverified counts. Preserve total failures and check diagram failures against the original total. Require disjoint counts. Report the two miss kinds in the console and Technical details. Freeze the v9–15 shapes, retain partial v14 and check v15 integrity, DLP, migration and historical readback separately from current posting authority. Require matching review and post versions. Exercise [result loading](src/ocr_toolkit/ocr_result.py), receipt validation, Analysis, freshness and the final GitLab approval write.
+Propose ordinary receipt v16 with a verified integer `read_misses` between zero and `failed`, null otherwise. Carry validated missing-file and past-end subtotals together so posting can explain the total after raw details are discarded. Reject booleans, bad bounds, contradictory subtotals and non-null unverified counts. Preserve total failures and check diagram failures against the original total. Require disjoint counts and `read_misses + diagram.failed_calls <= failed`. Report the two miss kinds in the console and Technical details.
+
+Freeze the v9–15 shapes, retain partial v14 and check v15 integrity, DLP, migration and historical readback separately from current posting authority. A historical v15 result must never authorize a current write. Test a mismatched producer and reader, including the refusal before any mutation. Exercise [result loading](src/ocr_toolkit/ocr_result.py), receipt validation, Analysis, freshness and the final GitLab approval write.
 
 For an otherwise eligible review with automatic approval enabled, the proposal discounts only verified read misses. A single genuine failure beyond the diagram allowance still blocks approval. A missed reference may hide relevant context. Compare both outcomes on an otherwise clean review and verify zero approval writes for every remaining blocker.
 
-**#446 — Refusal explanations.** Keep exactly one primary approval line and its current ordering. On valid, protected, ordinary reviews with authoritative coverage and approval enabled, collect remaining causes from the same policy and original findings before suppression or caps. Group exclusions with their dependent partial outcome and group finding checks by count, severity and category. Preserve independent causes, including budget, degraded context, omissions and warnings. Separate valid blocking values from malformed inputs. No extra reasons for disabled, unprotected, invalid, noncurrent or missing-manifest cases. Test tool failure plus exclusion plus two medium findings, one medium finding alone and an invalid receipt. Compare provisional and final notes and assert identical eligibility with and without the explanation layer.
+**#446 — Refusal explanations.** Keep exactly one primary approval line and its current ordering. On valid, protected, ordinary reviews with authoritative coverage and approval enabled, collect remaining causes from the same policy and original findings before suppression or caps. Group exclusions with their dependent partial outcome and group finding checks by count, severity and category. Omit the primary group from the additional line. Preserve independent causes, including budget, degraded context, omissions and warnings. Separate valid blocking values from malformed inputs. No extra reasons for disabled, unprotected, invalid, noncurrent or missing-manifest cases.
+
+Test a genuine tool failure first, followed by exclusion and two above-low findings. Replace that failure with a qualified read miss and verify exclusion becomes primary. One medium finding alone must report its count without claiming malformed data. Test three versus four otherwise eligible findings, invalid severity and category, and an invalid receipt. Compare provisional and final notes and assert identical eligibility with and without the explanation layer.
 
 **#449 — Telemetry.** Extend [collection](src/ocr_toolkit/telemetry/collection/attempts.py), snapshot and report readers, both offline outputs and the Operations view together. Test each dimension independently.
 
@@ -185,6 +234,10 @@ For an otherwise eligible review with automatic approval enabled, the proposal d
 2. Make job trace reads an explicit collection opt-in. Default and offline modes make zero trace requests. Limit reads to verified review jobs on the bound host. Bound bytes, time, attempts and parsing. Keep only fixed counters and timings, never trace content in files, diagnostics or resume state. Handle missing permissions, expired logs, conflicting samples and truncation without failing unrelated metrics. Separate elapsed milestones from repeated waits, and store read from time to readiness. Show median, p90 and sample coverage only for supported intervals. Never sum cumulative timers or invent the duration of an unseen final phase.
 3. Keep total pre-start wait. Use a valid `queued_duration` for the runner and subtract it per job before aggregation. A 600-second wait with a 3-second queue leaves 597 seconds of other pre-start wait. Earlier stages are one possible cause. Missing or inconsistent timing leaves the split unavailable.
 4. Support a validated operator model with optional inclusive UTC date bounds for otherwise unrecorded models. Prefer a recorded model, then an in-range explicit assumption, then current project configuration. Never override rejected identities. Distinguish unavailable model, usage and rates without inferring why permissions failed. Label assumptions separately, include them in catalog lookup and respect `--no-costs`. Test both date edges, out-of-range results, updates and resumed collection.
+
+Use bounded text handling for traces alongside the [JSON transport](src/ocr_toolkit/telemetry/collection/transport.py). Bind job identity before reading. Treat trace lines as untrusted observations. Never infer successful startup from an elapsed counter alone. Existing startup values are maxima across events, and the read can include both stores. Confirm the success event for readiness and keep missing values distinct from measured zero.
+
+Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/telemetry/checkpoint.py). An old checkpoint can resume only with equivalent defaults. Reject conflicting settings before reading any trace. On an explicitly opted-in update, backfill missing observations even for [unchanged MRs](src/ocr_toolkit/telemetry/collection/merge_request.py) that normally reuse saved attempts. On a subsequent update without opt-in, retain verified prior measurements without fetching logs. Exercise opt-out → opt-in → opt-out and an interruption at each transition.
 
 **Combined checks.** Exercise synthetic job → publication → collection → private snapshot → offline JSON and interactive HTML in both languages. Verify historical snapshots, scope changes, interrupted updates, anonymization, absent sources and duplicate data. Check operator docs, CI examples, compatibility policy, signal ownership, decision flow and release fragments. Run the relevant route tests, installed CLI and browser checks, then the aggregate quality gate. Report line and branch percentages against the 95% goal and existing floors. Separate skipped native coverage from passing tests.
 
@@ -208,6 +261,7 @@ WQ-01 — Await implementation approval. Then reproduce the collision in a plain
 
 - [x] All issue acceptance cases have a queue item and observable outcome. Owner decisions narrow the identifier exception and replace blanket withholding with three levels of removal. Implementation still requires approval.
 - [x] Each additional issue has a source, requirement, work item and acceptance checks. Only #447 proposes a change in approval eligibility. #445 changes presentation and #446 explains the policy.
+- [x] Compared all eight current issue bodies with the planned acceptance cases. Added rendering after budget binding, freshness and redirect accounting, receipt migration, and trace consent across updates. Each proposed commit names its focused checks.
 
 ### Reconciliation Check
 
