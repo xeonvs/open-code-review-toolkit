@@ -2,17 +2,17 @@
 
 plan_schema_version: 2
 
-## Active Plan: Toolkit 0.18.3 — explain filtered Analysis reports and verify shared identifiers
+## Active Plan: Toolkit 0.18.3 — Analysis, evidence performance, GitLab reviews and telemetry
 
 Status: active
 Owner: root
 Last Updated: 2026-12-18
-Release classification: release-deferred
+Release classification: release-required
 Target release: 0.18.3
 
 ### Goal
 
-Preserve usable Analysis findings when a report quotes the plan. Explain any omissions and let reviewers cite technical identifiers confirmed by another reviewed file. This draft proposes the work for [#441](https://github.com/xeonvs/open-code-review-toolkit/issues/441). Implementation still awaits approval.
+Deliver the eight issues in [v0.18.3](https://github.com/xeonvs/open-code-review-toolkit/milestone/40) through [draft #442](https://github.com/xeonvs/open-code-review-toolkit/pull/442). Preserve usable Analysis findings, reduce evidence startup work, explain GitLab review and approval outcomes, and show where time and cost go. The proposed receipt change in #447 requires a coordinated release. This planning draft awaits implementation approval.
 
 ### Plan Origin
 
@@ -20,6 +20,8 @@ direct_execution
 
 ### Requested Scope
 
+- Include #443–#449 alongside [#441](https://github.com/xeonvs/open-code-review-toolkit/issues/441). Reuse the active patch branch, milestone and draft. Keep review presentation, approval policy and historical measurements distinct.
+- For #441, preserve independent findings when a report quotes the plan and explain any omissions.
 - Separate Analysis execution, report admission, plan comparison and GitLab publication. A completed investigation can have no shareable body. Primary Review DLP can pass independently.
 - Cover local range, commit and workspace reviews plus GitLab explicit and label requests. Explain decisions through existing outputs without another model call.
 - Limit the exception to individual technical identifiers confirmed by another reviewed file. Preserve protection for copied prose, including prose around a shared identifier.
@@ -34,6 +36,13 @@ direct_execution
 | REQ-004 | Exempt only technical identifiers confirmed by another reviewed file | Owner | WQ-03, WQ-04 | A shared assignment alone passes. Private quotes and unproven matches retain protection | pending |
 | REQ-005 | Document and verify compatibility | #441 | WQ-05 | Installed clients, catalogs, historical artifacts and operator instructions agree | pending |
 | REQ-006 | Preserve independently safe findings when the report quotes the plan | Owner | WQ-01, WQ-04, WQ-05 | Verify fragment, block and section removal separately. No protected match survives assembly | pending |
+| REQ-007 | Reduce evidence store read cost | [#443](https://github.com/xeonvs/open-code-review-toolkit/issues/443) | WQ-06 | One environment snapshot per populated read, identical redaction and no discovery delay | pending |
+| REQ-008 | Measure GitLab posting | [#444](https://github.com/xeonvs/open-code-review-toolkit/issues/444) | WQ-07, WQ-12 | One bounded timing line on success or late failure, reconciled times and request counts | pending |
+| REQ-009 | Describe binary exclusions accurately | [#445](https://github.com/xeonvs/open-code-review-toolkit/issues/445) | WQ-09, WQ-12 | Both languages distinguish completed text review from incomplete coverage without granting approval | pending |
+| REQ-010 | Explain concurrent approval blockers | [#446](https://github.com/xeonvs/open-code-review-toolkit/issues/446) | WQ-11, WQ-12 | Stable primary reason, deduplicated other causes and unchanged decisions for the same policy | pending |
+| REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | pending |
+| REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | pending |
+| REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | pending |
 
 ### Explicit Non-Goals
 
@@ -42,7 +51,7 @@ The planning PR changes no runtime, schemas, release pins or package versions. I
 ### Constraints
 
 - Keep mandatory DLP for plan input, private source checks, Analysis admission and the final GitLab note, including when `OCR_DLP_ENABLED=false`. Never use the identifier exception to reverse a DLP decision.
-- Keep approved reports bounded and reject unsupported evidence conservatively. No extra network access, lazy Git fetch, arbitrary paths from the model, repository-wide scan or read from a changing checkout.
+- For #441, keep approved reports bounded and reject unsupported evidence conservatively. No extra network access, lazy Git fetch, arbitrary paths from the model, repository-wide scan or read from a changing checkout.
 - Preserve review coverage, token accounting, execution status, existing opt-in, label consumption, retry and draft visibility. Keep user-facing text in packaged catalogs.
 
 ### Inputs And Sources
@@ -52,6 +61,10 @@ The planning PR changes no runtime, schemas, release pins or package versions. I
 - [Signal ownership](docs/engineering/review_signal_ownership.md), [decision flow](docs/review-decision-flow.md) and [release policy](docs/release.md).
 
 ### User Decisions And Answers
+
+The owner assigned all seven new issues to the existing release. GitHub lists no explicit blocking edges for these eight issues. The dependencies below come from the current producers and readers. All implementation choices below for #443–#449 are proposals until approved.
+
+### Analysis decisions for #441
 
 The owner requested a thorough investigation and a draft plan. Two decisions refine the acceptance criteria in #441. The issue's blanket token substitution and optional raw debug report are outside this plan.
 
@@ -90,13 +103,32 @@ Use the same verified body for local and GitLab output. Check transformations of
 - [x] [Local descriptions](src/ocr_toolkit/review_analysis.py) use the same filtered label. The primary Review decision excludes the extracted Analysis. The [debug journal](src/ocr_toolkit/review_debug.py) can fingerprint supplied strings. Raw Analysis output, stderr and trace are deliberately omitted from the bundle.
 - [x] [GitLab delivery](src/ocr_toolkit/posting/analysis_job.py) renders after job authentication. The [renderer](src/ocr_toolkit/posting/analysis_report.py) checks the body and assembled note separately. Size truncation and the final labels-only fallback are distinct from review-time withholding.
 
+### Additional baseline and dependencies
+
+| Topic | Verified in the checkout | Consequence for delivery |
+| --- | --- | --- |
+| #443 | [EvidenceStore.read](src/ocr_toolkit/evidence/store/core.py) calls the reader without the [scoped snapshot](src/ocr_toolkit/evidence/store/values.py). [MCP](src/ocr_toolkit/evidence/mcp.py) measures both evidence and optional context in one interval. | Measure the two stores separately. The reporter's CI timings do not establish the context share or a speedup here. Preserve #422 discovery before loading. |
+| #444 → #449 | [Posting](src/ocr_toolkit/posting/workflow.py) starts before the transaction. [GitLab transport](src/ocr_toolkit/posting/gitlab.py) retries GETs and uses separate single-attempt writes. [Progress](src/ocr_toolkit/review_progress.py) announces selected milestones and emits periodic waits. | Measure the whole post command. Freeze a log fixture before consuming timings. A heartbeat is an observation within a phase. |
+| #448 → #445 | [Guide text](src/ocr_toolkit/posting/formatting.py) is literal English. The workflow revalidates [ordinary coverage](src/ocr_toolkit/review_coverage.py) against Git and sets partial status for any exclusion before both summary branches. | Establish shared localized rendering first. Use the verified reason counts, including preview-only exclusions. Never infer binary status from extensions. |
+| #447 → #446 | [The runner](src/ocr_toolkit/review_runner.py) validates additive failure details. [Receipt validation](src/ocr_toolkit/review_receipt.py) requires exactly state and failed. [Approval](src/ocr_toolkit/posting/approval.py) returns at the first blocker. | Version the receipt and settle which failures block approval before enumerating reasons. Retest #441 signing and same-job recovery on the new ordinary receipt. |
+| #445, #446, #448 → #449 | [Title parsing](src/ocr_toolkit/telemetry/publications/summary.py) infers outcome from displayed text. [Metrics](src/ocr_toolkit/telemetry/publications/metrics.py) require one coverage declaration and retain only approval state. | Test each new rendered summary against the reader in the same change. A completed title cannot upgrade technical coverage. Count each primary refusal once. |
+| #449 independent parts | [Attempts](src/ocr_toolkit/telemetry/collection/attempts.py) omit queued duration. [Delivery](src/ocr_toolkit/telemetry/metrics/delivery.py) calls the whole pre-start interval queue. [Pricing](src/ocr_toolkit/telemetry/metrics/cost.py) prefers recorded models and rejects unsafe fallback. | Queue and pricing can start independently. Preserve older estimates, source labels and unknown values. |
+
 ### Current Work Queue
 
 - [ ] WQ-01 — For REQ-001 and REQ-006, reproduce the shared identifier, genuine quote and independent DLP cases using synthetic Git history and controlled OCR responses after approval. Capture the old outputs first. `pending`
 - [ ] WQ-02 — For REQ-002 and REQ-003, record each executed check separately. Sign the reason for the final body decision. A later DLP rejection takes priority over an earlier edit. Render localized labels and test legacy and malformed results. This step works independently of any exception. `pending`
 - [ ] WQ-03 — For REQ-004, prove the exact selection for ordinary local reviews first. Reconcile preview, native range, excluded paths and omissions before any exception. Keep private plan identity in memory from capture to finalization. Exclude its repository path, aliases and identical content even across different paths. Reuse verified head objects for workspace snapshots, gitlink projections and GitLab. Measure bounded reads and fallback behavior. `pending`
 - [ ] WQ-04 — For REQ-002, REQ-004 and REQ-006, apply the identifier rule only with verified evidence. Follow the three removal levels, recompute comparison from surviving evidence and sign only the checked result and its omission facts. `pending`
-- [ ] WQ-05 — For REQ-005, trace the final result through installed local and GitLab clients, posting and historical readers. Update the operator contracts, release fragment and test evidence. Review the aggregate diff and remaining risks before requesting readiness. `pending`
+- [ ] WQ-05 — For REQ-005, trace the Analysis result through installed local and GitLab clients, posting and historical readers. Update the operator contracts, release fragment and test evidence. Repeat the signed handoff check after WQ-10. `pending`
+- [ ] WQ-06 — For REQ-007, profile synthetic reads, scope redaction to one read and compare redacted output. Independent of #441. `pending`
+- [ ] WQ-07 — For REQ-008, instrument the CLI and transport, verify totals and freeze the timing format. Independent of #443. `pending`
+- [ ] WQ-08 — For REQ-012, move all guide templates into packaged catalogs. Test both languages and legacy parsing. `pending`
+- [ ] WQ-09 — For REQ-009, use the localized guide from WQ-08 and verified exclusion counts in both GitLab summary branches. Preserve technical outcomes in telemetry. `pending`
+- [ ] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `pending`
+- [ ] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `pending`
+- [ ] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `pending`
+- [ ] WQ-13 — For all requirements, review the combined range, verify installed delivery, update documentation and Towncrier fragments, and reconcile the milestone before requesting release readiness. `pending`
 
 ### Locked Decisions
 
@@ -129,13 +161,44 @@ No inferred cause for historical `filtered` results. A matching identifier prove
 - **REQ-003.** Check `--debug-dir` with and without a plan, DLP enabled and disabled, and a full decision journal. Propose fixed stage outcomes, allowlisted detector/reason codes and bounded match counts or lengths. Do not send rejected text to the general fingerprinting helper. Assert absence of plan/report snippets, rejected-value digests, paths and raw trace data in the new diagnostics. Test that diagnostic failure cannot change admission.
 - **REQ-005.** Reconcile security, configuration, local, operations, GitLab, decision flow and signal ownership documentation. Explain mandatory Analysis DLP with either setting of `OCR_DLP_ENABLED`. Check the installed CLI, serialized MR flow, historical telemetry parsing, focused branch coverage and applicable quality gates. Record actual percentages and skipped native cases separately. Test explicit `--analysis --plan FILE` and label-triggered `--plan FILE` with and without a fresh request. Confirm no plan read or extra spend on an inactive label.
 
+### Release acceptance beyond Analysis
+
+**#443 — Evidence read performance.** Profile a synthetic store of about 1,000 records under small and 200-variable environments. Compare repeated reads against the baseline. Count one snapshot per populated read, including nested values. Require identical admitted JSON and identical rejection of unsafe records. Change the environment between reads and exercise exceptions to detect stale state. Measure context separately before sharing a snapshot there. Keep lazy loading unless a separate experiment proves a remaining benefit and preserves fast initialize/list, single validation, first-call ordering and cleanup on failure. No wall-clock threshold in unit tests.
+
+**#444 — Posting measurements.** Time the command with a monotonic clock, including setup and cleanup. Emit one fixed-format line even on late failure. Partition snapshot, drafts, publishing, readback, summary, approval and remaining work without overlapping time. Count actual HTTP attempts across both transport paths by stage and in total. GET retries and sleep are subsets, approval polling is separate. Preserve write-once behavior. Test a controlled clock, delayed transport, rate limits, server failures, zero comments, both delivery modes and unsuccessful exit. Require sums within rounding tolerance and exclude URLs, bodies, identifiers, paths and raw errors.
+
+**#448 and #445 — GitLab presentation.** Route every guide, security, visibility and focus template through EN/RU catalogs. Reuse localized coverage, preserve default English, ranking, escaping, snippets, model prose and machine fields. Check long Russian output against note limits. Test no findings and multiple findings, a security signal, omissions and retained findings. Keep exactly one technical coverage declaration.
+
+Show completed text review with a separate binary count only when selected work is nonempty and fully completed, verified exclusions are nonempty and entirely binary, and no other limitation applies. Test two completed items plus one binary exclusion in both languages. Add localized reason totals to Technical details without changing the coverage line. Preserve skip, mixed or unknown exclusions, Git links, warnings, reuse, failures, waivers, budget stops and filtered publication. Keep the underlying partial coverage, previous discussion retention and approval refusal. Round-trip new and historical summaries through telemetry without counting binary exclusions as reviewed.
+
+**#447 — Approval policy boundary.** First reproduce missing-file and past-EOF responses with controlled native probes per qualified OCR version. [Comparison probes](scripts/ocr_qualification/comparison.py) check tool responses. They do not prove the exact failure details in the final result. Test classification before those details are discarded. Require verified additive telemetry, `file_read`, an exact qualified form and consistent path, revision and range evidence. Reject similar text, a different tool, version drift and mixed or inconsistent failures. Never persist raw paths or errors in new fields.
+
+Propose ordinary receipt v16 with a verified integer `read_misses` between zero and `failed`, null otherwise. Reject booleans, bad bounds, contradictory subtotals and non-null unverified counts. Preserve total failures and check diagram failures against the original total. Require disjoint counts. Report the two miss kinds in the console and Technical details. Freeze the v9–15 shapes, retain partial v14 and check v15 integrity, DLP, migration and historical readback separately from current posting authority. Require matching review and post versions. Exercise [result loading](src/ocr_toolkit/ocr_result.py), receipt validation, Analysis, freshness and the final GitLab approval write.
+
+For an otherwise eligible review with automatic approval enabled, the proposal discounts only verified read misses. A single genuine failure beyond the diagram allowance still blocks approval. A missed reference may hide relevant context. Compare both outcomes on an otherwise clean review and verify zero approval writes for every remaining blocker.
+
+**#446 — Refusal explanations.** Keep exactly one primary approval line and its current ordering. On valid, protected, ordinary reviews with authoritative coverage and approval enabled, collect remaining causes from the same policy and original findings before suppression or caps. Group exclusions with their dependent partial outcome and group finding checks by count, severity and category. Preserve independent causes, including budget, degraded context, omissions and warnings. Separate valid blocking values from malformed inputs. No extra reasons for disabled, unprotected, invalid, noncurrent or missing-manifest cases. Test tool failure plus exclusion plus two medium findings, one medium finding alone and an invalid receipt. Compare provisional and final notes and assert identical eligibility with and without the explanation layer.
+
+**#449 — Telemetry.** Extend [collection](src/ocr_toolkit/telemetry/collection/attempts.py), snapshot and report readers, both offline outputs and the Operations view together. Test each dimension independently.
+
+1. Keep only allowlisted primary refusal codes. Two known reasons and an unknown one yield three counts of one, including `other`. Ignore guide text and reject duplicate declarations. Keep additional blockers separate from the primary denominator.
+2. Make job trace reads an explicit collection opt-in. Default and offline modes make zero trace requests. Limit reads to verified review jobs on the bound host. Bound bytes, time, attempts and parsing. Keep only fixed counters and timings, never trace content in files, diagnostics or resume state. Handle missing permissions, expired logs, conflicting samples and truncation without failing unrelated metrics. Separate elapsed milestones from repeated waits, and store read from time to readiness. Show median, p90 and sample coverage only for supported intervals. Never sum cumulative timers or invent the duration of an unseen final phase.
+3. Keep total pre-start wait. Use a valid `queued_duration` for the runner and subtract it per job before aggregation. A 600-second wait with a 3-second queue leaves 597 seconds of other pre-start wait. Earlier stages are one possible cause. Missing or inconsistent timing leaves the split unavailable.
+4. Support a validated operator model with optional inclusive UTC date bounds for otherwise unrecorded models. Prefer a recorded model, then an in-range explicit assumption, then current project configuration. Never override rejected identities. Distinguish unavailable model, usage and rates without inferring why permissions failed. Label assumptions separately, include them in catalog lookup and respect `--no-costs`. Test both date edges, out-of-range results, updates and resumed collection.
+
+**Combined checks.** Exercise synthetic job → publication → collection → private snapshot → offline JSON and interactive HTML in both languages. Verify historical snapshots, scope changes, interrupted updates, anonymization, absent sources and duplicate data. Check operator docs, CI examples, compatibility policy, signal ownership, decision flow and release fragments. Run the relevant route tests, installed CLI and browser checks, then the aggregate quality gate. Report line and branch percentages against the 95% goal and existing floors. Separate skipped native coverage from passing tests.
+
 ### Latest Validation Results
 
 2026-12-18 — Compared #441 with the runner, filter order, debug bundle, localized outputs, comparison parser and existing tests. The three run observations belong to the reporter. Reproduction and runtime acceptance remain pending.
 
+2026-12-18 — Read all seven additional issues and checked the producer and consumer paths above. Confirmed milestone 40 on all eight open issues and draft #442 against dev. No new benchmark, native qualification or live CI trace collection took place during planning.
+
 ### Risks And Recovery
 
 Treat proof and disclosure as separate decisions. Confirm plan identity without exposing its path. Reject ambiguous source membership, unavailable snapshots and incomplete checks. If the proposed exception weakens the agreed protection, retain strict filtering and the independent diagnostics, document the failing synthetic case and return to the owner before expanding scope.
+
+Keep the current approval rule for any unqualified error. Revert receipt producer and consumers together if compatibility fails. Preserve the last complete telemetry snapshot on failed updates. The proposed opt-in trace reader changes the collection boundary from [#430](https://github.com/xeonvs/open-code-review-toolkit/issues/430). Without explicit operator selection, including on a later update, do not fetch logs. No new access to live repositories is needed for synthetic acceptance.
 
 ### Resume Point
 
@@ -144,6 +207,7 @@ WQ-01 — Await implementation approval. Then reproduce the collision in a plain
 ### Plan Fidelity Check
 
 - [x] All issue acceptance cases have a queue item and observable outcome. Owner decisions narrow the identifier exception and replace blanket withholding with three levels of removal. Implementation still requires approval.
+- [x] Each additional issue has a source, requirement, work item and acceptance checks. Only #447 proposes a change in approval eligibility. #445 changes presentation and #446 explains the policy.
 
 ### Reconciliation Check
 
@@ -151,15 +215,15 @@ WQ-01 — Await implementation approval. Then reproduce the collision in a plain
 
 ### Closure Gate
 
-- [ ] Complete the queue, review failures and verify the agreed privacy boundary and installed delivery before closing the plan.
+- [ ] Complete the queue, review failures and verify the agreed privacy boundary and installed delivery. Keep the plan active until release preparation archives it under the release procedure.
 
 ### Post-Close Delivery
 
-Stable publication is deferred. No release or merge is requested by this planning draft. Reconcile the target and delivery authorization before any release preparation.
+This draft authorizes no merge or publication. Follow the [release sequence](docs/release.md#release-required-changes) after authorization, including promotion, package checks, signed release PR, immutable receipt, issue and milestone reconciliation and separately authorized branch alignment. Keep all eight issues linked until confirmed delivery.
 
 ### Handoff Notes
 
-Keep the issue and the draft linked. Preserve the distinction between an observed rejection and an inferred cause when reporting progress.
+Keep the eight issues and the draft linked. Preserve the distinction between an observed rejection and an inferred cause when reporting progress.
 
 ## Recently Completed
 
