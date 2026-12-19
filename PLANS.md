@@ -56,7 +56,7 @@ direct_execution
 | REQ-021 | Restore ordinary local Analysis under transport-only Git settings | Owner follow-up to #450 | WQ-20, WQ-13 | Real native dispatch for a plain range with the host's transport settings. Preserve source-affecting overrides and checkout protections. | done |
 | REQ-022 | Reconcile engineering and user documentation with this release | Owner follow-up | WQ-21 | Check navigation, CLI and CI contracts, lifecycle status and maintenance guidance. Explain the scope of local reuse. Preserve historical evidence. | done |
 | REQ-023 | Prioritize recurring DLP false positives | Owner follow-up to #452 | WQ-22 | Explain changed admissions by role across the frozen corpus. Keep neighboring contacts and secrets blocked. | done |
-| REQ-024 | Upgrade the locked libraries in this draft | Owner override | WQ-23 | Dedicated commit in #442, locked sync, dependency audit and compatibility checks. | in_progress |
+| REQ-024 | Upgrade the locked libraries in this draft | Owner override | WQ-23, WQ-13 | Dedicated commit in #442, locked sync, dependency audit and compatibility checks. | done |
 | REQ-025 | Resolve the Python HTTP finalization warning | Owner follow-up | WQ-24, WQ-13 | Identify allocation and failing path, exercise closure and repeat the full local gate without suppression. | done |
 | REQ-026 | Triage the remaining 3,256 DLP observations for this release | Owner follow-up to #452 | WQ-25 | Reconcile every observation by role, separate known protection, ambiguity and false blocks, test confirmed improvements with independent controls. | done |
 
@@ -160,7 +160,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-21 — For REQ-022, audit the active guides and examples against current commands, operator settings, runtime decisions and workflows. Verify corrections with documentation tests and link checks. `done`
 - [x] WQ-24 — For REQ-025, trace HTTP response ownership on Python 3.14 and verify the actual failure and cleanup paths. `done`
 - [x] WQ-25 — For REQ-026, reconcile the historical observations on the pinned tree, fix demonstrated recurring false positives and verify changes in both roles. `done`
-- [ ] WQ-23 — For REQ-024, inspect resolved changes and update dependencies in a dedicated commit after the DLP regressions found during the upgrade are covered. Verify imports, packaging, audit and quality on the locked set. `in_progress`
+- [x] WQ-23 — For REQ-024, inspect resolved changes and update dependencies in a dedicated commit after the DLP regressions found during the upgrade are covered. Verify imports, packaging, audit and quality on the locked set. `done`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
 ### Commit and review sequence
@@ -330,6 +330,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-23. Updated 34 of 107 locked dependencies without changing package names, public constraints or the Python range. All 1,485 distribution entries retain SHA-256 hashes and the same registry host. The frozen sync, lock and environment checks passed. The refreshed set passed 913 focused tests with one separate SDK v1 environment case skipped. Hypothesis 6.177.1 warned that the deterministic profile ignored the command-line seed. Enable seeded variation only in the extended local profile. Keep the 100-example CI profile deterministic. Towncrier rendered 13 fragments for 0.18.3.
+
 2026-12-19 — WQ-25. [Classified all 3,256 historical observations](docs/engineering/dlp_causal_review.md#follow-up-on-the-3256-remaining-observations). Verified 63 newly admitted observations, 881 expected protections and 2,312 conservative refusals across 234,256 units. Two retained refusals changed detector. Both comparisons returned 0 after review. Removed both raw audit snapshots. The original lock passed 2,514 focused tests. The refreshed candidate passed 437 extended DLP tests at seed 1832502 after correcting terminal port handling and checking the renderer's exact exclamation mark escape.
 
 2026-12-19 — WQ-24. Tracing open responses on 239c64f identified two unclosed 403 responses in the User-Agent test's direct urllib control requests. The later route test triggered garbage collection. Close the HTTPError in the test and assert closure. Repeating the trace on both suites found no open responses, with 22 tests passing and unraisable warnings promoted to errors. Three unrelated workflow cases in the diagnostic subset lacked a bare python command on PATH. All 12 classifier cases passed in the project environment. Repeat the ordinary full gate in WQ-13.
@@ -421,7 +423,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Finish WQ-23 with the dedicated lock refresh. Repeat the WQ-13 matrix and check the new candidate tree. Keep #442 in draft. The Codex Security diff check has no result.
+For WQ-13 verify the refreshed candidate tree, the full local gate without HTTP finalization warnings and the six-job matrix including installed Linux cases. Reconcile results in the draft. The Codex Security diff check has no result. Keep #442 in draft pending maintainer acceptance.
 
 ### Plan Fidelity Check
 

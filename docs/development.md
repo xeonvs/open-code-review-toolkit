@@ -546,7 +546,10 @@ status-maintenance loop or a fixed command/time budget.
 
 Bounded property tests live in `tests/fuzz/`. The default `ocr-ci` Hypothesis
 profile runs 100 reproducible examples per property with no persistent database;
-`uv run --no-sync pytest tests/fuzz --hypothesis-profile=ocr-local` selects 1000.
+`uv run --no-sync pytest tests/fuzz --hypothesis-profile=ocr-local --hypothesis-seed=12345`
+selects up to 1,000 examples per property. Use a different seed for each
+independent campaign. Without a seed the local profile draws fresh examples.
+The default CI profile is deterministic and ignores explicit seeds.
 Keep generated inputs synthetic and retain minimized failures as ordinary
 regressions. The campaign exercises parser, protocol, persistence and DLP invariants, not live providers or
 model quality.
