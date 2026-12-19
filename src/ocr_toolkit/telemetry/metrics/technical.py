@@ -8,6 +8,7 @@ from typing import Any
 from ocr_toolkit.ocr_result import PUBLIC_REVIEW_TOOL_CALL_NAMES
 from ocr_toolkit.posting.fallback import FALLBACK_REASONS
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDING_SEVERITY_ORDER
+from ocr_toolkit.telemetry.assumptions import ModelAssumption
 from ocr_toolkit.telemetry.publications.grammar import (
     OCR_FAILURE_STATUS_TYPES,
     OCR_FEDERATION_COUNTERS,
@@ -72,6 +73,7 @@ def technical_summary(
     prices: dict[str, Any],
     costs: bool,
     project_model_hints: list[str | None] | None = None,
+    assumption: ModelAssumption | None = None,
 ) -> dict[str, Any]:
     recognized = [row for row in reviews if row.get("recognized", True) is True]
     hints = project_model_hints if project_model_hints is not None else repeat(None, len(reviews))
@@ -87,6 +89,7 @@ def technical_summary(
     successful_cost = Decimal(0)
     model_costs: dict[str, Decimal] = defaultdict(Decimal)
     by_cost_source: dict[str, Counter[str]] = defaultdict(Counter)
+    unpriced: Counter[str] = Counter()
     source_costs: dict[str, Decimal] = defaultdict(Decimal)
     for row in recognized:
         observed["outcomes." + closed(row.get("outcome"), OUTCOMES)] += 1
@@ -237,7 +240,11 @@ def technical_summary(
         by_model[label]["results"] += 1
         sum_fields(by_model[label], row.get("tokens"), _GROUPS["tokens"])
         if costs:
-            observation = observe_cost(row, prices, project_model=project_model)
+            observation = observe_cost(
+                row, prices, project_model=project_model, assumption=assumption
+            )
+            if observation.gap is not None:
+                unpriced[observation.gap] += 1
             source_counts = by_cost_source[observation.source]
             source_counts["model_results"] += 1
             source_counts["usage_available"] += observation.usage_available
@@ -327,6 +334,7 @@ def technical_summary(
             "estimated_usd": float(sum(source_costs.values())) if priced else None,
             "pricing_coverage": ratio(priced, len(model_rows)),
             "usage_coverage": ratio(with_usage, len(model_rows)),
+            "unpriced_by_reason": dict(unpriced),
             "by_source": {
                 source: {
                     "model_results": by_cost_source[source]["model_results"],

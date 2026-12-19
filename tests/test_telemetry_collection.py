@@ -982,7 +982,11 @@ def test_edited_terminal_publication_uses_only_current_payload_time():
     assert [sha for _, sha in checkpoints] == [BASE]
 
 
-def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, capsys):
+@pytest.mark.parametrize("with_assumption", [False, True])
+def test_resume_uses_completed_mr_and_rejects_another_user(
+    forge, tmp_path, capsys, with_assumption
+):
+    from ocr_toolkit.telemetry.assumptions import ModelAssumption
     from ocr_toolkit.telemetry.checkpoint import Checkpoint
     from ocr_toolkit.telemetry.state import TelemetryError, private_directory
 
@@ -994,8 +998,11 @@ def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, caps
     responses[endpoint] = {"network_failure": True}
     _write(config, responses)
     with private_directory(tmp_path.resolve() / "progress", create=True) as fd:
+        assumption = (
+            ModelAssumption("openai/synthetic-model", None, None) if with_assumption else None
+        )
 
-        def resume():
+        def resume(*, model=assumption):
             return collect(
                 previous=None,
                 projects=[],
@@ -1004,6 +1011,7 @@ def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, caps
                 start=START,
                 end=END,
                 checkpoint=Checkpoint(fd),
+                assumed_model=model,
             )
 
         with pytest.raises(CollectionError, match="no HTTP status"):
@@ -1019,6 +1027,9 @@ def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, caps
             resume()
         responses["user"]["id"] -= 1
         _write(config, responses)
+        if with_assumption:
+            with pytest.raises(TelemetryError, match="another account, scope or snapshot"):
+                resume(model=None)
         snapshot = resume()
         assert len(snapshot["records"]) == 2
         requests = [json.loads(line)[1] for line in log.read_text().splitlines()]

@@ -1051,7 +1051,7 @@ def test_installed_telemetry_cli(
                     "OCR_LLM_TOKEN": "synthetic-catalog-test",
                 },
             )
-            assert calls == ["/api/v4/models"]
+            assert calls == ["/api/v4/models"] * 3
             calls.clear()
 
 

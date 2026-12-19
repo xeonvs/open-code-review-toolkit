@@ -499,6 +499,37 @@ def main(cli: Path) -> None:
         models = [mr["reviews"][0].get("model") for mr in snapshot["records"]]
         assert models == ([None, RUN_MODEL] if admitted else [None])
     assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 3
+    assumed_state = Path.cwd() / "assumed-state"
+    payload = fixture_responses(False)
+    project = f"projects/{PROJECT}"
+    payload[f"{project}/merge_requests"] = payload[f"{project}/merge_requests"][:1]
+    responses.write_text(json.dumps(payload), encoding="utf-8")
+    invoke(
+        "collect",
+        "--from",
+        "2020-11-01",
+        "--to",
+        "2020-11-20",
+        "--project",
+        str(PROJECT),
+        "--assume-model",
+        PROJECT_MODEL,
+        "--assume-model-since",
+        "2020-11-03",
+        "--assume-model-until",
+        "2020-11-03",
+        costs=True,
+        state_dir=assumed_state,
+    )
+    invoke("collect", "--update", costs=True, state_dir=assumed_state)
+    assumed = json.loads((assumed_state / "snapshot.json").read_text())
+    assert assumed["assumed_model"] == {
+        "model": PROJECT_MODEL,
+        "since": "2020-11-03",
+        "until": "2020-11-03",
+    }
+    assert set(assumed["prices"]) == {PROJECT_MODEL}
+    assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 3
     launcher.unlink()
     responses.unlink()
     sealed_snapshot = (state / "snapshot.json").read_bytes()
@@ -570,6 +601,14 @@ def main(cli: Path) -> None:
         priced = Path(invoke("report", "--lang", "en", *flags, costs=True, state_dir=priced_state))
         assert active.is_file() and not denied.exists()
         check_priced_report(priced, anonymous)
+    path = Path(invoke("report", "--lang", "ru", costs=True, state_dir=assumed_state))
+    data = json.loads((path / "report.json").read_text())
+    assert Decimal(
+        str(data["technical"]["cost"]["by_source"]["operator_assumed_model"]["estimated_usd"])
+    ) == Decimal("0.168")
+    document = (path / "report.html").read_text()
+    assert "Оценка по модели, указанной оператором" in document
+    assert PROJECT_MODEL not in document and not denied.exists()
 
 
 def check_priced_report(path: Path, anonymous: bool) -> None:

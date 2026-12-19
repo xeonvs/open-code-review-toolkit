@@ -206,7 +206,21 @@ Collection uses the configured provider's model catalog and headers, including `
 
 New GitLab review summaries can include the model selected for that run alongside token usage in Technical details. The toolkit publishes the model name when the native result agrees with the run's configured model and the field passes DLP. Some legitimate IDs, including certain dated identifiers, can resemble protected values. In that case the review continues with the model field omitted. A provider may route a model alias internally. The report uses the published name for pricing and preserves it in the private snapshot.
 
-Older messages can lack the model name. For those results, collection reads the project's `OCR_LLM_MODEL` variable for the default environment scope. The value and observation time stay in the private snapshot. A historical estimate uses the model configured at collection time. Earlier jobs may have used a different model or overridden that setting. The report labels these estimates separately from costs based on a model recorded in the review.
+Older messages can lack the model name. Use `collect --assume-model <id>`
+to supply a model for those results. Add `--assume-model-since YYYY-MM-DD`
+or `--assume-model-until YYYY-MM-DD` for inclusive UTC bounds on the
+publication date. A recorded model takes precedence and an explicitly
+rejected model identity is ineligible for fallback. The assumption stays
+in the private snapshot and applies to subsequent updates until replaced
+or cleared by a collection with `--no-costs`. Resume an interrupted
+collection with the same effective assumption and dates.
+
+Otherwise, collection can read the project's `OCR_LLM_MODEL` variable for
+the default environment scope. Its value and observation time stay in the
+private snapshot. Earlier jobs may have used a different model. The report
+labels the model recorded in the publication, the operator assumption and
+the current project setting separately. It counts missing model, priceable
+usage and catalog rates as separate reasons for unavailable estimates.
 
 Reading a project variable can require more access than reading MRs. If the variable is inaccessible, protected, masked, hidden or scoped to another environment, collection continues. Missing usage or prices also reduce cost coverage. The report shows the denominator for priced results. A catalog is requested only when a model is available. `collect --no-costs` skips both the project-variable and pricing requests. `report --no-costs` omits cost information from both outputs.
 
@@ -214,7 +228,9 @@ The `quality.cost` estimates separate cost per priced successful result,
 cost per change with all published model results priced and total priced
 spend on failed results. Each has a pricing fraction and counts by source.
 A change counts under current project settings if any estimate needed
-that fallback. Unpriced results and separate Analysis usage are excluded.
+that fallback. It counts under the operator assumption if at least one of
+its estimates uses that assumption and none use the project setting.
+Unpriced results and separate Analysis usage are excluded.
 Cost per applied proposal and retry spend stay unknown because the
 publication cannot reliably associate those events with a priced run.
 

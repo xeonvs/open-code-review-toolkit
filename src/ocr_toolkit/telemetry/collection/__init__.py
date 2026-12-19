@@ -6,6 +6,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..assumptions import ModelAssumption
 from ..checkpoint import Checkpoint
 from ..publications.grammar import model_publication
 from ..rates import cost_token_counts, publication_model
@@ -31,6 +32,7 @@ def collect(
     start: str,
     end: str,
     collect_model: bool = True,
+    assumed_model: ModelAssumption | None = None,
     checkpoint: Checkpoint | None = None,
     rolling: bool = False,
 ) -> dict[str, Any]:
@@ -54,6 +56,11 @@ def collect(
     ):
         raise CollectionError("Specify one or more bounded review job names.")
     jobs = sorted(set(job_names))
+    assumption_identity = (
+        {"assumed_model": assumed_model.document()}
+        if assumed_model is not None and collect_model
+        else {}
+    )
     old_scope = previous["scope"] if previous else None
     watermark = None
     previous_end = last
@@ -115,6 +122,7 @@ def collect(
                 "discovery": discovery,
                 "previous": old_scope["updated_at"] if old_scope else None,
                 "models": collect_model,
+                **assumption_identity,
             },
             started,
         )
@@ -224,6 +232,7 @@ def collect(
             model_publication(review)
             and review.get("model_rejected") is not True
             and publication_model(review) is None
+            and (assumed_model is None or not assumed_model.applies(review))
             and (usage := cost_token_counts(review.get("tokens"))) is not None
             and usage.complete
             and (usage.input or usage.output)
@@ -261,6 +270,7 @@ def collect(
         },
         "projects": selected,
         "records": sorted(existing.values(), key=lambda row: (row["project_id"], row["iid"])),
+        **assumption_identity,
     }
 
 

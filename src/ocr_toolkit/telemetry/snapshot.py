@@ -67,6 +67,7 @@ def _scope(scope: dict[str, Any], value: dict[str, Any]) -> None:
 def read_document(raw: bytes) -> dict[str, Any]:
     from ocr_toolkit.review_model import model_slug
 
+    from .assumptions import read_assumption
     from .collection.facts import instant
 
     value = json.loads(raw, object_pairs_hook=unique_fields, parse_constant=_invalid_number)
@@ -82,6 +83,10 @@ def read_document(raw: bytes) -> dict[str, Any]:
     ):
         raise TelemetryError("Incomplete or oversized telemetry snapshot.")
     _scope(scope, value)
+    if "assumed_model" in value and (
+        value["costs_enabled"] is not True or read_assumption(value["assumed_model"]) is None
+    ):
+        raise TelemetryError("Invalid saved operator model assumption.")
     try:
         start, end = date.fromisoformat(scope["start"]), date.fromisoformat(scope["end"])
     except (TypeError, KeyError, ValueError):
