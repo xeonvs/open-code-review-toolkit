@@ -7,7 +7,7 @@ default:
 
 variables:
   OCR_VERSION: "v1.14.15"
-  OCR_TOOLKIT_VERSION: "0.18.2"
+  OCR_TOOLKIT_VERSION: "0.18.3"
   OCR_TOOLKIT_CHECKSUMS_URL: "https://github.com/xeonvs/open-code-review-toolkit/releases/download/v${OCR_TOOLKIT_VERSION}/SHA256SUMS"
   OCR_SHA256: "420502cfe3c9847cec609100b594e724e31bc05041959e8bd59afd790c182ddf"
   OCR_POST_MODE: "draft"
