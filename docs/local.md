@@ -331,6 +331,9 @@ stderr for confirmation of the subsequent write. A write failure leaves the
 delivered report available. Rerun with fresh output paths to retry review.
 Previously retained entries and an interruption checkpoint have separate
 checks. If no compatible history remains, expect a full review.
+The line-count explanation requires matching completed files and the same
+prior preview used for finding carry. Older histories without this evidence
+can still match files.
 
 The file identity includes both paths, modes and blobs at the base and head.
 With matching settings, changed or unfinished files go to OCR. Only an exact

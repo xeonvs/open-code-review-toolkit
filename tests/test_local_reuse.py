@@ -166,7 +166,8 @@ def test_native_mixed_files_preserve_last_actual_review(
         if filtered:
             withhold = False
             edited = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\n"})
-            review(edited, {"app.ts", "app.sh", "App.cs"})
+            retry = review(edited, {"app.ts", "app.sh", "App.cs"})
+            assert explanation not in retry["toolkit_incremental"]["full_reason"]
             return
         second = _edit(root, environment, {"app.ts": "export const x = 3;\nexport const y = 4;\n"})
         changed = review(second, {"app.ts"}, check_reason=True)
@@ -289,7 +290,7 @@ def test_reuse_requires_ancestry_and_the_entire_immutable_preview(tmp_path):
     tracker.persist({"example.py": origin})
     retry = LocalReuse.load(slot, key, tracker.scope)
     retry.inspect(root, ReviewRange(base, head), environment, preview)
-    assert retry.matching == {"example.py": origin} and not retry.counts_only()
+    assert retry.matching == {"example.py": origin} and not retry.counts_only(None)
     retry.begin(set())
     assert not LocalReuse.load(slot, key, tracker.scope).known
 
@@ -363,3 +364,24 @@ def test_type_change_uses_only_local_git_and_declines_file_reuse(tmp_path, monke
             environment,
             {"app.ts": PreviewFile("modified", 1, 1, True, "")},
         )
+
+
+def test_count_explanation_requires_matching_files_and_same_prior_preview(tmp_path):
+    from ocr_toolkit.local_reuse import LocalReuse, _digest
+
+    history = LocalReuse(tmp_path / "slot", b"k", "a" * 64)
+    history.shape = history.previous_shape = "b" * 64
+    history.previous_preview = "c" * 64
+    history.keys = {"changed.py": "a" * 64, "kept.py": "b" * 64}
+    changed, kept = _digest("changed.py"), _digest("kept.py")
+    history.counts = {changed: "a" * 64, kept: "b" * 64}
+    history.prior_counts = {changed: "d" * 64, kept: "b" * 64}
+    assert not history.counts_only(history.previous_preview)
+    history.matching = {"kept.py": ("e" * 40, "12345678-0000-0000-0000-123456789abc")}
+    assert not history.counts_only(None)
+    assert not history.counts_only("f" * 64)
+    assert history.counts_only(history.previous_preview)
+    history.prior_counts[kept] = "d" * 64
+    assert not history.counts_only(history.previous_preview)
+    del history.prior_counts[kept]
+    assert not history.counts_only(history.previous_preview)

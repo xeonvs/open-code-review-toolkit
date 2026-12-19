@@ -145,7 +145,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `done`
 - [x] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `done`
 - [x] WQ-14 — For REQ-015, reproduce both linked worktree paths, make refusals actionable, then verify the common store and private Analysis view end to end. Run before the existing WQ-13 integration check. `done`
-- [ ] WQ-15 — For REQ-016, REQ-019 and REQ-020, reproduce two consecutive runs. Explain fresh history eligibility and distinguish the next selection from finding carry. Verify both languages, actual outputs and docs. `in_progress`
+- [x] WQ-15 — For REQ-016, REQ-019 and REQ-020, reproduce two consecutive runs. Explain fresh history eligibility and distinguish the next selection from finding carry. Verify both languages, actual outputs and docs. `done`
 - [ ] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `pending`
 - [ ] WQ-17 — For REQ-017 and REQ-018, admit all six #452 forms and revise the bare-date expectation from #358. Exercise real omission and admission across audit, publication and a subsequent review. `pending`
 - [ ] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `pending`
@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-15 exercised the three-file case in both languages on OCR 1.14.15. After a hidden synthetic finding and an unrelated edit, all three files went back to OCR. The next report no longer attributed the full run to line counts. A clean baseline still explained changed counts for the one-file assignment with two unchanged files. File write failure was tested independently.
+
 2026-12-19 — WQ-14 reproduced both linked failures with OCR 1.14.15 on macOS. Installed range Analysis with a plan reviewed one file, refused an unsafe include before dispatch, then reused the file without a model request. The controlled native matrix covered detached HEAD, commit, mixed pointers, pointer-only refusal and both languages. The installed no-plan HTTPS variant is Linux-only.
 
 2026-12-19 — WQ-12 verified interrupted trace consent transitions, installed telemetry and 15 browser cases. Two stale expectations treated a size omission as DLP. Both fallback paths now have distinct English and Russian assertions and the focused 69 tests passed. No live job logs were requested.
@@ -352,7 +354,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Bind WQ-15 selection explanations to the applicable prior review, then verify WQ-16 file eligibility.
+Verify WQ-16 independent fresh completions and actual next-run model inputs.
 
 ### Plan Fidelity Check
 
