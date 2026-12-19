@@ -14,6 +14,7 @@ from ocr_toolkit.context.dlp.datetimes import (
     CALENDAR_DAY_PATTERN,
     _word_part,
     calendar_day,
+    complete_count_day,
     complete_date_range,
     complete_datetime,
 )
@@ -233,7 +234,13 @@ def _technical_number(value: str, match: re.Match[str], *, publication: bool = F
         return False
     if (
         complete_datetime(value, *match.span())
-        or (publication and complete_date_range(value, *match.span()))
+        or (
+            publication
+            and (
+                complete_date_range(value, *match.span())
+                or complete_count_day(value, *match.span())
+            )
+        )
         or _complete_technical_block(value, *match.span())
     ):
         return True

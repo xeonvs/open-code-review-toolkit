@@ -19,15 +19,41 @@ different outcomes.
 Before the fix, the ten-line #452 sample has six false blocks among nine
 benign lines per role (66.7%). The control phone has zero missed detections
 in one attempt per role. Whole-document probes are separate from lines.
-The [audit comparison](../dlp-audit.md#replay-and-compare) must continue
-to report the known discrepancy until the behavior changes. Classifying
-the examples does not change the detector.
+After the change, the [audit comparison](../dlp-audit.md#replay-and-compare)
+recorded 12 newly admitted role observations and zero remaining false
+blocks on this sample. Both phone and both document protections remained.
+The old detector treated a short count and a day as one phone-shaped span.
+The publication check now verifies the whole pair before accepting it.
+Reject a preceding percent sign as well as a fragment marker so an encoded
+heading cannot supply the count.
 
 The wider baseline uses the tracked tree at `94342c5`, split into tests
 and all remaining files to stay within the unit limit. Treat different
 outputs as a review queue. In particular, repeated calendar-style versions
 in dependency metadata can look like phone numbers. A file name or the
 frequency of a spelling cannot establish the role of an arbitrary number.
+The replay changed six decisions, all for the same bare count-and-day
+example in the plan and the two earlier tests. Review confirmed all six.
+There were no new rejections. The 3,370 unchanged rejections were unclassified
+and kept the broad comparison at exit 1. They are outside the labeled sample.
+
+The [paired regression set](../../tests/test_dlp_historical_replay.py) tests
+each listed family in prose and literal code. Each historical family has
+one benign example and eight protected combinations per role (four controls
+on both sides). The counts below are per family and per role.
+
+| Synthetic families | Benign withheld | Protected admitted |
+| --- | ---: | ---: |
+| Decimal, network, version, symbolic reference, markup, timestamp, grouping, calendar, loopback, range, size assignment, prose | 0/1 (0%) each | 0/8 (0%) each |
+| Count with ISO day | 0/6 (0%) | 0/48 (0%) |
+| Ten-line audit of count and day, including three additional clear controls | 0/9 (0%) | 0/1 (0%) |
+
+These are regression outcomes on a small labeled set. They do not estimate
+production precision. In a separate line check of the public lockfile, the
+normalized phone rule blocked 103 artifact lines and three specifier lines
+containing dotted calendar versions in each role. Standalone version
+assignments passed. A dotted package version inside a URL or constraint
+requires different evidence from a count next to an ISO day.
 
 ## 0.14.6: safe presentation and exact material boundaries
 

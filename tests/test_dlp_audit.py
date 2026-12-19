@@ -240,7 +240,8 @@ def test_publication_literal_corpus_preserves_independent_protection(state) -> N
         *((item, None) for item in technical),
         *((f"{item}; contact {phone}", "pii") for item in technical),
         *((f'password="{secret}"; {item}', "secret") for item in technical),
-        ("8-2026-11-30", "pii"),
+        ("8-2026-11-30", None),
+        ("phone: 8-2026-11-30", "pii"),
         ("[Budget](../../BUDGET.md#8-2026-11-30)", "pii"),
         ("Contact 202 **555** 0114", "pii"),
     )

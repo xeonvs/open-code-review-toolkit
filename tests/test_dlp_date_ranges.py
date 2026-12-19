@@ -15,6 +15,59 @@ _SINKS = (TextSink.PROSE, TextSink.LITERAL_CODE)
 @pytest.mark.parametrize(
     "value",
     (
+        "8-2026-11-30",
+        "99 2024-02-29",
+        "2024-02-29 1.",
+        "§\uff17 \uff12\uff10\uff12\uff16-\uff10\uff11-\uff11\uff15",
+    ),
+)
+def test_count_and_complete_day(value, sink):
+    assert check_text(value, budgets=_BUDGETS, publication=True, sink=sink).admitted
+
+
+@pytest.mark.parametrize("sink", _SINKS)
+@pytest.mark.parametrize(
+    "value",
+    (
+        "7 2025-02-29",
+        "2024-02-30 1",
+        "8-2026-13-31",
+        "8-2026-11-3",
+        "8-2026-11-301",
+        "2026-11-30 122",
+        "122 2026-11-30",
+        "2026-11-30-8",
+        "7 2026-01-15 3",
+        "7 2026-01-15.8",
+        "7 2026-01-15/2",
+        "7 2026-01-15:9",
+        "7 2026-01-15 555 0114",
+        "+8-2026-11-30",
+        "phone: 7 2026-01-15",
+        "tel: 2026-01-15 12",
+        "contact **7 2026-01-15**",
+        "phone: \uff17 \uff12\uff10\uff12\uff16-\uff10\uff11-\uff11\uff15",
+        "#8-2026-11-30",
+        "%80-2026-11-30",
+    ),
+)
+def test_date_pair_refuses_contact_continuation_and_incomplete_day(value, sink):
+    decision = check_text(value, budgets=_BUDGETS, publication=True, sink=sink)
+    assert not decision.admitted and decision.reason == "pii"
+
+
+def test_repeated_count_day_keeps_last_contact_protected():
+    repeated = "7 2026-01-15; " * 900
+    assert check_text(repeated, budgets=_BUDGETS, publication=True).admitted
+    assert not check_text(
+        repeated + "phone: 7 2026-01-15", budgets=_BUDGETS, publication=True
+    ).admitted
+
+
+@pytest.mark.parametrize("sink", _SINKS)
+@pytest.mark.parametrize(
+    "value",
+    (
         "| Period | 2026-11-03…2026-11-30 |",
         "2026-11-03..2026-11-30",
         "(2026-11-03 ... 2026-11-30).",
@@ -45,7 +98,7 @@ def test_complete_iso_date_ranges_survive_publication(value, sink):
         "contact = '2026-11-03 ... 2026-11-30'",
         "2026-11-03..2026-11-30, +7 912 345-67-89",
         "2026-11-03..2026-11-30 912-345-6789",
-        "8-2026-11-30",
+        "phone: 8-2026-11-30",
     ),
 )
 def test_date_range_proof_preserves_ambiguous_values_and_contact_intent(value, sink):

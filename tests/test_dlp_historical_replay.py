@@ -49,6 +49,28 @@ DATE_COUNTS = (
 CLEAR_CONTROLS = ("2026-01-15", "§7 on 2026-01-15.", "see §7, 2026-01-15.")
 
 
+@pytest.mark.parametrize("sink", [TextSink.PROSE, TextSink.LITERAL_CODE])
+@pytest.mark.parametrize("value", DATE_COUNTS)
+def test_short_count_day_is_publication_only(value, sink):
+    assert check_text(value, budgets=BUDGETS, publication=True, sink=sink).admitted
+    assert not check_text(value, budgets=BUDGETS, sink=sink).admitted
+    for protected, reason in PROTECTED.values():
+        for text in (f"{value}; {protected}", f"{protected}; {value}"):
+            result = check_text(text, budgets=BUDGETS, publication=True, sink=sink)
+            assert not result.admitted and result.reason == reason
+
+
+@pytest.mark.parametrize("value", DATE_COUNTS)
+def test_date_count_publication_keeps_exact_comment(value):
+    projected, publication, filtered = review_runner._publication_projection(
+        {"status": "success", "comments": [{"content": value}], "warnings": []},
+        forbidden=(),
+        allowed_tools=frozenset(),
+    )
+    assert projected["comments"] == [{"content": value}]
+    assert not filtered and publication["state"] == "passed"
+
+
 @pytest.mark.parametrize("family", TECHNICAL)
 @pytest.mark.parametrize("sink", [TextSink.PROSE, TextSink.LITERAL_CODE])
 def test_technical_forms_never_hide_adjacent_material(family, sink):
@@ -121,16 +143,12 @@ def test_date_count_audit_separates_known_false_blocks_from_lost_protection(tmp_
         required = {(unit, role) for unit in protected for role in roles}
         assert required <= rejected
         false_blocks = rejected - required
-        assert false_blocks == {
-            (unit, role) for unit in range(1, len(DATE_COUNTS) + 1) for role in roles
-        }
-        for label, units in (("expected-protection", required), ("confirmed-benign", false_blocks)):
-            ids = [h["id"] for h in run["hits"] if (h["unit"], h["role"]) in units]
-            assert cli.annotate(state, before, ids, label) == len(units)
+        assert not false_blocks
+        ids = [hit["id"] for hit in run["hits"]]
+        assert cli.annotate(state, before, ids, "expected-protection") == len(required)
         after, _ = scanner.scan(state, identity, deadline=time.monotonic() + 30)
         status, comparison = cli.compare(state, before, after)
-        assert status == 1 and comparison["benign_rejected"] == len(false_blocks)
-        assert not any(n for key, n in comparison.items() if key != "benign_rejected")
+        assert status == 0 and not any(comparison.values())
         corpus.cleanup(state, identity)
 
 

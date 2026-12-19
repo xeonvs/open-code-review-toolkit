@@ -127,7 +127,9 @@ def _check_installed_ci_selector_dlp(
 
         _include_runner_config(repository)
 
-    safe_finding = "Add a test for this value in src/."
+    from tests.test_dlp_historical_replay import DATE_COUNTS
+
+    safe_finding = "Add a test for this value in src/. " + " · ".join(DATE_COUNTS)
     private_diagnostic = "The test covers src/."
     discussion_text = "The private discussion calls for a synthetic audit of this assignment."
     findings = [
@@ -1679,6 +1681,7 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
     """Observe real OCR assignments across a filtered run, edit and clean recovery."""
     import re
 
+    from tests.test_dlp_historical_replay import DATE_COUNTS
     from tests.test_local_incremental import _edit, _fixture, load_script
 
     binary, _ = qualified_native_ocr(
@@ -1715,8 +1718,7 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         if not calls:
             name, args = "ocr_toolkit_evidence", {"action": "summary"}
         elif (
-            withhold
-            and "code_comment" not in calls
+            "code_comment" not in calls
             and compat.peer._StubHandler._review_path(messages) == affected
         ):
             name, args = (
@@ -1726,7 +1728,9 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
                         {
                             "path": affected,
                             "existing_code": "    return 2 + 0",
-                            "content": "Contact synthetic@example.invalid.",
+                            "content": "Contact synthetic@example.invalid."
+                            if withhold
+                            else " · ".join(DATE_COUNTS),
                             "category": "bug",
                             "severity": "low",
                         }
@@ -1768,6 +1772,10 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         payload = json.loads((directory / "review.json").read_text())
         for text in (process.stdout, (directory / "review.md").read_text(), json.dumps(payload)):
             assert "synthetic@example.invalid" not in text
+        if not withhold and seen:
+            assert payload["comments"][0]["content"] == " · ".join(DATE_COUNTS)
+            for value in DATE_COUNTS:
+                assert value in (directory / "review.md").read_text()
         if revision == first_head:
             for text in (process.stdout, (directory / "review.md").read_text()):
                 assert "Only independent file completions qualify for history — 16." in text

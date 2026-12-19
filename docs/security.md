@@ -651,6 +651,14 @@ fragment in the current document or a local `.md` or `.markdown` file can retain
 Unicode letters in its heading. This requires a letter-based slug followed by a
 literal ISO date and a destination without a query. An optional one- to
 three-digit ordinal can precede the slug.
+
+For publication, a whole numeric candidate can also consist of an ISO day
+and a one- or two-digit count separated by up to 16 spaces, in either order.
+The count may precede the day with a single hyphen instead. Calendar validity,
+token boundaries and contact checks still apply. A numeric link fragment,
+a percent-encoded byte next to a date or a longer numeric sequence does not
+qualify. This interpretation does not extend to model input.
+
 A standalone assignment such as `size = 16 * 1024 * 1024`, or that exact text
 inside a supported inline code span, preserves its multiplication operators
 during phone checks. This form accepts two to four power-of-two operands of up
