@@ -631,6 +631,15 @@ def effective_native_handoffs(
                 **asset,
                 "capabilities": sorted(set(kept) | observations.keys()),
             }
+    if "file_read_misses_evidence" in entry:
+        _native_handoff_supplement(
+            entry,
+            entry["file_read_misses_evidence"],
+            root,
+            suffix="file-read-misses",
+            expected={"file_read_misses": settings.FILE_READ_MISSES_HANDOFF},
+        )
+        qualified.add("file_read_misses")
     if not executable_proofs:
         return sorted(qualified)
     return {

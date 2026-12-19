@@ -399,3 +399,10 @@ QUALIFICATION_FAILURE_REASONS = {
 
 
 T = TypeVar("T")
+
+# Supplemental exact-version evidence for terminal review failure details.
+FILE_READ_MISSES_HANDOFF = {
+    "terminal_missing_file": True,
+    "terminal_past_end": True,
+    "other_failure_retained": True,
+}

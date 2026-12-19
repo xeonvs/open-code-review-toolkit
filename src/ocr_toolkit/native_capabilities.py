@@ -12,6 +12,7 @@ NativeCapability = Literal[
     "analysis_plan",
     "chatgpt_auth",
     "diagram_output",
+    "file_read_misses",
     "gitlink_projection",
     "gitignore_preview_exclusions",
     "inference_query",
