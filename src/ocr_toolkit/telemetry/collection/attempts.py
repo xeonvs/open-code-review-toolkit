@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from .facts import identity, revision_sha, seconds, timestamp
+from .timings import eligible_trace, parse_trace, valid_timings
 from .transport import CollectionError, GitLabClient, RequestError
 
 TERMINAL_JOB_STATES = frozenset({"success", "failed", "canceled", "skipped"})
@@ -58,6 +59,8 @@ def read_attempts(
     *,
     known_revisions: set[str],
     source_branch: object,
+    previous_runs: list[dict[str, Any]] | None = None,
+    collect_timings: bool = False,
 ) -> list[tuple[dict[str, Any], str]]:
     """Bind selected attempts to authorized MR pipelines and transient revisions."""
 
@@ -137,6 +140,7 @@ def read_attempts(
                 (
                     {
                         "_pipeline_id": pipeline_id,
+                        "_job_id": job_id,
                         "pipeline_created_at": pipeline_time,
                         "created_at": timestamp(job.get("created_at")),
                         "queued_duration": seconds(job.get("queued_duration")),
@@ -164,6 +168,22 @@ def read_attempts(
                     sha,
                 )
             )
+    saved = {
+        run["timing_job_id"]: run
+        for run in previous_runs or []
+        if "timings" in run and valid_timings(run)
+    }
+    for run, _sha in attempts:
+        job_id = run.pop("_job_id")
+        if not eligible_trace(run):
+            continue
+        older = saved.get(job_id)
+        if older and all(
+            run[key] == older.get(key) for key in ("started_at", "finished_at", "status")
+        ):
+            run.update(timing_job_id=job_id, timings=older["timings"])
+        elif collect_timings and (timings := parse_trace(client.trace(project_id, job_id))):
+            run.update(timing_job_id=job_id, timings=timings)
     return sorted(
         attempts,
         key=lambda entry: (

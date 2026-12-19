@@ -33,6 +33,7 @@ def collect(
     end: str,
     collect_model: bool = True,
     assumed_model: ModelAssumption | None = None,
+    collect_timings: bool = False,
     checkpoint: Checkpoint | None = None,
     rolling: bool = False,
 ) -> dict[str, Any]:
@@ -123,6 +124,7 @@ def collect(
                 "previous": old_scope["updated_at"] if old_scope else None,
                 "models": collect_model,
                 **assumption_identity,
+                **({"timings": True} if collect_timings else {}),
             },
             started,
         )
@@ -148,6 +150,7 @@ def collect(
         previous_end=previous_end,
         watermark=watermark,
         retry_projects=retry_projects,
+        collect_timings=collect_timings,
     )
     inaccessible = {project["id"] for project in selected if project["access"] == "unavailable"}
     if len(inaccessible) == len(selected):
@@ -215,6 +218,7 @@ def collect(
                     cached or existing.get(key),
                     refresh_attempts=refresh_attempts,
                     lifecycle_observed_at=lifecycle_observed_at,
+                    collect_timings=collect_timings,
                 )
                 if checkpoint:
                     checkpoint.save(existing[key], refreshed=cached is not None)

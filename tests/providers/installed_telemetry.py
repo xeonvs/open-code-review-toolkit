@@ -333,6 +333,11 @@ def fake_glab(args: list[str]) -> None:
     if endpoint not in responses:
         Path("unexpected-request.txt").write_text(endpoint, encoding="utf-8")
         raise AssertionError(endpoint)
+    if endpoint.endswith("/trace"):
+        with Path("trace-reads").open("a") as requests:
+            requests.write(endpoint + "\n")
+        print(responses[endpoint])
+        return
     print(json.dumps(responses[endpoint]))
     if (
         endpoint == f"projects/{PROJECT}/pipelines/1981/jobs"
@@ -454,6 +459,30 @@ def main(cli: Path) -> None:
         assert failed["reviews"][0]["outcome"] == "failed"
     reads = Path("project-variable-reads")
     assert not reads.exists()
+    trace_reads = Path("trace-reads")
+    assert not trace_reads.exists()
+    timing_payload = fixture_responses(True)
+    for job in (77300, *range(77633, 77637)):
+        timing_payload[f"projects/{PROJECT}/jobs/{job}/trace"] = (
+            f"{PRIVATE_TEXT}\nOCR progress: phase=configuration elapsed=0s\n"
+            "OCR progress: phase=evidence elapsed=1s\n"
+            "OCR evidence MCP startup: process_started=1 store_loaded=1 "
+            "store_ready_ms=26000 store_read_ms=25000"
+        )
+    responses.write_text(json.dumps(timing_payload), encoding="utf-8")
+    invoke("collect", "--update", "--job-timings")
+    measured = json.loads((state / "snapshot.json").read_text())
+    assert {job["timings"]["store_read"] for row in measured["records"] for job in row["runs"]} == {
+        25
+    }
+    verified_reads = trace_reads.read_text().splitlines()
+    assert len(verified_reads) == len(set(verified_reads)) == 5
+    invoke("collect", "--update")
+    latest = json.loads((state / "snapshot.json").read_text())
+    assert trace_reads.read_text().splitlines() == verified_reads
+    assert [row["runs"] for row in latest["records"]] == [
+        row["runs"] for row in measured["records"]
+    ]
     priced_state = Path.cwd() / "priced-state"
     for cost_state, value, masked in (
         (priced_state, PROJECT_MODEL, False),
@@ -592,6 +621,10 @@ def main(cli: Path) -> None:
                     for i in range(4)
                 )
             reports.append(json.loads(raw))
+            assert (
+                reports[-1]["delivery"]["job_timings"]["durations"]["store_read"]["p50_seconds"]
+                == 25
+            )
     assert len(list(state.glob("report-*"))) == 4
     assert (state / "snapshot.json").read_bytes() == sealed_snapshot
     check_aggregates(reports)

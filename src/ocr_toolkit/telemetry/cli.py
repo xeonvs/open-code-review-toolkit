@@ -58,6 +58,11 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "--update", action="store_true", help="Refresh the existing snapshot in its original scope."
     )
     collect.add_argument(
+        "--job-timings",
+        action="store_true",
+        help="Read verified review job traces and retain only supported numeric timings.",
+    )
+    collect.add_argument(
         "--assume-model", metavar="ID", help="Model to price reviews without a recorded model."
     )
     collect.add_argument(
@@ -153,6 +158,7 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
             job_names=args.job_name or scope.get("job_names", ["open_code_review"]),
             collect_model=not args.no_costs,
             assumed_model=assumption,
+            collect_timings=args.job_timings,
             start=start.isoformat(),
             end=end.isoformat(),
         )

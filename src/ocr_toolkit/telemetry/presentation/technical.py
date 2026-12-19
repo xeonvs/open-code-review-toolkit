@@ -231,6 +231,29 @@ def _latency(ui: ReportMarkup, delivery: dict[str, Any]) -> str:
     return ui.note("ops_latency_note") + f'<div class="ops-latency">{"".join(entries)}</div>'
 
 
+def _job_timings(ui: ReportMarkup, timings: dict[str, Any]) -> str:
+    population = timings["coverage"]["denominator"]
+    return (
+        ui.note("ops_job_timings_note")
+        + _cards(ui, {"ops_job_timing_coverage": timings["coverage"]})
+        + ui.table(
+            [
+                ui.label(key)
+                for key in ("ops_job_interval", "ops_known_timings", "ops_median", "ops_p90")
+            ],
+            [
+                [
+                    ui.label(key),
+                    f"{ui.scalar(values['count'])} / {ui.scalar(population)}",
+                    _elapsed(ui, values["p50_seconds"]),
+                    _elapsed(ui, values["p90_seconds"]),
+                ]
+                for key, values in timings["durations"].items()
+            ],
+        )
+    )
+
+
 def _calendar_series(
     periods: list[dict[str, Any]], fields: tuple[str, ...], source: dict[str, int]
 ) -> list[dict[str, Any]]:
@@ -559,6 +582,12 @@ def technical_section(
         + _panel(ui, "ops_errors", _errors(ui, delivery, technical))
         + _panel(ui, "ops_latency", _latency(ui, delivery))
         + "</div>"
+        + _panel(
+            ui,
+            "ops_job_timings",
+            _job_timings(ui, delivery["job_timings"]),
+            kind="ops-trace-timings",
+        )
         + _panel(ui, "ops_weekly", _weekly(ui, report, costs=costs))
         + '<div class="panel ops-calendar">'
         + activity_calendar(ui, report)

@@ -22,6 +22,10 @@ MAX_DIAGNOSTIC_BYTES = 16 * 1024
 MAX_CALLS = 50_000
 MAX_ROWS = 10_000
 REQUEST_SECONDS = 30
+TRACE_BYTES = 2 * 1024 * 1024
+TRACE_SECONDS = 8
+MAX_TRACE_CALLS = 2_000
+TRACE_TOTAL_SECONDS = 300
 GLAB_ENVIRONMENT = frozenset(
     [
         "PATH",
@@ -186,7 +190,12 @@ def _active_instance(user: Any) -> tuple[str, str]:
 
 
 def _execute(
-    command: list[str], environment: dict[str, str], cwd: Path, *, timeout: float
+    command: list[str],
+    environment: dict[str, str],
+    cwd: Path,
+    *,
+    timeout: float,
+    stdout_limit: int | None = None,
 ) -> bytes:
     """Stream the subprocess result within byte and time bounds and reap it."""
 
@@ -204,7 +213,9 @@ def _execute(
             assert process.stdout is not None and process.stderr is not None
             try:
                 with selectors.DefaultSelector() as selector:
-                    selector.register(process.stdout, selectors.EVENT_READ, (output, MAX_BYTES))
+                    selector.register(
+                        process.stdout, selectors.EVENT_READ, (output, stdout_limit or MAX_BYTES)
+                    )
                     selector.register(
                         process.stderr, selectors.EVENT_READ, (diagnostic, MAX_DIAGNOSTIC_BYTES)
                     )
@@ -253,6 +264,8 @@ class GitLabClient:
         self.environment["GLAB_NO_PROMPT"] = "1"
         self.environment["GLAB_SEND_TELEMETRY"] = "false"
         self.calls = 0
+        self.trace_calls = 0
+        self.trace_seconds_remaining = float(TRACE_TOTAL_SECONDS)
         # The profile is display evidence. It must never select a destination
         # for the credentials delegated to glab.
         profile = self.get("user")
@@ -313,6 +326,32 @@ class GitLabClient:
             f"iid={iid}",
         ]
         return self._request(command, pages=False)
+
+    def trace(self, project_id: int, job_id: int) -> bytes:
+        """Read one authorized job on the active host, with a separate optional budget."""
+
+        if self.trace_calls >= MAX_TRACE_CALLS or self.trace_seconds_remaining <= 0:
+            return b""
+        self.trace_calls += 1
+        started = time.monotonic()
+        try:
+            return _execute(
+                [
+                    self.executable,
+                    "api",
+                    "--method",
+                    "GET",
+                    f"projects/{project_id}/jobs/{job_id}/trace",
+                ],
+                self.environment,
+                self.cwd,
+                timeout=min(TRACE_SECONDS, self.trace_seconds_remaining),
+                stdout_limit=TRACE_BYTES,
+            )
+        except CollectionError:
+            return b""
+        finally:
+            self.trace_seconds_remaining -= time.monotonic() - started
 
     def _request(self, command: list[str], *, pages: bool) -> Any:
         """Apply the shared request and retry budget to one fixed API operation."""

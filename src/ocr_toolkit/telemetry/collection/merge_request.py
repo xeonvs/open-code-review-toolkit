@@ -10,6 +10,7 @@ from .discussions import MAX_NOTES, merge_review_history, read_discussions
 from .facts import identity, revision_sha, timestamp
 from .observations import merge_note_history
 from .process import read_process
+from .timings import needs_trace
 from .transport import CollectionError, GitLabClient, RequestError
 
 MR_STATES = {"opened", "closed", "merged", "locked"}
@@ -49,6 +50,7 @@ def collect_mr(
     *,
     refresh_attempts: bool,
     lifecycle_observed_at: str,
+    collect_timings: bool = False,
 ) -> dict[str, Any]:
     """Acquire one verified MR and keep only report facts and stable history keys."""
 
@@ -101,7 +103,12 @@ def collect_mr(
     version_state = approved_sources.get("versions", "unavailable")
     process["diff_versions"] = saved.get("process", {}).get("diff_versions")
     process["latest_revision_at"] = saved.get("process", {}).get("latest_revision_at")
-    if previous is None or refresh_attempts or history != previous["reviews"]:
+    if (
+        previous is None
+        or refresh_attempts
+        or history != previous["reviews"]
+        or (collect_timings and needs_trace(runs))
+    ):
         head = revision_sha(mr.get("sha"))
         version_state = "complete"
         try:
@@ -137,6 +144,8 @@ def collect_mr(
                 job_names,
                 known_revisions=known_revisions | {head},
                 source_branch=mr.get("source_branch"),
+                previous_runs=runs,
+                collect_timings=collect_timings,
             )
         except RequestError as exc:
             if exc.status not in {403, 404}:

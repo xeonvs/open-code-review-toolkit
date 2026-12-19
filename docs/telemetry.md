@@ -39,6 +39,18 @@ Without `--project`, discovery uses projects with observed contributions by `mr.
 
 The first collection defaults to November 1, 2026 through today in UTC, inclusive. `--from` and `--to` accept ISO dates. Updates retain the original scope and job selection. A moving end date advances to today. An explicit end date stays fixed until extended with `--update --to`. Use another state directory for a different population or a fresh observation history. Updated snapshots retain previously observed publications. A message already deleted before the first collection is unknown.
 
+Use `collect --job-timings` to read traces from verified completed review
+jobs. For an existing snapshot, `collect --update --job-timings` also
+checks unchanged MRs with missing measurements. Ordinary collection and
+offline reporting make zero trace requests. Updates keep previously
+verified timings for the same attempt, including when trace collection is
+disabled. Resume an interrupted collection with its original trace setting.
+Each trace has a separate bounded read with no retry. Inaccessible,
+expired or oversized traces leave timing coverage incomplete. Only closed
+numeric signals and the job identity required to match the same verified
+attempt are kept in private state. Raw trace text never enters the snapshot,
+checkpoint or report.
+
 The period selects MRs by creation date. Cohort totals include observations of those MRs available at collection, which may include a review published after the period. Calendar charts count publications and other events by their own dates inside the period. The fourteen-day completion comparison uses the earlier of the period end and collection time.
 
 Collection retries a timed-out or transient API read once, including a failed `glab` read without an HTTP status. On interruption, repeat the same command with the same GitLab account and state directory. Completed MR observations are saved privately between reads. Continuation checks the original host, account, bot, projects, options and dates. An interrupted rolling collection keeps its original end date. The last complete snapshot remains usable until the update commits. A resumed collection can combine observations made at different times. After repeated interruptions, an MR already refreshed during that collection can retain the discussions and reactions observed on the earlier attempt. Run `collect --update` to check updated MRs, reviewed MRs and incomplete sources. For a fresh observation of every selected MR, collect into a new private state directory.
@@ -179,6 +191,16 @@ Automatic approval refusals count one primary reason per review result
 from its Technical details. Unknown published reasons count as Other.
 Older snapshots without that field contribute to the coverage denominator.
 Guide text and additional blockers do not contribute primary reasons.
+
+The Operations job trace panel shows median, p90 and sample coverage per
+observed timing. Review phase times are differences between observed
+milestones, and an unobserved endpoint leaves the interval unavailable.
+Periodic waits show the longest observed elapsed wait for that phase per
+job. They are separate from milestone intervals. Evidence MCP store read
+can include both stores, and time to readiness requires a successful store
+load event. Both values are maxima from the evidence receipt. Posting
+times use the toolkit's exclusive phase partitions. Request counts and
+retry counters are available in aggregate JSON.
 
 The technical summary counts current findings retained from earlier inline discussions or verified fallback notes separately
 from new inline or fallback publications and reviewer suppression. Current

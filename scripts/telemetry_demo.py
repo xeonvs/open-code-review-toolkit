@@ -35,6 +35,7 @@ def _attempt(
     return {
         "pipeline_created_at": _stamp(pipeline),
         "created_at": _stamp(created),
+        "queued_duration": 2.5 if slow else 0.9,
         "started_at": _stamp(started),
         "finished_at": _stamp(finished),
         "review_finished_at": _stamp(finished),
@@ -404,6 +405,25 @@ def snapshot() -> dict[str, Any]:
                 failure,
                 MODELS[model],
             )
+            for index, run in enumerate(record["runs"]):
+                if (iid + index) % 4:
+                    run.update(
+                        timing_job_id=pid * 10_000 + iid * 10 + index,
+                        timings={
+                            "review_configuration_to_evidence": 1,
+                            "review_evidence_to_subprocess": 2 + iid % 15,
+                            "wait_subprocess": 20 + iid % 4 * 5,
+                            "store_read": 4.5 + iid % 17,
+                            "store_ready": 5.2 + iid % 17,
+                        },
+                    )
+            for review in record["reviews"]:
+                if review["outcome"] == "partial":
+                    review.update(
+                        approval_state="not eligible", approval_primary_reason="coverage_incomplete"
+                    )
+                if iid % 11 == 0:
+                    review.pop("model", None)
             for note in (*record["reviews"], *record["findings"], *record["analyses"]):
                 activity[note["created_at"][:10]] += 1
             records.append(record)
@@ -437,6 +457,7 @@ def snapshot() -> dict[str, Any]:
             },
         },
         "prices_at": _stamp(CAPTURED),
+        "assumed_model": {"model": MODELS[0], "since": None, "until": None},
         "account_activity": {day: {"comments": activity[day]} for day in sorted(activity)},
     }
 

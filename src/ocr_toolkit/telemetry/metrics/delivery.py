@@ -6,6 +6,12 @@ from typing import Any
 
 from ocr_toolkit.telemetry.collection.attempts import FAILURE_REASONS, JOB_STATES
 from ocr_toolkit.telemetry.collection.facts import seconds
+from ocr_toolkit.telemetry.collection.timings import (
+    COUNTER_FIELDS,
+    DURATION_FIELDS,
+    eligible_trace,
+    valid_timings,
+)
 from ocr_toolkit.telemetry.publications.grammar import (
     OCR_PRE_MODEL_STATUSES,
     OCR_PREVIEW_STATUSES,
@@ -128,6 +134,24 @@ def _pre_start(attempts: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _job_timings(attempts: list[dict[str, Any]]) -> dict[str, Any]:
+    eligible = [run for run in attempts if eligible_trace(run)]
+    measured = [run["timings"] for run in eligible if run.get("timings") and valid_timings(run)]
+    return {
+        "coverage": ratio(len(measured), len(eligible)),
+        "durations": {
+            key: distribution(values)
+            for key in DURATION_FIELDS
+            if (values := [entry[key] for entry in measured if key in entry])
+        },
+        "request_counts": {
+            key: {"count": len(values), "total": sum(values)}
+            for key in COUNTER_FIELDS
+            if (values := [entry[key] for entry in measured if key in entry])
+        },
+    }
+
+
 def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     attempts = [run for record in records for run in rows(record.get("runs"))]
     statuses = Counter(job_status(run) for run in attempts)
@@ -246,6 +270,7 @@ def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "discussion_snapshot": dict(d_count),
         "reaction_snapshot": dict(r_count),
         "reaction_snapshot_coverage": ratio(reaction_snapshots, len(records)),
+        "job_timings": _job_timings(attempts),
         "latency": {
             **_pre_start(attempts),
             **{

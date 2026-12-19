@@ -69,6 +69,7 @@ def read_document(raw: bytes) -> dict[str, Any]:
 
     from .assumptions import read_assumption
     from .collection.facts import instant
+    from .collection.timings import valid_timings
 
     value = json.loads(raw, object_pairs_hook=unique_fields, parse_constant=_invalid_number)
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
@@ -116,6 +117,8 @@ def read_document(raw: bytes) -> dict[str, Any]:
         for field in ("process", "completeness", "correlation", "reactions"):
             if not isinstance(row.get(field), dict):
                 raise TelemetryError("Invalid telemetry observation.")
+        if not all(map(valid_timings, row["runs"])):
+            raise TelemetryError("Invalid saved job timings.")
         _validate_note_history(row)
     return value
 
