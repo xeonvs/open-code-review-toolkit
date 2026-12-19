@@ -241,7 +241,7 @@ flowchart TD
     rejection_diag --> integrity_error
     core -- Yes --> analysis_plan_check[For admitted Analysis with a plan, check quotes<br/>Use verified selected head objects for technical tokens<br/>Omit protected units and recheck joins, DLP and rendering]
     analysis_plan_check --> diagram_admit[Admit optional typed candidate against native range,<br/>bounded immutable text metadata and whole-unit DLP;<br/>fault, conflict or budget omits whole diagram]
-    diagram_admit --> diag[Classify additive failed-tool diagnostics;<br/>validated diagram failures stay optional]
+    diagram_admit --> diag[Classify native read misses using qualified error forms;<br/>keep unknown tool failures independent;<br/>validated diagram failures stay optional]
     diag --> dlp_mode{OCR_DLP_ENABLED?}
     dlp_mode -- true --> dlp[Check original, hidden and decoded material;<br/>prepare bounded inert prose and recheck it;<br/>check registered external metadata, result keys and values;<br/>source roles refine keys, never confidentiality;<br/>publication and private-field DLP]
     dlp_mode -- false --> disabled[Skip semantic material rejection;<br/>prepare bounded inert prose;<br/>reject unsafe presentation;<br/>keep risk warning and force comment-only]
@@ -297,11 +297,11 @@ flowchart TD
 
     class success,local_result,terminal_note success;
     class warning warning;
-    class local auxiliary;
+    class local,local_history,analysis_plan_check auxiliary;
     class preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
     class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or

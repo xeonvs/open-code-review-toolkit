@@ -50,9 +50,9 @@ direct_execution
 | REQ-015 | Isolate local Analysis in linked Git worktrees | [#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450) | WQ-14, WQ-13 | Verified full review can seed reuse. Changed submodule pointers remain isolated without reuse. Unsupported layouts give accurate recovery advice. | in_progress |
 | REQ-016 | Explain file history decisions and avoid redundant work when independently safe | [#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451) | WQ-15, WQ-16 | Both reports explain withheld history. The next selection agrees with verified completions. A suppressed finding never qualifies its file for a skip. | done |
 | REQ-017 | Interpret a complete ISO day adjacent to a short count | [#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452) | WQ-17, WQ-13 | Admit all six reported forms in prose and code. Verify inverse controls, audit, publication and reuse | in_progress |
-| REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | in_progress |
-| REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | in_progress |
-| REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | pending |
+| REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | done |
+| REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | done |
+| REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | in_progress |
 
 ### Explicit Non-Goals
 
@@ -148,8 +148,8 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-15 — For REQ-016, REQ-019 and REQ-020, reproduce two consecutive runs. Explain fresh history eligibility and distinguish the next selection from finding carry. Verify both languages, actual outputs and docs. `done`
 - [x] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `done`
 - [x] WQ-17 — For REQ-017 and REQ-018, admit all six #452 forms and revise the bare-date expectation from #358. Exercise real omission and admission across audit, publication and a subsequent review. `done`
-- [ ] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `pending`
-- [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `pending`
+- [x] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `done`
+- [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
 ### Commit and review sequence
 
@@ -190,12 +190,12 @@ For rows 12–15, deliver snapshot compatibility, both localized outputs and the
 
 Use semantic review and focused tests on every commit. For targeted OCR follow-up on fixes, use a fixed base and eligible `--reuse` with Analysis and diagrams off. Budget for possible full selection before invocation because reuse can fall back automatically. If that would repeat expensive unchanged work, narrow the review to the correction. Check newly reviewed, carried, skipped and unfinished files.
 
-At WQ-13, schedule one combined local Review and Analysis against the committed PR range. It exercises #441 itself and checks the receipt, approval and telemetry changes against this plan. Freeze the base and head, inspect the native preview with [repository Rules](docs/engineering/review-rules.json) and explicitly account for excluded tests. Review changed tests separately when the preview omits them. Use the supported API route, qualified binary, fresh private outputs, low effort and `OCR_REVIEW_DIAGRAM_MODE=local`. Follow [local validation](docs/development.md#local-validation) for the aggregate review, diagram and acceptance checks.
+At WQ-13, schedule one combined local Review and Analysis against the committed PR range. The owner selected native ChatGPT without plan input. Compare the changes with this plan separately. Use the installed controlled API tests for #441. Freeze the base and head, inspect the native preview with [repository Rules](docs/engineering/review-rules.json) and explicitly account for excluded tests. Review changed tests separately when the preview omits them. Use the qualified binary, fresh private outputs, low effort and `OCR_REVIEW_DIAGRAM_MODE=local`. Follow [local validation](docs/development.md#local-validation) for the aggregate review, diagram and acceptance checks.
 
-- Use `--analysis --plan PLANS.md --analysis-max-tokens-budget 1300000` before the separator and `--max-tokens-budget 0` after it. Zero leaves the primary Review uncapped. This is a run-specific decision and leaves the product defaults intact.
-- [0.18.1](docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md) completed Analysis at 621,405 tokens. The larger completed run in #441 used 1,008,644. The initial Analysis estimate allows about 29% above the latter. It is a soft limit. The final request can overshoot and the plan is sent repeatedly. Reassess the estimate against the actual selected range and plan length before dispatch.
+- Use `--analysis --analysis-max-tokens-budget 1300000` before the separator and `--max-tokens-budget 0` after it. Zero leaves the primary Review uncapped. This is a run-specific decision and leaves the product defaults intact.
+- [0.18.1](docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md) completed Analysis at 621,405 tokens. The larger completed run in #441 used 1,008,644. The initial Analysis estimate allows about 29% above the latter. It is a soft limit. The final request can overshoot. Reassess the estimate against the actual selected range before dispatch.
 - [0.18.2](docs/engineering/execution_history/plans/2026-12-17-toolkit-0-18-2-mcp-publication-actions-history-and-ai-review-analytics.md) used 17,010,452 primary tokens for 86 selected files. Use the actual preview to estimate scale separately from Analysis. File count alone cannot guarantee spend. No automatic full rerun.
-- Inspect the terminal result, real diagram, admitted findings, auxiliary reads, stop reasons, delivery and comparison evidence separately. Check all four comparison categories against the actual changes. A partial run, fully withheld body or missing report cannot prove successful comparison. A selective omission outside an intact comparison preserves its evidence. Preserve explicit gaps if Analysis privacy controls limit diagnosis. Verify fixes with focused regressions and scoped review. Record any material gap before repeating a full pass.
+- Inspect the terminal result, real diagram, admitted findings, auxiliary reads, stop reasons, delivery and comparison evidence separately. Check all four comparison categories independently against the actual changes. A partial run, fully withheld body or missing report cannot prove successful comparison. A selective omission outside an intact comparison preserves its evidence. Preserve explicit gaps if Analysis privacy controls limit diagnosis. Verify fixes with focused regressions and scoped review. Record any material gap before repeating a full pass.
 
 ### Locked Decisions
 
@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-19 added route checks for paired privacy controls, signed signals, store loading and repeated local delivery. The Ubuntu 3.14 coverage step now supplies the qualified binary for read misses and runs the native installed cases that lack a binary in the general Ubuntu 3.12 suite. Hosted execution remains to be verified on a source run.
+
 2026-12-19 — WQ-17 compared the same authenticated snapshots. All 12 expected role admissions changed, four protections held and the labeled comparison returned 0. Six changed observations on the public corpus were confirmed benign. The 3,370 unchanged unclassified observations kept that comparison at exit 1. DLP properties passed 435 cases with the CI profile (seed 183452), and 99 calendar, numeric, rendered and representation cases with the extended profile (seed 451183).
 
 2026-12-19 — WQ-16 exercised installed wheel and sdist-derived wheel with OCR 1.14.15 and a synthetic loopback gateway. The test adapter permits that one HTTP URL. A hidden finding in 17 independent groups left 16 eligible files. After an unrelated edit only two went to OCR. The 15 skipped files retained their original run. Missing proof, a shared group, transitive reads and global losses have separate negative controls.
@@ -358,7 +360,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Enforce WQ-19 paired DLP, delivery and multi-run evidence in the maintenance routes.
+Review the aggregate range and finish WQ-13 validation. Confirm ChatGPT model access before dispatch.
 
 ### Plan Fidelity Check
 

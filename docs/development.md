@@ -42,7 +42,9 @@ enforced CI thresholds above until the supported matrix demonstrates the margin.
 Ready product pull requests and manual CI runs cover all six supported
 OS/Python combinations. The expensive
 clean-install wheel/sdist behavioral test runs once in the required Ubuntu/Python
-3.12 job; the separate required build job smoke-tests both distribution paths.
+3.12 job. The Ubuntu/Python 3.14 coverage step also runs the native-only
+installed cases with the verified OCR asset. The separate required build job
+smoke-tests both distribution paths.
 The matrix starts alongside Ubuntu/Python 3.12. All four Linux check identities
 remain available to the branch rules, with Ubuntu/Python 3.14 as the sole
 coverage owner. CI omits the two advisory macOS jobs for positively classified
@@ -225,9 +227,12 @@ consumer can operate outside the source checkout.
 Each new OCR candidate must pass the paired API controls and the public
 `ocr-ci local workspace --analysis --plan FILE` flow in
 [`test_analysis_plan_wire.py`](../tests/test_analysis_plan_wire.py).
-For an already qualified release, set both `OCR_GITLINK_QUALIFY_BINARY`
+For an already qualified release, set `OCR_GITLINK_QUALIFY_BINARY`
 (plan wire and installed GitLab) and `OCR_FEDERATION_QUALIFY_BINARY`
 (local scenarios and reuse) to the absolute path of the verified executable.
+Set `OCR_READ_MISS_QUALIFY_BINARY` to the same path for
+`tests/test_native_read_misses.py`. Check the emitted details before relying on
+the receipt classification. A skipped case leaves the boundary unverified.
 Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py`.
 For a new candidate use the qualification workflow, which binds
 `OCR_QUALIFY_CANDIDATE` to the verified asset.
@@ -575,6 +580,22 @@ repeat complete populations after corrections, and remove owned raw snapshots
 after acceptance. Raw-hit counts and coverage percentages are not precision
 or recall measurements. Each audit-helper module has its own branch-aware 90%
 coverage floor in the local quality gate.
+
+For each change to admission or local history, extend the
+[paired cases](engineering/dlp_causal_review.md) and run the guards selected
+by the `dlp` and `history-delivery` routes as applicable. Count false blocks
+and lost protections separately by family and role. Reconcile every changed
+decision with its original and rendered representations. Keep unresolved
+observations separate from the labeled sample.
+
+Inspect the initial result, publication, saved state and actual next model
+inputs. Compare assignments with a full preview after the edit. Preserve
+retained run identities through repeated filtering, interruption and clean
+recovery. Verify strict finding carry, continuation and approval separately.
+Run `tests/test_installed_policy_e2e.py::test_installed_filtered_history`
+with the qualified local binary alongside the deterministic tests. Check
+both distributions and report skipped cases. See the
+[evidence matrix](engineering/test_evidence_matrix.md) for proof limits.
 
 Maintain common MCP field names in the
 [versioned vocabulary](../src/ocr_toolkit/context/dlp/schema_words.json).

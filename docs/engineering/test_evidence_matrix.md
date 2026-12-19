@@ -2,6 +2,14 @@
 
 This matrix records what the repository test suite proves and, equally importantly, what it does not prove. The governing rule is [Test doubles and integration proof](project_principles.md#test-doubles-and-integration-proof): a double may replace a collaborator beyond the production owner under test, but it may not replace that owner and still be cited as integration evidence.
 
+## Publication and the next review
+
+| Boundary | Evidence | Limit |
+| --- | --- | --- |
+| DLP and source evidence | `test_dlp_historical_replay.py` pairs published values with protected neighbors through audit and projection. `test_analysis_source_proof.py` checks independent file evidence. See [labeled results](dlp_causal_review.md). | The labeled families do not estimate the error rate of an unclassified corpus. Shared identifiers do not establish authorship. |
+| Delivery and history | `test_local_reuse.py` and `test_local_incremental.py` check interrupted writes, group dependencies and reasons. Installed `test_installed_filtered_history` inspects real OCR assignments, retained origins and recovery on both distributions. | The loopback peer controls findings and permits one test HTTP endpoint. Avoided file reviews cannot establish token savings. |
+| Native delivery | Ubuntu 3.14 runs the qualified read-miss probe, installed local Analysis and native GitLab cases. Ubuntu 3.12 owns the general installed suite. | Local peers exercise the protocol. Live provider and forge behavior require separate evidence. Draft jobs can skip these checks. |
+
 ## Evidence server startup
 
 | Boundary | Evidence | Limit |

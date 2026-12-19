@@ -297,7 +297,13 @@ jobs:
         env:
           OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
           OCR_GITLINK_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
+          OCR_READ_MISS_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
         run: |
+          test -x "$OCR_READ_MISS_QUALIFY_BINARY"
+          OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest -q -rs \
+            tests/test_installed_policy_e2e.py::test_installed_filtered_history \
+            tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis \
+            tests/test_installed_policy_e2e.py::test_installed_native_binary_gitlab
           uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88
           uv run --no-sync coverage report --include=src/ocr_toolkit/ocr_result.py,src/ocr_toolkit/preflight.py --fail-under=85
           uv run --no-sync coverage report --include=src/ocr_toolkit/posting/workflow.py,src/ocr_toolkit/posting/gitlab.py,src/ocr_toolkit/posting/snapshot.py,src/ocr_toolkit/posting/gitlab_approval.py --fail-under=85
