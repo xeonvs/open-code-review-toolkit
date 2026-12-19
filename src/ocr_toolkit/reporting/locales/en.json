@@ -1,4 +1,6 @@
 {
+  "linked_isolation": "Analysis could not verify the linked Git worktree. Use a direct checkout at the same head.",
+  "linked_without_reuse": "You can omit --reuse for this range. This run will not save a reuse baseline.",
   "approval_other": "- Other approval blockers: {reasons}.",
   "blocker_limit": "{count} findings, more than {limit}",
   "blocker_maximum": "the review reported more than {limit} findings",

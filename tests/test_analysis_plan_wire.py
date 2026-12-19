@@ -275,8 +275,11 @@ def test_native_plan_echo_stays_out_of_artifacts(
     _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, echo=True)
 
 
+@pytest.mark.parametrize(
+    "layout", ["direct", "direct-reuse", "linked", "linked-reuse", "linked-pointer"]
+)
 def test_native_plain_range_proves_shared_assignment(
-    tmp_path, monkeypatch, qualified_native_ocr, capsys
+    tmp_path, monkeypatch, qualified_native_ocr, capsys, layout
 ):
     import os
 
@@ -302,9 +305,18 @@ def test_native_plain_range_proves_shared_assignment(
     path = repo / "PLAN.md"
     path.write_text(PLAN)
     git(repo, "add", "PLAN.md")
+    if layout == "linked-pointer":
+        git(repo, "update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",schema")
     git(repo, "commit", "-m", "change plan")
     head = git(repo, "rev-parse", "HEAD")
-    rules = tmp_path / "test-rules.json"
+    if layout.startswith("linked"):
+        linked = tmp_path / "linked"
+        git(repo, "worktree", "add", "--detach", str(linked), head)
+        repo = linked
+        path = repo / "PLAN.md"
+        monkeypatch.chdir(repo)
+    rules = repo / ".opencodereview" / "rule.json"
+    rules.parent.mkdir(exist_ok=True)
     rules.write_text(json.dumps({"include": ["README.md", "PLAN.md"]}))
     (tmp_path / "ocr").symlink_to(Path(binary).resolve())
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
@@ -319,6 +331,8 @@ def test_native_plain_range_proves_shared_assignment(
     }.items():
         monkeypatch.setenv(key, value)
     seen = []
+    if layout == "linked-pointer":
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
 
     def serve(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -351,16 +365,25 @@ def test_native_plain_range_proves_shared_assignment(
                 "range",
                 base,
                 head,
+                *(["--reuse"] if layout.endswith("-reuse") else []),
                 "--analysis",
                 "--plan",
                 str(path),
                 "--",
                 "--no-filter",
-                "--rule",
-                str(rules),
             ]
         )
     logs = capsys.readouterr()
+    if layout in {"linked-reuse", "linked-pointer"}:
+        assert status == 2 and not seen
+        (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
+        for output in (logs.out, (directory / "review.md").read_text()):
+            if layout == "linked-pointer":
+                assert "связанное рабочее дерево Git" in output and "--reuse" not in output
+            else:
+                assert "linked Git worktree" in output and "same head" in output
+                assert "omit --reuse" in output
+        return
     assert status == 0, logs.err
     assert {analysis for analysis, _ in seen} == {True, False}
     (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
@@ -369,6 +392,9 @@ def test_native_plain_range_proves_shared_assignment(
         "PLAN.md",
         "README.md",
     }
+    if layout == "linked":
+        assert result["toolkit_analysis"]["report_filter"]["reason"] == "plan_quote"
+        return
     assert result["toolkit_analysis"]["markdown"] == REPORT
     assert REPORT in (directory / "review.md").read_text()
     assert PLAN not in json.dumps(result) and PLAN not in logs.out

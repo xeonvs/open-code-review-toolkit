@@ -105,7 +105,11 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                 ),
             ]
         )
-        if report.analysis_failure is not None:
+        if report.linked_isolation:
+            lines.append(labels["linked_isolation"])
+            if not report.gitlink_unqualified:
+                lines.append(labels["linked_without_reuse"])
+        elif report.analysis_failure is not None:
             lines.append(report.analysis_failure.summary(labels))
             lines.append(labels["failure_untrusted"])
         elif report.repository_coverage is None:

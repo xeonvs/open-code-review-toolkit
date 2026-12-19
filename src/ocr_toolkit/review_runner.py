@@ -497,6 +497,7 @@ class ReviewRunState:
     progress: ReviewProgress | None = None
     repository_coverage: RepositoryCoverage | None = None
     gitlink_unqualified: bool = False
+    linked_isolation: bool = False
     diagram_mode: DiagramMode = "on"
     analysis: review_analysis.AnalysisOptions = dataclass_field(
         default_factory=review_analysis.AnalysisOptions
@@ -3096,6 +3097,10 @@ def _run_background_qualified_review(
             assert state is not None
             state.native_root = analysis_view.root
         except GitProjectionConfigError as exc:
+            if state is not None and state.local and (Path.cwd() / ".git").is_file():
+                state.linked_isolation = True
+                state.gitlink_unqualified = bool(projection and projection.gitlink_diff)
+                raise ReviewRunnerError(report_labels()["linked_isolation"]) from exc
             raise ReviewRunnerError(f"Cannot isolate Analysis: {exc}") from exc
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewRunnerError("Could not verify an isolated Analysis repository") from exc
@@ -4285,6 +4290,7 @@ def run_evidence_review(
                     reviewed_sha=state.reviewed_sha,
                     repository_coverage=state.repository_coverage,
                     gitlink_unqualified=state.gitlink_unqualified,
+                    linked_isolation=state.linked_isolation,
                     analysis_failure=state.analysis_failure,
                 )
             )
@@ -4380,7 +4386,12 @@ def run_evidence_review(
         )
         state.observe(state.stage, "failed", facts=facts)
         if local and state.stage != "reporting":
-            failure = failed_report(state.stage, reviewed_sha=state.reviewed_sha)
+            failure = failed_report(
+                state.stage,
+                reviewed_sha=state.reviewed_sha,
+                linked_isolation=state.linked_isolation,
+                gitlink_unqualified=state.gitlink_unqualified,
+            )
             if workspace is not None:
                 failure = replace(failure, workspace_base=workspace.base)
                 if report_destination is not None:
@@ -4760,6 +4771,13 @@ def _run_evidence_review(
                     gitlink_detected = False
                 elif review_plan is not None and review_plan.changes:
                     gitlink_detected = True
+                    if (
+                        isinstance(exc, GitProjectionConfigError)
+                        and state.local
+                        and state.analysis.enabled
+                        and (Path.cwd() / ".git").is_file()
+                    ):
+                        state.linked_isolation = True
                 else:
                     try:
                         gitlink_detected = bool(changed_gitlinks(reader, refs.base, refs.head))

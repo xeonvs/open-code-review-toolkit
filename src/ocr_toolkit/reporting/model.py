@@ -76,6 +76,7 @@ class ReviewReport:
     failure_stage: FailureStage | None = None
     repository_coverage: RepositoryCoverage | None = None
     gitlink_unqualified: bool = False
+    linked_isolation: bool = False
     review_range: ReviewRange | None = None
     diagram: DiagramResult | None = None
     prepared_prose: bool = False
@@ -145,6 +146,7 @@ def failed_report(
     reviewed_sha: str = "",
     repository_coverage: RepositoryCoverage | None = None,
     gitlink_unqualified: bool = False,
+    linked_isolation: bool = False,
     analysis_failure: AnalysisFailure | None = None,
 ) -> ReviewReport:
     """Represent unavailable review data without rendering raw exceptions or output."""
@@ -162,4 +164,5 @@ def failed_report(
         analysis_failure=analysis_failure,
         repository_coverage=repository_coverage,
         gitlink_unqualified=gitlink_unqualified,
+        linked_isolation=linked_isolation,
     )

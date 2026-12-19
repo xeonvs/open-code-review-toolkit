@@ -55,7 +55,8 @@ Unsupported links, conflicted or sparse inputs, content transformations and
 concurrent changes can stop capture. The runner never falls back to live
 files. It uses rules from the base revision and disables external MCP
 servers that could read the live checkout. Commit or range reviews remain
-available for eligible linked worktrees and reuse.
+available in linked worktrees. Analysis with eligible reuse or changed
+submodule pointers also requires a verified private Git view.
 
 The snapshot is temporary. The private JSON wraps the admitted result in
 `review` and identifies the original base in `_ocr_toolkit_workspace`.
@@ -172,6 +173,11 @@ When `--reuse` is eligible, requesting Analysis reviews the full range. That
 review can still supply findings for your next fix. The toolkit checks a
 [private Git view](operations.md#how-analysis-reads-git) before model execution
 for this combination and for reviews with a changed submodule pointer.
+
+If the toolkit cannot verify a linked worktree, use a direct checkout at
+the same head. For a range without changed submodule pointers, you can
+omit `--reuse` to forgo saving a baseline. This does not resolve a
+submodule projection failure. The toolkit does not retry automatically.
 
 If a plain local run reports `skipped` because of Git environment overrides,
 check the checkout and its intended Git settings. If isolation fails, preserve
