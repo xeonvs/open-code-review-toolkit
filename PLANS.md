@@ -322,6 +322,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-13. Python 3.14 again reported an HTTP response finalization warning on 982546f. Three controlled TLS tests reproduced an open 503 response after metadata, CI and discussion reads raised their provider errors. An HTTP failure can happen before the response context manager starts. Close that response before propagating the original error, including on refused redirects. The historical warning contains no allocation trace, so the exact earlier source remains uncertain.
+
 2026-12-19 — WQ-21. Checked paths, option references and operator variables across 36 active Markdown files. Reviewed the local, GitLab, security and engineering instructions affected by this release. Corrected the intake branch, historical design status, private diagnostics, approval evidence and the scope of local reuse. Navigation reported no warnings or errors. The documentation, configuration and route checks passed 131 tests. Archived release evidence was preserved.
 
 2026-12-19 — WQ-22. The [frozen replay](docs/engineering/dlp_causal_review.md#dated-package-versions) covered 234,256 units on 982546f. All 218 newly admitted observations matched verified dated package entries. No other decisions changed. The 3,256 unchanged unclassified rejections kept the broad comparisons at exit 1. The labeled audit returned 0 and all three snapshots reported raw data removed. The focused run passed 521 tests. DLP properties passed 436 tests at seed 183109 and the extended numeric run passed 18 at seed 183218.

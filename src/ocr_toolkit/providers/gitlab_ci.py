@@ -18,7 +18,12 @@ from ocr_toolkit.common.provider_http import (
 )
 from ocr_toolkit.context.ci_outcomes import CIOutcome, CIOutcomeSnapshot
 from ocr_toolkit.context.contracts import CIOutcomePolicy
-from ocr_toolkit.providers.gitlab import GitLabProviderError, _api_root, _numeric_identifier
+from ocr_toolkit.providers.gitlab import (
+    GitLabProviderError,
+    _api_root,
+    _close_http_error,
+    _numeric_identifier,
+)
 from ocr_toolkit.providers.gitlab_context import SHA_RE, timestamp
 
 MAX_PAGE_BYTES = 512 * 1024
@@ -75,6 +80,7 @@ def _read_page(
                 raise GitLabProviderError("GitLab CI outcome page exceeds its byte limit")
             next_page = response.headers.get("X-Next-Page", "")
     except urllib.error.HTTPError as exc:
+        _close_http_error(exc)
         raise GitLabProviderError("GitLab CI outcomes are unavailable") from exc
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise GitLabProviderError("GitLab CI outcome request failed") from exc

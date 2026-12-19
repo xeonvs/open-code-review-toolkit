@@ -9,6 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -101,6 +102,13 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 URL_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def _close_http_error(error: urllib.error.HTTPError) -> None:
+    """Release the unread response before chaining the original provider failure."""
+    # open() raised before the response context manager could take ownership.
+    with suppress(OSError, ValueError):
+        error.close()
 
 
 def _set_response_timeout(response: Any, timeout: float) -> None:
@@ -236,6 +244,7 @@ def _read_json(
                 if response.read(1):
                     raise GitLabProviderError("GitLab review metadata exceeds the byte limit")
     except urllib.error.HTTPError as exc:
+        _close_http_error(exc)
         raise GitLabProviderError(
             f"GitLab review metadata request failed with HTTP {exc.code}"
         ) from exc
