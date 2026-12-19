@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ocr_toolkit import review_analysis
 from ocr_toolkit.analysis_limits import MAX_PLAN_BYTES, MAX_PLAN_LINES
+from ocr_toolkit.analysis_quotes import PlanQuotes
 from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
 from ocr_toolkit.common.markdown import markdown_fence_transition
 from ocr_toolkit.context.contracts import TextBudgets
@@ -43,6 +44,7 @@ class AnalysisPlan:
     """One immutable admitted input. Repr and report metadata omit the text and path."""
 
     text: str = field(repr=False)
+    path: Path | None = field(default=None, repr=False, compare=False)
 
     @property
     def digest(self) -> str:
@@ -72,11 +74,12 @@ class AnalysisPlan:
         *,
         delivered: bool,
         checks: review_analysis.AnalysisChecks | None = None,
+        independent_tokens: frozenset[str] = frozenset(),
     ) -> None:
         """Bind only the private Analysis projection, before any job signature."""
         report = admitted.get("markdown")
         if isinstance(report, str):
-            if _quotes_plan(self.text, report):
+            if PlanQuotes(self.text, independent_tokens).matches(report):
                 review_analysis.withhold_report(admitted, "plan_quote")
                 if checks is not None:
                     checks.plan_quote = "filtered"
@@ -88,29 +91,6 @@ class AnalysisPlan:
             if delivered
             else "unavailable",
         }
-
-
-def _quotes_plan(plan: str, report: str) -> bool:
-    """Catch verbatim claims and fragments. Paraphrases cannot be detected here."""
-    source = " ".join(plan.split())
-    text = " ".join(report.split())
-    # Both inputs already have fixed character and line budgets. Match a
-    # substantial passage even when the provider wraps or truncates a line.
-    width = 32
-    if source and source in text:
-        return True
-    if any(
-        16 <= len(claim) < width and claim in text
-        for line in plan.splitlines()
-        if (claim := " ".join(line.split()))
-    ):
-        return True
-    # Index the shorter document so a large plan never dictates the set size.
-    if min(len(source), len(text)) < width:
-        return False
-    shorter, longer = (source, text) if len(source) <= len(text) else (text, source)
-    windows = {shorter[i : i + width] for i in range(len(shorter) - width + 1)}
-    return any(longer[i : i + width] in windows for i in range(len(longer) - width + 1))
 
 
 def _stamp(info: os.stat_result) -> tuple[int, ...]:
@@ -168,7 +148,8 @@ def capture_plan(
     ):
         raise ValueError(_UNSAFE)
     try:
-        text = _read_markdown(path.absolute()).decode("utf-8-sig")
+        path = path.absolute()
+        text = _read_markdown(path).decode("utf-8-sig")
     except (OSError, ValueError):
         raise ValueError(_UNSAFE) from None
     if len(text) > _LIMIT.max_chars or len(text.splitlines()) > _LIMIT.max_lines:
@@ -187,7 +168,7 @@ def capture_plan(
         )
     if not checked.admitted or not checked.text or time.monotonic() > deadline:
         raise ValueError("Analysis plan did not pass input checks")
-    return AnalysisPlan(checked.text)
+    return AnalysisPlan(checked.text, path)
 
 
 def comparison_state(report: object) -> str:

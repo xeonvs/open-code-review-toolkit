@@ -275,6 +275,105 @@ def test_native_plan_echo_stays_out_of_artifacts(
     _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, echo=True)
 
 
+def test_native_plain_range_proves_shared_assignment(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys
+):
+    import os
+
+    from ocr_toolkit import cli
+    from tests.test_analysis_source_proof import PLAN, REPORT, TOKEN
+    from tests.test_evidence_repository import git
+
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY", handoff="analysis_plan")
+    compat = load_script()
+    env = compat.execution._isolated_probe_environment(tmp_path / "home")
+    repo, base, _ = compat.execution._synthetic_repo(
+        tmp_path,
+        env,
+        source_path="README.md",
+        baseline="Previous settings.\n",
+        changed=TOKEN + "\n",
+        context_files={"PLAN.md": "# Previous plan\n\nCheck earlier settings.\n"},
+    )
+    monkeypatch.chdir(repo)
+    for key in tuple(os.environ):
+        if key.startswith(("OCR_", "GIT_")):
+            monkeypatch.delenv(key)
+    path = repo / "PLAN.md"
+    path.write_text(PLAN)
+    git(repo, "add", "PLAN.md")
+    git(repo, "commit", "-m", "change plan")
+    head = git(repo, "rev-parse", "HEAD")
+    rules = tmp_path / "test-rules.json"
+    rules.write_text(json.dumps({"include": ["README.md", "PLAN.md"]}))
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    for key, value in {
+        "HOME": env["HOME"],
+        "OCR_LLM_MODEL": MODEL,
+        "OCR_LLM_TOKEN": "synthetic-token",
+        "OCR_LLM_PROTOCOL": "openai",
+        "OCR_REVIEW_DIAGRAM_MODE": "off",
+        "OCR_TELEMETRY_ENABLED": "false",
+        "NO_PROXY": "localhost,127.0.0.1",
+    }.items():
+        monkeypatch.setenv(key, value)
+    seen = []
+
+    def serve(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        tools = {t["function"]["name"] for t in request["tools"]}
+        analysis = "submit_analysis" in tools
+        seen.append((analysis, request))
+        called = [m for m in request["messages"] if m["role"] == "tool"]
+        if analysis and not called:
+            name, args = "file_read", {"side": "new", "file_path": "README.md", "start_line": 1}
+        elif analysis:
+            assert TOKEN in json.dumps(called)
+            name, args = "submit_analysis", {"declared_completion": "partial", "markdown": REPORT}
+        elif not called:
+            name, args = "ocr_toolkit_evidence", {"action": "summary"}
+        else:
+            name, args = "task_done", {}
+        answer = json.dumps(_answer("openai", name, args, len(seen))).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+    monkeypatch.setattr(_GitLabHandler, "do_POST", serve, raising=False)
+    with _https_gitlab(tmp_path / "tls") as api:
+        monkeypatch.setenv("OCR_LLM_URL", api + "/v1")
+        status = cli.main(
+            [
+                "local",
+                "range",
+                base,
+                head,
+                "--analysis",
+                "--plan",
+                str(path),
+                "--",
+                "--no-filter",
+                "--rule",
+                str(rules),
+            ]
+        )
+    logs = capsys.readouterr()
+    assert status == 0, logs.err
+    assert {analysis for analysis, _ in seen} == {True, False}
+    (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
+    result = json.loads((directory / "review.json").read_text())
+    assert {item["path"] for item in result["manifest"]["coverage"]["completed"]} == {
+        "PLAN.md",
+        "README.md",
+    }
+    assert result["toolkit_analysis"]["markdown"] == REPORT
+    assert REPORT in (directory / "review.md").read_text()
+    assert PLAN not in json.dumps(result) and PLAN not in logs.out
+
+
 def _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, *, echo):
     import os
 

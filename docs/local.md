@@ -157,6 +157,11 @@ state under `toolkit_analysis.plan`. A reported comparison still requires
 human verification. Naming a plan does not add it to the diff. If the file
 is itself a tracked change, ordinary review can still see that change.
 
+Analysis can retain a shared technical identifier when its complete spelling
+also appears in an independently reviewed file at the selected head. A copy
+of the plan, an excluded file or a change only in your checkout cannot supply
+that proof. If verification is unavailable, the strict quotation check applies.
+
 When `--reuse` is eligible, requesting Analysis reviews the full range. That
 review can still supply findings for your next fix. The toolkit checks a
 [private Git view](operations.md#how-analysis-reads-git) before model execution

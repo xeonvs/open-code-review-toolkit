@@ -35,6 +35,7 @@ from ocr_toolkit import (
     workspace_review,
 )
 from ocr_toolkit.analysis_plan import AnalysisPlan, capture_plan
+from ocr_toolkit.analysis_source_proof import independent_tokens
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.redaction import redact_sensitive
 from ocr_toolkit.config_writer import (
@@ -477,6 +478,8 @@ class ReviewRunState:
     plan: AnalysisPlan | None = None
     plan_version: str = ""
     plan_delivered: bool = False
+    plan_projection: GitlinkProjection | None = None
+    plan_selection: ReviewSelection | None = None
     advice: analysis_advice.Decision | None = None
     advised_refs: ReviewRefs | None = None
     advised_input: GitlinkInputPlan | None = None
@@ -2000,8 +2003,6 @@ def _finalize_ocr_result(
             analysis_result = review_analysis.admit_analysis(
                 payload, requested=analysis_requested, forbidden=forbidden, checks=checks
             )
-            if state is not None and state.plan is not None and analysis_result is not None:
-                state.plan.bind(analysis_result, delivered=state.plan_delivered, checks=checks)
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
         if ocr_exit_code in {0, 1}:
@@ -2069,6 +2070,34 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
                 ) from exc
+        if state is not None and state.plan is not None and analysis_result is not None:
+            tokens: frozenset[str] = frozenset()
+            text = analysis_result.get("markdown")
+            plan_projection = projection or state.plan_projection
+            plan_selection = selection if projection is not None else state.plan_selection
+            if (
+                admitted_range is not None
+                and state.plan_delivered
+                and isinstance(text, str)
+                and plan_projection is not None
+                and plan_selection is not None
+            ):
+                cwd = Path.cwd()
+                tokens = independent_tokens(
+                    state.plan,
+                    text,
+                    source_root=state.workspace.source if state.workspace is not None else cwd,
+                    object_root=cwd,
+                    projection=plan_projection,
+                    selection=plan_selection,
+                    native_result=payload,
+                )
+            state.plan.bind(
+                analysis_result,
+                delivered=state.plan_delivered,
+                checks=checks,
+                independent_tokens=tokens,
+            )
         failure_telemetry = _tool_failure_telemetry(payload.get("tool_calls"))
         if state is not None:
             state.enter("mcp-use")
@@ -2793,7 +2822,11 @@ def _run_background_qualified_review(
             session_home=session_home,
             **guard_options,
             **({"projection": projection} if projection is not None else {}),
-            **({"retain_preview": True} if incremental is not None or isolate_analysis else {}),
+            **(
+                {"retain_preview": True}
+                if incremental is not None or isolate_analysis or (state and state.plan_projection)
+                else {}
+            ),
             **(
                 {"child_environment": preview_environment}
                 if preview_environment is not None
@@ -2912,6 +2945,16 @@ def _run_background_qualified_review(
         print(f"OCR argument qualification notice: {notice}", file=sys.stderr)
     if state is not None:
         state.observe("preview", "degraded" if qualification.advisory is not None else "passed")
+        if state.plan_projection is not None:
+            try:
+                state.plan_selection = qualify_review_preview(
+                    state.plan_projection, qualification.preview_stdout
+                )
+                verify_gitlink_projection(
+                    GitRepositoryReader(Path.cwd(), local_only=True), state.plan_projection
+                )
+            except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired):
+                state.plan_selection = None
     if projection is not None:
         if projection.gitlink_diff and not qualification.selected_diff:
             coverage = coverage_from_projection(projection, (), state="not_started")
@@ -4584,11 +4627,15 @@ def _run_evidence_review(
                 reader = GitRepositoryReader(Path.cwd(), local_only=True)
                 plan_input = (
                     plan_gitlink_input
-                    if state.local and state.workspace is None
+                    if state.local and state.workspace is None and state.plan is None
                     else plan_review_input
                 )
                 if state.advised_input is not None:
-                    if state.workspace is not None or state.advised_input.changes:
+                    if (
+                        state.workspace is not None
+                        or state.advised_input.changes
+                        or state.plan is not None
+                    ):
                         review_plan = state.advised_input
                 else:
                     review_plan = plan_input(reader, refs.base, refs.head)
@@ -4612,6 +4659,13 @@ def _run_evidence_review(
                         projection = make_gitlink_projection(reader, review_plan)
                     else:
                         gitlink_detected = True
+                elif review_plan is not None and state.local and state.workspace is None:
+                    # Preserve the ordinary local preview and execution. This
+                    # optional immutable proof grants no new review coverage.
+                    try:
+                        state.plan_projection = make_gitlink_projection(reader, review_plan)
+                    except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired):
+                        pass
                 elif review_plan is not None:
                     projection = make_gitlink_projection(
                         reader,
@@ -5070,6 +5124,13 @@ def _run_evidence_review(
                     )
                 if projection is not None and projection.git_view_digest is None:
                     _verify_projection_after_execution(result_path, projection)
+                if state.plan_projection is not None and state.plan_selection is not None:
+                    try:
+                        verify_gitlink_projection(
+                            GitRepositoryReader(Path.cwd(), local_only=True), state.plan_projection
+                        )
+                    except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired):
+                        state.plan_selection = None
                 usage, publication_filtered, publication = _finalize_ocr_result(
                     result_path,
                     composition,
