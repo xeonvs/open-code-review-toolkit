@@ -1048,6 +1048,8 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             "initial_dlp_reason": expected_check[1],
             "plan_quote": "not_run",
             "final_dlp": "not_run",
+            "final_dlp_reason": None,
+            "omitted_units": 0,
         }
     assert journal["artifacts"]["raw-result.json"]["status"] == "not-run"
     assert journal["artifacts"]["raw-stderr.log"]["status"] == "not-run"

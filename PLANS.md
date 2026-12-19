@@ -134,9 +134,9 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-18 — For REQ-018, start before WQ-01. Freeze the historical cases and inverse controls, identify coverage gaps and establish the baseline before changing behavior. `done`
 - [x] WQ-01 — For REQ-001 and REQ-006, reproduce the shared identifier, genuine quote and independent DLP cases using synthetic Git history and controlled OCR responses. Capture the old outputs first. `done`
 - [x] WQ-02 — For REQ-002, REQ-003 and REQ-019, record each executed check separately. Sign the reason for the final body decision. A later DLP rejection takes priority over an earlier edit. Render localized labels and test legacy and malformed results. This step works independently of any exception. `done`
-- [ ] WQ-03 — For REQ-004, prove the exact selection for ordinary local reviews first. Reconcile preview, native range, excluded paths and omissions before any exception. Keep private plan identity in memory from capture to finalization. Exclude its repository path, aliases and identical content even across different paths. Reuse verified head objects for workspace snapshots, gitlink projections and GitLab. Measure bounded reads and fallback behavior. `in_progress`
-- [ ] WQ-04 — For REQ-002, REQ-004 and REQ-006, apply the identifier rule only with verified evidence. Follow the three removal levels, recompute comparison from surviving evidence and sign only the checked result and its omission facts. `pending`
-- [ ] WQ-05 — For REQ-005, trace the Analysis result through installed local and GitLab clients, posting and historical readers. Update the operator contracts, release fragment and test evidence. Repeat the signed handoff check after WQ-10. `pending`
+- [x] WQ-03 — For REQ-004, prove the exact selection for ordinary local reviews first. Reconcile preview, native range, excluded paths and omissions before any exception. Keep private plan identity in memory from capture to finalization. Exclude its repository path, aliases and identical content even across different paths. Reuse verified head objects for workspace snapshots, gitlink projections and GitLab. Measure bounded reads and fallback behavior. `done`
+- [x] WQ-04 — For REQ-002, REQ-004 and REQ-006, apply the identifier rule only with verified evidence. Follow the three removal levels, recompute comparison from surviving evidence and sign only the checked result and its omission facts. `done`
+- [x] WQ-05 — For REQ-005, trace the Analysis result through installed local and GitLab clients, posting and historical readers. Update the operator contracts, release fragment and test evidence. Repeat the signed handoff check after WQ-10. `done`
 - [x] WQ-06 — For REQ-007, profile synthetic reads, scope redaction to one read and compare redacted output. Independent of #441. `done`
 - [x] WQ-07 — For REQ-008, instrument the CLI and transport, verify totals and freeze the timing format. Independent of #443. `done`
 - [x] WQ-08 — For REQ-012, move all guide templates into packaged catalogs. Test both languages and legacy parsing. `done`
@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-03–05 verified fragment, block and dependent section removal, joins, final DLP precedence, signed variants and old reports. On receipt v16, 488 focused tests and all 12 installed local and GitLab cases passed with OCR 1.14.15. Another 64 checks passed after extending source proof and reporting tests. GitLab and model responses used local controlled peers.
+
 2026-12-19 — WQ-10/11 rechecked v16 after integration. The 736-test run with 303 subtests and all nine installed native GitLab cases passed. Approval explanations retained a single primary line and separate localized secondary causes across provisional and final delivery.
 
 2026-12-19 — WQ-10 qualified both terminal read misses on 1.14.14 and 1.14.15 with controlled Darwin arm64 and Linux amd64 peers. The requested path came from arguments, not the group file. Local qualification passed 409 tests and the initially skipped native probe passed separately. Receipt v16 retains total failures and validates the disjoint subtotals.
@@ -346,7 +348,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Complete WQ-03 across source modes, then integrate and verify selective omission in WQ-04.
+Integrate WQ-12 telemetry in separate changes, then verify WQ-14 worktree behavior.
 
 ### Plan Fidelity Check
 

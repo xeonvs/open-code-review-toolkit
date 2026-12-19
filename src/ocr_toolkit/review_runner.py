@@ -2118,6 +2118,14 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
                 ) from exc
+        if (
+            state is not None
+            and analysis_result is not None
+            and identity.target_protection != "local"
+        ):
+            analysis_result["budget"] = state.analysis.budget
+            if state.label_job is not None:
+                state.label_job.bind(analysis_result)
         if state is not None and state.plan is not None and analysis_result is not None:
             tokens: frozenset[str] = frozenset()
             text = analysis_result.get("markdown")
@@ -2145,6 +2153,8 @@ def _finalize_ocr_result(
                 delivered=state.plan_delivered,
                 checks=checks,
                 independent_tokens=tokens,
+                forbidden=forbidden,
+                head=identity.source_sha,
             )
         failure_telemetry = _tool_failure_telemetry(
             payload.get("tool_calls"),
@@ -2296,10 +2306,6 @@ def _finalize_ocr_result(
             # Historical receipts carry no proof of the complete changed-path set.
             metadata["schema_version"] = 13
         if provider_receipt:
-            if analysis_result is not None and state is not None:
-                analysis_result["budget"] = state.analysis.budget
-                if state.label_job is not None:
-                    state.label_job.bind(analysis_result)
             if analysis_result is not None and (
                 signature := review_analysis.publication_digest(analysis_result, metadata["review"])
             ):

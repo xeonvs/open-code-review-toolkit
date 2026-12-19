@@ -162,6 +162,12 @@ also appears in an independently reviewed file at the selected head. A copy
 of the plan, an excluded file or a change only in your checkout cannot supply
 that proof. If verification is unavailable, the strict quotation check applies.
 
+When a report quotes the plan, the toolkit can omit the quote and retain
+independent observations. The comparison remains available only when all
+four categories still contain substantive text. The console and Markdown
+explain edits or withholding separately from the execution status and token
+usage. JSON includes these facts in `toolkit_analysis.report_filter`.
+
 When `--reuse` is eligible, requesting Analysis reviews the full range. That
 review can still supply findings for your next fix. The toolkit checks a
 [private Git view](operations.md#how-analysis-reads-git) before model execution
@@ -172,7 +178,12 @@ check the checkout and its intended Git settings. If isolation fails, preserve
 the repository protections. For a primary review alone, omit `--analysis`, set
 `OCR_ANALYSIS=false` and use fresh output paths.
 
-With Analysis enabled, `review.stderr` stays empty and the debug bundle excludes raw OCR output and traces. If you need to diagnose a source read, review the same range again with Analysis disabled, choose fresh output paths, and inspect the new stderr file.
+With Analysis enabled, `review.stderr` stays empty. The private debug journal
+records which Analysis admission checks ran, whether each admitted or filtered
+the report, and a count of omitted units. It excludes rejected text, its
+fingerprints, raw OCR output and traces. If you need to diagnose a source read,
+review the same range again with Analysis disabled, choose fresh output paths,
+and inspect the new stderr file.
 
 ## Offline DLP audits
 

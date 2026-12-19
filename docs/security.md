@@ -274,11 +274,23 @@ See [label cleanup and race recovery](operations.md#recover-a-label-request).
 
 The [isolated plan input](engineering/workspace-analysis-plan.md#what-the-isolated-plan-experiment-established)
 selected with `--analysis --plan FILE` sends admitted Markdown to the configured API provider.
-Only supply material that provider may process. Before signing or saving
-Analysis, the toolkit withholds Markdown containing the entire plan, an
-exact plan line of at least 16 characters, or a matching 32-character
-passage after whitespace normalization. Short fragments and paraphrases
-can still reveal claims. Inspect admitted text before sharing it. A single-run listener
+Only supply material that provider may process. Plan input, private source
+checks, Analysis report admission and final GitLab note checks always apply DLP,
+including when `OCR_DLP_ENABLED=false`.
+
+Before signing or saving Analysis, the toolkit checks for the entire plan,
+an exact plan line of at least 16 characters, or matching 32-character passages
+after whitespace normalization. A match confined to an exact technical token
+and its formatting can survive if a different selected and completed file at
+the immutable reviewed head contains the same token. The check excludes the
+plan path, known alias blobs and copies. Whole-plan matches and matching prose
+around a shared token remain protected. Missing proof keeps the strict check.
+The toolkit removes quotes at the fragment, block or section level, then checks
+the surviving text and rendered variants. It withholds the report if usable text
+cannot be safely delivered. Short fragments and paraphrases can still reveal
+claims. Inspect admitted text before sharing it.
+
+A single-run listener
 binds to IPv4 loopback with an ephemeral credential in the private OCR home.
 As with other private session files, protect the operator account from
 untrusted processes. The transport uses verified HTTPS with the local trust

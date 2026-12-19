@@ -157,6 +157,10 @@ def test_contradictory_filtered_report_never_restores_text(monkeypatch):
     for text in (render(value, SHA, emoji=False), review_analysis.markdown_section(value)):
         assert "withheld-marker" not in text
         assert "Analysis report text withheld" in text
+    for state in ("unavailable", "unknown", {}):
+        value["report_state"] = state
+        assert "withheld-marker" not in render(value, SHA, emoji=False)
+        assert "withheld-marker" not in review_analysis.markdown_section(value)
 
 
 def test_accounting_filter_does_not_restore_rejected_content(monkeypatch):

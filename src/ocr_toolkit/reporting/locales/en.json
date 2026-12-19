@@ -129,6 +129,7 @@
   "report_withheld_plan_quote": "Analysis report text withheld because it quoted the plan",
   "report_withheld_verification_incomplete": "Analysis report text withheld because safety checks could not finish",
   "report_edited_plan_quote": "Analysis report includes {count} omissions of quoted plan material",
+  "report_quote_omission": "(Quoted plan material omitted.)",
   "missing": "No report text available.",
   "omitted": "Report sections omitted for space.",
   "headings_behavior": "behavior|change",

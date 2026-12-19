@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, urlopen
 
 import pytest
 
@@ -29,6 +30,7 @@ from tests.test_gitlab_provider import _GitLabHandler, _https_gitlab
 HELPER = PROJECT_ROOT / "tests" / "installed_policy_e2e.py"
 RUNTIME_SMOKE = PROJECT_ROOT / "scripts" / "installed_runtime_smoke.py"
 ARTIFACT_VERSION = "0.0.dev0"
+_PLAN_QUOTE = "Keep the private quartz orchard sequence in the designated release folder."
 
 
 def _check_installed_ci_selector_dlp(
@@ -270,10 +272,11 @@ PY
     mr = "/api/v4/projects/7/merge_requests/9"
     original_get = _GitLabHandler.do_GET
     delivered: list[tuple[str, dict]] = []
-    draft_mode = analysis in ("draft", "label-draft")
-    russian = analysis == "label-draft"
+    plan_requested = analysis in ("plan", "label-plan-draft")
+    draft_mode = analysis in ("draft", "label-draft", "label-plan-draft")
+    russian = analysis in ("label-draft", "label-plan-draft")
     link_title = "Анализ влияния" if russian else "Impact Analysis"
-    one_shot = analysis in ("label", "label-draft", "no-label", "recovery")
+    one_shot = analysis in ("label", "label-draft", "label-plan-draft", "no-label", "recovery")
     investigate = analysis and analysis != "no-label"
     labels = ["ocr-analysis"] if one_shot and investigate else []
     events = (
@@ -354,6 +357,25 @@ PY
             original_get(peer)
 
     def post(peer: _GitLabHandler) -> None:
+        if plan_requested and native is not None and peer.path == "/v1/chat/completions":
+            length = int(peer.headers["Content-Length"])
+            assert 0 < length < 2_000_000
+            data = peer.rfile.read(length)
+            request = json.loads(data)
+            analysis_tools = any(
+                item["function"]["name"] == "submit_analysis" for item in request["tools"]
+            )
+            assert (_PLAN_QUOTE in data.decode()) is analysis_tools
+            upstream = Request(
+                native[1] + "/chat/completions",
+                data=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": peer.headers["Authorization"],
+                },
+            )
+            with urlopen(upstream, timeout=10) as response:
+                return respond(peer, json.load(response), 200)
         assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
         assert peer.path in {f"{mr}/discussions", f"{mr}/notes", f"{mr}/draft_notes"}
         payload = json.loads(peer.rfile.read(int(peer.headers["Content-Length"])))
@@ -480,14 +502,23 @@ raise SystemExit(cli.main())
                     )
                 result = root / "native.json"
                 outputs = ["--result", str(result), "--stderr", str(root / "native.stderr")]
+                plan_flags = []
+                entry_point = [str(python), "-I", "-c", entry]
+                if plan_requested:
+                    plan = root / "PLAN.md"
+                    plan.write_text(_PLAN_QUOTE)
+                    environment["OCR_LLM_URL"] = api_url.removesuffix("/api/v4") + "/v1"
+                    entry_point = [str(cli)]
+                    plan_flags = (
+                        ["--plan", str(plan)] if one_shot else ["--analysis", "--plan", str(plan)]
+                    )
+                elif analysis == "no-label":
+                    plan_flags = ["--plan", "unread-missing.md"]
                 review_command = [
-                    str(python),
-                    "-I",
-                    "-c",
-                    entry,
+                    *entry_point,
                     "review",
                     *outputs,
-                    *(["--plan", "unread-missing.md"] if analysis == "no-label" else []),
+                    *plan_flags,
                     "--",
                     "--from",
                     base,
@@ -523,6 +554,13 @@ raise SystemExit(cli.main())
                     assert admitted["status"] == "completed"
                     assert admitted["declared_completion"] == "partial"
                     assert "The configured value increased." in admitted["markdown"]
+                    if plan_requested:
+                        assert admitted["report_filter"] == {
+                            "action": "edited",
+                            "reason": "plan_quote",
+                            "omissions": 1,
+                        }
+                        assert _PLAN_QUOTE not in result.read_text()
                     assert "analysis_raw" not in artifact and "analysis_meta" not in artifact
                     post_args.append("--include-analysis")
                 else:
@@ -582,6 +620,14 @@ raise SystemExit(cli.main())
                         assert f"[{link_title}](#note_{report['id']})" in summary
                         assert "The configured value increased." not in summary
                         assert "The configured value increased." in report["body"]
+                        if plan_requested:
+                            from ocr_toolkit.common.catalogs import catalog
+
+                            notice = catalog("reporting", "ru" if russian else "en")[
+                                "report_edited_plan_quote"
+                            ]
+                            assert notice.format(count=1) in report["body"]
+                            assert _PLAN_QUOTE not in report["body"]
                         assert "100,000" in report["body"]
                         assert (
                             "Частичная проверка" if russian else "Partial verification"
@@ -1190,6 +1236,8 @@ def test_installed_runtime_smoke_fails_without_runtime_dependencies(
         pytest.param(False, "label", False, id="analysis-label"),
         pytest.param(False, "draft", False, id="analysis-draft"),
         pytest.param(False, "label-draft", False, id="analysis-label-draft"),
+        pytest.param(False, "plan", False, id="analysis-plan"),
+        pytest.param(False, "label-plan-draft", False, id="analysis-label-plan-draft"),
         pytest.param(False, "no-label", False, id="analysis-no-label"),
         pytest.param(False, "recovery", False, id="analysis-recovery"),
     ],
@@ -1244,7 +1292,10 @@ def test_installed_native_binary_gitlab(
         return {"name": "task_done", "arguments": "{}"}, "done"
 
     observations = []
-    inspect_source = source_probe("src/sample.py", observations, "The configured value increased.")
+    report = "The configured value increased."
+    if analysis in ("plan", "label-plan-draft"):
+        report = _PLAN_QUOTE + "\n\n" + report
+    inspect_source = source_probe("src/sample.py", observations, report)
     with peer._stub_gateway(tool_script=reply, analysis_script=inspect_source) as gateway:
         _check_installed_ci_selector_dlp(
             tmp_path / "binary",
@@ -1414,7 +1465,9 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 "submit_analysis",
                 {
                     "declared_completion": "partial",
-                    "markdown": f"Observed value change. [[{obs.group()}]]\n\n" + COMPARISON,
+                    "markdown": f"Observed value change. [[{obs.group()}]]\n\n"
+                    + (CLAIM + "\n\n" if CLAIM in raw.decode() else "")
+                    + COMPARISON,
                 },
             )
         elif not called:
@@ -1542,6 +1595,11 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 assert all(stage == claim for stage, claim, _, _ in events)
                 assert "100,000" in report.read_text()
                 assert result["toolkit_analysis"]["plan"]["comparison"] == "reported"
+                assert result["toolkit_analysis"]["report_filter"] == {
+                    "action": "edited",
+                    "reason": "plan_quote",
+                    "omissions": 1,
+                }
                 assert COMPARISON in report.read_text()
             if "--analysis=auto" in flags:
                 assert result["toolkit_analysis_advice"]["analysis_requested"]

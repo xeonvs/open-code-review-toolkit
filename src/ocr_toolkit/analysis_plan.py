@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import stat
@@ -13,11 +14,14 @@ from pathlib import Path
 from ocr_toolkit import review_analysis
 from ocr_toolkit.analysis_limits import MAX_PLAN_BYTES, MAX_PLAN_LINES
 from ocr_toolkit.analysis_quotes import PlanQuotes
+from ocr_toolkit.analysis_redaction import omit_quotes, substantive
+from ocr_toolkit.common.catalogs import LANGUAGES, catalog, report_labels
 from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
-from ocr_toolkit.common.markdown import markdown_fence_transition
+from ocr_toolkit.common.markdown import markdown_code_block, markdown_fence_transition
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, check_text
 from ocr_toolkit.evidence.gitlink_projection import _read_input
+from ocr_toolkit.posting.analysis_report import projected_notes
 
 # A full ASCII file must fit. UTF-8 byte length bounds the character count.
 _LIMIT = TextBudgets(max_chars=MAX_PLAN_BYTES, max_bytes=MAX_PLAN_BYTES, max_lines=MAX_PLAN_LINES)
@@ -75,22 +79,76 @@ class AnalysisPlan:
         delivered: bool,
         checks: review_analysis.AnalysisChecks | None = None,
         independent_tokens: frozenset[str] = frozenset(),
+        forbidden: tuple[str | ForbiddenValue, ...] = (),
+        head: str | None = None,
     ) -> None:
         """Bind only the private Analysis projection, before any job signature."""
         report = admitted.get("markdown")
         if isinstance(report, str):
-            if PlanQuotes(self.text, independent_tokens).matches(report):
-                review_analysis.withhold_report(admitted, "plan_quote")
-                if checks is not None:
-                    checks.plan_quote = "filtered"
-            elif checks is not None:
-                checks.plan_quote = "admitted"
+            self._qualify_report(admitted, report, independent_tokens, forbidden, head, checks)
         admitted["plan"] = {
             "sha256": self.digest,
             "comparison": comparison_state(admitted.get("markdown"))
             if delivered
             else "unavailable",
         }
+
+    def _qualify_report(
+        self,
+        admitted: dict[str, object],
+        report: str,
+        independent_tokens: frozenset[str],
+        forbidden: tuple[str | ForbiddenValue, ...],
+        head: str | None,
+        checks: review_analysis.AnalysisChecks | None,
+    ) -> None:
+        quotes = PlanQuotes(self.text, independent_tokens)
+        edit = omit_quotes(report, quotes, report_labels()["report_quote_omission"])
+        if checks is not None:
+            checks.plan_quote = (
+                "incomplete" if edit.incomplete else ("filtered" if edit.omissions else "admitted")
+            )
+            checks.omitted_units = edit.omissions
+        if edit.text is None:
+            review_analysis.withhold_report(
+                admitted, "verification_incomplete" if edit.incomplete else "plan_quote"
+            )
+            return
+        if edit.omissions:
+            checked = review_analysis.check_report_markdown(edit.text, forbidden)
+            if not checked.admitted:
+                filter_reason, stage, reason = review_analysis.dlp_failure(checked)
+                if checks is not None:
+                    checks.final_dlp, checks.final_dlp_reason = stage, reason
+                review_analysis.withhold_report(admitted, filter_reason)
+                return
+            if checked.text != edit.text:
+                # Preserve the wording and structure of every survived unit.
+                if checks is not None:
+                    checks.final_dlp = "incomplete"
+                review_analysis.withhold_report(admitted, "verification_incomplete")
+                return
+            if checks is not None:
+                checks.final_dlp = "admitted"
+            admitted["markdown"] = edit.text
+            admitted["report_filter"] = {
+                "action": "edited",
+                "reason": "plan_quote",
+                "omissions": edit.omissions,
+            }
+        presentations = [markdown_code_block("text", edit.text)]
+        if head is not None:
+            presentations.extend(projected_notes(admitted, head))
+        if any(
+            quotes.matches(text) or (decoded != text and quotes.matches(decoded))
+            for text in presentations
+            if (decoded := html.unescape(text))
+        ):
+            # The rendered match has no reliable position in the original
+            # Markdown. Suppression is safer than splicing a projection.
+            review_analysis.withhold_report(admitted, "plan_quote")
+            if checks is not None:
+                checks.plan_quote = "filtered"
 
 
 def _stamp(info: os.stat_result) -> tuple[int, ...]:
@@ -185,6 +243,9 @@ def comparison_state(report: object) -> str:
     if sections.count(heading) != 1:
         return "unavailable"
     remaining = sections[sections.index(heading) + 1 :]
+    markers = tuple(
+        catalog("reporting", language)["report_quote_omission"] for language in LANGUAGES
+    )
     categories = []
     content = False
     for line in remaining:
@@ -193,7 +254,7 @@ def comparison_state(report: object) -> str:
                 return "unavailable"
             categories.append(line)
             content = False
-        elif line.strip():
+        elif substantive(line, markers):
             content = True
     if content and categories == ["### " + name for name in _CATEGORIES]:
         return "reported"

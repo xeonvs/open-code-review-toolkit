@@ -463,9 +463,15 @@ def _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, *, echo
     payload = envelope["review"]
     assert payload["status"] == "complete"
     if echo:
-        assert payload["toolkit_analysis"]["report_state"] == "filtered"
-        assert payload["toolkit_analysis"]["plan"]["comparison"] == "unavailable"
-        assert COMPARISON not in report.read_text()
+        analysis = payload["toolkit_analysis"]
+        assert analysis["report_filter"] == {
+            "action": "edited",
+            "reason": "plan_quote",
+            "omissions": 1,
+        }
+        assert analysis["plan"]["comparison"] == "reported"
+        assert "New value observed." in analysis["markdown"]
+        assert "New value observed." in report.read_text() and COMPARISON in report.read_text()
     else:
         assert payload["toolkit_analysis"]["plan"]["comparison"] == "reported"
         assert COMPARISON in report.read_text()

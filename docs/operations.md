@@ -54,6 +54,14 @@ The console, local report and separate GitLab note show the same explanation. Mi
 unrecognized or conflicting signals leave the field absent and the reason
 unavailable. The diagnostic never includes native error text.
 
+`toolkit_analysis.report_filter` explains a review-time body decision. An
+`edited` report includes the number of quoted plan units omitted. A
+`withheld` report identifies data protection (`dlp`), a protected plan match
+(`plan_quote`) or unfinished verification (`verification_incomplete`). Older
+handoffs with only `report_state: filtered` show a neutral notice. If GitLab
+publication rejects the checked report or the assembled note, the note uses
+a publication notice. An ordinary note size limit has a separate notice.
+
 ## Recover a label request
 
 The [serialized job](gitlab.md#one-shot-analysis) reserves an addition with

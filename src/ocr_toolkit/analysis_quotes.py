@@ -90,7 +90,9 @@ class PlanQuotes:
             offset = text.find(self.source)
             while offset != -1:
                 yield offset, offset + len(self.source)
-                offset = text.find(self.source, offset + 1)
+                # Overlapping whole matches share material already marked for
+                # removal. The remaining assembled text is checked again.
+                offset = text.find(self.source, offset + len(self.source))
         for width, claims in self.short.items():
             for i in range(len(text) - width + 1):
                 end = i + width

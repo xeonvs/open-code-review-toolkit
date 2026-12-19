@@ -233,11 +233,12 @@ flowchart TD
     successful_run -- Yes --> finalize[Enter result finalization]
     finalize --> analysis_admit{Native Analysis fields match request and main status?}
     analysis_admit -- No --> integrity_error
-    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>Discard raw Analysis diagnostics]
+    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>Always run Analysis DLP independently of primary DLP<br/>Discard raw Analysis diagnostics]
     analysis_signals --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
     core -- No --> rejection_diag[Emit closed result shape and execution facts;<br/>missing contract vs zero evidence;<br/>independent summary counts when available]
     rejection_diag --> integrity_error
-    core -- Yes --> diagram_admit[Admit optional typed candidate against native range,<br/>bounded immutable text metadata and whole-unit DLP;<br/>fault, conflict or budget omits whole diagram]
+    core -- Yes --> analysis_plan_check[For admitted Analysis with a plan, check quotes<br/>Use verified selected head objects for technical tokens<br/>Omit protected units and recheck joins, DLP and rendering]
+    analysis_plan_check --> diagram_admit[Admit optional typed candidate against native range,<br/>bounded immutable text metadata and whole-unit DLP;<br/>fault, conflict or budget omits whole diagram]
     diagram_admit --> diag[Classify additive failed-tool diagnostics;<br/>validated diagram failures stay optional]
     diag --> dlp_mode{OCR_DLP_ENABLED?}
     dlp_mode -- true --> dlp[Check original, hidden and decoded material;<br/>prepare bounded inert prose and recheck it;<br/>check registered external metadata, result keys and values;<br/>source roles refine keys, never confidentiality;<br/>publication and private-field DLP]
@@ -262,7 +263,7 @@ flowchart TD
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure
     local_output -- No --> local_handoff[Private JSON handoff only]
-    transaction_ok -. Confirmed primary and same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Stage new report in draft mode]
+    transaction_ok -. Confirmed primary and same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Recheck Analysis body and assembled note with DLP<br/>Stage new report in draft mode]
     analysis_stage --> analysis_summary[Publish or update one report per SHA<br/>and verify its link in the summary]
     analysis_summary -. Link alone unconfirmed .-> link_pending[Keep primary review and reservation<br/>Retry delivery without new model work]
     recover_analysis --> recovery_note[Same-job post verifies status-only proof<br/>and reconciles the visible note or verified staged draft]

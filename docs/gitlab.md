@@ -123,7 +123,10 @@ repeating the link. The report remains in the MR activity feed.
 Open the sections for evidence,
 risks and token totals. A completed run can still declare partial verification.
 The execution status, stop reason and declared verification answer different
-questions. DLP can withhold text. Findings and approval come from Review.
+questions. The separate report explains whether Analysis omitted plan quotes
+or withheld its body before signing. Publication can withhold the approved body
+at the GitLab boundary or omit sections to fit the note limit. Findings and
+approval come from Review.
 In `draft` mode new reports wait for the primary review to publish. In
 `direct` mode the bot verifies its write by reading the note back. Updates
 of visible reports follow primary delivery in both modes.

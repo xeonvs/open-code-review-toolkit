@@ -14,7 +14,7 @@ from ocr_toolkit.analysis_limits import DEFAULT_ANALYSIS_TOKENS
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.markdown import markdown_code_block
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenValue, check_text
+from ocr_toolkit.context.dlp import DLPResult, ForbiddenValue, check_text
 from ocr_toolkit.result_contract import COMBINED_SCHEMA as COMBINED_SCHEMA
 
 METADATA_SCHEMA = "ocr.review-analysis/v2"
@@ -56,12 +56,35 @@ class AnalysisChecks:
     initial_dlp_reason: str | None = None
     plan_quote: CheckState = "not_run"
     final_dlp: CheckState = "not_run"
+    final_dlp_reason: str | None = None
+    omitted_units: int = 0
 
 
 def withhold_report(result: dict[str, object], reason: FilterReason) -> None:
     result.pop("markdown", None)
     result["report_state"] = "filtered"
     result["report_filter"] = {"action": "withheld", "reason": reason}
+
+
+def check_report_markdown(text: str, forbidden: tuple[str | ForbiddenValue, ...]) -> DLPResult:
+    return check_text(
+        text, publication=True, enabled=True, budgets=_MARKDOWN_BUDGETS, forbidden=forbidden
+    )
+
+
+def dlp_failure(checked: DLPResult) -> tuple[FilterReason, CheckState, str | None]:
+    reason = checked.reason
+    if reason == "limit":
+        return "verification_incomplete", "incomplete", reason
+    return (
+        "dlp",
+        "filtered",
+        (
+            reason
+            if reason in ("forbidden", "secret", "pii", "laundering", "invalid_text")
+            else None
+        ),
+    )
 
 
 def report_filter_label(value: dict[str, object], labels: dict[str, str]) -> str | None:
@@ -273,9 +296,7 @@ def admit_analysis(
         if not isinstance(markdown, str) or not markdown:
             result["report_state"] = "unavailable"
             return result
-        checked = check_text(
-            markdown, publication=True, enabled=True, budgets=_MARKDOWN_BUDGETS, forbidden=forbidden
-        )
+        checked = check_report_markdown(markdown, forbidden)
         if checked.admitted:
             if checked.text is not None and checked.text.strip():
                 result["markdown"] = checked.text
@@ -284,13 +305,11 @@ def admit_analysis(
             if checks is not None:
                 checks.initial_dlp = "admitted"
         else:
-            reason = checked.reason
-            incomplete = reason == "limit"
-            withhold_report(result, "verification_incomplete" if incomplete else "dlp")
+            filter_reason, stage, reason = dlp_failure(checked)
+            withhold_report(result, filter_reason)
             if checks is not None:
-                checks.initial_dlp = "incomplete" if incomplete else "filtered"
-                if reason in ("limit", "forbidden", "secret", "pii", "laundering", "invalid_text"):
-                    checks.initial_dlp_reason = reason
+                checks.initial_dlp = stage
+                checks.initial_dlp_reason = reason
     return result
 
 

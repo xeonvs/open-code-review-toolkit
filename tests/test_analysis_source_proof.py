@@ -108,6 +108,10 @@ def _result(projection, selection):
         "deleted",
         "renamed_plan",
         "edited_plan_copy",
+        "unchanged_plan",
+        "unchanged_plan_copy",
+        "untracked_plan",
+        "undecodable",
         "symlink",
     ],
 )
@@ -142,13 +146,23 @@ def test_only_completed_selected_independent_blob_proves_assignment(tmp_path, mo
                 "over_budget": TOKEN + "\n" + "x" * 128_000,
             }.get(mode, TOKEN)
             readme.write_text(content)
+    if mode.startswith("unchanged_plan"):
+        previous = git(repo, "show", "HEAD:PLAN.md")
+        plan_path.write_text(previous)
+        if mode == "unchanged_plan_copy":
+            readme.write_text(previous)
+    if mode == "undecodable":
+        readme.write_bytes(b"\xff " + TOKEN.encode())
     git(repo, "add", ".")
     git(repo, "commit", "-m", "head")
     head = git(repo, "rev-parse", "HEAD")
     if mode == "checkout":
         readme.write_text(TOKEN)
-    if mode == "edited_plan_copy":
+    if mode in {"edited_plan_copy", "unchanged_plan_copy"}:
         plan_path.write_text(PLAN + "\n\nLocal amendments.")
+    if mode == "untracked_plan":
+        plan_path = repo / "untracked.md"
+        plan_path.write_text(PLAN)
     if mode == "external":
         plan_path = tmp_path / "supplied.md"
         plan_path.write_text(PLAN)
@@ -177,7 +191,7 @@ def test_only_completed_selected_independent_blob_proves_assignment(tmp_path, mo
         selection=selection,
         native_result=payload,
     )
-    allowed = mode in {"selected", "external"}
+    allowed = mode in {"selected", "external", "unchanged_plan"}
     assert proof == (frozenset({TOKEN}) if allowed else frozenset())
     assert PlanQuotes(plan.text, proof).matches(REPORT) is not allowed
 

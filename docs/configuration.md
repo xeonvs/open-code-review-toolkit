@@ -17,6 +17,8 @@ for the selected trigger. For plan comparison omit `model`, `tools`, `messages`,
 `instructions`, `input`, `tool_choice`, `functions`, `previous_response_id`
 and `conversation` from `OCR_LLM_EXTRA_BODY`. Omit `stream` or set it to
 JSON `false`. These checks apply before the provider receives a request.
+Plan input and source checks, Analysis report admission and final Analysis
+note checks always apply DLP, including when `OCR_DLP_ENABLED=false`.
 
 The local [`ocr-ci dlp-audit` commands](dlp-audit.md) operate independently of
 review/provider setup. They always enable the scanner for diagnostic evaluation
