@@ -1,3 +1,30 @@
+## 0.18.3 - 2026-12-19
+
+### 🚀 Features
+
+- `ocr-ci post` now logs elapsed time and GitLab request counts by stage, plus command-wide GET retry counts and backoff time, on successful and failed runs. ([#444](https://github.com/xeonvs/open-code-review-toolkit/issues/444))
+- Show the GitLab review as complete for selected text when verified binary files are the only exclusions, and show exclusion counts by reason in Technical details. Binary files still count as unreviewed for coverage and automatic approval. ([#445](https://github.com/xeonvs/open-code-review-toolkit/issues/445))
+- Explain other automatic approval blockers in GitLab Technical details while preserving the original policy and primary reason order. Group finding and exclusion causes and distinguish valid blocking findings from malformed metadata in the secondary explanation. ([#446](https://github.com/xeonvs/open-code-review-toolkit/issues/446))
+- A failed file read alone no longer blocks automatic approval when a qualified OCR executable proves a missing file or a request beyond the last line. GitLab automatic approval still requires every other approval check to pass. Review and post must use the same toolkit version for the new ordinary receipt. ([#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447))
+- Render the GitLab reviewer guide, security focus, and finding navigation in English or Russian according to `OCR_REVIEW_LANGUAGE`, with English as the fallback. ([#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448))
+- Telemetry reports show primary approval refusal reasons, distinguish runner queue from the rest of pre-start wait, support dated model assumptions, and can collect numeric toolkit timings from verified GitLab job traces on request. ([#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449))
+
+### 🐛 Bug Fixes
+
+- Analysis retains independent findings when it omits plan quotes. A shared technical token can survive when another selected and completed file proves it at the reviewed Git head. Local and GitLab reports explain report edits and withholding separately from execution status and token usage.
+  Local JSON also records the effective Analysis token limit. ([#441](https://github.com/xeonvs/open-code-review-toolkit/issues/441))
+- GitLab metadata, CI and discussion reads now close failed HTTP responses immediately while preserving the original request error. ([#442](https://github.com/xeonvs/open-code-review-toolkit/issues/442))
+- Reduce the first evidence MCP call’s validation time by taking one environment secret snapshot per populated evidence or context store read. ([#443](https://github.com/xeonvs/open-code-review-toolkit/issues/443))
+- Run local Analysis with reuse or changed submodule pointers in verified linked Git worktrees. Explain when isolation fails and when omitting reuse is a valid alternative.
+  Plain local Analysis also works when the host injects supported HTTPS credential and HTTP settings through Git's indexed environment. ([#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450))
+- With eligible `--reuse`, keep independent file completions when publication loss is confined to findings in known review groups. Explain history eligibility and distinguish actual selection changes from finding carry and checkpoint decisions. ([#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451))
+- Reduce false phone detections in published findings and DLP audit replay for ISO dates next to short counts, dated dependency versions, byte constants, loopback URL templates and IPv4 ports next to escaped punctuation or closing tags. Contact numbers and ambiguous numeric link fragments remain protected. ([#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452))
+
+### 🛠 Maintenance
+
+- Refresh 34 locked Python dependencies, including MCP 2.4.0, httpx2 2.18.1, cryptography 51.0.1, sse-starlette 4.0.1 and Starlette 1.11.2. The supported Python range and public installation requirements stay unchanged. ([#442](https://github.com/xeonvs/open-code-review-toolkit/issues/442))
+
+
 ## 0.18.2 - 2026-12-17
 
 ### 🚀 Features
