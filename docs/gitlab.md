@@ -209,6 +209,10 @@ Rules such as `**/*.jpg` cannot override binary detection. An all-binary
 ordinary range is skipped without a model request. If preview omits a tracked
 ignored path, use the [recommended OCR patch](compatibility.md).
 
+The reviewer guide, security focus, and finding navigation follow
+`OCR_REVIEW_LANGUAGE` for English and Russian. The guide and Technical details
+use the same localized coverage text.
+
 The summary keeps four inputs separate: OCR manifest coverage, publication integrity, published findings, and an optional OCR core advisory. Complete manifest coverage that later loses public fields keeps completed native analysis distinct from incomplete publication. It is labelled `Analysis complete; output incomplete`; it is warning-bearing and approval-ineligible, but it is not called incomplete OCR coverage and does not invent failed-file diagnostics. Actual partial, failed, waived, or budget-stopped manifest coverage keeps its stronger status. Ordinary OCR warnings retain their own complete-with-warnings state. The reviewer guide ranks bounded focus areas only when at least two findings are published; one finding remains in its inline or fallback discussion without a duplicate snippet. Security focus uses explicit published metadata, strong vulnerability terms, and closed injection classes rather than the standalone word `injection`, so neutral knowledge/dependency terminology cannot increase its count or effort estimate.
 
 The summary includes a separate effective repository-coverage line when the MR

@@ -44,7 +44,7 @@ direct_execution
 | REQ-009 | Describe binary exclusions accurately | [#445](https://github.com/xeonvs/open-code-review-toolkit/issues/445) | WQ-09, WQ-12 | Both languages distinguish completed text review from incomplete coverage without granting approval | pending |
 | REQ-010 | Explain concurrent approval blockers | [#446](https://github.com/xeonvs/open-code-review-toolkit/issues/446) | WQ-11, WQ-12 | Stable primary reason, deduplicated other causes and unchanged decisions for the same policy | pending |
 | REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | pending |
-| REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | pending |
+| REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | in_progress |
 | REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | pending |
 | REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-19 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | in_progress |
 | REQ-015 | Isolate local Analysis in linked Git worktrees | [#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450) | WQ-14, WQ-13 | Verified full review can seed reuse. Changed submodule pointers remain isolated without reuse. Unsupported layouts give accurate recovery advice. | pending |
@@ -139,7 +139,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [ ] WQ-05 — For REQ-005, trace the Analysis result through installed local and GitLab clients, posting and historical readers. Update the operator contracts, release fragment and test evidence. Repeat the signed handoff check after WQ-10. `pending`
 - [x] WQ-06 — For REQ-007, profile synthetic reads, scope redaction to one read and compare redacted output. Independent of #441. `done`
 - [x] WQ-07 — For REQ-008, instrument the CLI and transport, verify totals and freeze the timing format. Independent of #443. `done`
-- [ ] WQ-08 — For REQ-012, move all guide templates into packaged catalogs. Test both languages and legacy parsing. `pending`
+- [x] WQ-08 — For REQ-012, move all guide templates into packaged catalogs. Test both languages and legacy parsing. `done`
 - [ ] WQ-09 — For REQ-009, use the localized guide from WQ-08 and verified exclusion counts in both GitLab summary branches. Preserve technical outcomes in telemetry. `pending`
 - [ ] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `pending`
 - [ ] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `pending`

@@ -598,7 +598,7 @@ def estimate_review_effort(comments: Sequence[dict[str, Any]], omitted_count: in
     return 5
 
 
-def guide_comment_label(comment: dict[str, Any]) -> str:
+def guide_comment_label(comment: dict[str, Any], labels: dict[str, str]) -> str:
     """Return compact severity/category label for the reviewer guide."""
 
     parts = [
@@ -607,23 +607,23 @@ def guide_comment_label(comment: dict[str, Any]) -> str:
     ]
     parts = [part for part in parts if part]
     if not parts:
-        return "review finding"
+        return labels["guide_comment_label"]
     return _inline_code(
         compact_control_text(", ".join(parts[:2]), MAX_REVIEWER_GUIDE_LABEL_CHARS),
     )
 
 
-def guide_comment_location(comment: dict[str, Any]) -> str:
+def guide_comment_location(comment: dict[str, Any], labels: dict[str, str]) -> str:
     """Return a compact path/line label for the reviewer guide."""
 
-    path = clean_text(comment.get("path")) or "unknown"
+    path = clean_text(comment.get("path")) or labels["unknown"]
     line = comment_line(comment)
     location = f"{path}:L{line}" if line > 0 else path
     location = compact_control_text(location, MAX_REVIEWER_GUIDE_LOCATION_CHARS)
     return _inline_code(location)
 
 
-def guide_comment_snippet(comment: dict[str, Any]) -> str:
+def guide_comment_snippet(comment: dict[str, Any], labels: dict[str, str]) -> str:
     """Return one Markdown-neutral summary snippet for an OCR finding."""
 
     content = neutralize_suggestion_fences(
@@ -631,7 +631,7 @@ def guide_comment_snippet(comment: dict[str, Any]) -> str:
     )
     excerpt = compact_escaped_text(content, MAX_REVIEWER_GUIDE_TEXT_CHARS)
     if not excerpt:
-        return report_labels()["finding_missing"]
+        return labels["finding_missing"]
 
     return excerpt
 
@@ -682,50 +682,36 @@ def format_reviewer_guide(
     if not comments and omitted_count <= 0:
         return ""
 
+    labels = report_labels()
     effort = estimate_review_effort(comments, omitted_count)
     security_comments = [comment for comment in comments if comment_has_security_signal(comment)]
 
     lines = [""]
     if security_comments:
-        lines.append("## Security review focus")
-        lines.append(
-            f"- **Security signal:** {len(security_comments)} newly published OCR finding(s) explicitly mention security-sensitive terms."
-        )
-        lines.append(
-            "- Prioritize these findings before ordinary reliability or maintainability items."
+        lines.extend(
+            [
+                f"## {labels['guide_security_title']}",
+                "- " + labels["guide_security_findings"].format(count=len(security_comments)),
+                "- " + labels["guide_security_priority"],
+            ]
         )
 
     lines.extend(
-        [
-            "",
-            "## Reviewer guide",
-            f"- Estimated effort to review: {effort}/5",
-        ]
+        ["", f"## {labels['guide_title']}", "- " + labels["guide_effort"].format(effort=effort)]
     )
     if outcome_status in {"budget_exceeded", "partial"}:
-        lines.append(
-            "- Review scope: OCR reported partial coverage; treat all findings as a partial review."
-        )
+        lines.append("- " + labels["guide_scope_partial"])
     if coverage_summary:
-        lines.append(f"- Review coverage: {coverage_summary}")
+        lines.append("- " + labels["guide_coverage"].format(coverage=coverage_summary))
 
     if not security_comments and (omitted_count or readback_omitted_count):
-        lines.append(
-            "- Security signal: none in newly published OCR findings. The assessment covers the findings shown here."
-        )
+        lines.append("- " + labels["guide_security_visible"])
     elif not security_comments:
-        lines.append(
-            "- Security signal: no security-sensitive findings detected in newly published OCR comments."
-        )
+        lines.append("- " + labels["guide_security_none"])
     if carried_forward_count:
-        lines.append(
-            "- Earlier OCR discussions contain retained findings outside this guide's security assessment."
-        )
-
+        lines.append("- " + labels["guide_security_retained"])
     if omitted_count:
-        lines.append(
-            f"- Visibility: {omitted_count} finding(s) omitted by `OCR_MAX_POST_COMMENTS`; rerun with a higher limit if needed."
-        )
+        lines.append("- " + labels["guide_visibility"].format(count=omitted_count))
 
     ranked_comments = sorted(
         enumerate(comments),
@@ -737,20 +723,20 @@ def format_reviewer_guide(
         else []
     )
     if guide_comments:
-        lines.append("")
-        lines.append("### Recommended focus areas")
-        lines.append(
-            "These are abbreviated navigation snippets; read the posted inline or fallback OCR discussions for the full findings."
-        )
+        lines.extend(["", f"### {labels['guide_focus_title']}", labels["guide_focus_intro"]])
         for comment in guide_comments:
             lines.append(
-                f"- {guide_comment_label(comment)}; affected path: "
-                f"{guide_comment_location(comment)}; snippet: {guide_comment_snippet(comment)}"
+                "- "
+                + labels["guide_focus_finding"].format(
+                    label=guide_comment_label(comment, labels),
+                    location=guide_comment_location(comment, labels),
+                    snippet=guide_comment_snippet(comment, labels),
+                )
             )
 
         remaining = len(comments) - len(guide_comments)
         if remaining > 0:
-            lines.append(f"- ... and {remaining} more published finding(s).")
+            lines.append("- " + labels["guide_focus_more"].format(count=remaining))
 
     return "\n".join(lines)
 

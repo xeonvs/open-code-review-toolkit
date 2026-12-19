@@ -183,6 +183,7 @@ from ocr_toolkit.providers.gitlab import (
     parse_merge_request_lifecycle,
 )
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
+from ocr_toolkit.reporting.sections import coverage_description
 from ocr_toolkit.reporting.setup import missing_rules_body
 from ocr_toolkit.repository_coverage import (
     RepositoryCoverage,
@@ -1572,7 +1573,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         comments,
         omitted_count,
         outcome_status=summary_status,
-        coverage_summary=summary_outcome.coverage_summary,
+        coverage_summary=coverage_description(summary_outcome, report_labels()),
         readback_omitted_count=readback_omitted,
         carried_forward_count=carried_forward_count,
     )
