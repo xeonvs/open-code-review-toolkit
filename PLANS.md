@@ -54,6 +54,7 @@ direct_execution
 | REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | done |
 | REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | done |
 | REQ-021 | Restore ordinary local Analysis under transport-only Git settings | Owner follow-up to #450 | WQ-20, WQ-13 | Real native dispatch for a plain range with the host's transport settings. Preserve source-affecting overrides and checkout protections. | in_progress |
+| REQ-022 | Reconcile engineering and user documentation with this release | Owner follow-up | WQ-21 | Check navigation, CLI and CI contracts, lifecycle status and maintenance guidance. Explain the scope of local reuse. Preserve historical evidence. | in_progress |
 
 ### Explicit Non-Goals
 
@@ -151,6 +152,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-17 — For REQ-017 and REQ-018, admit all six #452 forms and revise the bare-date expectation from #358. Exercise real omission and admission across audit, publication and a subsequent review. `done`
 - [x] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `done`
 - [ ] WQ-20 — For REQ-021, reproduce transport-only Git override refusal on the ordinary local path. Bind the same child settings to preview, startup and execution. Check the installed client and a bounded live range. `in_progress`
+- [ ] WQ-21 — For REQ-022, audit the active guides and examples against current commands, operator settings, runtime decisions and workflows. Verify corrections with documentation tests and link checks. `pending`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
 ### Commit and review sequence
@@ -192,7 +194,7 @@ For rows 12–15, deliver snapshot compatibility, both localized outputs and the
 
 Use semantic review and focused tests on every commit. For targeted OCR follow-up on fixes, use a fixed base and eligible `--reuse` with Analysis and diagrams off. Budget for possible full selection before invocation because reuse can fall back automatically. If that would repeat expensive unchanged work, narrow the review to the correction. Check newly reviewed, carried, skipped and unfinished files.
 
-At WQ-13, schedule one combined local Review and Analysis against the committed PR range. The owner selected native ChatGPT without plan input. Compare the changes with this plan separately. Use the installed controlled API tests for #441. Freeze the base and head, inspect the native preview with [repository Rules](docs/engineering/review-rules.json) and explicitly account for excluded tests. Review changed tests separately when the preview omits them. Use the qualified binary, fresh private outputs, low effort and `OCR_REVIEW_DIAGRAM_MODE=local`. Follow [local validation](docs/development.md#local-validation) for the aggregate review, diagram and acceptance checks.
+The single WQ-13 full-range invocation below is historical. It ran on f544283..79e256c with native ChatGPT, no plan, low effort and `OCR_REVIEW_DIAGRAM_MODE=local`. The [repository Rules](docs/engineering/review-rules.json) preview and separate test disposition are recorded below. Do not schedule another full pass. The separate WQ-20 check covered e219d60..982546f only.
 
 - Use `--analysis --analysis-max-tokens-budget 1300000` before the separator and `--max-tokens-budget 0` after it. Zero leaves the primary Review uncapped. This is a run-specific decision and leaves the product defaults intact.
 - [0.18.1](docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md) completed Analysis at 621,405 tokens. The larger completed run in #441 used 1,008,644. The initial Analysis estimate allows about 29% above the latter. It is a soft limit. The final request can overshoot. Reassess the estimate against the actual selected range before dispatch.
@@ -316,6 +318,10 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-20. The installed client on e219d60 reproduced zero Analysis requests under a synthetic transport-only batch. On 982546f the same test passed with OCR 1.14.15. The native source and runner checks passed 453 tests, followed by 131 documentation and instruction checks.
+
+The bounded ChatGPT diagnostic on e219d60..982546f used OCR 1.14.12, low effort, no plan and soft limits of 350,000 tokens each under the delegated budget decision. The repository Rules preview selected eight files and excluded three tests reviewed manually. Review finished eight files in its grace round at 494,312 tokens. Its budget warnings preclude using it as full acceptance. Analysis completed, declared complete and delivered the admitted report at 395,218 tokens. Both findings concern Linux evidence and historical run instructions. Compare the unfiltered and filtered child environments on the same frozen range in `test_native_analysis_distinguishes_local_config_from_process_overrides`. Verify evidence startup separately and require actual installed Linux no-plan cases.
+
 2026-12-19 — WQ-13. All eleven issues have release fragments and belong to milestone 40. The [manual matrix](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/50476412891) passed on c9447c7 across all six Linux and macOS combinations. Ubuntu 3.14 passed the 14 required installed cases, including the corrected automatic Analysis budget, then 8,695 source tests with 17 skips and 91.71% combined coverage. The v14 and v15 fixture failures on 79e256c were corrected alongside the exact executable bindings for findings 4, 11 and 19 in 0011c2d.
 
 Local `scripts/quality.sh check` passed on c9447c7 with OCR 1.14.15, 8,715 passed tests, 366 passed subtests and 19 skips. Coverage was 93.55% of statements, 87.50% of branches and 91.78% combined. Across the 60 measured runtime modules touched by this patch, statement and branch coverage were 92.91% and 87.26%. All enforced floors passed. The 95% goal remains open.
@@ -391,7 +397,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-WQ-20 starts with a controlled reproduction of the transport-only case before WQ-13. The aggregate Codex Security diff check has no result. Keep #442 in draft.
+Finish WQ-20 with the paired native control, evidence startup observation and installed Linux cases. Then reconcile the active documentation in WQ-21. The aggregate Codex Security diff check has no result. Keep #442 in draft.
 
 ### Plan Fidelity Check
 

@@ -74,7 +74,16 @@ SHA-256 recorded for the tested recommended version before making it available
 to the native integration tests. All PRs use the committed target-base pin,
 including repository-owned branches and Dependabot. Qualify new pins through
 the OCR qualification workflow. A manual CI dispatch tests the committed
-version of its selected revision. The existing macOS/Python 3.14 job also selects the latest recovery-qualified
+version of its selected revision.
+
+For changes to local Analysis or Git environment handling, require the Linux
+run of `test_installed_local_sources_and_analysis` in the Ubuntu 3.14 job.
+It exercises explicit and automatic plain ranges without a plan under
+host-injected HTTPS settings. The macOS selector omits these cases because
+the native client cannot use the test CA directly there. Its passing plan
+relay cases do not establish this no-plan behavior.
+
+The existing macOS/Python 3.14 job also selects the latest recovery-qualified
 Apple Silicon asset from the committed target-base inventory and exercises
 the OS launch constraint with a matching and substituted image, same-commit
 continuation and changed-commit reuse. Manual CI also checks the recommended
