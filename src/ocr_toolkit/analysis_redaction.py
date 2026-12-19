@@ -68,13 +68,27 @@ def omit_quotes(text: str, quotes: PlanQuotes, marker: str) -> QuoteEdit:
             previous = end
         parts.append(text[previous:])
         text = "".join(parts).strip()
+    if not quotes.matches(text):
+        return QuoteEdit(text if substantive(text, (marker,)) else None, omissions)
     return QuoteEdit(None, omissions, incomplete=True)
 
 
 def substantive(text: str, markers: tuple[str, ...]) -> bool:
     """Require prose or code beyond structural Markdown and omission notices."""
+    for block in _blocks(text):
+        if block.heading_level:
+            continue
+        lines = text[block.start : block.end].splitlines()
+        if len(lines) >= 2 and "|" in lines[0] and _TABLE_DELIMITER.fullmatch(lines[1]):
+            lines = lines[2:]
+        if _useful_lines(lines, markers):
+            return True
+    return False
+
+
+def _useful_lines(lines: list[str], markers: tuple[str, ...]) -> bool:
     fence = None
-    for line in text.splitlines():
+    for line in lines:
         fence, boundary = markdown_fence_transition(line, fence)
         candidate = _NOTICE_MARKUP.sub("", line).strip(" *`_[]\t")
         if boundary or candidate in markers or _HEADING.match(line) or _UNDERLINE.fullmatch(line):
@@ -157,6 +171,9 @@ def _blocks(text: str) -> Iterator[_Block]:
         item = _ITEM.match(line)
         while index < len(lines):
             following = lines[index].rstrip("\r\n")
+            next_item = _ITEM.match(following)
+            if item and next_item and len(next_item[1]) <= len(item[1]):
+                break
             if item and following[:1].isspace() and following.strip():
                 index += 1
                 continue
@@ -165,7 +182,6 @@ def _blocks(text: str) -> Iterator[_Block]:
                     index += 1
                     continue
                 break
-            next_item = _ITEM.match(following)
             if (
                 _HEADING.match(following)
                 or markdown_fence_transition(following, None)[1]

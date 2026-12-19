@@ -34,6 +34,12 @@ def _occurrences(text: str) -> Iterator[tuple[str, int, int]]:
         if (start and text[start - 1].isalnum()) or (end < len(text) and text[end].isalnum()):
             continue
         value = match[0]
+        # A delimiter inside a compound value cannot prove a standalone assignment.
+        if "=" in value and (
+            (start and not text[start - 1].isspace() and text[start - 1] != "`")
+            or (end < len(text) and not text[end].isspace() and text[end] != "`")
+        ):
+            continue
         if "=" not in value and value.endswith(".") and not value.endswith(".."):
             value = value[:-1]
         if 16 <= len(value) <= 256 and _TECHNICAL.fullmatch(value):

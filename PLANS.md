@@ -195,7 +195,7 @@ At WQ-13, schedule one combined local Review and Analysis against the committed 
 - Use `--analysis --analysis-max-tokens-budget 1300000` before the separator and `--max-tokens-budget 0` after it. Zero leaves the primary Review uncapped. This is a run-specific decision and leaves the product defaults intact.
 - [0.18.1](docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md) completed Analysis at 621,405 tokens. The larger completed run in #441 used 1,008,644. The initial Analysis estimate allows about 29% above the latter. It is a soft limit. The final request can overshoot. Reassess the estimate against the actual selected range before dispatch.
 - [0.18.2](docs/engineering/execution_history/plans/2026-12-17-toolkit-0-18-2-mcp-publication-actions-history-and-ai-review-analytics.md) used 17,010,452 primary tokens for 86 selected files. Use the actual preview to estimate scale separately from Analysis. File count alone cannot guarantee spend. No automatic full rerun.
-- Inspect the terminal result, real diagram, admitted findings, auxiliary reads, stop reasons, delivery and comparison evidence separately. Check all four comparison categories independently against the actual changes. A partial run, fully withheld body or missing report cannot prove successful comparison. A selective omission outside an intact comparison preserves its evidence. Preserve explicit gaps if Analysis privacy controls limit diagnosis. Verify fixes with focused regressions and scoped review. Record any material gap before repeating a full pass.
+- Inspect the terminal result, real diagram, admitted findings, auxiliary reads, stop reasons, delivery and comparison evidence separately. Record supported claims, conflicts, inferences and unknowns by manual review. Only controlled API runs with plan input can demonstrate the comparison field here. Preserve explicit gaps if Analysis privacy controls limit diagnosis. Verify fixes with focused regressions and scoped review. Record any material gap before repeating a full pass.
 
 ### Locked Decisions
 
@@ -311,6 +311,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 - Make these examples a shared synthetic regression set. Require both the expected disclosure and the next operation for changes to DLP or reuse. Update the applicable repository routes and decision flow with those checks. Count valid examples withheld and protected examples admitted separately. A pass in one direction cannot offset a failure in the other.
 
 ### Latest Validation Results
+
+2026-12-19 — Findings 12–14 and 20–21. Rechecked complete assignment boundaries, Setext and table-only sections, list siblings and the final allowed join. All 144 focused tests passed, including the native plan wire.
 
 2026-12-19 — Aggregate review on f544283..79e256c completed 99 selected files with 28 findings. No tool call failed. Analysis skipped for Git process overrides. Keep the four-category comparison manual and test plan delivery separately. Findings 4, 11 and 19 require exact executable bindings for approval and explicit operator guidance. The full local gate also exposed a v14 fixture carrying v16 fields. Exercise v14, v15 and v16 independently.
 

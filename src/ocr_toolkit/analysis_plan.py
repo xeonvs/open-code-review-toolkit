@@ -247,15 +247,17 @@ def comparison_state(report: object) -> str:
         catalog("reporting", language)["report_quote_omission"] for language in LANGUAGES
     )
     categories = []
-    content = False
+    content: list[str] = []
     for line in remaining:
         if line.startswith("#"):
-            if categories and not content:
+            if categories and not substantive("\n".join(content), markers):
                 return "unavailable"
             categories.append(line)
-            content = False
-        elif substantive(line, markers):
-            content = True
-    if content and categories == ["### " + name for name in _CATEGORIES]:
+            content.clear()
+        else:
+            content.append(line)
+    if categories == ["### " + name for name in _CATEGORIES] and substantive(
+        "\n".join(content), markers
+    ):
         return "reported"
     return "unavailable"

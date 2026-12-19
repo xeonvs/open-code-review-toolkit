@@ -230,3 +230,11 @@ def test_proof_bounds_fall_back_to_protected_matching():
     assert len(plan) == 512_000
     quotes = PlanQuotes(plan, technical_tokens(plan))
     assert quotes.matches("y" * (64_000 - len(TOKEN)) + TOKEN)
+
+
+@pytest.mark.parametrize("suffix", [",production", ";local", "@host", "?suffix", "%20", "&arg=x"])
+def test_compound_assignment_cannot_supply_or_receive_prefix_proof(suffix):
+    value = "ALLOWED_DEPLOYMENT_ENVIRONMENTS=staging"
+    assert technical_tokens(value) == {value}
+    assert value not in technical_tokens(value + suffix)
+    assert PlanQuotes(f"Private setting: {value}", frozenset({value})).matches(value + suffix)

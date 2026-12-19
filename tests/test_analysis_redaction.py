@@ -165,3 +165,33 @@ def test_comparison_requires_substantive_evidence_in_every_category():
             )
             == "unavailable"
         )
+
+
+@pytest.mark.parametrize(
+    "heading", ["Summary\n=======", "Summary\n-------", "| A | B |\n|---|---|"]
+)
+def test_structure_alone_cannot_keep_a_report_or_a_comparison(heading):
+    edit = omit_quotes(f"{heading}\n\n{CLAIM}", PlanQuotes(CLAIM), MARKER)
+    assert edit.text is None and not edit.incomplete
+    assert (
+        comparison_state(COMPARISON.replace("The function now returns two.", heading))
+        == "unavailable"
+    )
+
+
+def test_indented_sibling_survives_without_inheriting_dependent_children():
+    body = f"  - {CLAIM}\n    - Nested material\n  - {OTHER}"
+    assert omit_quotes(body, PlanQuotes(CLAIM), MARKER).text == f"- {OTHER}"
+
+
+@pytest.mark.parametrize("joins", [3, 4])
+def test_last_allowed_edit_is_verified_before_failing_closed(joins):
+    text = CLAIM
+    plan = [CLAIM]
+    for i in range(joins):
+        left, right = f"Verify stage number {i}", f"before milestone {i}"
+        plan.append(f"{left} {right}")
+        text = f"{left}\n\n{text}\n\n{right}"
+    edit = omit_quotes(f"{text}\n\n{OTHER}", PlanQuotes("\n\n".join(plan)), MARKER)
+    assert edit.incomplete is (joins == 4)
+    assert edit.text == (OTHER if joins == 3 else None)
