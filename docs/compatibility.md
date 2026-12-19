@@ -58,6 +58,15 @@ until recovery is qualified. Protected recovery requires macOS
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy. A Git-ignored omission that needs a protected preview also requires confirmed host enforcement.
 
+The terminal Review JSON from OCR 1.14.14 and 1.14.15 reports two qualified
+`file_read` misses for the default and new sides. The toolkit checks the
+requested path in the call arguments, the admitted head for a missing file,
+and the requested integer bounds for a range starting past the last line.
+The diagnostic's separate file field identifies the review group context.
+[OCR 1.14.14 evidence](../compatibility/evidence/ocr-1.14.14-file-read-misses.json)
+and [OCR 1.14.15 evidence](../compatibility/evidence/ocr-1.14.15-file-read-misses.json)
+record the controlled native checks on exact release assets.
+
 ### Analysis plan comparison
 
 [`--analysis --plan FILE`](local.md#optional-behaviorimpact-analysis) requires API

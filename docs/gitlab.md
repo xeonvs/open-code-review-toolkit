@@ -19,6 +19,10 @@ binary.
 
 ## Follow a running review
 
+Each job starts a fresh review of the selected MR changes. A later push
+can reuse earlier discussion decisions. It cannot load the file history
+of a [local review](local.md#review-a-fix-after-an-earlier-review).
+
 Starting with 0.18.2, look for `OCR progress:` in the job log after
 preflight. A supported Linux runner shows major stages and a line every
 30 seconds during long waits. The [progress fields](configuration.md#review-progress)
@@ -27,6 +31,33 @@ An unchanged count can be normal while OCR waits for a model response.
 No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
 silence these lines. Runners that cannot reopen the stderr pipe safely
 still run the review without these updates.
+
+## Measure GitLab posting
+
+`ocr-ci post` emits one `OCR posting timing:` line at the end of the command,
+including when publication fails. It appears even when `OCR_REVIEW_PROGRESS`
+is `false`. A full or unsupported stderr pipe may drop this optional line.
+Each duration is in seconds to one decimal place.
+
+```text
+OCR posting timing: total=43.6s snapshot=3.1s drafts=24.0s publish=2.2s readback=6.5s summary=1.8s approval=4.0s other=2.0s requests=58 retries=2 retry_sleep=0.3s snapshot_requests=8 drafts_requests=32 publish_requests=2 readback_requests=8 summary_requests=4 approval_requests=3 other_requests=1
+```
+
+`snapshot` reads existing notes and discussions. `drafts` includes finding
+draft creation and position checks. `publish` covers draft publication and
+direct finding writes, and `readback` covers verification and reconciliation.
+`summary` includes review and Analysis report delivery, `approval` includes
+approval synchronization and writes, and `other` accounts for time elsewhere
+in the command, including setup and final cleanup. Freshness requests count
+in the stage that needs them. Stage times sum to `total` within rounding.
+
+`requests` is the sum of the seven stage request counters. It includes GET
+retry attempts, allowed redirect follow-ups and failed attempts. `retries`
+counts GET retry attempts, and `retry_sleep` measures their backoff within
+each stage's elapsed time. Approval polling belongs to `approval` and its
+ordinary polling waits do not count as retry sleep. The line contains only
+durations and counts. Posting outcomes still come from the command exit code
+and the publication messages.
 
 ## One-shot Analysis
 
@@ -97,7 +128,10 @@ repeating the link. The report remains in the MR activity feed.
 Open the sections for evidence,
 risks and token totals. A completed run can still declare partial verification.
 The execution status, stop reason and declared verification answer different
-questions. DLP can withhold text. Findings and approval come from Review.
+questions. The separate report explains whether Analysis omitted plan quotes
+or withheld its body before signing. Publication can withhold the approved body
+at the GitLab boundary or omit sections to fit the note limit. Findings and
+approval come from Review.
 In `draft` mode new reports wait for the primary review to publish. In
 `direct` mode the bot verifies its write by reading the note back. Updates
 of visible reports follow primary delivery in both modes.
@@ -182,6 +216,16 @@ A tracked ignored file or provider directory can retain its own reason.
 Rules such as `**/*.jpg` cannot override binary detection. An all-binary
 ordinary range is skipped without a model request. If preview omits a tracked
 ignored path, use the [recommended OCR patch](compatibility.md).
+
+When all selected files completed and verified binary files are the only
+exclusions, the summary can show a completed text review with a separate
+binary count. Technical details list verified exclusions by reason. Binary
+files count as unreviewed in coverage and telemetry. The review remains
+ineligible for automatic approval, and earlier finding discussions are retained.
+
+The reviewer guide, security focus, and finding navigation follow
+`OCR_REVIEW_LANGUAGE` for English and Russian. The guide and Technical details
+use the same localized coverage text.
 
 The summary keeps four inputs separate: OCR manifest coverage, publication integrity, published findings, and an optional OCR core advisory. Complete manifest coverage that later loses public fields keeps completed native analysis distinct from incomplete publication. It is labelled `Analysis complete; output incomplete`; it is warning-bearing and approval-ineligible, but it is not called incomplete OCR coverage and does not invent failed-file diagnostics. Actual partial, failed, waived, or budget-stopped manifest coverage keeps its stronger status. Ordinary OCR warnings retain their own complete-with-warnings state. The reviewer guide ranks bounded focus areas only when at least two findings are published; one finding remains in its inline or fallback discussion without a duplicate snippet. Security focus uses explicit published metadata, strong vulnerability terms, and closed injection classes rather than the standalone word `injection`, so neutral knowledge/dependency terminology cannot increase its count or effort estimate.
 
@@ -300,7 +344,7 @@ An intentionally absent toolkit receipt retains a compatible standalone
 direct-posting path outside GitLab CI, without automatic approval or a current ordinary receipt
 freshness claim. A detached GitLab MR job requires the applicable receipt for normal result
 publication: a missing receipt stays in the job and cannot publish findings or
-replace the previous review. A present v9-v13 receipt remains readable for
+replace the previous review. A present v9–v13 or v15 receipt remains readable for
 historical diagnostics but blocks a new current MR publication.
 
 For ordinary merge requests, a direct GitLab Runner checkout can use an

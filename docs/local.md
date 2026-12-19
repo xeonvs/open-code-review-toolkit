@@ -55,7 +55,8 @@ Unsupported links, conflicted or sparse inputs, content transformations and
 concurrent changes can stop capture. The runner never falls back to live
 files. It uses rules from the base revision and disables external MCP
 servers that could read the live checkout. Commit or range reviews remain
-available for eligible linked worktrees and reuse.
+available in linked worktrees. Analysis with eligible reuse or changed
+submodule pointers also requires a verified private Git view.
 
 The snapshot is temporary. The private JSON wraps the admitted result in
 `review` and identifies the original base in `_ocr_toolkit_workspace`.
@@ -117,6 +118,16 @@ ocr-ci local range BASE HEAD --analysis --plan PLANS.md -- --max-tokens-budget 0
 
 Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
 
+The `budget` field records the effective Analysis token limit, including
+an explicit zero for unlimited Analysis. Older local results may omit it.
+Compare this limit with `usage.total_tokens` when usage is available.
+
+If Analysis finishes but the report is withheld, check `report_filter` in
+that object. The reason distinguishes a DLP rejection (`dlp`), a quotation
+from the supplied plan (`plan_quote`) and an unfinished safety check
+(`verification_incomplete`). Older results can lack a reason. The private
+`--debug-dir` journal records which checks ran without copying rejected text.
+
 Read the status before relying on the conclusions. For example, `partial,
 Analysis token budget reached` means OCR stopped the investigation at its
 soft limit. Check the actual usage before raising the limit. A status of
@@ -151,17 +162,48 @@ state under `toolkit_analysis.plan`. A reported comparison still requires
 human verification. Naming a plan does not add it to the diff. If the file
 is itself a tracked change, ordinary review can still see that change.
 
+Analysis can retain a shared technical identifier when its complete spelling
+also appears in an independently reviewed file at the selected head. A copy
+of the plan, an excluded file or a change only in your checkout cannot supply
+that proof. If verification is unavailable, the strict quotation check applies.
+
+When a report quotes the plan, the toolkit can omit the quote and retain
+independent observations. The comparison remains available only when all
+four categories still contain substantive text. The console and Markdown
+explain edits or withholding separately from the execution status and token
+usage. JSON includes these facts in `toolkit_analysis.report_filter`.
+
 When `--reuse` is eligible, requesting Analysis reviews the full range. That
 review can still supply findings for your next fix. The toolkit checks a
 [private Git view](operations.md#how-analysis-reads-git) before model execution
 for this combination and for reviews with a changed submodule pointer.
+Both branch and detached checkouts created by `git worktree add` can use
+this path. Repeat the primary review with `--reuse` in the same worktree
+to use confirmed work. A separate Git directory or a bare common repository
+cannot supply the private view.
 
-If a plain local run reports `skipped` because of Git environment overrides,
+If the toolkit cannot verify a linked worktree, use a direct checkout at
+the same head. For a range without changed submodule pointers, you can
+omit `--reuse` to forgo saving a baseline. This does not resolve a
+submodule projection failure. The toolkit does not retry automatically.
+
+Some hosts inject Git credentials and HTTP policy for their HTTPS remotes.
+Plain local commit and range Analysis can run under these settings without
+changing your shell or checkout. The toolkit omits a [recognized transport-only
+batch](security.md#local-analysis-git-settings) from its offline Git reads.
+This also applies when automatic selection enables Analysis.
+
+If a plain local run still reports `skipped` because of Git environment overrides,
 check the checkout and its intended Git settings. If isolation fails, preserve
 the repository protections. For a primary review alone, omit `--analysis`, set
 `OCR_ANALYSIS=false` and use fresh output paths.
 
-With Analysis enabled, `review.stderr` stays empty and the debug bundle excludes raw OCR output and traces. If you need to diagnose a source read, review the same range again with Analysis disabled, choose fresh output paths, and inspect the new stderr file.
+With Analysis enabled, `review.stderr` stays empty. The private debug journal
+records which Analysis admission checks ran, whether each admitted or filtered
+the report, and a count of omitted units. It excludes rejected text, its
+fingerprints, raw OCR output and traces. If you need to diagnose a source read,
+review the same range again with Analysis disabled, choose fresh output paths,
+and inspect the new stderr file.
 
 ## Offline DLP audits
 
@@ -288,6 +330,34 @@ disclosure rules. **Not reviewed again** identifies unchanged files with their
 last head and OCR run recorded by an eligible reuse review. Their earlier findings are absent from this
 result. **Unfinished** identifies outstanding native work. A cross-file edit
 can introduce a defect in a skipped file; opt for a full review to inspect it.
+
+With eligible `--reuse`, the terminal and Markdown explain which fresh
+completions qualify for file history. The same decision appears in
+`toolkit_incremental.file_history` when the result fits. A hidden finding,
+other publication loss or changed inputs can prevent new entries. Filtering
+only private fields or the separate Analysis report does not by itself
+invalidate primary findings. The eligibility count precedes delivery. Check
+stderr for confirmation of the subsequent write. A write failure leaves the
+delivered report available. Rerun with fresh output paths to retry review.
+Previously retained entries and an interruption checkpoint have separate
+checks. If no compatible history remains, expect a full review.
+The line-count explanation requires matching completed files and the same
+prior preview used for finding carry. Older histories without this evidence
+can still match files.
+
+When publication hides a finding, the toolkit can retain the history of
+independently verified files. It checks the original completed items and
+group membership against Git and the native trace. The affected group and
+groups that depend on it must run again. A global omission or uncertain
+attribution prevents selective saving. The next review shows which earlier
+files it skipped. This file history cannot restore findings, create a
+continuation checkpoint or establish full coverage.
+
+For example, consider 17 files in independent groups. One finding is
+withheld and you edit one other file in the next commit. If all checks
+pass, the next `ocr-ci local range "$base" HEAD --reuse` sends those two
+files to OCR and skips 15. Check the skipped file count in the report.
+The number of model requests and the token cost can still vary.
 
 The file identity includes both paths, modes and blobs at the base and head.
 With matching settings, changed or unfinished files go to OCR. Only an exact

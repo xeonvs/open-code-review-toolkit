@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from ocr_toolkit.common.catalogs import report_labels
+from ocr_toolkit.common.catalogs import LANGUAGES, catalog, report_labels
 from ocr_toolkit.common.markdown import (
     markdown_code_block,
     markdown_fence_transition,
@@ -15,7 +15,7 @@ from ocr_toolkit.common.markdown import (
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import check_text
 from ocr_toolkit.posting.settings import MAX_NOTE_CHARS
-from ocr_toolkit.review_analysis import stop_label
+from ocr_toolkit.review_analysis import report_filter_label, stop_label
 
 _LIMIT = MAX_NOTE_CHARS - 512
 _BOUNDS = TextBudgets(max_chars=64_000, max_bytes=256_000, max_lines=4096)
@@ -103,16 +103,19 @@ def _accounting(value: dict[str, Any], labels: dict[str, str]) -> str:
     return "".join(f"\n- {row}" for row in rows)
 
 
-def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
-    """Only toolkit labels are translated. Preserve the admitted report's language."""
-    labels = report_labels()
+def _status(value: dict[str, Any]) -> str:
+    status = value.get("status")
+    return status if isinstance(status, str) and status in _STATUS else "unavailable"
+
+
+def _frame(
+    value: dict[str, Any], head: str, labels: dict[str, str], *, emoji: bool
+) -> tuple[str, str, str]:
 
     def icon(symbol: str) -> str:
         return symbol + " " if emoji else ""
 
-    status = value.get("status")
-    if not isinstance(status, str) or status not in _STATUS:
-        status = "unavailable"
+    status = _status(value)
     title = labels["analysis_heading"].format(title=labels["analysis_title"])
     header = (
         f"### {icon('🔎')}{title}\n\n**{icon(_STATUS[status])}{labels[status]}** · `{head[:7]}`"
@@ -131,13 +134,14 @@ def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
         icon("📊") + labels["details"],
         "- " + trigger + _accounting(value, labels),
     )
-    text = value.get("markdown")
-    filtered = icon("🔒") + labels["filtered"]
-    if not isinstance(text, str) or not text:
-        text = filtered if value.get("report_state") == "filtered" else labels["missing"]
-    checked = check_text(text, publication=True, enabled=True, budgets=_BOUNDS)
-    if not checked.admitted or checked.text != text:
-        text = filtered
+    return title, header, details
+
+
+def _sections(
+    text: str, header: str, details: str, labels: dict[str, str], *, emoji: bool
+) -> list[str]:
+    def icon(symbol: str) -> str:
+        return symbol + " " if emoji else ""
 
     omitted = labels["omitted"]
     remaining = _LIMIT - len((header + details + omitted).encode()) - 8
@@ -166,19 +170,56 @@ def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
             sections.append(omitted)
             break
         sections.append(content)
-    for parts in ([*sections, details], [header, filtered, details]):
-        result = "\n\n".join(parts)
-        if len(result.encode()) > _LIMIT:
+    return sections
+
+
+def projected_notes(value: dict[str, Any], head: str) -> Iterator[str]:
+    """Preview the actual bounded model-bearing projection in every posting locale."""
+    text = value.get("markdown")
+    if not isinstance(text, str) or not text:
+        return
+    for language in LANGUAGES:
+        labels = catalog("reporting", language)
+        for emoji in (False, True):
+            _, header, details = _frame(value, head, labels, emoji=emoji)
+            if notice := report_filter_label(value, labels):
+                header += "\n\n" + notice
+            sections = _sections(text, header, details, labels, emoji=emoji)
+            yield "\n\n".join([*sections, details])
+
+
+def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
+    """Only toolkit labels are translated. Preserve the admitted report's language."""
+    labels = report_labels()
+    title, header, details = _frame(value, head, labels, emoji=emoji)
+    status_header = header
+    text = value.get("markdown")
+    filtered = ("🔒 " if emoji else "") + labels["filtered"]
+    notice = report_filter_label(value, labels)
+    if value.get("report_state") is not None or not isinstance(text, str) or not text:
+        text = (("🔒 " if emoji else "") + notice) if notice else labels["missing"]
+    else:
+        checked = check_text(text, publication=True, enabled=True, budgets=_BOUNDS)
+        if not checked.admitted or checked.text != text:
+            text = filtered
+        elif notice:
+            header += "\n\n" + notice
+    sections = _sections(text, header, details, labels, emoji=emoji)
+    result = "\n\n".join([*sections, details])
+    fallback = filtered if len(result.encode()) <= _LIMIT else labels["omitted"]
+    for candidate in (result, "\n\n".join((status_header, fallback, details))):
+        if len(candidate.encode()) > _LIMIT:
             continue
-        admitted = check_text(result, enabled=True, budgets=_BOUNDS)
+        admitted = check_text(candidate, enabled=True, budgets=_BOUNDS)
         # Publication interprets the entire note, including generated fields.
         # Its prose projection escapes the trusted disclosure tags, so use the
         # verdict only after checking that the underlying text is unchanged.
         if (
             admitted.admitted
-            and admitted.text == result
-            and check_text(result, publication=True, enabled=True, budgets=_BOUNDS).admitted
+            and admitted.text == candidate
+            and check_text(candidate, publication=True, enabled=True, budgets=_BOUNDS).admitted
         ):
-            return result
-    # Accounting can itself trigger a filter. Fall back to closed labels only.
-    return f"{title}\n\n{labels[status]}\n\n{filtered}"
+            return candidate
+        fallback = filtered
+    # Accounting can itself trigger a filter or exceed the space available.
+    return f"{title}\n\n{labels[_status(value)]}\n\n{fallback}"

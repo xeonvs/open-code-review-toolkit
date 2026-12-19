@@ -83,6 +83,22 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
       await page.locator("#" + id).waitFor({state:"visible"});
       assert.equal(await page.locator("main > section:visible").count(),1);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), id);
+      if (id === "technical") {
+        const trace = page.locator(".ops-trace-timings");
+        const lang = await page.locator("html").getAttribute("lang");
+        const label = lang === "ru" ? "Чтение хранилищ MCP" : "Evidence MCP store read";
+        const row = trace.getByRole("row").filter({hasText:label});
+        assert(await row.isVisible());
+        const data = JSON.parse(fs.readFileSync(path.join(path.dirname(file),"report.json"),"utf8"));
+        const timings = data.delivery.job_timings;
+        const read = timings.durations.store_read;
+        assert.equal(await row.locator("td").nth(1).textContent(),
+          read.count + " / " + timings.coverage.denominator);
+        assert.equal(parseFloat(await row.locator("td").nth(2).textContent()),
+          Number(read.p50_seconds.toPrecision(6)));
+        assert.equal(parseFloat(await row.locator("td").nth(3).textContent()),
+          Number(read.p90_seconds.toPrecision(6)));
+      }
       if (output && (width === 1280 || width === 390)) {
         await page.screenshot({path:path.join(output,id+"-"+width+".png")});
       }

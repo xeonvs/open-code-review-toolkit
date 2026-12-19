@@ -30,6 +30,6 @@ This index routes maintainers to canonical engineering owners without duplicatin
 ## Execution state and history
 
 - [`PLANS.md`](../../PLANS.md) — active or blocked work and resume point.
-- [Toolkit 0.18.0 design](workspace-analysis-plan.md) — proposed local commands, frozen inputs and GitLab Analysis delivery.
+- [Toolkit 0.18.0 design](workspace-analysis-plan.md) — historical design for local commands, frozen inputs and GitLab Analysis delivery.
 - [Maintenance-work index](../codex/README.md) — inactive backlog and incident catalogue.
 - [Development guide](../development.md) and [release process](../release.md) — implementation and delivery procedures.

@@ -1,5 +1,7 @@
 """Vary numeric grammar, composition and material boundaries independently."""
 
+from datetime import date
+
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -8,6 +10,46 @@ from ocr_toolkit.context.dlp import check_text
 from tests.fuzz.test_dlp_representations import ENCODING, SENSITIVE, encode
 
 BUDGETS = TextBudgets(20_000, 80_000, 300)
+
+
+@given(
+    st.integers(1, 999),
+    st.integers(1, 65535),
+    st.dates(min_value=date(2000, 1, 1), max_value=date(2099, 12, 31)),
+    SENSITIVE,
+    ENCODING,
+    st.booleans(),
+)
+def test_typed_numeric_publication_keeps_neighbor_checks(
+    size, port, day, material, encoding, first
+):
+    neighbor = encode(material, encoding)
+    for row in (
+        f"MAX_DATA_BYTES = {size} * 1024 * 1024",
+        f"IP 192.0.2.1:{port}`",
+        f'"demo>={day.isoformat().replace("-", ".")}",',
+        'url = f"http://127.0.0.1:{peer.server_port}/"',
+    ):
+        assert check_text(row, budgets=BUDGETS, publication=True).admitted
+        mixed = neighbor + "\n" + row if first else row + "\n" + neighbor
+        assert not check_text(mixed, budgets=BUDGETS, publication=True).admitted
+
+
+@given(
+    st.dates(min_value=date(2000, 1, 1), max_value=date(2099, 12, 31)),
+    SENSITIVE,
+    ENCODING,
+    st.booleans(),
+)
+def test_calendar_package_constraint_keeps_separate_protections(day, material, encoding, before):
+    """Only the complete package version receives the typed interpretation."""
+    version = day.isoformat().replace("-", ".")
+    row = f'{{ name = "demo", specifier = ">={version}" }}'
+    assert check_text(row, budgets=BUDGETS, publication=True).admitted
+    assert not check_text(version, budgets=BUDGETS, publication=True).admitted
+    neighbor = encode(material, encoding)
+    combined = neighbor + "; " + row if before else row + "; " + neighbor
+    assert not check_text(combined, budgets=BUDGETS, publication=True).admitted
 
 
 @st.composite

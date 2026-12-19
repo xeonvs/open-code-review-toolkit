@@ -27,7 +27,6 @@ from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.reporting.outcome import FindingVisibility, review_outcome_line
 from ocr_toolkit.reporting.sections import coverage_description, report_sections
 from ocr_toolkit.reporting.text import clean_text, code_text, comment_line
-from ocr_toolkit.repository_coverage import repository_coverage_summary
 
 
 def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None) -> str:
@@ -105,13 +104,28 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                 ),
             ]
         )
-        if report.analysis_failure is not None:
+        if report.linked_isolation:
+            lines.append(labels["linked_isolation"])
+            if not report.gitlink_unqualified:
+                lines.append(labels["linked_without_reuse"])
+        elif report.analysis_failure is not None:
             lines.append(report.analysis_failure.summary(labels))
             lines.append(labels["failure_untrusted"])
         elif report.repository_coverage is None:
             lines.append(labels["failure_untrusted"] + " " + labels["failure_check"])
     if report.repository_coverage is not None:
-        lines.extend(["", repository_coverage_summary(report.repository_coverage)])
+        repository = report.repository_coverage
+        key = "gitlink_empty" if repository.state == "not_started" else "gitlink_partial"
+        lines.extend(
+            [
+                "",
+                labels[key].format(
+                    completed=repository.ordinary_completed,
+                    changed=repository.ordinary_changed,
+                    pointers=repository.gitlink_changes,
+                ),
+            ]
+        )
     elif report.gitlink_unqualified:
         lines.extend(
             [
@@ -168,6 +182,10 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                     )
                 )
         lines.append(labels["reuse_cost"])
+        if reuse.history_reason:
+            lines.append(
+                labels["history_" + reuse.history_reason].format(count=reuse.history_eligible)
+            )
         if reuse.full_reason and not reuse.resumed_files:
             lines.append(labels["reuse_full"].format(reason=reuse.full_reason))
         if reuse.baseline_qualified_files is not None:

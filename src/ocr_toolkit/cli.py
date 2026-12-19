@@ -184,10 +184,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)
             return 2
     if args.command == "post":
-        from ocr_toolkit.posting.workflow import main as posting_main
+        from ocr_toolkit.common.posting_timing import measure_posting
 
-        return posting_main(
-            [args.result, args.stderr],
-            **({"include_analysis": True} if args.include_analysis else {}),
-        )
+        with measure_posting():
+            from ocr_toolkit.posting.workflow import main as posting_main
+
+            return posting_main(
+                [args.result, args.stderr],
+                **({"include_analysis": True} if args.include_analysis else {}),
+            )
     raise AssertionError(f"unhandled command: {args.command}")

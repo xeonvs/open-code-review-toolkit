@@ -253,10 +253,6 @@ def presentation_signals(metrics_text: str, visible: str) -> dict[str, Any]:
         warning_lines = [line for line in warning_section[1].splitlines() if line.startswith("- ")]
         more = warning_overflow(warning_lines[-1]) if warning_lines else None
         warning_count = len(warning_lines) - int(more is not None) + (more or 0)
-    approval = re.findall(
-        r"(?m)^- Automatic approval: `(approved|not eligible|disabled|skipped|failed)` — [^\n]+\.$",
-        metrics_text,
-    )
     posting_mode = re.findall(r"(?m)^- Review mode: `(draft|direct)`$", metrics_text)
     diagram_state = re.findall(
         rf"(?m)^- {alternatives('diagram_status')}: `(disabled|unsupported|not-generated|not-applicable|generated|omitted-invalid)`(?: \([^\n]+\))?$",
@@ -272,7 +268,6 @@ def presentation_signals(metrics_text: str, visible: str) -> dict[str, Any]:
     return {
         "fallback_reasons": fallback_reasons,
         "posting_mode": posting_mode[0] if len(posting_mode) == 1 else None,
-        "approval_state": approval[0] if len(approval) == 1 else None,
         "diagram_state": diagram_state[0] if len(diagram_state) == 1 else None,
         "warning_count": warning_count,
     }

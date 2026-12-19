@@ -608,6 +608,11 @@ def effective_native_handoffs(
     if hosted is not None and local_qualified:
         executable_proofs[hosted["name"]] = {**hosted, "capabilities": sorted(local_qualified)}
     supplements = (
+        (
+            "file_read_misses_evidence",
+            "file-read-misses",
+            {"file_read_misses": settings.FILE_READ_MISSES_HANDOFF},
+        ),
         ("local_review_evidence", "local-review", settings.LOCAL_REVIEW_HANDOFFS),
         (
             "gitignore_preview_evidence",

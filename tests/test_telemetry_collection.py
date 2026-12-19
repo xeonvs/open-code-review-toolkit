@@ -19,6 +19,7 @@ from ocr_toolkit.telemetry.collection.attempts import correlate
 from ocr_toolkit.telemetry.collection.discussions import _notes
 from ocr_toolkit.telemetry.collection.facts import timestamp
 from ocr_toolkit.telemetry.collection.scope import current_project_model
+from ocr_toolkit.telemetry.collection.timings import parse_trace
 from ocr_toolkit.telemetry.collection.transport import GitLabClient
 from ocr_toolkit.telemetry.links import web_location
 
@@ -31,6 +32,23 @@ CREATED = "2026-11-02T23:45:00Z"
 PUBLISHED = "2026-11-02T23:56:00Z"
 MODEL_ENDPOINT = "projects/5/variables/OCR_LLM_MODEL"
 TOKEN_USAGE = "- Token usage: 15 total (input: 9, output: 6)"
+POST_TIMINGS = (
+    "OCR posting timing: total=43.6s snapshot=3.1s drafts=24.0s publish=2.2s "
+    "readback=6.5s summary=1.8s approval=4.0s other=2.0s requests=58 retries=0 "
+    "retry_sleep=0.0s snapshot_requests=8 drafts_requests=32 publish_requests=2 "
+    "readback_requests=8 summary_requests=4 approval_requests=3 other_requests=1\n"
+)
+TRACE_TIMINGS = (
+    "synthetic unretained shell output\n"
+    "OCR progress: phase=configuration elapsed=0s\n"
+    "\x1b[0KOCR progress: phase=evidence elapsed=1s\n"
+    "OCR progress: phase=subprocess elapsed=5s task=review+analysis selected_files=3\n"
+    "OCR progress: waiting phase=subprocess elapsed=25s phase_elapsed=20s task=review+analysis\n"
+    "OCR progress: waiting phase=subprocess elapsed=45s phase_elapsed=40s task=review+analysis\n"
+    "OCR progress: phase=cleanup elapsed=48s\n"
+    "OCR evidence MCP startup: process_started=1 store_loaded=1 store_ready_ms=26600 store_read_ms=25000\n"
+    + POST_TIMINGS
+)
 MODEL_VARIABLE = {
     "key": "OCR_LLM_MODEL",
     "environment_scope": "*",
@@ -256,6 +274,7 @@ def _collect(
     *,
     selected: list[str] | None = None,
     collect_model: bool = False,
+    collect_timings: bool = False,
 ) -> dict[str, Any]:
     """Use the fixed inclusive dates and exact chosen job in each synthetic scenario."""
 
@@ -267,7 +286,153 @@ def _collect(
         start=START,
         end=END,
         collect_model=collect_model,
+        collect_timings=collect_timings,
     )
+
+
+def test_collect_retains_fractional_queue_per_retry(forge):
+    config, _ = forge
+    responses = _responses()
+    endpoint = "projects/5/pipelines/55/jobs"
+    job = responses[endpoint][0]
+    responses[endpoint] = [
+        {**job, "queued_duration": 2.5},
+        {**job, "id": 556, "status": "failed", "queued_duration": 0},
+        {**job, "id": 557, "queued_duration": True},
+        {**job, "id": 558},
+    ]
+    _write(config, responses)
+    record = _collect()["records"][0]
+    assert [run["queued_duration"] for run in record["runs"]] == [2.5, 0, None, None]
+    assert record["runs"][1]["attempt_kind"] == "repeat_same_pipeline"
+
+
+def test_trace_projects_only_supported_numeric_samples():
+    timings = parse_trace(TRACE_TIMINGS.encode())
+    assert timings["review_configuration_to_evidence"] == 1
+    assert timings["review_evidence_to_subprocess"] == 4
+    assert timings["review_subprocess_to_cleanup"] == 43
+    assert "review_cleanup_to_reporting" not in timings
+    assert timings["wait_subprocess"] == 40
+    assert timings["store_read"] == 25
+    assert timings["store_ready"] == 26.6
+    assert timings["post_total"] == 43.6
+    assert timings["post_requests"] == 58
+    assert timings["post_readback_requests"] == 8
+    assert set(map(type, timings.values())) == {float, int}
+    assert parse_trace(TRACE_TIMINGS.rstrip().encode()) == {}
+    broken = TRACE_TIMINGS + POST_TIMINGS.replace("requests=58", "requests=60")
+    assert "post_total" not in parse_trace(broken.encode())
+    failed = "OCR evidence MCP startup: store_loaded=0 evidence-io=1 store_ready_ms=0 store_read_ms=500\n"
+    assert parse_trace(failed.encode()) == {"store_read": 0.5}
+    zero = "OCR evidence MCP startup: store_loaded=1 store_ready_ms=0 store_read_ms=0\n"
+    assert parse_trace(zero.encode()) == {"store_read": 0, "store_ready": 0}
+    assert parse_trace((failed + zero).encode()) == {}
+    ambiguous = "OCR progress: phase=configuration elapsed=0s\n" + TRACE_TIMINGS
+    different = parse_trace(ambiguous.encode())
+    assert "review_subprocess_to_cleanup" not in different and "post_total" in different
+
+
+def test_interrupted_timing_updates_resume_only_with_matching_consent(forge, tmp_path, monkeypatch):
+    from ocr_toolkit.telemetry.checkpoint import Checkpoint
+    from ocr_toolkit.telemetry.state import TelemetryError, private_directory
+
+    config, log = forge
+    responses = _responses()
+    responses["projects/5/jobs/555/trace"] = {"raw_fixture_output": TRACE_TIMINGS}
+    _write(config, responses)
+    previous = None
+    save = Checkpoint.save
+
+    def interrupt(self, record, *, refreshed=False):
+        save(self, record, refreshed=refreshed)
+        raise InterruptedError
+
+    for step, enabled in enumerate((False, True, False)):
+        with private_directory(tmp_path.resolve() / f"progress-{step}", create=True) as fd:
+
+            def resume(timings):
+                return collect(
+                    previous=previous,
+                    projects=[],
+                    bot=BOT,
+                    job_names=["review"],
+                    start=START,
+                    end=END,
+                    checkpoint=Checkpoint(fd),
+                    collect_model=False,
+                    collect_timings=timings,
+                )
+
+            with monkeypatch.context() as patch:
+                patch.setattr(Checkpoint, "save", interrupt)
+                with pytest.raises(InterruptedError):
+                    resume(enabled)
+            assert Checkpoint(fd).completed == 1
+            with pytest.raises(TelemetryError, match="another account, scope or snapshot"):
+                resume(not enabled)
+            previous = resume(enabled)
+            run = previous["records"][0]["runs"][0]
+            assert ("timings" in run) == (step > 0)
+            assert log.read_text().count("/trace") == int(step > 0)
+
+
+def test_trace_backfill_is_opt_in_and_verified_observations_survive_opt_out(forge, capsys):
+    from ocr_toolkit.telemetry.presentation import build_report
+
+    config, log = forge
+    responses = _responses()
+    endpoint = "projects/5/jobs/555/trace"
+    responses[endpoint] = {"raw_fixture_output": TRACE_TIMINGS}
+    responses["projects/5/merge_requests/1/discussions"] = []
+    _write(config, responses)
+    original = _collect()
+    assert "/trace" not in log.read_text()
+    assert "timings" not in original["records"][0]["runs"][0]
+    responses["projects/5/merge_requests"] = []
+    responses["projects/5/pipelines"] = []
+    _write(config, responses)
+    log.write_text("")
+    measured = _collect(original, collect_timings=True)
+    assert [json.loads(line)[1] for line in log.read_text().splitlines() if "/trace" in line] == [
+        endpoint
+    ]
+    run = measured["records"][0]["runs"][0]
+    assert run["timings"] == parse_trace(TRACE_TIMINGS.encode())
+    assert "synthetic unretained shell output" not in json.dumps(measured) + capsys.readouterr().err
+    for lang in ("en", "ru"):
+        html, report = build_report(measured, anonymize=True, costs=False, lang=lang)
+        stats = report["delivery"]["job_timings"]
+        assert stats["durations"]["store_read"]["p90_seconds"] == 25
+        assert stats["request_counts"]["post_requests"] == {"count": 1, "total": 58}
+        assert "timing_job_id" not in html + json.dumps(report)
+    responses["projects/5/merge_requests"] = [responses["projects/5/merge_requests/1"]]
+    responses[endpoint] = {"failure": 403}
+    _write(config, responses)
+    log.write_text("")
+    updated = _collect(measured)
+    assert "/trace" not in log.read_text()
+    assert updated["records"][0]["runs"][0]["timings"] == run["timings"]
+
+
+@pytest.mark.parametrize("failure", [403, 404, 429, 503, "limit"])
+def test_unavailable_trace_keeps_other_metrics_and_diagnostic_private(
+    forge, capsys, monkeypatch, failure
+):
+    config, log = forge
+    responses = _responses()
+    endpoint = "projects/5/jobs/555/trace"
+    if failure == "limit":
+        monkeypatch.setattr(transport, "TRACE_BYTES", 16)
+        responses[endpoint] = {"raw_fixture_output": TRACE_TIMINGS}
+    else:
+        responses[endpoint] = {"failure": failure}
+    _write(config, responses)
+    snapshot = _collect(collect_timings=True)
+    run = snapshot["records"][0]["runs"][0]
+    assert run["status"] == "success" and "timings" not in run
+    assert log.read_text().count(endpoint) == 1
+    assert "arbitrary private response suffix" not in capsys.readouterr().err
 
 
 def test_collect_cost_model_uses_only_exact_project_variable_and_omits_response_fields(forge):
@@ -965,7 +1130,11 @@ def test_edited_terminal_publication_uses_only_current_payload_time():
     assert [sha for _, sha in checkpoints] == [BASE]
 
 
-def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, capsys):
+@pytest.mark.parametrize(("with_assumption", "with_timings"), [(False, False), (True, True)])
+def test_resume_uses_completed_mr_and_rejects_another_user(
+    forge, tmp_path, capsys, with_assumption, with_timings
+):
+    from ocr_toolkit.telemetry.assumptions import ModelAssumption
     from ocr_toolkit.telemetry.checkpoint import Checkpoint
     from ocr_toolkit.telemetry.state import TelemetryError, private_directory
 
@@ -975,10 +1144,15 @@ def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, caps
     first_endpoint = "projects/6/merge_requests/1"
     healthy = responses[endpoint]
     responses[endpoint] = {"network_failure": True}
+    for project in (5, 6):
+        responses[f"projects/{project}/jobs/555/trace"] = {"raw_fixture_output": TRACE_TIMINGS}
     _write(config, responses)
     with private_directory(tmp_path.resolve() / "progress", create=True) as fd:
+        assumption = (
+            ModelAssumption("openai/synthetic-model", None, None) if with_assumption else None
+        )
 
-        def resume():
+        def resume(*, model=assumption, timings=with_timings):
             return collect(
                 previous=None,
                 projects=[],
@@ -987,6 +1161,8 @@ def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, caps
                 start=START,
                 end=END,
                 checkpoint=Checkpoint(fd),
+                assumed_model=model,
+                collect_timings=timings,
             )
 
         with pytest.raises(CollectionError, match="no HTTP status"):
@@ -1002,6 +1178,13 @@ def test_resume_uses_completed_mr_and_rejects_another_user(forge, tmp_path, caps
             resume()
         responses["user"]["id"] -= 1
         _write(config, responses)
+        if with_assumption:
+            trace_count = log.read_text().count("/trace")
+            with pytest.raises(TelemetryError, match="another account, scope or snapshot"):
+                resume(model=None)
+            with pytest.raises(TelemetryError, match="another account, scope or snapshot"):
+                resume(timings=False)
+            assert log.read_text().count("/trace") == trace_count
         snapshot = resume()
         assert len(snapshot["records"]) == 2
         requests = [json.loads(line)[1] for line in log.read_text().splitlines()]
@@ -1040,3 +1223,59 @@ def test_bot_activity_counts_distinct_profile_events_in_utc(forge):
     responses["users/7/events"] = {"failure": 403}
     _write(config, responses)
     assert collect_activity(client, 7, date(2026, 10, 31), date(2026, 11, 1)) is None
+
+
+def test_trace_backfill_moves_past_a_missing_trace_on_the_next_update(forge, monkeypatch):
+    config, log = forge
+    responses = _responses()
+    jobs = responses["projects/5/pipelines/55/jobs"]
+    jobs.append({**jobs[0], "id": 556})
+    responses["projects/5/jobs/555/trace"] = {"failure": 404}
+    responses["projects/5/jobs/556/trace"] = {"raw_fixture_output": TRACE_TIMINGS}
+    monkeypatch.setattr(transport, "MAX_TRACE_CALLS", 1)
+    _write(config, responses)
+    first = _collect(collect_timings=True)
+    failed, deferred = first["records"][0]["runs"]
+    assert failed["timing_job_id"] == 555 and "timings" not in failed
+    assert "timing_job_id" not in deferred
+    latest = _collect(previous=first, collect_timings=True)
+    failed, complete = latest["records"][0]["runs"]
+    assert "timings" not in failed and complete["timings"]["store_read"] == 25
+    assert log.read_text().count("/555/trace") == log.read_text().count("/556/trace") == 1
+
+
+@pytest.mark.parametrize("stream", ["01O", "01E"])
+def test_runner_timestamps_preserve_complete_lines_only(stream):
+    prefix = f"2026-09-10T12:34:56.789123Z {stream} "
+    trace = "".join(prefix + line for line in TRACE_TIMINGS.splitlines(keepends=True))
+    assert parse_trace(trace.encode()) == parse_trace(TRACE_TIMINGS.encode())
+    for invalid in ("00O ", "01O+", "02E ", "01X "):
+        assert parse_trace(trace.replace(stream + " ", invalid).encode()) == {}
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("post_retries", 59),
+        ("post_total", 50),
+        ("post_publish", 2.21),
+        ("post_approval_requests", None),
+    ],
+)
+def test_saved_posting_groups_must_reconcile(key, value):
+    from ocr_toolkit.telemetry.collection.timings import valid_timings
+
+    timings = parse_trace(TRACE_TIMINGS.encode())
+    run = dict(
+        status="success",
+        started_at=CREATED,
+        finished_at=PUBLISHED,
+        timing_job_id=555,
+        timings=timings,
+    )
+    assert valid_timings(run)
+    if value is None:
+        del timings[key]
+    else:
+        timings[key] = value
+    assert not valid_timings(run)

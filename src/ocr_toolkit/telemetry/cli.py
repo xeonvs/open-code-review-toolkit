@@ -57,6 +57,26 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     collect.add_argument(
         "--update", action="store_true", help="Refresh the existing snapshot in its original scope."
     )
+    collect.add_argument(
+        "--job-timings",
+        action="store_true",
+        help="Read verified review job traces and retain only supported numeric timings.",
+    )
+    collect.add_argument(
+        "--assume-model", metavar="ID", help="Model to price reviews without a recorded model."
+    )
+    collect.add_argument(
+        "--assume-model-since",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="First UTC publication date for the assumption, inclusive.",
+    )
+    collect.add_argument(
+        "--assume-model-until",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="Last UTC publication date for the assumption, inclusive.",
+    )
     report.add_argument(
         "--lang",
         metavar="LANGUAGE",
@@ -77,6 +97,7 @@ def _language(explicit: str | None) -> str:
 
 
 def _collect(directory: int, args: argparse.Namespace) -> None:
+    from ocr_toolkit.telemetry.assumptions import read_assumption
     from ocr_toolkit.telemetry.checkpoint import Checkpoint
     from ocr_toolkit.telemetry.collection import collect
     from ocr_toolkit.telemetry.prices import capture_prices
@@ -84,6 +105,23 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
     if not args.update and SNAPSHOT in os.listdir(directory):
         raise TelemetryError("A snapshot already exists. Use --update or a fresh --state-dir.")
     previous = read_snapshot(directory) if args.update else None
+    bounds = (args.assume_model_since, args.assume_model_until)
+    if args.assume_model is not None:
+        if args.no_costs:
+            raise TelemetryError("An operator model assumption requires cost collection.")
+        assumption = read_assumption(
+            {
+                "model": args.assume_model,
+                "since": bounds[0].isoformat() if bounds[0] else None,
+                "until": bounds[1].isoformat() if bounds[1] else None,
+            }
+        )
+        if assumption is None:
+            raise TelemetryError("Specify a valid model identifier and ordered UTC date bounds.")
+    elif any(bounds):
+        raise TelemetryError("Assumption date bounds require --assume-model.")
+    else:
+        assumption = read_assumption(previous.get("assumed_model")) if previous else None
     if previous and any(
         "source_note_id" not in review for row in previous["records"] for review in row["reviews"]
     ):
@@ -119,6 +157,8 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
             bot=args.bot or scope.get("bot", "mr.bot"),
             job_names=args.job_name or scope.get("job_names", ["open_code_review"]),
             collect_model=not args.no_costs,
+            assumed_model=assumption,
+            collect_timings=args.job_timings,
             start=start.isoformat(),
             end=end.isoformat(),
         )
@@ -141,6 +181,8 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
         for project in snapshot["projects"]
         if isinstance(model := project.get("cost_model"), str) and model
     )
+    if assumption is not None:
+        models.add(assumption.model)
     lookup = not args.no_costs and bool(models)
     prices, captured = capture_prices() if lookup else (None, None)
     if prices is None and lookup:

@@ -94,7 +94,7 @@ def test_mermaid_technical_comparisons_survive_whole_text_checks(
     text = display_representation(wrapper[0] + value + wrapper[1], representation)
     checked = check_text(text, budgets=BUDGETS, publication=publication)
     assert checked.admitted, (text, checked.reason, checked.detector)
-    assert checked.text == text
+    assert checked.text == text or (publication and checked.text == text.replace("!", "&#33;"))
 
 
 @given(
@@ -249,7 +249,10 @@ def test_technical_values_survive_admission(value: str, publication: bool) -> No
 
     result = check_text(value, budgets=BUDGETS, publication=publication)
     assert result.admitted, (value, result.reason, result.detector)
-    assert result.text == normalize_text(value)
+    expected = normalize_text(value)
+    assert result.text == expected or (
+        publication and result.text == expected.replace("!", "&#33;")
+    )
 
 
 @given(

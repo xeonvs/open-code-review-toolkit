@@ -119,12 +119,26 @@ def test_analysis_checks_scope_digest_and_generated_totals(language, emoji, monk
 
 @pytest.mark.parametrize("language", ["en", "ru"])
 @pytest.mark.parametrize("emoji", [False, True])
-def test_analysis_retains_filtered_status_with_or_without_emoji(language, emoji, monkeypatch):
+@pytest.mark.parametrize("cause", ["space", "filter"])
+def test_analysis_retains_status_with_or_without_emoji(language, emoji, cause, monkeypatch):
     monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
-    monkeypatch.setattr(analysis_report, "_LIMIT", 128)
+    if cause == "space":
+        monkeypatch.setattr(analysis_report, "_LIMIT", 128)
+    else:
+        from dataclasses import replace
+
+        original = analysis_report.check_text
+
+        def reject_details(text, **options):
+            checked = original(text, **options)
+            return replace(checked, text="withheld") if "<details>" in text else checked
+
+        monkeypatch.setattr(analysis_report, "check_text", reject_details)
     value = {"status": "failed", "stop_reason": "timeout", "usage": {"total_tokens": 10}}
     report = _analysis(value, emoji=emoji)
-    assert ("🔒 " in report) is emoji
+    labels = analysis_report.report_labels()
+    assert labels["omitted" if cause == "space" else "filtered"] in report
+    assert ("🔒 " in report) is (emoji and cause == "filter")
     assert "<details>" not in report
     assert parse_analysis(report, project_id=5, iid=1, mr_id=RESOURCE) == {
         "outcome": "failed",

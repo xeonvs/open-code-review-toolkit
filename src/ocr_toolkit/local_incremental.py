@@ -834,7 +834,8 @@ class IncrementalSession:
     proposed_skips: set[str] = field(default_factory=set)
     skipped: set[str] = field(default_factory=set)
     resumed: set[str] = field(default_factory=set)
-    persist_completions: bool = False
+    history_files: frozenset[str] | None = field(default=None, repr=False)
+    filtered_files: set[str] = field(default_factory=set, repr=False)
     strict_selection: bool = True
     allows_gitignore_omission: bool = False
 
@@ -850,6 +851,7 @@ class IncrementalSession:
             if any(not _path_admitted(path, self.matcher) for path in self.full):
                 raise IncrementalError("selection contains a path unavailable for private reuse")
             self.reuse.inspect(self.root, self.review_range, self.child_environment, self.full)
+            self.reuse.preview = _preview_digest(self.full)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
             self.full = None
             self.proposed = None
@@ -857,11 +859,6 @@ class IncrementalSession:
             return None
         if not self.allow_reuse:
             return None
-        if self.reuse.counts_only():
-            counts_reason = report_labels()["reuse_line_counts"]
-            self.reason = (
-                counts_reason if self._preview_changed else f"{counts_reason} {self.reason}".strip()
-            )
         matches = self.reuse.matching
         proven = self.proposed if proven_args is not None and self.proposed else {}
         self.proposed = {
@@ -878,7 +875,15 @@ class IncrementalSession:
         if not matches:
             if self.reuse.settings_changed:
                 self.reason = report_labels()["reuse_settings"]
+            elif self._preview_changed or not self.reuse.known:
+                self.reason = report_labels()["reuse_no_prior"]
             return None
+        if (
+            self._preview_changed
+            and self.prior is not None
+            and self.reuse.counts_only(self.prior.preview_digest)
+        ):
+            self.reason = report_labels()["reuse_line_counts"]
         try:
             args, previous = _option(self.args, "--exclude")
         except IncrementalError:
@@ -1282,6 +1287,58 @@ class IncrementalSession:
                 raise IncrementalError("OCR did not prove the narrowed incremental review") from exc
             return False
 
+    def qualify_filtered_files(self, payload: dict[str, object], indices: set[int]) -> None:
+        """File-only credit for independent, trace-verified groups after finding loss."""
+        self.filtered_files.clear()
+        comments = payload.get("comments")
+        if (
+            self.reuse is None
+            or not self.rule_inputs_stable
+            or not indices
+            or not self.strict_selection
+            or self.carried is not None
+            or self.resumed
+            or not isinstance(comments, list)
+            or len(comments) > MAX_FINDINGS
+            or not self.fresh_scopes
+            or self.observed_dependencies is None
+        ):
+            return
+        completed = self.reuse.completed
+        scopes = self.fresh_scopes
+        if (
+            not completed.issuperset(scopes)
+            or any(
+                not isinstance(item, dict)
+                or not isinstance(path := item.get("path"), str)
+                or path not in scopes
+                for item in comments
+            )
+            or not indices <= set(range(len(comments)))
+        ):
+            return
+        blocked = {comments[index]["path"] for index in indices}
+        # Trace groups form a partition. Drop entire groups, including readers
+        # of blocked groups. General tool replays lack a closed file footprint.
+        groups = {scope.members: scope for scope in scopes.values()}
+        for members, scope in groups.items():
+            if not members or any(scopes.get(member) != scope for member in members):
+                return
+            if scope.replays:
+                blocked.update(members)
+        if set(scopes) != {member for members in groups for member in members}:
+            return
+        blocked.update(completed - scopes.keys())
+        while True:
+            size = len(blocked)
+            dependencies = {dependency_path(path) for path in blocked}
+            for members, scope in groups.items():
+                if not blocked.isdisjoint(members) or not dependencies.isdisjoint(scope.head_paths):
+                    blocked.update(members)
+            if len(blocked) == size:
+                break
+        self.filtered_files = completed - blocked
+
     def admit(
         self,
         projected: dict[str, object],
@@ -1326,9 +1383,12 @@ class IncrementalSession:
             and original.get("operational_partial") is True
         )
         assessment = self.fresh_groups if not filtered_partial else None
-        self.persist_completions = (
-            admitted in {"passed", "private-sanitized"} and self.rule_inputs_stable
-        )
+        self.history_files = None
+        if self.reuse is not None and self.rule_inputs_stable and self.native_run:
+            if admitted in {"passed", "private-sanitized"}:
+                self.history_files = frozenset(self.reuse.completed)
+            elif admitted == "publication-filtered" and self.filtered_files:
+                self.history_files = frozenset(self.reuse.completed & self.filtered_files) or None
         if (
             self.strict_selection
             and not self.skipped
@@ -1378,8 +1438,26 @@ class IncrementalSession:
             skipped_files = tuple(
                 (path, *self.reuse.matching[path]) for path in sorted(self.skipped)
             )
+            # Eligibility precedes delivery. Only save() can confirm a write.
+            eligible = len(self.history_files) if self.history_files is not None else 0
+            if not self.rule_inputs_stable:
+                history = "unstable"
+            elif admitted == "publication-filtered" and publication is not None:
+                history = (
+                    "independent"
+                    if eligible
+                    else ("findings" if publication["omitted"]["comments"] else "publication")
+                )
+            elif self.history_files is None:
+                history = "unverified"
+            elif eligible:
+                history = "eligible"
+            else:
+                history = "empty"
             incremental = replace(
                 incremental,
+                history_reason=history,
+                history_eligible=eligible,
                 skipped_files=skipped_files,
                 resumed_files=tuple(
                     (path, *self.reuse.matching[path]) for path in sorted(self.resumed)
@@ -1479,15 +1557,18 @@ class IncrementalSession:
                 != self.checkout_scope
             ):
                 raise IncrementalError("incremental checkout moved before state capture")
-            if self.reuse is not None and self.persist_completions:
+            if self.reuse is not None and self.history_files is not None:
                 self.reuse.persist(
                     {
                         path: (self.review_range.head, self.native_run)
-                        for path in self.reuse.completed
+                        for path in self.history_files
                     },
                     checkpoint_digest=checkpoint_digest,
                 )
-                print(f"Private local file history {str(self.reuse.path)!a}", file=sys.stderr)
+                print(
+                    report_labels()["history_written"].format(path=ascii(str(self.reuse.path))),
+                    file=sys.stderr,
+                )
             if self.pending is None and self.pending_checkpoint is None:
                 return
             if self.pending is None:
@@ -1500,7 +1581,7 @@ class IncrementalSession:
             else:
                 write_cache(self.cache_path, self.pending, retire_checkpoint=True)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
-            print("OCR incremental review: could not retain private review state", file=sys.stderr)
+            print(report_labels()["history_write_failed"], file=sys.stderr)
         else:
             if self.pending is None:
                 assert self.pending_checkpoint is not None

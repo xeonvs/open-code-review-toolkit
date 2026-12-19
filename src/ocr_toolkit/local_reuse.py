@@ -74,6 +74,8 @@ class LocalReuse:
     retained: dict[str, tuple[str, str]] = field(default_factory=dict)
     completed: set[str] = field(default_factory=set)
     previous_shape: str = ""
+    previous_preview: str = ""
+    preview: str = ""
     shape: str = ""
     prior_counts: dict[str, str] = field(default_factory=dict)
     counts: dict[str, str] = field(default_factory=dict)
@@ -118,6 +120,8 @@ class LocalReuse:
                 known[identity] = (head, run)
             state.known = known
             state.previous_shape = record["shape"]
+            if isinstance(previous := record.get("preview"), str) and SHA_256.fullmatch(previous):
+                state.previous_preview = previous
             state.prior_counts = counts
             digest = record.get("checkpoint_digest")
             if isinstance(digest, str) and SHA_256.fullmatch(digest):
@@ -194,11 +198,15 @@ class LocalReuse:
             path: self.known[key] for path, key in self.keys.items() if key in self.known
         }
 
-    def counts_only(self) -> bool:
+    def counts_only(self, prior_preview: str | None) -> bool:
         """Identify count changes restricted to newly assigned selected files."""
         changed = {path for path, v in self.counts.items() if self.prior_counts.get(path) != v}
         return bool(
-            self.shape == self.previous_shape
+            self.matching
+            and prior_preview
+            and self.previous_preview == prior_preview
+            and self.shape == self.previous_shape
+            and self.counts.keys() == self.prior_counts.keys()
             and changed
             and changed <= {_digest(path) for path in self.keys.keys() - self.matching.keys()}
         )
@@ -219,6 +227,7 @@ class LocalReuse:
                 "scope": self.scope,
                 "files": files,
                 "shape": self.shape or _digest([]),
+                **({"preview": self.preview} if self.preview else {}),
                 "counts": self.counts,
                 "checkpoint_digest": checkpoint_digest,
             },

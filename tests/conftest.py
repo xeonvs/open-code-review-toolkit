@@ -19,7 +19,10 @@ from ocr_toolkit import native_capabilities, preflight
 settings.register_profile(
     "ocr-ci", max_examples=100, derandomize=True, database=None, deadline=1000, print_blob=False
 )
-settings.register_profile("ocr-local", parent=settings.get_profile("ocr-ci"), max_examples=1000)
+# Hypothesis ignores explicit seeds when derandomize is enabled.
+settings.register_profile(
+    "ocr-local", parent=settings.get_profile("ocr-ci"), max_examples=1000, derandomize=False
+)
 settings.load_profile("ocr-ci")
 
 

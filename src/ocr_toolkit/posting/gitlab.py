@@ -15,6 +15,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from ocr_toolkit.common.posting_timing import (
+    count_gitlab_attempt,
+    measure_retry_sleep,
+    posting_stage,
+)
 from ocr_toolkit.common.provider_http import (
     DEFAULT_FORGE_API_USER_AGENT,
     FORGE_API_USER_AGENT_VARIABLE,
@@ -174,9 +179,22 @@ class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
 def _open_gitlab_request(request: urllib.request.Request) -> Any:
     """Allow same-origin HTTPS read redirects and refuse mutation redirects."""
 
-    return urllib.request.build_opener(_SameOriginRedirectHandler()).open(
-        request, timeout=DEFAULT_HTTP_TIMEOUT_SECONDS
-    )
+    opener = urllib.request.build_opener(_SameOriginRedirectHandler(), _CountRequestAttempts())
+    return opener.open(request, timeout=DEFAULT_HTTP_TIMEOUT_SECONDS)
+
+
+class _RetryableRequest(urllib.request.Request):
+    is_retry = False
+
+
+class _CountRequestAttempts(urllib.request.BaseHandler):
+    """Count requests entering the HTTP transport, including actual redirect follow-ups."""
+
+    def http_request(self, request: urllib.request.Request) -> urllib.request.Request:
+        count_gitlab_attempt(retry=isinstance(request, _RetryableRequest) and request.is_retry)
+        return request
+
+    https_request = http_request
 
 
 def _read_limited_response(response: Any) -> bytes:
@@ -235,7 +253,7 @@ def api_request_url(
     }
 
     body = json.dumps(data).encode("utf-8") if data is not None else None
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    request = _RetryableRequest(url, data=body, headers=headers, method=method)
 
     retryable_statuses = {429, 500, 502, 503, 504}
     # Only GET is retried. GitLab note writes do not expose an idempotency
@@ -246,6 +264,7 @@ def api_request_url(
     last_error: Exception | None = None
 
     for attempt in range(max_attempts):
+        request.is_retry = attempt > 0
         retry_after: float | None = None
         try:
             with _open_gitlab_request(request) as response:
@@ -285,10 +304,11 @@ def api_request_url(
             print(f"GitLab API returned invalid JSON for {method} {url}: {exc}", file=sys.stderr)
             return None
 
-        if retry_after is not None:
-            time.sleep(min(max(retry_after, 0.0), 60.0))
-        else:
-            time.sleep(min(1.0 + attempt, 5.0))
+        delay = (
+            min(max(retry_after, 0.0), 60.0) if retry_after is not None else min(1.0 + attempt, 5.0)
+        )
+        with measure_retry_sleep():
+            time.sleep(delay)
 
     if last_error is not None:
         print(
@@ -857,6 +877,7 @@ def post_inline_draft_note_detailed(
     return replace(result, expected_body=marked_body)
 
 
+@posting_stage("publish")
 def publish_draft_note(config: GitLabConfig, draft_note_id_value: int) -> bool:
     """Publish one draft note created by this script run."""
 

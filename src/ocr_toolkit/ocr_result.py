@@ -42,9 +42,12 @@ WORKSPACE_RESULT_SCHEMA = "ocr.workspace/v1"
 TOOLKIT_PRIVATE_DIAGNOSTIC_KEY = "_ocr_toolkit_private_diagnostic"
 TOOLKIT_GITLINK_SELECTION_KEY = "_ocr_toolkit_gitlink_selection"
 TOOLKIT_REVIEW_SELECTION_KEY = "_ocr_toolkit_review_selection"
-TOOLKIT_RESULT_SCHEMA_VERSION = 15
+TOOLKIT_RESULT_SCHEMA_VERSION = 16
 PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION = 14
-HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS = frozenset({9, 10, 11, 12, 13})
+HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS = frozenset({9, 10, 11, 12, 13, 15})
+_COVERAGE_RECEIPT_SCHEMA_VERSIONS = frozenset(
+    {PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION, 15, TOOLKIT_RESULT_SCHEMA_VERSION}
+)
 SUPPORTED_TOOLKIT_RESULT_SCHEMA_VERSIONS = HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS | {
     TOOLKIT_RESULT_SCHEMA_VERSION,
     PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
@@ -462,12 +465,7 @@ def load_ocr_result(path: Path) -> Any:
             if (
                 isinstance(metadata, dict)
                 and type(metadata.get("schema_version")) is int
-                and metadata["schema_version"]
-                in {
-                    13,
-                    TOOLKIT_RESULT_SCHEMA_VERSION,
-                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
-                }
+                and metadata["schema_version"] in ({13} | _COVERAGE_RECEIPT_SCHEMA_VERSIONS)
             ):
                 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
 
@@ -496,10 +494,7 @@ def load_ocr_result(path: Path) -> Any:
 
                 dlp = metadata.get("dlp")
                 enabled = not isinstance(dlp, dict) or dlp.get("enabled") is not False
-                if enabled or metadata["schema_version"] in {
-                    TOOLKIT_RESULT_SCHEMA_VERSION,
-                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
-                }:
+                if enabled or metadata["schema_version"] in _COVERAGE_RECEIPT_SCHEMA_VERSIONS:
                     prose_budgets = TextBudgets(2_000_000, 8_000_000, 100_000)
                     # Bound complete consumer slots before leaf admission or
                     # generic recursive sanitization traverses their contents.
@@ -542,10 +537,7 @@ def load_ocr_result(path: Path) -> Any:
                 # Preserve exact diagram conditions for source-proof and DLP
                 # validation by the publication owner.
                 sanitized[TOOLKIT_RESULT_KEY] = metadata
-                if not enabled and metadata["schema_version"] in {
-                    TOOLKIT_RESULT_SCHEMA_VERSION,
-                    PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION,
-                }:
+                if not enabled and metadata["schema_version"] in _COVERAGE_RECEIPT_SCHEMA_VERSIONS:
                     sanitized = _disabled_coverage_readback(raw, sanitized)
             else:
                 sanitized = sanitize_ocr_value(raw)

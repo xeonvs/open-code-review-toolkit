@@ -30,7 +30,14 @@ The built-in evidence server continues to use the original review's private
 store. The toolkit disables lazy fetching and Git transports. It removes the
 private repository with the review session.
 
-Use a checkout with a direct `.git` directory and local objects. A shared
+Local commit and range reviews support a direct checkout or a linked
+worktree with a verified backlink and a common non-bare checkout. Keep the
+common checkout accessible for the entire run. Linked worktrees with `include` or
+`includeIf` in the common or per-worktree Git configuration cannot use this
+isolation. The private view reads
+common attributes, exclusions and shallow boundaries, and uses the effective
+`core.ignoreCase` when Git enables per-worktree configuration. For a separate
+Git directory, use a direct checkout of the same revision. A shared
 object store with its own alternates, a system attributes file or an unknown
 `git var GIT_ATTR_SYSTEM` location prevents isolation. A changed private view
 invalidates the result. Inspect the job diagnostic before retrying. Running
@@ -53,6 +60,14 @@ distinguishes `not_submitted` from `rejected` when OCR confirms either state.
 The console, local report and separate GitLab note show the same explanation. Missing,
 unrecognized or conflicting signals leave the field absent and the reason
 unavailable. The diagnostic never includes native error text.
+
+`toolkit_analysis.report_filter` explains a review-time body decision. An
+`edited` report includes the number of quoted plan units omitted. A
+`withheld` report identifies data protection (`dlp`), a protected plan match
+(`plan_quote`) or unfinished verification (`verification_incomplete`). Older
+handoffs with only `report_state: filtered` show a neutral notice. If GitLab
+publication rejects the checked report or the assembled note, the note uses
+a publication notice. An ordinary note size limit has a separate notice.
 
 ## Recover a label request
 
@@ -240,10 +255,25 @@ reset policy remain authoritative.
 ## Automatic approval lifecycle
 
 `OCR_AUTO_APPROVE=true` is the default. Approval is a separate transaction only
-after every current review note publishes. A review is eligible only with a valid ordinary receipt for a protected actual target, enabled DLP, a supported complete manifest, no excluded immutable changed paths, reused work, warnings, failures, waivers, token-budget stop, or omitted findings, no used advisory federation tool or uncertain federation accounting, no degraded metadata, no DLP-rejected selected source, no required context degradation, no admitted remediation context, and at most three findings. Receipt v9-v13 remains readable under its frozen historical invariants, but cannot publish or approve a new current review; v1-v8 remains unsupported. The ordinary receipt binds the current MR diff and source H, the complete selected/excluded ordinary-diff partition, actual target T/protection, selected policy authority P/protection, merge-request author ID, context mode/state, DLP mode, per-source completeness/degradation, admitted-mutable state, fixed context-tool use, mandatory evidence state, content-free federation reconciliation, stage-aware publication DLP, and cleanup. An actually unprotected target is structurally ineligible: orchestration does not call the approval executor, regardless of `OCR_AUTO_APPROVE` or whether the policy authority is protected. Unused federation services and successful `review_read` use do not independently block approval for protected targets. `private-sanitized` remains eligible only when its canonical publication/approval projection is byte-equivalent; `publication-filtered` is partial and ineligible. Complete `metadata` context, complete non-remediation enrichment, and the built-in evidence/context MCP do not independently block approval on a protected target. Every finding must have
+after every current review note publishes. A review is eligible only with a valid ordinary receipt for a protected actual target, enabled DLP, a supported complete manifest, no excluded immutable changed paths, reused work, warnings, failures, waivers, token-budget stop, or omitted findings, no used advisory federation tool or uncertain federation accounting, no degraded metadata, no DLP-rejected selected source, no required context degradation, no admitted remediation context, and at most three findings. Receipts v9–v13 and v15 retain their historical readback contracts and cannot publish or approve a new current review; v1-v8 remains unsupported. The ordinary receipt binds the current MR diff and source H, the complete selected/excluded ordinary-diff partition, actual target T/protection, selected policy authority P/protection, merge-request author ID, context mode/state, DLP mode, per-source completeness/degradation, admitted-mutable state, fixed context-tool use, mandatory evidence state, content-free federation reconciliation, stage-aware publication DLP, and cleanup. An actually unprotected target is structurally ineligible: orchestration does not call the approval executor, regardless of `OCR_AUTO_APPROVE` or whether the policy authority is protected. Unused federation services and successful `review_read` use do not independently block approval for protected targets. `private-sanitized` remains eligible only when its canonical publication/approval projection is byte-equivalent; `publication-filtered` is partial and ineligible. Complete `metadata` context, complete non-remediation enrichment, and the built-in evidence/context MCP do not independently block approval on a protected target. Every finding must have
 severity exactly `low` and category exactly `style`, `documentation`, or
 `maintainability`. A complete zero-finding review is eligible. Four findings,
 malformed metadata, or any other severity/category are not eligible.
+
+Ordinary receipt v16 keeps the original failed-call count. GitLab Technical
+details and the job log also report qualified missing-file and past-end reads.
+For automatic approval, only executable bytes matched to the release asset
+tested for this behavior qualify. A different build of the same version
+retains the failure.
+Only these verified read misses and verified optional diagram failures are
+deducted from tool failures for approval. A read miss can leave relevant context
+unexamined. Review and post must use the same toolkit version.
+
+The summary keeps one automatic approval state and its first applicable
+reason. An otherwise authoritative protected review with automatic approval
+enabled may also list other blocking conditions. Exclusions and their effect
+on coverage appear together. The findings entry uses the original findings
+before reviewer suppression and the posting limit.
 
 Before writing, the toolkit repeats the [current-MR freshness check](#current-mr-freshness) for source H, target branch/T/protection, diff base/start/head/version, and policy branch/P/protection. It also requires an open MR, the same positive author ID, `detailed_merge_status` outside `checking` and `approvals_syncing`, and a non-null `patch_id_sha`. If the authenticated toolkit user is that author, self-approval is skipped without a write. Otherwise it passes the exact reviewed H to GitLab's approve API and confirms the authenticated user, exact SHA, and unchanged non-bot author in post-write approval readback. A moved or unverifiable identity before the write skips approval; a post-write mismatch fails closed and leaves GitLab's existing approval state untouched.
 

@@ -10,6 +10,7 @@ from ocr_toolkit.context.dlp.admission import (
     dlp_mode,
     normalize_text,
     resolve_dlp_enabled,
+    store_admission_scope,
 )
 from ocr_toolkit.context.dlp.decoding import _html_decode as _html_decode
 from ocr_toolkit.result_contract import FORBIDDEN_SOURCE_CLASSES
@@ -25,4 +26,5 @@ __all__ = [
     "dlp_mode",
     "normalize_text",
     "resolve_dlp_enabled",
+    "store_admission_scope",
 ]

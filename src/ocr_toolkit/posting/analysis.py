@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from ocr_toolkit.common.posting_timing import posting_stage
 from ocr_toolkit.posting import gitlab
 from ocr_toolkit.posting.settings import MAX_NOTE_CHARS
 
@@ -348,7 +349,8 @@ class Delivery:
                 gitlab.api_request(config, f"/notes/{prior.id}", {"body": self.body}, method="PUT")
         else:
             gitlab.api_request(config, "/notes", {"body": self.body})
-        after = channel.records()
+        with posting_stage("readback"):
+            after = channel.records()
         note = after.visible
         if not note or note.text != self.body or (prior and note.id != prior.id):
             raise Unconfirmed()

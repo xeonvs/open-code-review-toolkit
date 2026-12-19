@@ -35,7 +35,9 @@ from ocr_toolkit import (
     workspace_review,
 )
 from ocr_toolkit.analysis_plan import AnalysisPlan, capture_plan
+from ocr_toolkit.analysis_source_proof import independent_tokens
 from ocr_toolkit.common.catalogs import report_labels
+from ocr_toolkit.common.git import local_analysis_environment
 from ocr_toolkit.common.redaction import redact_sensitive
 from ocr_toolkit.config_writer import (
     OCRConfigError,
@@ -301,6 +303,7 @@ from ocr_toolkit.review_signals import (
     _restore_termination_handlers,
 )
 from ocr_toolkit.review_trace import NativeTraceSource
+from ocr_toolkit.tool_read_misses import ReadMissKind, classify_read_miss
 
 STDERR_PROBE_BYTES = 64 * 1024
 BACKGROUND_PREVIEW_STDERR_BYTES = 64 * 1024
@@ -415,6 +418,12 @@ class ToolFailureTelemetry:
     failed: int | None
     by_tool: dict[str, int]
     details: tuple[ToolFailureDetail, ...]
+    missing_file: int = 0
+    past_end: int = 0
+
+    @property
+    def read_misses(self) -> int:
+        return self.missing_file + self.past_end
 
 
 def _ocr_child_environment(projected: dict[str, str] | None = None) -> dict[str, str]:
@@ -477,6 +486,8 @@ class ReviewRunState:
     plan: AnalysisPlan | None = None
     plan_version: str = ""
     plan_delivered: bool = False
+    plan_projection: GitlinkProjection | None = None
+    plan_selection: ReviewSelection | None = None
     advice: analysis_advice.Decision | None = None
     advised_refs: ReviewRefs | None = None
     advised_input: GitlinkInputPlan | None = None
@@ -487,6 +498,7 @@ class ReviewRunState:
     progress: ReviewProgress | None = None
     repository_coverage: RepositoryCoverage | None = None
     gitlink_unqualified: bool = False
+    linked_isolation: bool = False
     diagram_mode: DiagramMode = "on"
     analysis: review_analysis.AnalysisOptions = dataclass_field(
         default_factory=review_analysis.AnalysisOptions
@@ -706,6 +718,7 @@ def _review_receipt(
     dlp_enabled: bool = True,
     review_range: ReviewRange | None = None,
     diagram: DiagramResult | None = None,
+    failure_telemetry: ToolFailureTelemetry | None = None,
 ) -> dict[str, object]:
     """Return a closed privacy-safe receipt tied to review-time facts."""
 
@@ -726,7 +739,8 @@ def _review_receipt(
         total_calls = 0
     elif not isinstance(tool_calls, dict) or not isinstance(by_tool, dict):
         raise ReviewRunnerError("OCR result has inconsistent aggregate MCP usage")
-    failure_telemetry = _tool_failure_telemetry(tool_calls)
+    if failure_telemetry is None:
+        failure_telemetry = _tool_failure_telemetry(tool_calls)
     if outcome.kind == "skipped":
         legacy_message_invalid = (
             not outcome.manifest_present and payload.get("message") != "No supported files changed."
@@ -1289,6 +1303,7 @@ def _safe_publication_comments(
     prepared_comments: object = None,
     unsafe_rendered: frozenset[tuple[object, ...]] = frozenset(),
     require_bound_path: bool = False,
+    dropped_slots: set[tuple[object, ...]] | None = None,
 ) -> tuple[list[dict[str, object]], int, int]:
     """Retain safe findings and any path required by the immutable proof."""
 
@@ -1321,6 +1336,8 @@ def _safe_publication_comments(
                 action="omit-field",
             ):
                 omitted_fields += 1
+                if dropped_slots is not None:
+                    dropped_slots.add(("comments", index, key))
                 content_unsafe = content_unsafe or key == "content"
                 continue
             projected[key] = (
@@ -1389,7 +1406,12 @@ def _bounded_tool_failure_arguments(value: object) -> bool:
         return False
 
 
-def _tool_failure_telemetry(value: object) -> ToolFailureTelemetry:
+def _tool_failure_telemetry(
+    value: object,
+    *,
+    native_version: str | None = None,
+    review_range: ReviewRange | None = None,
+) -> ToolFailureTelemetry:
     """Parse additive OCR diagnostics without granting them result authority."""
 
     if not isinstance(value, dict):
@@ -1437,6 +1459,13 @@ def _tool_failure_telemetry(value: object) -> ToolFailureTelemetry:
     if sum(normalized.values()) != failed:
         return ToolFailureTelemetry(True, False, None, {}, ())
     detail_counts: Counter[str] = Counter()
+    miss_counts: Counter[ReadMissKind] = Counter()
+    classify_misses = (
+        supports_native_capability(native_version, "file_read_misses")
+        and review_range is not None
+        and all(type(count) is int and 0 <= count <= total for count in by_tool.values())
+        and sum(by_tool.values()) == total
+    )
     call_numbers: set[int] = set()
     normalized_details: list[ToolFailureDetail] = []
     for detail in details:
@@ -1472,10 +1501,28 @@ def _tool_failure_telemetry(value: object) -> ToolFailureTelemetry:
         call_numbers.add(number)
         detail_counts[name] += 1
         normalized_details.append(ToolFailureDetail(number, name, file_path, error))
+        if classify_misses and (
+            miss := classify_read_miss(
+                native_version=native_version,
+                review_range=review_range,
+                tool=name,
+                arguments=detail.get("arguments"),
+                error=error,
+            )
+        ):
+            miss_counts[miss] += 1
     if dict(detail_counts) != normalized:
         return ToolFailureTelemetry(True, False, None, {}, ())
     normalized_details.sort(key=lambda detail: detail.number)
-    return ToolFailureTelemetry(True, True, failed, normalized, tuple(normalized_details))
+    return ToolFailureTelemetry(
+        True,
+        True,
+        failed,
+        normalized,
+        tuple(normalized_details),
+        miss_counts["missing_file"],
+        miss_counts["past_end"],
+    )
 
 
 def _safe_tool_failure_log_field(value: str) -> str:
@@ -1497,6 +1544,14 @@ def _render_tool_failure_diagnostics(telemetry: ToolFailureTelemetry) -> tuple[s
     if not telemetry.failed:
         return ()
     lines = [f"OCR tool failures: {telemetry.failed} failed call(s)."]
+    if telemetry.read_misses:
+        lines.append(
+            report_labels()["ocr_read_misses"].format(
+                count=telemetry.read_misses,
+                missing_file=telemetry.missing_file,
+                past_end=telemetry.past_end,
+            )
+        )
     for detail in telemetry.details[:MAX_TOOL_FAILURE_DETAILS_LOGGED]:
         tool = _safe_tool_failure_log_field(detail.tool)
         path = (
@@ -1626,6 +1681,7 @@ def _publication_projection(
     dlp_enabled: bool = True,
     code_proof: Callable[[dict[str, object]], OpaqueCodeProof] | None = None,
     review_manifest_check: Callable[[dict[str, object]], object] | None = None,
+    finding_losses: Callable[[set[int]], None] | None = None,
     debug: DebugBundle | None = None,
 ) -> tuple[dict[str, object], dict[str, object], bool]:
     """Return a DLP-safe result plus one disjoint v2 publication state."""
@@ -1827,6 +1883,7 @@ def _publication_projection(
         )
     if publication_changed:
         publication_prepared = prepared_copy(bounded_payload, prepared)
+        dropped_slots: set[tuple[object, ...]] | None = set() if finding_losses else None
         comments, omitted_comments, omitted_fields = _safe_publication_comments(
             payload.get("comments"),
             budgets=budgets,
@@ -1837,6 +1894,7 @@ def _publication_projection(
             prepared_comments=publication_prepared.get("comments"),
             unsafe_rendered=frozenset(unsafe_rendered),
             require_bound_path=review_manifest_check is not None,
+            dropped_slots=dropped_slots,
         )
         warnings, omitted_warnings = _safe_publication_warnings(
             payload.get("warnings"),
@@ -1846,6 +1904,16 @@ def _publication_projection(
             prepared_warnings=publication_prepared.get("warnings"),
             unsafe_rendered=frozenset(unsafe_rendered),
         )
+        # Hand off only closed comment positions before the manifest disappears.
+        # A global loss or a change to the proof cannot be scoped to a file.
+        if finding_losses is not None and omitted_comments and not omitted_warnings:
+            losses = original_unsafe | unsafe_rendered
+            if (
+                losses == dropped_slots
+                and len(losses) == omitted_fields
+                and all(payload.get(key) == sanitized.get(key) for key in ("manifest", "groups"))
+            ):
+                finding_losses({index for _, index, _ in losses if isinstance(index, int)})
         projected: dict[str, object] = {
             "status": "budget_exceeded" if outcome.budget_exceeded else "completed_with_errors",
             "message": (
@@ -1965,6 +2033,7 @@ def _finalize_ocr_result(
     ocr_exit_code: int | None = None,
     analysis_requested: bool = False,
     configured_model: str | None = None,
+    native_version: str | None = None,
 ) -> tuple[dict[str, int], bool, dict[str, object]]:
     """Validate, DLP-project, and receipt-bind one result in one atomic read/replace."""
 
@@ -1993,11 +2062,13 @@ def _finalize_ocr_result(
         """Prepare an admitted range, receipt and material projection for atomic replacement."""
         nonlocal failure_telemetry, filtered, publication, usage, report, diagnostic
         try:
+            checks = None
+            if analysis_requested and state is not None and state.debug is not None:
+                checks = review_analysis.AnalysisChecks()
+                state.debug.analysis_checks = checks
             analysis_result = review_analysis.admit_analysis(
-                payload, requested=analysis_requested, forbidden=forbidden
+                payload, requested=analysis_requested, forbidden=forbidden, checks=checks
             )
-            if state is not None and state.plan is not None and analysis_result is not None:
-                state.plan.bind(analysis_result, delivered=state.plan_delivered)
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
         if ocr_exit_code in {0, 1}:
@@ -2065,7 +2136,45 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
                 ) from exc
-        failure_telemetry = _tool_failure_telemetry(payload.get("tool_calls"))
+        if state is not None and analysis_result is not None:
+            analysis_result["budget"] = state.analysis.budget
+            if identity.target_protection != "local" and state.label_job is not None:
+                state.label_job.bind(analysis_result)
+        if state is not None and state.plan is not None and analysis_result is not None:
+            tokens: frozenset[str] = frozenset()
+            text = analysis_result.get("markdown")
+            plan_projection = projection or state.plan_projection
+            plan_selection = selection if projection is not None else state.plan_selection
+            if (
+                admitted_range is not None
+                and state.plan_delivered
+                and isinstance(text, str)
+                and plan_projection is not None
+                and plan_selection is not None
+            ):
+                cwd = Path.cwd()
+                tokens = independent_tokens(
+                    state.plan,
+                    text,
+                    source_root=state.workspace.source if state.workspace is not None else cwd,
+                    object_root=cwd,
+                    projection=plan_projection,
+                    selection=plan_selection,
+                    native_result=payload,
+                )
+            state.plan.bind(
+                analysis_result,
+                delivered=state.plan_delivered,
+                checks=checks,
+                independent_tokens=tokens,
+                forbidden=forbidden,
+                head=identity.source_sha,
+            )
+        failure_telemetry = _tool_failure_telemetry(
+            payload.get("tool_calls"),
+            native_version=native_version,
+            review_range=admitted_range,
+        )
         if state is not None:
             state.enter("mcp-use")
         metadata = _review_receipt(
@@ -2076,7 +2185,13 @@ def _finalize_ocr_result(
             evidence_action_counts,
             dlp_enabled=dlp_enabled,
             review_range=admitted_range,
+            failure_telemetry=failure_telemetry,
         )
+        tool_execution = metadata["tool_execution"]
+        assert isinstance(tool_execution, dict)
+        verified_failures = tool_execution["state"] == "verified"
+        if not verified_failures and failure_telemetry.read_misses:
+            failure_telemetry = replace(failure_telemetry, missing_file=0, past_end=0)
         comments = payload.get("comments")
         requests: dict[str, set[tuple[int, int]]] = {}
         if dlp_enabled and isinstance(comments, list):
@@ -2155,6 +2270,11 @@ def _finalize_ocr_result(
             dlp_enabled=dlp_enabled,
             code_proof=lambda comment: proofs.get(id(comment), OpaqueCodeProof()),
             review_manifest_check=check_review_manifest if projection is not None else None,
+            finding_losses=(
+                (lambda indices: incremental.qualify_filtered_files(payload, indices))
+                if incremental is not None and incremental.reuse is not None
+                else None
+            ),
             **({"debug": state.debug} if state is not None and state.debug is not None else {}),
         )
         if state is not None:
@@ -2190,14 +2310,21 @@ def _finalize_ocr_result(
             except ReviewCoverageError as exc:
                 raise ReviewRunnerError("immutable review coverage could not be receipted") from exc
             metadata["schema_version"] = TOOLKIT_RESULT_SCHEMA_VERSION
+            tool_execution["read_misses"] = (
+                failure_telemetry.read_misses if verified_failures else None
+            )
+            tool_execution["read_miss_breakdown"] = (
+                {
+                    "missing_file": failure_telemetry.missing_file,
+                    "past_end": failure_telemetry.past_end,
+                }
+                if verified_failures
+                else None
+            )
         else:
             # Historical receipts carry no proof of the complete changed-path set.
             metadata["schema_version"] = 13
         if provider_receipt:
-            if analysis_result is not None and state is not None:
-                analysis_result["budget"] = state.analysis.budget
-                if state.label_job is not None:
-                    state.label_job.bind(analysis_result)
             if analysis_result is not None and (
                 signature := review_analysis.publication_digest(analysis_result, metadata["review"])
             ):
@@ -2781,7 +2908,10 @@ def _run_background_qualified_review(
     preview_environment = incremental.child_environment if incremental is not None else None
     if state is not None and state.analysis.enabled and projection is None:
         preview_environment = _ocr_child_environment(preview_environment)
-        preview_environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+        if state.local and state.workspace is None and incremental is None:
+            preview_environment = local_analysis_environment(preview_environment)
+        else:
+            preview_environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     try:
         qualification = _qualify_review_background(
             production_args,
@@ -2789,7 +2919,11 @@ def _run_background_qualified_review(
             session_home=session_home,
             **guard_options,
             **({"projection": projection} if projection is not None else {}),
-            **({"retain_preview": True} if incremental is not None or isolate_analysis else {}),
+            **(
+                {"retain_preview": True}
+                if incremental is not None or isolate_analysis or (state and state.plan_projection)
+                else {}
+            ),
             **(
                 {"child_environment": preview_environment}
                 if preview_environment is not None
@@ -2908,6 +3042,16 @@ def _run_background_qualified_review(
         print(f"OCR argument qualification notice: {notice}", file=sys.stderr)
     if state is not None:
         state.observe("preview", "degraded" if qualification.advisory is not None else "passed")
+        if state.plan_projection is not None:
+            try:
+                state.plan_selection = qualify_review_preview(
+                    state.plan_projection, qualification.preview_stdout
+                )
+                verify_gitlink_projection(
+                    GitRepositoryReader(Path.cwd(), local_only=True), state.plan_projection
+                )
+            except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired):
+                state.plan_selection = None
     if projection is not None:
         if projection.gitlink_diff and not qualification.selected_diff:
             coverage = coverage_from_projection(projection, (), state="not_started")
@@ -2974,10 +3118,14 @@ def _run_background_qualified_review(
             assert state is not None
             state.native_root = analysis_view.root
         except GitProjectionConfigError as exc:
+            if state is not None and state.local and (Path.cwd() / ".git").is_file():
+                state.linked_isolation = True
+                state.gitlink_unqualified = bool(projection and projection.gitlink_diff)
+                raise ReviewRunnerError(report_labels()["linked_isolation"]) from exc
             raise ReviewRunnerError(f"Cannot isolate Analysis: {exc}") from exc
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewRunnerError("Could not verify an isolated Analysis repository") from exc
-    projected = None
+    projected = preview_environment
     if analysis_view is not None:
         projected = analysis_view.environment
     elif projection is not None:
@@ -4163,6 +4311,7 @@ def run_evidence_review(
                     reviewed_sha=state.reviewed_sha,
                     repository_coverage=state.repository_coverage,
                     gitlink_unqualified=state.gitlink_unqualified,
+                    linked_isolation=state.linked_isolation,
                     analysis_failure=state.analysis_failure,
                 )
             )
@@ -4258,7 +4407,12 @@ def run_evidence_review(
         )
         state.observe(state.stage, "failed", facts=facts)
         if local and state.stage != "reporting":
-            failure = failed_report(state.stage, reviewed_sha=state.reviewed_sha)
+            failure = failed_report(
+                state.stage,
+                reviewed_sha=state.reviewed_sha,
+                linked_isolation=state.linked_isolation,
+                gitlink_unqualified=state.gitlink_unqualified,
+            )
             if workspace is not None:
                 failure = replace(failure, workspace_base=workspace.base)
                 if report_destination is not None:
@@ -4580,11 +4734,15 @@ def _run_evidence_review(
                 reader = GitRepositoryReader(Path.cwd(), local_only=True)
                 plan_input = (
                     plan_gitlink_input
-                    if state.local and state.workspace is None
+                    if state.local and state.workspace is None and state.plan is None
                     else plan_review_input
                 )
                 if state.advised_input is not None:
-                    if state.workspace is not None or state.advised_input.changes:
+                    if (
+                        state.workspace is not None
+                        or state.advised_input.changes
+                        or state.plan is not None
+                    ):
                         review_plan = state.advised_input
                 else:
                     review_plan = plan_input(reader, refs.base, refs.head)
@@ -4608,6 +4766,13 @@ def _run_evidence_review(
                         projection = make_gitlink_projection(reader, review_plan)
                     else:
                         gitlink_detected = True
+                elif review_plan is not None and state.local and state.workspace is None:
+                    # Preserve the ordinary local preview and execution. This
+                    # optional immutable proof grants no new review coverage.
+                    try:
+                        state.plan_projection = make_gitlink_projection(reader, review_plan)
+                    except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired):
+                        pass
                 elif review_plan is not None:
                     projection = make_gitlink_projection(
                         reader,
@@ -4627,6 +4792,13 @@ def _run_evidence_review(
                     gitlink_detected = False
                 elif review_plan is not None and review_plan.changes:
                     gitlink_detected = True
+                    if (
+                        isinstance(exc, GitProjectionConfigError)
+                        and state.local
+                        and state.analysis.enabled
+                        and (Path.cwd() / ".git").is_file()
+                    ):
+                        state.linked_isolation = True
                 else:
                     try:
                         gitlink_detected = bool(changed_gitlinks(reader, refs.base, refs.head))
@@ -4937,6 +5109,19 @@ def _run_evidence_review(
         if state.continuation is not None or state.incremental_session is not None:
             assert reuse_binary is not None
             ocr_binary = reuse_binary
+        # A version alone does not qualify the executable for an approval exception.
+        read_miss_version = None
+        if not state.local:
+            pinned = preflight.stage_local_review_executable(
+                ocr_binary, native_version, "file_read_misses", session_home
+            )
+            if pinned is not None:
+                ocr_binary = pinned
+                read_miss_version = native_version
+        elif preflight.local_review_executable_qualified(
+            ocr_binary, native_version, "file_read_misses"
+        ):
+            read_miss_version = native_version
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,
@@ -5066,6 +5251,13 @@ def _run_evidence_review(
                     )
                 if projection is not None and projection.git_view_digest is None:
                     _verify_projection_after_execution(result_path, projection)
+                if state.plan_projection is not None and state.plan_selection is not None:
+                    try:
+                        verify_gitlink_projection(
+                            GitRepositoryReader(Path.cwd(), local_only=True), state.plan_projection
+                        )
+                    except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired):
+                        state.plan_selection = None
                 usage, publication_filtered, publication = _finalize_ocr_result(
                     result_path,
                     composition,
@@ -5079,6 +5271,7 @@ def _run_evidence_review(
                     diagram_execution=diagram_execution,
                     evidence_cause=evidence_cause,
                     ocr_exit_code=exit_code,
+                    native_version=read_miss_version,
                     **({"configured_model": configured_model} if configured_model else {}),
                     **({"analysis_requested": True} if state.analysis.enabled else {}),
                     **(

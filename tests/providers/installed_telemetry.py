@@ -333,6 +333,11 @@ def fake_glab(args: list[str]) -> None:
     if endpoint not in responses:
         Path("unexpected-request.txt").write_text(endpoint, encoding="utf-8")
         raise AssertionError(endpoint)
+    if endpoint.endswith("/trace"):
+        with Path("trace-reads").open("a") as requests:
+            requests.write(endpoint + "\n")
+        print(responses[endpoint])
+        return
     print(json.dumps(responses[endpoint]))
     if (
         endpoint == f"projects/{PROJECT}/pipelines/1981/jobs"
@@ -454,6 +459,32 @@ def main(cli: Path) -> None:
         assert failed["reviews"][0]["outcome"] == "failed"
     reads = Path("project-variable-reads")
     assert not reads.exists()
+    trace_reads = Path("trace-reads")
+    assert not trace_reads.exists()
+    timing_payload = fixture_responses(True)
+    for duration, job in enumerate((77300, *range(77633, 77637)), 23):
+        timing_payload[f"projects/{PROJECT}/jobs/{job}/trace"] = (
+            f"{PRIVATE_TEXT}\nOCR progress: phase=configuration elapsed=0s\n"
+            "OCR progress: phase=evidence elapsed=1s\n"
+            "OCR evidence MCP startup: process_started=1 store_loaded=1 "
+            f"store_ready_ms=28000 store_read_ms={duration}000"
+        )
+    responses.write_text(json.dumps(timing_payload), encoding="utf-8")
+    invoke("collect", "--update", "--job-timings")
+    measured = json.loads((state / "snapshot.json").read_text())
+    assert {
+        (row["iid"], job["timing_job_id"]): job["timings"]["store_read"]
+        for row in measured["records"]
+        for job in row["runs"]
+    } == {(IID, 77300): 23, **{(IID + i, 77633 + i): 24 + i for i in range(4)}}
+    verified_reads = trace_reads.read_text().splitlines()
+    assert len(verified_reads) == len(set(verified_reads)) == 5
+    invoke("collect", "--update")
+    latest = json.loads((state / "snapshot.json").read_text())
+    assert trace_reads.read_text().splitlines() == verified_reads
+    assert [row["runs"] for row in latest["records"]] == [
+        row["runs"] for row in measured["records"]
+    ]
     priced_state = Path.cwd() / "priced-state"
     for cost_state, value, masked in (
         (priced_state, PROJECT_MODEL, False),
@@ -498,6 +529,37 @@ def main(cli: Path) -> None:
         assert bool(snapshot["prices"]) == admitted
         models = [mr["reviews"][0].get("model") for mr in snapshot["records"]]
         assert models == ([None, RUN_MODEL] if admitted else [None])
+    assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 3
+    assumed_state = Path.cwd() / "assumed-state"
+    payload = fixture_responses(False)
+    project = f"projects/{PROJECT}"
+    payload[f"{project}/merge_requests"] = payload[f"{project}/merge_requests"][:1]
+    responses.write_text(json.dumps(payload), encoding="utf-8")
+    invoke(
+        "collect",
+        "--from",
+        "2020-11-01",
+        "--to",
+        "2020-11-20",
+        "--project",
+        str(PROJECT),
+        "--assume-model",
+        PROJECT_MODEL,
+        "--assume-model-since",
+        "2020-11-03",
+        "--assume-model-until",
+        "2020-11-03",
+        costs=True,
+        state_dir=assumed_state,
+    )
+    invoke("collect", "--update", costs=True, state_dir=assumed_state)
+    assumed = json.loads((assumed_state / "snapshot.json").read_text())
+    assert assumed["assumed_model"] == {
+        "model": PROJECT_MODEL,
+        "since": "2020-11-03",
+        "until": "2020-11-03",
+    }
+    assert set(assumed["prices"]) == {PROJECT_MODEL}
     assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 3
     launcher.unlink()
     responses.unlink()
@@ -561,6 +623,10 @@ def main(cli: Path) -> None:
                     for i in range(4)
                 )
             reports.append(json.loads(raw))
+            assert (
+                reports[-1]["delivery"]["job_timings"]["durations"]["store_read"]["p50_seconds"]
+                == 25
+            )
     assert len(list(state.glob("report-*"))) == 4
     assert (state / "snapshot.json").read_bytes() == sealed_snapshot
     check_aggregates(reports)
@@ -570,6 +636,14 @@ def main(cli: Path) -> None:
         priced = Path(invoke("report", "--lang", "en", *flags, costs=True, state_dir=priced_state))
         assert active.is_file() and not denied.exists()
         check_priced_report(priced, anonymous)
+    path = Path(invoke("report", "--lang", "ru", costs=True, state_dir=assumed_state))
+    data = json.loads((path / "report.json").read_text())
+    assert Decimal(
+        str(data["technical"]["cost"]["by_source"]["operator_assumed_model"]["estimated_usd"])
+    ) == Decimal("0.168")
+    document = (path / "report.html").read_text()
+    assert "Оценка по модели, указанной оператором" in document
+    assert PROJECT_MODEL not in document and not denied.exists()
 
 
 def check_priced_report(path: Path, anonymous: bool) -> None:

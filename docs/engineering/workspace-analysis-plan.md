@@ -1,11 +1,9 @@
 # Toolkit 0.18.0 — local review and impact analysis
 
-**Approved design, implementation in progress.** [Issue #415](https://github.com/xeonvs/open-code-review-toolkit/issues/415)
-and [draft #416](https://github.com/xeonvs/open-code-review-toolkit/pull/416)
-track this work. The [execution queue](../../PLANS.md) owns status and the
-resume point. The draft targets dev after the release of 0.17.1.
-Keep planning and implementation on separate branches. Preserve the
-released GitLab example until the 0.18.0 release PR.
+**Historical design for 0.18.0.** [Issue #415](https://github.com/xeonvs/open-code-review-toolkit/issues/415)
+and [PR #416](https://github.com/xeonvs/open-code-review-toolkit/pull/416)
+record the original scope. The [archived plan](execution_history/plans/2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md)
+records delivery and validation.
 
 For commands available today see [local review](../local.md) and
 [GitLab integration](../gitlab.md). The examples below specify the 0.18.0 target.

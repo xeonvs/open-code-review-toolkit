@@ -42,7 +42,9 @@ enforced CI thresholds above until the supported matrix demonstrates the margin.
 Ready product pull requests and manual CI runs cover all six supported
 OS/Python combinations. The expensive
 clean-install wheel/sdist behavioral test runs once in the required Ubuntu/Python
-3.12 job; the separate required build job smoke-tests both distribution paths.
+3.12 job. The Ubuntu/Python 3.14 coverage step also runs the native-only
+installed cases with the verified OCR asset. The separate required build job
+smoke-tests both distribution paths.
 The matrix starts alongside Ubuntu/Python 3.12. All four Linux check identities
 remain available to the branch rules, with Ubuntu/Python 3.14 as the sole
 coverage owner. CI omits the two advisory macOS jobs for positively classified
@@ -72,7 +74,16 @@ SHA-256 recorded for the tested recommended version before making it available
 to the native integration tests. All PRs use the committed target-base pin,
 including repository-owned branches and Dependabot. Qualify new pins through
 the OCR qualification workflow. A manual CI dispatch tests the committed
-version of its selected revision. The existing macOS/Python 3.14 job also selects the latest recovery-qualified
+version of its selected revision.
+
+For changes to local Analysis or Git environment handling, require the Linux
+run of `test_installed_local_sources_and_analysis` in the Ubuntu 3.14 job.
+It exercises explicit and automatic plain ranges without a plan under
+host-injected HTTPS settings. The macOS selector omits these cases because
+the native client cannot use the test CA directly there. Its passing plan
+relay cases do not establish this no-plan behavior.
+
+The existing macOS/Python 3.14 job also selects the latest recovery-qualified
 Apple Silicon asset from the committed target-base inventory and exercises
 the OS launch constraint with a matching and substituted image, same-commit
 continuation and changed-commit reuse. Manual CI also checks the recommended
@@ -225,10 +236,13 @@ consumer can operate outside the source checkout.
 Each new OCR candidate must pass the paired API controls and the public
 `ocr-ci local workspace --analysis --plan FILE` flow in
 [`test_analysis_plan_wire.py`](../tests/test_analysis_plan_wire.py).
-For an already qualified release, set both `OCR_GITLINK_QUALIFY_BINARY`
+For an already qualified release, set `OCR_GITLINK_QUALIFY_BINARY`
 (plan wire and installed GitLab) and `OCR_FEDERATION_QUALIFY_BINARY`
 (local scenarios and reuse) to the absolute path of the verified executable.
-Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py`.
+Set `OCR_READ_MISS_QUALIFY_BINARY` to the same path for
+`tests/test_native_read_misses.py`. Check the emitted details before relying on
+the receipt classification. A skipped case leaves the boundary unverified.
+Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py tests/test_native_read_misses.py`.
 For a new candidate use the qualification workflow, which binds
 `OCR_QUALIFY_CANDIDATE` to the verified asset.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
@@ -532,7 +546,10 @@ status-maintenance loop or a fixed command/time budget.
 
 Bounded property tests live in `tests/fuzz/`. The default `ocr-ci` Hypothesis
 profile runs 100 reproducible examples per property with no persistent database;
-`uv run --no-sync pytest tests/fuzz --hypothesis-profile=ocr-local` selects 1000.
+`uv run --no-sync pytest tests/fuzz --hypothesis-profile=ocr-local --hypothesis-seed=12345`
+selects up to 1,000 examples per property. Use a different seed for each
+independent campaign. Without a seed the local profile draws fresh examples.
+The default CI profile is deterministic and ignores explicit seeds.
 Keep generated inputs synthetic and retain minimized failures as ordinary
 regressions. The campaign exercises parser, protocol, persistence and DLP invariants, not live providers or
 model quality.
@@ -575,6 +592,22 @@ repeat complete populations after corrections, and remove owned raw snapshots
 after acceptance. Raw-hit counts and coverage percentages are not precision
 or recall measurements. Each audit-helper module has its own branch-aware 90%
 coverage floor in the local quality gate.
+
+For each change to admission or local history, extend the
+[paired cases](engineering/dlp_causal_review.md) and run the guards selected
+by the `dlp` and `history-delivery` routes as applicable. Count false blocks
+and lost protections separately by family and role. Reconcile every changed
+decision with its original and rendered representations. Keep unresolved
+observations separate from the labeled sample.
+
+Inspect the initial result, publication, saved state and actual next model
+inputs. Compare assignments with a full preview after the edit. Preserve
+retained run identities through repeated filtering, interruption and clean
+recovery. Verify strict finding carry, continuation and approval separately.
+Run `tests/test_installed_policy_e2e.py::test_installed_filtered_history`
+with the qualified local binary alongside the deterministic tests. Check
+both distributions and report skipped cases. See the
+[evidence matrix](engineering/test_evidence_matrix.md) for proof limits.
 
 Maintain common MCP field names in the
 [versioned vocabulary](../src/ocr_toolkit/context/dlp/schema_words.json).
@@ -763,9 +796,9 @@ For a changed reporting signal, generate the normal producer output and follow i
 
 `ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION` owns the current ordinary receipt format;
 `PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION` owns the qualified gitlink partial
-receipt v14. Posting accepts the exact current form for each result route;
+receipt v14. The ordinary receipt is v16. Posting accepts the exact current form for each result route;
 automatic approval accepts only an eligible ordinary receipt with verified native range and
-complete immutable changed-path coverage. The frozen v9-v13 result readback
+complete immutable changed-path coverage. The frozen v9–v13 and v15 result readback
 rules, shared tuple parser, and pre-execution
 status v5/v6 with unchanged embedded v11/v12 tuples are separate
 version-specific contracts. Evidence-budget status v7 also binds the existing

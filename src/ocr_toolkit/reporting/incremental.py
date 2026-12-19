@@ -124,6 +124,8 @@ class IncrementalReport:
     unfinished: int | None = None
     skip_reason: str = ""
     carry_reason: str = ""
+    history_reason: str = ""
+    history_eligible: int = 0
 
     def work_counts(self) -> dict[str, object]:
         """Keep local work and unverified skips distinct from native coverage."""
@@ -141,10 +143,16 @@ class IncrementalReport:
     def incomplete(self) -> bool:
         return self.dropped_findings > 0
 
+    def _history(self) -> dict[str, object]:
+        if not self.history_reason:
+            return {}
+        return {"file_history": {"reason": self.history_reason, "eligible": self.history_eligible}}
+
     def compact_payload(self, *, native_findings_omitted: int = 0) -> dict[str, object]:
         return {
             "schema": "ocr.local-incremental-result/v1",
             **self.work_counts(),
+            **self._history(),
             "reused_count": len(self.files),
             "dropped_findings": self.dropped_findings,
             "details_in_report": True,
@@ -166,6 +174,7 @@ class IncrementalReport:
         return {
             "schema": "ocr.local-incremental-result/v1",
             **self.work_counts(),
+            **self._history(),
             "reused_count": len(self.files),
             "dropped_findings": self.dropped_findings,
             "full_reason": self.full_reason or None,

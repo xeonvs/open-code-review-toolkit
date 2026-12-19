@@ -12,6 +12,7 @@ NativeCapability = Literal[
     "analysis_plan",
     "chatgpt_auth",
     "diagram_output",
+    "file_read_misses",
     "gitlink_projection",
     "gitignore_preview_exclusions",
     "inference_query",
@@ -49,6 +50,7 @@ _QUALIFIED_LOCAL_ASSETS: dict[str, dict[str, frozenset[tuple[int, str]]]] = {
             if name in asset["capabilities"]
         )
         for name in (
+            "file_read_misses",
             "gitignore_preview_exclusions",
             "local_review_continuation",
             "local_review_incremental",

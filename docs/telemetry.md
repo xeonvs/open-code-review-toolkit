@@ -39,6 +39,22 @@ Without `--project`, discovery uses projects with observed contributions by `mr.
 
 The first collection defaults to November 1, 2026 through today in UTC, inclusive. `--from` and `--to` accept ISO dates. Updates retain the original scope and job selection. A moving end date advances to today. An explicit end date stays fixed until extended with `--update --to`. Use another state directory for a different population or a fresh observation history. Updated snapshots retain previously observed publications. A message already deleted before the first collection is unknown.
 
+Use `collect --job-timings` to read traces from verified completed review
+jobs. For an existing snapshot, `collect --update --job-timings` also
+checks unchanged MRs whose eligible jobs have not yet been sampled. Ordinary collection and
+offline reporting make zero trace requests. Updates keep previously
+verified timings for the same attempt, including when trace collection is
+disabled. Resume an interrupted collection with its original trace setting.
+Each trace has a separate bounded read with no retry. Inaccessible,
+expired or oversized traces leave timing coverage incomplete. After a read,
+even an empty one, the job identity prevents another attempt on update.
+Jobs skipped for lack of budget remain eligible for the next update.
+Use a fresh collection to retry earlier failures. The parser accepts complete
+job lines with or without the Runner UTC timestamp and `01O` or `01E` prefix.
+Only closed numeric signals and the job identity required to match the same verified
+attempt are kept in private state. Raw trace text never enters the snapshot,
+checkpoint or report.
+
 The period selects MRs by creation date. Cohort totals include observations of those MRs available at collection, which may include a review published after the period. Calendar charts count publications and other events by their own dates inside the period. The fourteen-day completion comparison uses the earlier of the period end and collection time.
 
 Collection retries a timed-out or transient API read once, including a failed `glab` read without an HTTP status. On interruption, repeat the same command with the same GitLab account and state directory. Completed MR observations are saved privately between reads. Continuation checks the original host, account, bot, projects, options and dates. An interrupted rolling collection keeps its original end date. The last complete snapshot remains usable until the update commits. A resumed collection can combine observations made at different times. After repeated interruptions, an MR already refreshed during that collection can retain the discussions and reactions observed on the earlier attempt. Run `collect --update` to check updated MRs, reviewed MRs and incomplete sources. For a fresh observation of every selected MR, collect into a new private state directory.
@@ -167,6 +183,30 @@ can outlive access to the original note. Inspect source coverage for gaps.
 
 In **Operations**, compare the job outcome, publication status and available usage. A successful CI job can publish a partial review. Look at the revision/output matrix to find checked MRs with no visible bot output. The calendar counts the bot account's visible GitLab actions across projects. Each square is one UTC day. Its shade shows activity relative to the busiest day.
 
+Pre-start wait includes the time from job creation to start across observed
+attempts. Where GitLab supplies a valid runner queue duration, the report
+subtracts it from each attempt's wait before aggregation. For example, a
+600-second wait with a 3-second runner queue leaves 597 seconds of other
+pre-start wait. Earlier pipeline stages are one possible cause. Older
+snapshots can supply the total without a split. The JSON key
+`delivery.latency.queue` preserves the historical successful-job metric.
+
+Automatic approval refusals count one primary reason per recognized publication,
+including skipped reviews. The reason comes from its Technical details.
+Unknown published reasons count as Other.
+Older snapshots without that field contribute to the coverage denominator.
+Guide text and additional blockers do not contribute primary reasons.
+
+The Operations job trace panel shows median, p90 and sample coverage per
+observed timing. Review phase times are differences between observed
+milestones, and an unobserved endpoint leaves the interval unavailable.
+Periodic waits show the longest observed elapsed wait for that phase per
+job. They are separate from milestone intervals. Evidence MCP store read
+can include both stores, and time to readiness requires a successful store
+load event. Both values are maxima from the evidence receipt. Posting
+times use the toolkit's exclusive phase partitions. Request counts and
+retry counters are available in aggregate JSON.
+
 The technical summary counts current findings retained from earlier inline discussions or verified fallback notes separately
 from new inline or fallback publications and reviewer suppression. Current
 summaries state the count, including zero. Older summaries with an explicit
@@ -198,7 +238,21 @@ Collection uses the configured provider's model catalog and headers, including `
 
 New GitLab review summaries can include the model selected for that run alongside token usage in Technical details. The toolkit publishes the model name when the native result agrees with the run's configured model and the field passes DLP. Some legitimate IDs, including certain dated identifiers, can resemble protected values. In that case the review continues with the model field omitted. A provider may route a model alias internally. The report uses the published name for pricing and preserves it in the private snapshot.
 
-Older messages can lack the model name. For those results, collection reads the project's `OCR_LLM_MODEL` variable for the default environment scope. The value and observation time stay in the private snapshot. A historical estimate uses the model configured at collection time. Earlier jobs may have used a different model or overridden that setting. The report labels these estimates separately from costs based on a model recorded in the review.
+Older messages can lack the model name. Use `collect --assume-model <id>`
+to supply a model for those results. Add `--assume-model-since YYYY-MM-DD`
+or `--assume-model-until YYYY-MM-DD` for inclusive UTC bounds on the
+publication date. A recorded model takes precedence and an explicitly
+rejected model identity is ineligible for fallback. The assumption stays
+in the private snapshot and applies to subsequent updates until replaced
+or cleared by a collection with `--no-costs`. Resume an interrupted
+collection with the same effective assumption and dates.
+
+Otherwise, collection can read the project's `OCR_LLM_MODEL` variable for
+the default environment scope. Its value and observation time stay in the
+private snapshot. Earlier jobs may have used a different model. The report
+labels the model recorded in the publication, the operator assumption and
+the current project setting separately. It counts missing model, priceable
+usage and catalog rates as separate reasons for unavailable estimates.
 
 Reading a project variable can require more access than reading MRs. If the variable is inaccessible, protected, masked, hidden or scoped to another environment, collection continues. Missing usage or prices also reduce cost coverage. The report shows the denominator for priced results. A catalog is requested only when a model is available. `collect --no-costs` skips both the project-variable and pricing requests. `report --no-costs` omits cost information from both outputs.
 
@@ -206,7 +260,9 @@ The `quality.cost` estimates separate cost per priced successful result,
 cost per change with all published model results priced and total priced
 spend on failed results. Each has a pricing fraction and counts by source.
 A change counts under current project settings if any estimate needed
-that fallback. Unpriced results and separate Analysis usage are excluded.
+that fallback. It counts under the operator assumption if at least one of
+its estimates uses that assumption and none use the project setting.
+Unpriced results and separate Analysis usage are excluded.
 Cost per applied proposal and retry spend stay unknown because the
 publication cannot reliably associate those events with a priced run.
 

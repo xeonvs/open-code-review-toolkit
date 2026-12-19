@@ -2481,3 +2481,144 @@ def _native_incremental_case(
         result, _ = run("ordinary", third, incremental=False)
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert "toolkit_incremental" not in result
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["publication", "unstable", "private", "unverified", "no_preview", "empty", "write_failure"],
+)
+def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, reason):
+    from ocr_toolkit.local_reuse import LocalReuse
+    from tests.test_dlp_v2_producer import _payload
+
+    slot = tmp_path / "slot"
+    reuse = LocalReuse(slot, b"k", "a" * 64)
+    reuse.completed = set() if reason == "empty" else {"src/example.py"}
+    session = local_incremental.IncrementalSession(
+        tmp_path,
+        slot,
+        ReviewRange("1" * 40, "2" * 40),
+        [],
+        "c" * 64,
+        (),
+        (),
+        ForbiddenMatcher.compile(()),
+        None,
+        reuse=reuse,
+        rule_inputs_stable=reason != "unstable",
+        native_run="" if reason == "no_preview" else "a" * 32,
+    )
+    native = _payload(public_fields=2)
+    if reason != "publication":
+        native["comments"] = []
+    projected, publication, _ = review_runner._publication_projection(
+        native, forbidden=(), allowed_tools=frozenset()
+    )
+    report = replace(
+        failed_report("result-validation"),
+        failure_stage=None,
+        outcome=ReviewOutcome("complete", "clean", False),
+        publication=None if reason == "unverified" else publication,
+    )
+    result, delivered = session.admit(projected, report, forbidden=())
+    expected = "eligible" if reason in {"private", "write_failure"} else reason
+    if reason == "no_preview":
+        assert session.full is None and not session.verify_native(native)
+        expected = "unverified"
+    history = {"reason": expected, "eligible": int(expected == "eligible")}
+    assert result[RESULT_KEY]["file_history"] == history
+    assert delivered.incremental.compact_payload()["file_history"] == history
+    summary = local_summary(delivered)
+    assert "withheld findings" not in summary and "Private local file history" not in summary
+    writes = []
+
+    def store(self, fresh, **kwargs):
+        writes.append(set(fresh))
+        if reason == "write_failure":
+            raise OSError("private failure text")
+
+    monkeypatch.setattr(LocalReuse, "persist", store)
+    session.save()
+    err = capsys.readouterr().err
+    assert writes == ([reuse.completed] if expected in {"eligible", "empty"} else [])
+    assert ("could not retain private review state" in err) == (reason == "write_failure")
+    assert ("Private local file history" in err) == (reason in {"private", "empty"})
+    assert "private failure text" not in err
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "independent",
+        "no-trace",
+        "unknown",
+        "broken-group",
+        "no-completion",
+        "invalid-index",
+        "replay",
+        "all",
+        "stale",
+    ],
+)
+def test_filtered_history_excludes_whole_groups_and_transitive_readers(tmp_path, case):
+    from ocr_toolkit.local_incremental_dependencies import NativeDependencies
+    from ocr_toolkit.local_reuse import LocalReuse
+
+    slot = tmp_path / "slot"
+    review = ReviewRange("1" * 40, "2" * 40)
+    reuse = LocalReuse(slot, b"k", "a" * 64)
+    group = DependencyScope(("a", "b"), ())
+    scopes = {
+        "a": group,
+        "b": group,
+        "c": DependencyScope(("c",), (dependency_path("b"),)),
+        "d": DependencyScope(("d",), (dependency_path("c"),)),
+        "e": DependencyScope(("e",), ()),
+    }
+    reuse.completed = set(scopes)
+    session = local_incremental.IncrementalSession(
+        tmp_path,
+        slot,
+        review,
+        [],
+        "c" * 64,
+        (),
+        (),
+        ForbiddenMatcher.compile(()),
+        None,
+        reuse=reuse,
+        rule_inputs_stable=case != "stale",
+        fresh_scopes=scopes,
+        observed_dependencies=None if case == "no-trace" else NativeDependencies(review),
+    )
+    if case == "no-completion":
+        reuse.completed.remove("a")
+    if case == "broken-group":
+        del scopes["b"]
+    if case == "replay":
+        scopes["e"] = DependencyScope(("e",), (), (ToolReplay("file_find", "{}", "0" * 64),))
+    payload = {"comments": [{"path": "a"}, {"path": "unknown" if case == "unknown" else "e"}]}
+    session.qualify_filtered_files(
+        payload, {0, 1} if case == "all" else {9} if case == "invalid-index" else {0}
+    )
+    assert session.filtered_files == ({"e"} if case == "independent" else set())
+    assert session.pending is None and session.pending_checkpoint is None
+
+
+@pytest.mark.parametrize("global_loss", ["warning", "message", "none"])
+def test_only_attributed_publication_losses_reach_history(global_loss):
+    secret = "Contact synthetic@example.invalid."
+    payload = {
+        "status": "success",
+        "comments": [{"path": "one.py", "content": "Safe."}, {"path": "two.py", "content": secret}],
+    }
+    if global_loss == "warning":
+        payload["warnings"] = [secret]
+    elif global_loss == "message":
+        payload["message"] = secret
+    observed = []
+    projected, _, filtered = review_runner._publication_projection(
+        payload, forbidden=(), allowed_tools=frozenset(), finding_losses=observed.append
+    )
+    assert filtered and secret not in json.dumps(projected)
+    assert observed == ([{1}] if global_loss == "none" else [])

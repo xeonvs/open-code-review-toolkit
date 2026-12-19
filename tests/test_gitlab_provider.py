@@ -1718,7 +1718,7 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
     }
     assert len(review_coverage["selection_sha256"]) == 64
     assert metadata == {
-        "schema_version": 15,
+        "schema_version": 16,
         "range": {
             "schema": "ocr.review-range/v1",
             "state": "verified",
@@ -1806,7 +1806,12 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         },
         "dlp": {"enabled": True},
         "publication": {"schema": "ocr.publication/v2", "state": "passed"},
-        "tool_execution": {"state": "absent", "failed": None},
+        "tool_execution": {
+            "state": "absent",
+            "failed": None,
+            "read_misses": None,
+            "read_miss_breakdown": None,
+        },
         "cleanup": {"result": "passed"},
     }
     for path in (

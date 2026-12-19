@@ -106,7 +106,10 @@ def test_all_forge_callers_send_same_serialized_agent_over_tls(
         url = f"{root}/user"
         with pytest.raises(urllib.error.HTTPError) as rejected:
             urllib.request.build_opener().open(url, timeout=5)
-        assert rejected.value.code == 403
+        # This control request bypasses the toolkit. HTTPError owns its response.
+        with rejected.value as response:
+            assert response.code == 403
+        assert rejected.value.closed
 
         environment = {} if override is None else {"OCR_FORGE_API_USER_AGENT": override}
         agent = resolve_forge_api_user_agent(environment)

@@ -103,6 +103,10 @@ coverage first. A review with unfinished files can have zero findings.
 
 Use the branch point as `BASE`. Keep `--reuse` from the first review to
 [continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
+Across commits, keep the same worktree and base. If DLP hides a finding,
+independent files can still qualify for [local reuse](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
+Analysis requests the full range. GitLab jobs start fresh.
+
 Analysis is off by default. When enabled, it has a separate soft budget
 of 100,000 tokens. Advice adds no model requests. Plan comparison
 requires API authentication and sends the admitted plan to that provider.
