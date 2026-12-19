@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import io
 import os
-import stat
-import sys
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO, get_args
 
+from ocr_toolkit.common.diagnostics import nonblocking_writer
 from ocr_toolkit.evidence.actions import read_receipt_snapshot
 from ocr_toolkit.reporting.model import FailureStage
 
@@ -89,16 +88,8 @@ class ReviewProgress:
         if not os.get_blocking(descriptor):
             return os.write(descriptor, encoded) == len(encoded)
         if self._owned_descriptor is None:
-            flags = os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK
-            if os.isatty(descriptor):
-                self._owned_descriptor = os.open(os.ttyname(descriptor), flags)
-            elif sys.platform == "linux" and stat.S_ISFIFO(os.fstat(descriptor).st_mode):
-                self._owned_descriptor = os.open(f"/proc/self/fd/{descriptor}", flags)
-                if not os.path.samestat(os.fstat(descriptor), os.fstat(self._owned_descriptor)):
-                    return False
-            else:
-                return False
-            if os.get_blocking(self._owned_descriptor):
+            self._owned_descriptor = nonblocking_writer(descriptor)
+            if self._owned_descriptor is None:
                 return False
         return os.write(self._owned_descriptor, encoded) == len(encoded)
 

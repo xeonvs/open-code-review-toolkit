@@ -1597,7 +1597,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             or omitted_count
             or stub_count
             or readback_omitted
-            or "budget" in outcome_message.casefold()
         )
         and ordinary_coverage.exclusion_reasons["binary"] == ordinary_coverage.excluded > 0
     ):
@@ -2777,6 +2776,7 @@ def _post_pre_execution_status(config: GitLabConfig, status: PreExecutionStatus)
         return publish_failure_exit(config, transaction)
     published_draft = attempted_draft_publish
 
+    @posting_stage("other")
     def remove_setup_if_current(delete: Callable[[GitLabConfig, int], bool], note_id: int) -> bool:
         nonlocal cleanup_started
         if not current_or_rollback(transaction, previous_refs):

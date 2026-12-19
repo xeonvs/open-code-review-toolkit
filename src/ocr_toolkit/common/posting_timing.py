@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import stat
 import sys
 from collections import Counter
 from collections.abc import Iterator
@@ -11,6 +12,8 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from time import monotonic
 from typing import Literal
+
+from .diagnostics import nonblocking_writer
 
 PostingStage = Literal["snapshot", "drafts", "publish", "readback", "summary", "approval", "other"]
 STAGES: tuple[PostingStage, ...] = (
@@ -68,10 +71,18 @@ def measure_posting() -> Iterator[None]:
             try:
                 descriptor = sys.stderr.fileno()
             except (AttributeError, io.UnsupportedOperation):
-                sys.stderr.write(line)
+                if isinstance(sys.stderr, io.StringIO) or isinstance(
+                    getattr(sys.stderr, "buffer", None), io.BytesIO
+                ):
+                    sys.stderr.write(line)
             else:
-                # Avoid leaving failed diagnostic bytes buffered for interpreter shutdown.
-                os.write(descriptor, line.encode("ascii"))
+                if not os.get_blocking(descriptor) or stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    os.write(descriptor, line.encode("ascii"))
+                elif (writer := nonblocking_writer(descriptor)) is not None:
+                    try:
+                        os.write(writer, line.encode("ascii"))
+                    finally:
+                        os.close(writer)
 
 
 @contextmanager

@@ -32,7 +32,8 @@ still run the review without these updates.
 
 `ocr-ci post` emits one `OCR posting timing:` line at the end of the command,
 including when publication fails. It appears even when `OCR_REVIEW_PROGRESS`
-is `false`. Each duration is in seconds to one decimal place.
+is `false`. A full or unsupported stderr pipe may drop this optional line.
+Each duration is in seconds to one decimal place.
 
 ```text
 OCR posting timing: total=43.6s snapshot=3.1s drafts=24.0s publish=2.2s readback=6.5s summary=1.8s approval=4.0s other=2.0s requests=58 retries=2 retry_sleep=0.3s snapshot_requests=8 drafts_requests=32 publish_requests=2 readback_requests=8 summary_requests=4 approval_requests=3 other_requests=1

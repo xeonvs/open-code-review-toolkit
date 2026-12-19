@@ -417,3 +417,56 @@ def test_timing_sink_failure_preserves_the_cli_result(
     monkeypatch.setattr(workflow, "main", post)
     assert cli.main(["post", "--result", "synthetic-result.json"]) == code
     assert command_calls == ["synthetic-result.json"]
+
+
+def test_full_blocking_pipe_does_not_hold_up_the_post_command(monkeypatch):
+    import os
+    from threading import Thread
+    from types import SimpleNamespace
+
+    reader, writer = os.pipe()
+    try:
+        os.set_blocking(writer, False)
+        with pytest.raises(BlockingIOError):
+            while True:
+                os.write(writer, b"x" * 4096)
+        os.set_blocking(writer, True)
+        monkeypatch.setattr(
+            posting_timing, "sys", SimpleNamespace(stderr=SimpleNamespace(fileno=lambda: writer))
+        )
+
+        def emit():
+            with posting_timing.measure_posting():
+                posting_timing.count_gitlab_attempt()
+
+        worker = Thread(target=emit)
+        worker.start()
+        worker.join(timeout=3)
+        assert not worker.is_alive()
+        assert os.get_blocking(writer)
+    finally:
+        os.close(reader)
+        os.close(writer)
+
+
+@pytest.mark.parametrize("draft", [True, False])
+def test_analysis_delivery_separates_verification_from_summary_writes(draft, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from ocr_toolkit.posting import analysis
+
+    note = analysis.Note(4, "body", 1)
+    before = analysis.Records(draft=note if draft else None)
+    replies = iter([before, analysis.Records(visible=note)])
+
+    def records():
+        posting_timing.count_gitlab_attempt()
+        return next(replies)
+
+    channel = SimpleNamespace(config=None, records=records, _fresh=lambda: None)
+    monkeypatch.setattr(analysis.gitlab, "publish_draft_note", lambda *args: None)
+    monkeypatch.setattr(analysis.gitlab, "api_request", lambda *args: None)
+    with posting_timing.measure_posting(), posting_timing.posting_stage("summary"):
+        assert analysis.Delivery(channel, before, note.text).publish() == note
+    _, _, counts = _timing_line(capsys.readouterr().err)
+    assert counts["readback_requests"] == counts["summary_requests"] == 1

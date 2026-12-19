@@ -517,6 +517,7 @@ def test_unfiltered_partial_coverage_carries_forward_matching_findings(
     result["comments"][0]["severity"] = "low"
     coverage = result["manifest"]["coverage"]
     if reason == "excluded":
+        result["message"] = "Review finished within the requested budget."
         coverage["excluded"] = [
             {"item_id": "unreviewed", "path": "asset.bin", "exclude_reason": "binary"}
         ]
