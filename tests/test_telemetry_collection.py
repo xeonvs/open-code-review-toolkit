@@ -270,6 +270,23 @@ def _collect(
     )
 
 
+def test_collect_retains_fractional_queue_per_retry(forge):
+    config, _ = forge
+    responses = _responses()
+    endpoint = "projects/5/pipelines/55/jobs"
+    job = responses[endpoint][0]
+    responses[endpoint] = [
+        {**job, "queued_duration": 2.5},
+        {**job, "id": 556, "status": "failed", "queued_duration": 0},
+        {**job, "id": 557, "queued_duration": True},
+        {**job, "id": 558},
+    ]
+    _write(config, responses)
+    record = _collect()["records"][0]
+    assert [run["queued_duration"] for run in record["runs"]] == [2.5, 0, None, None]
+    assert record["runs"][1]["attempt_kind"] == "repeat_same_pipeline"
+
+
 def test_collect_cost_model_uses_only_exact_project_variable_and_omits_response_fields(forge):
     """Persist the permitted current setting and its UTC observation time only."""
 

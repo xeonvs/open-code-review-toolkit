@@ -197,11 +197,16 @@ def _elapsed(ui: ReportMarkup, seconds: float | None) -> str:
     return f"{ui.scalar(seconds)} {ui.label('ops_seconds')}"
 
 
+def _shown_latency(delivery: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in delivery["latency"].items() if key != "queue"}
+
+
 def _latency(ui: ReportMarkup, delivery: dict[str, Any]) -> str:
-    stats = delivery["latency"]
+    stats = _shown_latency(delivery)
     ceiling = max((value["p90_seconds"] or 0 for value in stats.values()), default=0) or 1
     entries = []
     for key, value in stats.items():
+        cohort = "successful_attempts" if key in {"execution", "pipeline_to_result"} else "attempts"
         median, high = value["p50_seconds"], value["p90_seconds"]
         graphic = ""
         if median is not None and high is not None:
@@ -214,7 +219,7 @@ def _latency(ui: ReportMarkup, delivery: dict[str, Any]) -> str:
         entries.append(
             '<div class="ops-latency-row"><div class="ops-latency-label">'
             f"<strong>{ui.label(key)}</strong><small>{ui.label('ops_known_timings')} "
-            f"{ui.scalar(value['count'])} / {ui.scalar(delivery['successful_attempts'])}</small></div>"
+            f"{ui.scalar(value['count'])} / {ui.scalar(delivery[cohort])}</small></div>"
             + graphic
             + '<div class="ops-latency-values">'
             f"<span>{ui.label('ops_median')} {_elapsed(ui, median)}</span>"
@@ -521,7 +526,7 @@ def _technical_details(ui: ReportMarkup, report: dict[str, Any]) -> str:
             }
         ),
         "field_coverage": ui.mapping(technical["field_coverage"]),
-        "latency": ui.mapping(delivery["latency"]),
+        "latency": ui.mapping(_shown_latency(delivery)),
         "invariants": ui.mapping(report["invariants"]),
     }
     return "".join(ui.folded(ui.label(title), body) for title, body in folded.items())

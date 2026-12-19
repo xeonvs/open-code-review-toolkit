@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .facts import identity, revision_sha, timestamp
+from .facts import identity, revision_sha, seconds, timestamp
 from .transport import CollectionError, GitLabClient, RequestError
 
 TERMINAL_JOB_STATES = frozenset({"success", "failed", "canceled", "skipped"})
@@ -139,6 +139,7 @@ def read_attempts(
                         "_pipeline_id": pipeline_id,
                         "pipeline_created_at": pipeline_time,
                         "created_at": timestamp(job.get("created_at")),
+                        "queued_duration": seconds(job.get("queued_duration")),
                         "started_at": started_at,
                         "finished_at": finished_at,
                         "review_finished_at": finished_at,

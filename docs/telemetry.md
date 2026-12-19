@@ -167,6 +167,14 @@ can outlive access to the original note. Inspect source coverage for gaps.
 
 In **Operations**, compare the job outcome, publication status and available usage. A successful CI job can publish a partial review. Look at the revision/output matrix to find checked MRs with no visible bot output. The calendar counts the bot account's visible GitLab actions across projects. Each square is one UTC day. Its shade shows activity relative to the busiest day.
 
+Pre-start wait includes the time from job creation to start across observed
+attempts. Where GitLab supplies a valid runner queue duration, the report
+subtracts it from each attempt's wait before aggregation. For example, a
+600-second wait with a 3-second runner queue leaves 597 seconds of other
+pre-start wait. Earlier pipeline stages are one possible cause. Older
+snapshots can supply the total without a split. The JSON key
+`delivery.latency.queue` preserves the historical successful-job metric.
+
 The technical summary counts current findings retained from earlier inline discussions or verified fallback notes separately
 from new inline or fallback publications and reviewer suppression. Current
 summaries state the count, including zero. Older summaries with an explicit

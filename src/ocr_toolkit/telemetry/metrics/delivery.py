@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ocr_toolkit.telemetry.collection.attempts import FAILURE_REASONS, JOB_STATES
+from ocr_toolkit.telemetry.collection.facts import seconds
 from ocr_toolkit.telemetry.publications.grammar import (
     OCR_PRE_MODEL_STATUSES,
     OCR_PREVIEW_STATUSES,
@@ -107,6 +108,24 @@ def latest_publication(record: dict[str, Any]) -> dict[str, Any]:
         ),
         default={},
     )
+
+
+def _pre_start(attempts: list[dict[str, Any]]) -> dict[str, Any]:
+    pre_start, runner_queue, other_wait = [], [], []
+    for run in attempts:
+        elapsed = duration(run.get("created_at"), run.get("started_at"))
+        if elapsed is None:
+            continue
+        pre_start.append(elapsed)
+        queue = seconds(run.get("queued_duration"))
+        if queue is not None and queue <= elapsed:
+            runner_queue.append(queue)
+            other_wait.append(elapsed - queue)
+    return {
+        "pre_start_wait": distribution(pre_start),
+        "runner_queue": distribution(runner_queue),
+        "other_pre_start_wait": distribution(other_wait),
+    }
 
 
 def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -228,18 +247,21 @@ def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "reaction_snapshot": dict(r_count),
         "reaction_snapshot_coverage": ratio(reaction_snapshots, len(records)),
         "latency": {
-            name: distribution(
-                duration(
-                    run.get(start),
-                    run.get(end)
-                    or (run.get("review_finished_at") if end == "finished_at" else None),
+            **_pre_start(attempts),
+            **{
+                name: distribution(
+                    duration(
+                        run.get(start),
+                        run.get(end)
+                        or (run.get("review_finished_at") if end == "finished_at" else None),
+                    )
+                    for run in successful
                 )
-                for run in successful
-            )
-            for name, start, end in (
-                ("queue", "created_at", "started_at"),
-                ("execution", "started_at", "finished_at"),
-                ("pipeline_to_result", "pipeline_created_at", "finished_at"),
-            )
+                for name, start, end in (
+                    ("queue", "created_at", "started_at"),  # Historical JSON key.
+                    ("execution", "started_at", "finished_at"),
+                    ("pipeline_to_result", "pipeline_created_at", "finished_at"),
+                )
+            },
         },
     }

@@ -122,6 +122,44 @@ def _card(key: str, value: str, *, lang: str = "en") -> str:
     return f"<dt>{_label(key, lang=lang)}</dt><dd>{value}</dd>"
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_operations_distinguishes_runner_queue_from_other_wait(lang):
+    snapshot = _snapshot()
+    run = snapshot["records"][0]["runs"][-1]
+    run.update(created_at="2026-01-04T15:00:00Z", started_at="2026-01-04T15:10:00Z")
+    run.update(finished_at="2026-01-04T15:15:00Z", queued_duration=3)
+    document, report = build_report(snapshot, anonymize=False, costs=False, lang=lang)
+    assert report["delivery"]["latency"]["pre_start_wait"]["p50_seconds"] == 600
+    assert report["delivery"]["latency"]["runner_queue"]["p50_seconds"] == 3
+    assert report["delivery"]["latency"]["other_pre_start_wait"]["p50_seconds"] == 597
+    operations = _operations(document)
+    for key in ("pre_start_wait", "runner_queue", "other_pre_start_wait"):
+        assert f"<strong>{_label(key, lang=lang)}</strong>" in operations
+    assert f"<strong>{_label('queue', lang=lang)}</strong>" not in operations
+
+
+def test_queue_split_uses_each_attempt_and_preserves_unknowns():
+    snapshot = _snapshot()
+    runs = snapshot["records"][0]["runs"]
+    first = runs[-1]
+    first["queued_duration"] = 2.5  # Ten seconds in total.
+    runs.extend(
+        [
+            {**first, "status": "failed", "queued_duration": 0},
+            {**first, "status": "failed", "queued_duration": 11},
+            {key: value for key, value in first.items() if key != "queued_duration"},
+            {**first, "created_at": "2026-01-04T15:03:00Z", "queued_duration": 3},
+        ]
+    )
+    _, report = build_report(snapshot, anonymize=False, costs=False, lang="en")
+    stats = report["delivery"]["latency"]
+    assert stats["pre_start_wait"]["count"] == 4
+    assert stats["runner_queue"]["count"] == stats["other_pre_start_wait"]["count"] == 2
+    assert stats["runner_queue"]["p50_seconds"] == 1.25
+    assert stats["other_pre_start_wait"]["p50_seconds"] == 8.75
+    assert stats["queue"]["count"] == 2
+
+
 def test_operations_uses_distinct_dates_and_populations_for_jobs_and_publications() -> None:
     document, report = build_report(_snapshot(), anonymize=False, costs=True, lang="en")
     operations = _operations(document)
