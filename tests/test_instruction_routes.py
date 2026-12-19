@@ -63,6 +63,7 @@ def test_changed_boundaries_select_their_behavioral_guards():
         )
     ]
     expected = {
+        "src/ocr_toolkit/common/git.py": "test:tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis",
         "src/ocr_toolkit/context/dlp/numeric.py": "test:tests/test_dlp_historical_replay.py",
         "src/ocr_toolkit/context/dlp/datetimes.py": "test:tests/test_dlp_date_ranges.py",
         "src/ocr_toolkit/dlp_audit/scanner.py": "test:tests/test_dlp_audit.py",

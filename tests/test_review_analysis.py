@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
+from ocr_toolkit.common.git import local_analysis_environment
 from ocr_toolkit.posting.analysis_report import render
 from ocr_toolkit.reporting.analysis_failure import AnalysisFailure, DispatchStop, PrimaryFailure
 from ocr_toolkit.result_contract import parse_result_outcome
@@ -22,6 +23,62 @@ from tests.test_ocr_compat import load_script
 RAW_MARKER = "Synthetic raw Analysis trace only."
 REPORT_TEXT = "The example returns a different value."
 FORBIDDEN_REPORT = "provider credential synthetic-model-access-token"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"GIT_CONFIG_COUNT": "2"},
+        {"GIT_CONFIG_COUNT": "+1"},
+        {"GIT_CONFIG_COUNT": "01"},
+        {"GIT_CONFIG_COUNT": "9" * 5000},
+        {"GIT_CONFIG_PARAMETERS": "'core.ignorecase=true'"},
+        {"GIT_CONFIG_KEY_1": "core.ignorecase"},
+        {"GIT_CONFIG_KEY_0": "credential.helper"},
+        {"GIT_CONFIG_KEY_0": "credential.https://forge.invalid.helper.other"},
+        {"GIT_CONFIG_KEY_0": "http.https://forge.invalid.proxy"},
+        {"GIT_CONFIG_KEY_0": "include.path"},
+        {"GIT_CONFIG_KEY_0": "core.attributesFile"},
+        {"GIT_CONFIG_KEY_0": "credential.https://forge.invalid.helper\n"},
+        {
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_1": "diff.ignoreSubmodules",
+            "GIT_CONFIG_VALUE_1": "all",
+        },
+    ],
+)
+def test_local_analysis_preserves_nontransport_or_ambiguous_batches(extra):
+    source = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "credential.https://forge.invalid/repo.helper",
+        "GIT_CONFIG_VALUE_0": "",
+        **extra,
+    }
+    assert local_analysis_environment(source) == {
+        **source,
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+    }
+
+
+def test_local_analysis_omits_only_complete_transport_batches_from_child():
+    source = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "credential.https://forge.invalid:443/repo.helper",
+        "GIT_CONFIG_VALUE_0": "synthetic",
+        "GIT_INDEX_FILE": "custom-index",
+        "GIT_ALLOW_PROTOCOL": "https",
+    }
+    original = source.copy()
+    assert local_analysis_environment(source) == {
+        "GIT_INDEX_FILE": "custom-index",
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_NO_LAZY_FETCH": "1",
+    }
+    assert source == original
+    assert "GIT_CONFIG_COUNT" not in local_analysis_environment({"GIT_CONFIG_COUNT": "0"})
+    del source["GIT_CONFIG_VALUE_0"]
+    assert local_analysis_environment(source)["GIT_CONFIG_COUNT"] == "1"
 
 
 def test_native_analysis_distinguishes_local_config_from_process_overrides(
@@ -47,7 +104,12 @@ def test_native_analysis_distinguishes_local_config_from_process_overrides(
 
     inspect_source = source_probe("example.py", observations, REPORT_TEXT)
 
-    for case, extra in (("local", {}), ("override", overrides)):
+    transport = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://forge.invalid/project.followRedirects",
+        "GIT_CONFIG_VALUE_0": "false",
+    }
+    for case, extra in (("local", {}), ("override", overrides), ("transport", transport)):
         observations.clear()
         child = compat.execution._isolated_probe_environment(tmp_path / case)
         result = tmp_path / f"{case}.json"
@@ -76,7 +138,7 @@ def test_native_analysis_distinguishes_local_config_from_process_overrides(
                     "agent",
                 ],
                 ocr_binary=str(Path(binary).resolve(strict=True)),
-                child_environment=child,
+                child_environment=local_analysis_environment(child) if extra else child,
             )
             stages = compat.peer._StubHandler.request_stages
         assert code == 0, stderr.read_text()[-2000:]
@@ -84,7 +146,7 @@ def test_native_analysis_distinguishes_local_config_from_process_overrides(
         assert admit_native_range(payload, ReviewRange(base, head)) == ReviewRange(base, head)
         admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
         assert admitted and "main" in stages
-        if extra:
+        if case == "override":
             assert "analysis" not in stages and not observations
             assert admitted["status"] == "skipped" and admitted["reason"] == "git_view"
         else:
@@ -913,7 +975,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         f"with open({str(calls_path)!r}, 'a', encoding='utf-8') as calls:\n"
         "    print(json.dumps({'args': args, 'home': str(home), 'leaked_env': "
         "any(key in os.environ for key in ('OCR_ANALYSIS', 'OCR_ANALYSIS_MAX_TOKENS_BUDGET', "
-        "'OCR_RAW_LOGGING', 'OCR_HOME')), "
+        "'OCR_RAW_LOGGING', 'OCR_HOME', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0')), "
         "'git_fetch': [os.environ.get('GIT_NO_LAZY_FETCH'), os.environ.get('GIT_ALLOW_PROTOCOL')]}), "
         "file=calls)\n"
         "if '--preview' in args:\n"
@@ -946,6 +1008,15 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     monkeypatch.setenv("OCR_RAW_LOGGING", "true")
     monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "https")
+    for name in tuple(os.environ):
+        if (
+            name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+            or name == "GIT_CONFIG_PARAMETERS"
+        ):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "credential.https://forge.invalid/repo.helper")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "synthetic")
     monkeypatch.setenv("OCR_DLP_ENABLED", "false")
     monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
 
@@ -975,6 +1046,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     )
     assert os.environ.get("HOME") == previous_home
     assert os.environ["OCR_HOME"] == str(tmp_path / "persistent-native-store")
+    assert os.environ["GIT_CONFIG_VALUE_0"] == "synthetic"
     preview, review = (json.loads(line) for line in calls_path.read_text().splitlines())
     assert preview["args"][-1] == "--preview"
     assert review["args"] == [

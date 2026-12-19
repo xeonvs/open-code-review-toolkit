@@ -1510,6 +1510,23 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
         commit = ["commit", "HEAD"]
         comparison = ["range", base, "HEAD"]
         plan = ["--analysis", "--plan", "PLAN.md"]
+        # A host may inject transport settings for each forge. The indexed
+        # variables alone used to make native Analysis skip an ordinary range.
+        transport = {"GIT_CONFIG_COUNT": "10"}
+        for offset, scope in ((0, "one"), (5, "two")):
+            url = f"https://forge.example.invalid/{scope}"
+            for index, (key, value) in enumerate(
+                [
+                    (f"credential.{url}.helper", ""),
+                    (f"credential.{url}.helper", "synthetic-transport-only"),
+                    (f"credential.{url}.useHttpPath", "true"),
+                    (f"http.{url}.proactiveAuth", "basic"),
+                    (f"http.{url}.followRedirects", "false"),
+                ],
+                offset,
+            ):
+                transport[f"GIT_CONFIG_KEY_{index}"] = key
+                transport[f"GIT_CONFIG_VALUE_{index}"] = value
         cases = [[*workspace, *plan], [*commit, *plan], [*comparison, *plan]]
         # Darwin Go cannot trust our private test CA directly. The plan path
         # exercises real native OCR over the authenticated loopback listener.
@@ -1523,6 +1540,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                     ["workspace", "--analysis=advice"],
                     ["workspace", "--analysis=auto", "--analysis-max-tokens-budget", "1"],
                     [*comparison, "--analysis=auto"],
+                    [*comparison, "--analysis"],
                     [*comparison, "--analysis=off"],
                     [*comparison, "--reuse"],
                     [*comparison, "--reuse", "--analysis=advice"],
@@ -1530,6 +1548,9 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
             )
         for flags in cases:
             russian = flags == [*commit, *plan]
+            use_transport = flags[0] != "workspace" and (
+                "--analysis" in flags or "--analysis=auto" in flags
+            )
             if "--analysis=off" in flags:
                 env["OCR_ANALYSIS"] = "true"
             else:
@@ -1540,7 +1561,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
             process = subprocess.run(
                 [str(cli), "local", *flags, "--", "--no-filter"],
                 cwd=repo,
-                env=env,
+                env=env | transport if use_transport else env,
                 text=True,
                 capture_output=True,
                 timeout=70,
@@ -1572,6 +1593,13 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 )
                 assert "Review complete" not in process.stdout + report.read_text()
             assert CLAIM not in process.stdout + process.stderr
+            if use_transport:
+                assert sum(event[0] for event in events) == 2, flags
+                assert "synthetic-transport-only" not in process.stdout + process.stderr
+                assert all(
+                    "synthetic-transport-only" not in file.read_text()
+                    for file in directory.iterdir()
+                )
             result = json.loads((directory / "review.json").read_text())
             if flags[0] == "workspace":
                 assert result["_ocr_toolkit_workspace"]["base"] == head
@@ -1616,7 +1644,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
             if "--analysis=off" in flags:
                 assert "toolkit_analysis" not in result
             assert sum(event[0] for event in events) == (
-                2 if "--plan" in flags or "--analysis=auto" in flags else 0
+                2 if "--analysis" in flags or "--analysis=auto" in flags else 0
             )
         linked = tmp_path / "linked"
         subprocess.run(

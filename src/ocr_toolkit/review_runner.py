@@ -37,6 +37,7 @@ from ocr_toolkit import (
 from ocr_toolkit.analysis_plan import AnalysisPlan, capture_plan
 from ocr_toolkit.analysis_source_proof import independent_tokens
 from ocr_toolkit.common.catalogs import report_labels
+from ocr_toolkit.common.git import local_analysis_environment
 from ocr_toolkit.common.redaction import redact_sensitive
 from ocr_toolkit.config_writer import (
     OCRConfigError,
@@ -2907,7 +2908,10 @@ def _run_background_qualified_review(
     preview_environment = incremental.child_environment if incremental is not None else None
     if state is not None and state.analysis.enabled and projection is None:
         preview_environment = _ocr_child_environment(preview_environment)
-        preview_environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+        if state.local and state.workspace is None and incremental is None:
+            preview_environment = local_analysis_environment(preview_environment)
+        else:
+            preview_environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     try:
         qualification = _qualify_review_background(
             production_args,
@@ -3121,7 +3125,7 @@ def _run_background_qualified_review(
             raise ReviewRunnerError(f"Cannot isolate Analysis: {exc}") from exc
         except (RepositoryEvidenceError, OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewRunnerError("Could not verify an isolated Analysis repository") from exc
-    projected = None
+    projected = preview_environment
     if analysis_view is not None:
         projected = analysis_view.environment
     elif projection is not None:

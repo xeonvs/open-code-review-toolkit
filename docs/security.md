@@ -220,6 +220,16 @@ for attributes, exclusions and shallow history. The external config is outside
 this projection. This boundary governs Git selection; the Runner and the OS
 account executing the job remain trusted.
 
+<a id="local-analysis-git-settings"></a>
+
+For ordinary local Analysis, preview, evidence startup and review share one
+Git environment with transports and lazy fetch disabled. The toolkit can
+omit an entire `GIT_CONFIG_COUNT` batch of up to 99 entries from that child
+environment. Only HTTPS-scoped `credential` settings for `helper` and
+`useHttpPath`, and `http` settings for `proactiveAuth` and `followRedirects`,
+qualify. Mixed, incomplete and unsupported batches stay intact for native
+checks. The parent environment and repository configuration are unchanged.
+
 Local Analysis can isolate a linked worktree after checking its gitfile,
 administrative directory, reciprocal backlink and common Git directory.
 The toolkit pins directory identities and bounded pointer contents, refuses

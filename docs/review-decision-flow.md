@@ -166,7 +166,10 @@ flowchart TD
     gitlink_scope -- No --> gitlink[Closed v6 unqualified status;<br/>model not started]
     gitlink_scope -- Yes --> gitlink_projection[Freeze original trees, ordinary diff,<br/>Git inputs and child overrides]
     gitlink_projection --> preview[Run exact OCR preview with<br/>toolkit-owned child environment]
-    gitlink_check -- No, local --> preview
+    gitlink_check -- No, local --> plain_analysis{Plain local Analysis without<br/>a workspace or reuse session?}
+    plain_analysis -- No --> preview
+    plain_analysis -- Yes --> offline_git[Disable Git transport and lazy fetch<br/>Omit only a complete recognized HTTPS transport batch]
+    offline_git --> preview
     gitlink_check -- No, GitLab --> ordinary_projection[Freeze immutable ordinary diff and Git inputs;<br/>isolate unconditional Runner include]
     ordinary_projection --> preview
     preview --> preview_ok{Preview accepted and applicable<br/>Git partition verified, including<br/>binary exclusions?}

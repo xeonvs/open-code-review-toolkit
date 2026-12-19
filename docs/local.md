@@ -187,7 +187,13 @@ the same head. For a range without changed submodule pointers, you can
 omit `--reuse` to forgo saving a baseline. This does not resolve a
 submodule projection failure. The toolkit does not retry automatically.
 
-If a plain local run reports `skipped` because of Git environment overrides,
+Some hosts inject Git credentials and HTTP policy for their HTTPS remotes.
+Plain local commit and range Analysis can run under these settings without
+changing your shell or checkout. The toolkit omits a [recognized transport-only
+batch](security.md#local-analysis-git-settings) from its offline Git reads.
+This also applies when automatic selection enables Analysis.
+
+If a plain local run still reports `skipped` because of Git environment overrides,
 check the checkout and its intended Git settings. If isolation fails, preserve
 the repository protections. For a primary review alone, omit `--analysis`, set
 `OCR_ANALYSIS=false` and use fresh output paths.

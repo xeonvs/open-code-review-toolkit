@@ -53,6 +53,7 @@ direct_execution
 | REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | done |
 | REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | done |
 | REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | done |
+| REQ-021 | Restore ordinary local Analysis under transport-only Git settings | Owner follow-up to #450 | WQ-20, WQ-13 | Real native dispatch for a plain range with the host's transport settings. Preserve source-affecting overrides and checkout protections. | in_progress |
 
 ### Explicit Non-Goals
 
@@ -149,6 +150,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `done`
 - [x] WQ-17 — For REQ-017 and REQ-018, admit all six #452 forms and revise the bare-date expectation from #358. Exercise real omission and admission across audit, publication and a subsequent review. `done`
 - [x] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `done`
+- [ ] WQ-20 — For REQ-021, reproduce transport-only Git override refusal on the ordinary local path. Bind the same child settings to preview, startup and execution. Check the installed client and a bounded live range. `in_progress`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
 ### Commit and review sequence
@@ -221,6 +223,8 @@ No inferred cause for historical `filtered` results. A matching identifier prove
 - Verify the required native source and installed wheel and sdist scenarios on the candidate revision with the qualified binary and controlled peers. Check explicit passing selectors for local reuse and GitLab publication. The current [coverage job](.github/workflows/ci.yml) excludes the installed module and draft checks defer runtime jobs. Require actual installed runs before readiness. A skipped case, mocked-only run or successful collection cannot establish native behavior.
 
 ### Verification
+
+**WQ-20 — ordinary local range and commit.** The previous no-plan run used native ChatGPT and skipped Analysis with `git_view`. Ordinary runs bypass the private view for reuse and changed gitlinks. Test a complete indexed batch of HTTPS credential and HTTP settings with transports and lazy fetch disabled. Only omit a fully recognized batch inside the child. Keep unknown, mixed, malformed and source-affecting settings intact for native refusal. Do not clear the host environment, change repository configuration, broaden the approval rules or retry the full PR. Compare actual provider stages, committed contents, local output and the original environment. Verify plan transport separately and rerun the six-job matrix. Revert the narrow child change if it changes source selection.
 
 **Acceptance cases.** Use synthetic inputs in the existing plan, runner and posting tests.
 
@@ -387,9 +391,11 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-WQ-13 remains open for acceptance. The aggregate Codex Security diff check has no result. Live Analysis skipped before dispatch and has no model report. Preserve Git isolation and do not repeat the primary model pass automatically. Keep #442 in draft pending review of these gaps.
+WQ-20 starts with a controlled reproduction of the transport-only case before WQ-13. The aggregate Codex Security diff check has no result. Keep #442 in draft.
 
 ### Plan Fidelity Check
+
+- [x] The owner requested diagnosis and correction of the skipped Analysis. WQ-20 covers ordinary runs separately from the verified linked projection and retains the native refusal for source overrides.
 
 - [x] All issue acceptance cases have a queue item and observable outcome. Owner decisions narrow the identifier exception and replace blanket withholding with three levels of removal. Implementation was approved on 2026-12-19.
 - [x] Each additional issue has a source, requirement, work item and acceptance checks. Only #447 proposes a change in approval eligibility. #445 changes presentation and #446 explains the policy.
