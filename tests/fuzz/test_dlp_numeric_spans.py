@@ -1,5 +1,7 @@
 """Vary numeric grammar, composition and material boundaries independently."""
 
+from datetime import date
+
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -8,6 +10,23 @@ from ocr_toolkit.context.dlp import check_text
 from tests.fuzz.test_dlp_representations import ENCODING, SENSITIVE, encode
 
 BUDGETS = TextBudgets(20_000, 80_000, 300)
+
+
+@given(
+    st.dates(min_value=date(2000, 1, 1), max_value=date(2099, 12, 31)),
+    SENSITIVE,
+    ENCODING,
+    st.booleans(),
+)
+def test_calendar_package_constraint_keeps_separate_protections(day, material, encoding, before):
+    """Only the complete package version receives the typed interpretation."""
+    version = day.isoformat().replace("-", ".")
+    row = f'{{ name = "demo", specifier = ">={version}" }}'
+    assert check_text(row, budgets=BUDGETS, publication=True).admitted
+    assert not check_text(version, budgets=BUDGETS, publication=True).admitted
+    neighbor = encode(material, encoding)
+    combined = neighbor + "; " + row if before else row + "; " + neighbor
+    assert not check_text(combined, budgets=BUDGETS, publication=True).admitted
 
 
 @st.composite

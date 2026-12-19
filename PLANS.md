@@ -53,8 +53,9 @@ direct_execution
 | REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | done |
 | REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | done |
 | REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | done |
-| REQ-021 | Restore ordinary local Analysis under transport-only Git settings | Owner follow-up to #450 | WQ-20, WQ-13 | Real native dispatch for a plain range with the host's transport settings. Preserve source-affecting overrides and checkout protections. | in_progress |
+| REQ-021 | Restore ordinary local Analysis under transport-only Git settings | Owner follow-up to #450 | WQ-20, WQ-13 | Real native dispatch for a plain range with the host's transport settings. Preserve source-affecting overrides and checkout protections. | done |
 | REQ-022 | Reconcile engineering and user documentation with this release | Owner follow-up | WQ-21 | Check navigation, CLI and CI contracts, lifecycle status and maintenance guidance. Explain the scope of local reuse. Preserve historical evidence. | in_progress |
+| REQ-023 | Prioritize recurring DLP false positives | Owner follow-up to #452 | WQ-22 | Explain changed admissions by role across the frozen corpus. Keep neighboring contacts and secrets blocked. | done |
 
 ### Explicit Non-Goals
 
@@ -151,7 +152,8 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `done`
 - [x] WQ-17 — For REQ-017 and REQ-018, admit all six #452 forms and revise the bare-date expectation from #358. Exercise real omission and admission across audit, publication and a subsequent review. `done`
 - [x] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `done`
-- [ ] WQ-20 — For REQ-021, reproduce transport-only Git override refusal on the ordinary local path. Bind the same child settings to preview, startup and execution. Check the installed client and a bounded live range. `in_progress`
+- [x] WQ-20 — For REQ-021, reproduce transport-only Git override refusal on the ordinary local path. Bind the same child settings to preview, startup and execution. Check the installed client and a bounded live range. `done`
+- [x] WQ-22 — For REQ-023, classify repeated publication rejections and verify bounded package-version evidence with labeled controls and a frozen-tree replay. `done`
 - [ ] WQ-21 — For REQ-022, audit the active guides and examples against current commands, operator settings, runtime decisions and workflows. Verify corrections with documentation tests and link checks. `pending`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
@@ -225,6 +227,8 @@ No inferred cause for historical `filtered` results. A matching identifier prove
 - Verify the required native source and installed wheel and sdist scenarios on the candidate revision with the qualified binary and controlled peers. Check explicit passing selectors for local reuse and GitLab publication. The current [coverage job](.github/workflows/ci.yml) excludes the installed module and draft checks defer runtime jobs. Require actual installed runs before readiness. A skipped case, mocked-only run or successful collection cannot establish native behavior.
 
 ### Verification
+
+**WQ-22 — DLP follow-up.** Snapshot the committed public tree at 982546f in separate test and non-test runs. Compare every changed decision using the same snapshot. The largest non-test line cluster is the normalized phone detector in package artifact URLs and specifiers. Require a complete typed entry and a validated calendar version before interpreting that exact candidate as technical. Do not exempt a file, registry, single bare version, arbitrary URL or general dotted sequence. Preserve source, markup, contact and independent secret checks. Exercise positive, near-miss and neighboring sensitive values in both roles. Retain the strict decision if the evidence is ambiguous. A second live investigation is optional and cannot establish the false-positive rate.
 
 **WQ-20 — ordinary local range and commit.** The previous no-plan run used native ChatGPT and skipped Analysis with `git_view`. Ordinary runs bypass the private view for reuse and changed gitlinks. Test a complete indexed batch of HTTPS credential and HTTP settings with transports and lazy fetch disabled. Only omit a fully recognized batch inside the child. Keep unknown, mixed, malformed and source-affecting settings intact for native refusal. Do not clear the host environment, change repository configuration, broaden the approval rules or retry the full PR. Compare actual provider stages, committed contents, local output and the original environment. Verify plan transport separately and rerun the six-job matrix. Revert the narrow child change if it changes source selection.
 
@@ -318,6 +322,10 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-22. The [frozen replay](docs/engineering/dlp_causal_review.md#dated-package-versions) covered 234,256 units on 982546f. All 218 newly admitted observations matched verified dated package entries. No other decisions changed. The 3,256 unchanged unclassified rejections kept the broad comparisons at exit 1. The labeled audit returned 0 and all three snapshots reported raw data removed. The focused run passed 521 tests. DLP properties passed 436 tests at seed 183109 and the extended numeric run passed 18 at seed 183218.
+
+2026-12-19 — WQ-20. The [six-job matrix](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/50483165154) passed on 982546f. Ubuntu 3.14 passed 14 installed cases and 8,709 source tests with 17 skips and 91.72% combined coverage. Commit 857af3e added paired Git controls and required direct Linux evidence for the two findings. Verify the reinforced tests on the next source run.
+
 2026-12-19 — WQ-20. The installed client on e219d60 reproduced zero Analysis requests under a synthetic transport-only batch. On 982546f the same test passed with OCR 1.14.15. The native source and runner checks passed 453 tests, followed by 131 documentation and instruction checks.
 
 The bounded ChatGPT diagnostic on e219d60..982546f used OCR 1.14.12, low effort, no plan and soft limits of 350,000 tokens each under the delegated budget decision. The repository Rules preview selected eight files and excluded three tests reviewed manually. Review finished eight files in its grace round at 494,312 tokens. Its budget warnings preclude using it as full acceptance. Analysis completed, declared complete and delivered the admitted report at 395,218 tokens. Both findings concern Linux evidence and historical run instructions. Compare the unfiltered and filtered child environments on the same frozen range in `test_native_analysis_distinguishes_local_config_from_process_overrides`. Verify evidence startup separately and require actual installed Linux no-plan cases.
@@ -397,7 +405,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Finish WQ-20 with the paired native control, evidence startup observation and installed Linux cases. Then reconcile the active documentation in WQ-21. The aggregate Codex Security diff check has no result. Keep #442 in draft.
+Finish WQ-21 with the active documentation checks. For WQ-13 verify the reinforced Linux evidence and aggregate quality results. The aggregate Codex Security diff check has no result. Keep #442 in draft.
 
 ### Plan Fidelity Check
 

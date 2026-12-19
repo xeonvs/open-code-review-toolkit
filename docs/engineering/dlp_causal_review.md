@@ -46,14 +46,34 @@ on both sides). The counts below are per family and per role.
 | --- | ---: | ---: |
 | Decimal, network, version, symbolic reference, markup, timestamp, grouping, calendar, loopback, range, size assignment, prose | 0/1 (0%) each | 0/8 (0%) each |
 | Count with ISO day | 0/6 (0%) | 0/48 (0%) |
+| Dated package entries, including releases with separate build dates | 0/5 (0%) | 0/40 (0%) |
 | Ten-line audit of count and day, including three additional clear controls | 0/9 (0%) | 0/1 (0%) |
 
 These are regression outcomes on a small labeled set. They do not estimate
-production precision. In a separate line check of the public lockfile, the
-normalized phone rule blocked 103 artifact lines and three specifier lines
-containing dotted calendar versions in each role. Standalone version
-assignments passed. A dotted package version inside a URL or constraint
-requires different evidence from a count next to an ISO day.
+production precision.
+
+### Dated package versions
+
+The initial lockfile check counted 103 artifact lines and three specifiers.
+Checking every rejected line against the parsed lockfile at `982546f` also
+identified versions with separate build dates. The full baseline was 105
+artifact lines and four constraints per role. One release of a single
+package accounted for 97 of those lines. Count a repeated release separately
+from the number of distinct grammar problems.
+
+The normalized phone detector saw a sequence of dotted digits without
+the package context. Require the exact version, a valid calendar day and
+a bounded [dependency entry](../security.md) for publication. A URL alone
+cannot establish this interpretation. Test both roles with incomplete
+entries, impossible dates, contact labels and independent protected values.
+The labeled nine-line audit admitted all ten benign role observations and
+kept four protected lines in both roles plus both whole-document protections.
+
+The frozen replay covered 96,297 test units and 137,959 other units. Only
+the 109 verified lockfile lines changed, each in both roles. There were
+no new rejections or unexplained admissions. The 2,688 test observations
+and 568 other rejections remained unclassified and unchanged. Both broad
+comparisons returned 1. The labeled comparison returned 0.
 
 ## 0.14.6: safe presentation and exact material boundaries
 

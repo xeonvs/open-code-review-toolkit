@@ -15,8 +15,22 @@ from ocr_toolkit.dlp_audit.state import State
 
 BUDGETS = TextBudgets(64_000, 256_000, 4096)
 
+WHEEL = (
+    '{ url = "https://packages.example.invalid/files/demo_pkg-2024.2.29-py3-none-any.whl", '
+    'hash = "sha256:' + "f" * 64 + '" }'
+)
+SPECIFIER = '{ name = "demo-pkg", specifier = ">=2026.11.20,<2027" }'
+PACKAGE_ROWS = {
+    "wheel": WHEEL,
+    "source": WHEEL.replace("2024.2.29-py3-none-any.whl", "2026.9.21.13.tar.gz"),
+    "constraint": SPECIFIER,
+    "types": SPECIFIER.replace("2026.11.20,<2027", "4.26.0.20260518"),
+    "dated-types": SPECIFIER.replace("2026.11.20,<2027", "2026.9.29.20261030"),
+}
+
 # Expected to be safe in both roles without any source or schema exception.
 TECHNICAL = {
+    **PACKAGE_ROWS,
     "decimal-248": "0.000077",
     "network-248": "10.0.0.0/8",
     "version-248": "Release 1.14.15",
@@ -47,6 +61,54 @@ DATE_COUNTS = (
     "on 2026-01-15 3 items",
 )
 CLEAR_CONTROLS = ("2026-01-15", "§7 on 2026-01-15.", "see §7, 2026-01-15.")
+
+
+@pytest.mark.parametrize("sink", [TextSink.PROSE, TextSink.LITERAL_CODE])
+def test_package_versions_require_complete_bounded_publication_evidence(sink):
+    for row in PACKAGE_ROWS.values():
+        assert not check_text(row, budgets=BUDGETS, sink=sink).admitted
+    for unsafe in (
+        "2026.11.20",
+        "demo-2026.11.20.tar.gz",
+        'specifier = ">=2026.11.20"',
+        "contact: " + SPECIFIER,
+        SPECIFIER.replace("demo-pkg", "phone"),
+        SPECIFIER.replace("demo-pkg", "contact-number"),
+        SPECIFIER.replace("2026.11.20", "2026.02.29"),
+        SPECIFIER.replace("2026.11.20", "2026.11.20.555"),
+        SPECIFIER.replace("2026.11.20", "4.26.0.20260229"),
+        SPECIFIER.replace("2026.11.20", "2026.11.20.20251120"),
+        SPECIFIER.replace("2026.11.20", "202.555.0114"),
+        SPECIFIER.replace("2026.11.20", "+2026.11.20"),
+        WHEEL.replace("2024.2.29", "2025.02.29"),
+        WHEEL.replace("demo_pkg", "contact"),
+        WHEEL.replace(".whl", ".txt"),
+        WHEEL.replace(".whl", ".whl?phone=202.555.0114"),
+        WHEEL.replace("f" * 64, "f" * 63),
+        WHEEL.replace(" }", ", "),
+        WHEEL.replace("2024.2.29", "2024.02.29.555.0114"),
+        WHEEL.replace("https://", "https://user@"),
+    ):
+        assert not check_text(unsafe, budgets=BUDGETS, publication=True, sink=sink).admitted, unsafe
+
+
+def test_dated_package_rows_keep_full_lock_metadata_and_line_bounds():
+    item = WHEEL.removesuffix(" }") + ', size = 1234, upload-time = "2024-03-01T10:00:00.123Z" },'
+    for sink in (TextSink.PROSE, TextSink.LITERAL_CODE):
+        assert check_text(item, budgets=BUDGETS, publication=True, sink=sink).admitted
+        assert not check_text(
+            item.replace("/files/", "/" + "a" * 600 + "/"),
+            budgets=BUDGETS,
+            publication=True,
+            sink=sink,
+        ).admitted
+        assert not check_text(
+            item,
+            budgets=BUDGETS,
+            publication=True,
+            sink=sink,
+            forbidden=("demo_pkg-2024.2.29-py3-none-any.whl",),
+        ).admitted
 
 
 @pytest.mark.parametrize("sink", [TextSink.PROSE, TextSink.LITERAL_CODE])

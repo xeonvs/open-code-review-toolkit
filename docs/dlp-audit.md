@@ -119,6 +119,12 @@ an invalid day and a numeric link destination. Compare both roles on the
 same captured lines before and after the change. A whole document with a
 protected contact must remain withheld even when the date line passes.
 
+For dependency metadata, capture the complete entry. Compare a dated
+wheel with its hash, the same URL alone and a neighboring contact. A single
+release can produce many wheel rows. Group repeated failures by detector,
+version and entry type before choosing a rule. Check every changed line in
+both roles and keep whole-document decisions separate.
+
 ## Reports and exact classifications
 
 The [causal matrix](engineering/dlp_causal_review.md) distinguishes corrected

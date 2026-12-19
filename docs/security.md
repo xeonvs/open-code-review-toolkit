@@ -669,6 +669,14 @@ token boundaries and contact checks still apply. A numeric link fragment,
 a percent-encoded byte next to a date or a longer numeric sequence does not
 qualify. This interpretation does not extend to model input.
 
+Publication also checks whether the entire candidate is a dated package
+version. It requires a named lower-bound constraint or an HTTPS wheel or
+source archive entry with a SHA-256 field. The version must contain a valid
+calendar day. A dated build suffix cannot precede its release day. This
+recognizes the shape of the entry only. It does not verify the download or
+trust the registry. Bare numbers, incomplete entries, contact labels and
+other protected material remain subject to the usual checks.
+
 A standalone assignment such as `size = 16 * 1024 * 1024`, or that exact text
 inside a supported inline code span, preserves its multiplication operators
 during phone checks. This form accepts two to four power-of-two operands of up
