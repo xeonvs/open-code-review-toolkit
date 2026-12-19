@@ -302,6 +302,7 @@ from ocr_toolkit.review_signals import (
     _restore_termination_handlers,
 )
 from ocr_toolkit.review_trace import NativeTraceSource
+from ocr_toolkit.tool_read_misses import ReadMissKind, classify_read_miss
 
 STDERR_PROBE_BYTES = 64 * 1024
 BACKGROUND_PREVIEW_STDERR_BYTES = 64 * 1024
@@ -416,6 +417,12 @@ class ToolFailureTelemetry:
     failed: int | None
     by_tool: dict[str, int]
     details: tuple[ToolFailureDetail, ...]
+    missing_file: int = 0
+    past_end: int = 0
+
+    @property
+    def read_misses(self) -> int:
+        return self.missing_file + self.past_end
 
 
 def _ocr_child_environment(projected: dict[str, str] | None = None) -> dict[str, str]:
@@ -709,6 +716,7 @@ def _review_receipt(
     dlp_enabled: bool = True,
     review_range: ReviewRange | None = None,
     diagram: DiagramResult | None = None,
+    failure_telemetry: ToolFailureTelemetry | None = None,
 ) -> dict[str, object]:
     """Return a closed privacy-safe receipt tied to review-time facts."""
 
@@ -729,7 +737,8 @@ def _review_receipt(
         total_calls = 0
     elif not isinstance(tool_calls, dict) or not isinstance(by_tool, dict):
         raise ReviewRunnerError("OCR result has inconsistent aggregate MCP usage")
-    failure_telemetry = _tool_failure_telemetry(tool_calls)
+    if failure_telemetry is None:
+        failure_telemetry = _tool_failure_telemetry(tool_calls)
     if outcome.kind == "skipped":
         legacy_message_invalid = (
             not outcome.manifest_present and payload.get("message") != "No supported files changed."
@@ -1392,7 +1401,12 @@ def _bounded_tool_failure_arguments(value: object) -> bool:
         return False
 
 
-def _tool_failure_telemetry(value: object) -> ToolFailureTelemetry:
+def _tool_failure_telemetry(
+    value: object,
+    *,
+    native_version: str | None = None,
+    review_range: ReviewRange | None = None,
+) -> ToolFailureTelemetry:
     """Parse additive OCR diagnostics without granting them result authority."""
 
     if not isinstance(value, dict):
@@ -1440,6 +1454,13 @@ def _tool_failure_telemetry(value: object) -> ToolFailureTelemetry:
     if sum(normalized.values()) != failed:
         return ToolFailureTelemetry(True, False, None, {}, ())
     detail_counts: Counter[str] = Counter()
+    miss_counts: Counter[ReadMissKind] = Counter()
+    classify_misses = (
+        supports_native_capability(native_version, "file_read_misses")
+        and review_range is not None
+        and all(type(count) is int and 0 <= count <= total for count in by_tool.values())
+        and sum(by_tool.values()) == total
+    )
     call_numbers: set[int] = set()
     normalized_details: list[ToolFailureDetail] = []
     for detail in details:
@@ -1475,10 +1496,28 @@ def _tool_failure_telemetry(value: object) -> ToolFailureTelemetry:
         call_numbers.add(number)
         detail_counts[name] += 1
         normalized_details.append(ToolFailureDetail(number, name, file_path, error))
+        if classify_misses and (
+            miss := classify_read_miss(
+                native_version=native_version,
+                review_range=review_range,
+                tool=name,
+                arguments=detail.get("arguments"),
+                error=error,
+            )
+        ):
+            miss_counts[miss] += 1
     if dict(detail_counts) != normalized:
         return ToolFailureTelemetry(True, False, None, {}, ())
     normalized_details.sort(key=lambda detail: detail.number)
-    return ToolFailureTelemetry(True, True, failed, normalized, tuple(normalized_details))
+    return ToolFailureTelemetry(
+        True,
+        True,
+        failed,
+        normalized,
+        tuple(normalized_details),
+        miss_counts["missing_file"],
+        miss_counts["past_end"],
+    )
 
 
 def _safe_tool_failure_log_field(value: str) -> str:
@@ -1500,6 +1539,14 @@ def _render_tool_failure_diagnostics(telemetry: ToolFailureTelemetry) -> tuple[s
     if not telemetry.failed:
         return ()
     lines = [f"OCR tool failures: {telemetry.failed} failed call(s)."]
+    if telemetry.read_misses:
+        lines.append(
+            report_labels()["ocr_read_misses"].format(
+                count=telemetry.read_misses,
+                missing_file=telemetry.missing_file,
+                past_end=telemetry.past_end,
+            )
+        )
     for detail in telemetry.details[:MAX_TOOL_FAILURE_DETAILS_LOGGED]:
         tool = _safe_tool_failure_log_field(detail.tool)
         path = (
@@ -1968,6 +2015,7 @@ def _finalize_ocr_result(
     ocr_exit_code: int | None = None,
     analysis_requested: bool = False,
     configured_model: str | None = None,
+    native_version: str | None = None,
 ) -> tuple[dict[str, int], bool, dict[str, object]]:
     """Validate, DLP-project, and receipt-bind one result in one atomic read/replace."""
 
@@ -2098,7 +2146,11 @@ def _finalize_ocr_result(
                 checks=checks,
                 independent_tokens=tokens,
             )
-        failure_telemetry = _tool_failure_telemetry(payload.get("tool_calls"))
+        failure_telemetry = _tool_failure_telemetry(
+            payload.get("tool_calls"),
+            native_version=native_version,
+            review_range=admitted_range,
+        )
         if state is not None:
             state.enter("mcp-use")
         metadata = _review_receipt(
@@ -2109,7 +2161,13 @@ def _finalize_ocr_result(
             evidence_action_counts,
             dlp_enabled=dlp_enabled,
             review_range=admitted_range,
+            failure_telemetry=failure_telemetry,
         )
+        tool_execution = metadata["tool_execution"]
+        assert isinstance(tool_execution, dict)
+        verified_failures = tool_execution["state"] == "verified"
+        if not verified_failures and failure_telemetry.read_misses:
+            failure_telemetry = replace(failure_telemetry, missing_file=0, past_end=0)
         comments = payload.get("comments")
         requests: dict[str, set[tuple[int, int]]] = {}
         if dlp_enabled and isinstance(comments, list):
@@ -2223,6 +2281,17 @@ def _finalize_ocr_result(
             except ReviewCoverageError as exc:
                 raise ReviewRunnerError("immutable review coverage could not be receipted") from exc
             metadata["schema_version"] = TOOLKIT_RESULT_SCHEMA_VERSION
+            tool_execution["read_misses"] = (
+                failure_telemetry.read_misses if verified_failures else None
+            )
+            tool_execution["read_miss_breakdown"] = (
+                {
+                    "missing_file": failure_telemetry.missing_file,
+                    "past_end": failure_telemetry.past_end,
+                }
+                if verified_failures
+                else None
+            )
         else:
             # Historical receipts carry no proof of the complete changed-path set.
             metadata["schema_version"] = 13
@@ -5144,6 +5213,7 @@ def _run_evidence_review(
                     diagram_execution=diagram_execution,
                     evidence_cause=evidence_cause,
                     ocr_exit_code=exit_code,
+                    native_version=native_version,
                     **({"configured_model": configured_model} if configured_model else {}),
                     **({"analysis_requested": True} if state.analysis.enabled else {}),
                     **(

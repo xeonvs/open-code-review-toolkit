@@ -790,6 +790,7 @@ def summarize_result(
     stub_count: int = 0,
     readback_omitted_count: int = 0,
     tool_calls_summary: str = "",
+    read_miss_counts: dict[str, int] | None = None,
     mcp_usage_summary: str = "",
     token_usage_summary: str = "",
     review_model: str | None = None,
@@ -940,6 +941,12 @@ def summarize_result(
     ):
         if summary:
             technical.append(summary)
+    if read_miss_counts and sum(read_miss_counts.values()):
+        technical.append(
+            labels["ocr_read_misses"].format(
+                count=sum(read_miss_counts.values()), **read_miss_counts
+            )
+        )
     if (model := admitted_model(review_model)) is not None:
         technical.append(f"- Review model v1: `{model}`")
     technical.append(f"- Review mode: `{post_mode()}`")

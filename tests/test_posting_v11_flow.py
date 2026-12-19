@@ -10,13 +10,19 @@ from typing import Any
 
 import pytest
 
-from ocr_toolkit.ocr_result import load_ocr_result
+from ocr_toolkit.ocr_result import (
+    TOOLKIT_RESULT_SCHEMA_VERSION,
+    OcrResultMalformed,
+    load_ocr_result,
+)
 from ocr_toolkit.posting import formatting, freshness, gitlab, gitlab_approval, markers, workflow
 from ocr_toolkit.posting.approval import (
     ApprovalEligibility,
     ApprovalResult,
     ApprovalStatus,
+    evaluate_approval_policy,
 )
+from ocr_toolkit.posting.settings import BooleanSetting
 from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.posting.transaction import PostingTransaction
 from ocr_toolkit.pre_execution import (
@@ -36,7 +42,7 @@ from ocr_toolkit.result_contract import ReviewOutcome
 from ocr_toolkit.review_coverage import parse_review_coverage
 from ocr_toolkit.review_receipt import ReceiptReviewIdentity, validated_review_identity
 from tests.support import gitlab_config, native_range_input, review_receipt_v8
-from tests.test_posting_approval import publishable_receipt_current
+from tests.test_posting_approval import historical_receipt_v15, publishable_receipt_current
 from tests.test_review_receipt_v11 import _receipt_v11
 from tests.test_review_receipt_v13 import CURRENT_RANGE, _receipt_v13
 
@@ -842,8 +848,10 @@ def test_eligible_approval_requires_current_identity_before_sync_or_write(
     assert result.preserve_previous_review
 
 
+@pytest.mark.parametrize("read_misses", (0, 1))
 def test_current_protected_approval_checks_freshness_between_sync_and_write(
     monkeypatch: pytest.MonkeyPatch,
+    read_misses: int,
 ) -> None:
     """The only approval path rechecks the exact receipt before SHA-bound PUT."""
 
@@ -857,22 +865,37 @@ def test_current_protected_approval_checks_freshness_between_sync_and_write(
         return gitlab_approval.GitLabApprovalState(own_approved, 41), None
 
     def approved(*_args: Any) -> gitlab.GitLabWriteResult:
+        assert _args[-1] == "a" * 40
         calls.append("approve")
         return gitlab.GitLabWriteResult("posted")
 
     monkeypatch.setattr(gitlab_approval, "wait_for_synchronized_approval_state", synchronized)
     monkeypatch.setattr(gitlab, "approve_merge_request", approved)
+    receipt = publishable_receipt_current()
+    receipt["tool_execution"] = {
+        "state": "verified",
+        "failed": 1,
+        "read_misses": read_misses,
+        "read_miss_breakdown": {"missing_file": read_misses, "past_end": 0},
+    }
+    eligibility = evaluate_approval_policy(
+        BooleanSetting(True), _outcome("clean"), [], [], 0, receipt
+    )
     result = gitlab_approval.execute_approval(
         gitlab_config(),
-        ApprovalEligibility(True, ApprovalResult(ApprovalStatus.SKIPPED, "pending")),
+        eligibility,
         "a" * 40,
         41,
-        review_identity=_identity(),
+        review_identity=validated_review_identity(receipt),
         freshness_check=lambda: calls.append("freshness"),
     )
 
-    assert calls == ["sync", "freshness", "approve", "sync"]
-    assert result.result.status is ApprovalStatus.APPROVED
+    if read_misses:
+        assert calls == ["sync", "freshness", "approve", "sync"]
+        assert result.result.status is ApprovalStatus.APPROVED
+    else:
+        assert calls == []
+        assert result.result.reason == "one or more OCR tool calls failed"
     assert not result.preserve_previous_review
 
 
@@ -1758,7 +1781,9 @@ def test_provider_rejection_of_stale_approval_preserves_previous_review(
     assert result.preserve_previous_review
 
 
-@pytest.mark.parametrize("receipt_factory", (review_receipt_v8, _receipt_v11, _receipt_v13))
+@pytest.mark.parametrize(
+    "receipt_factory", (review_receipt_v8, _receipt_v11, _receipt_v13, historical_receipt_v15)
+)
 def test_historical_receipt_is_readback_only_for_current_publication(
     monkeypatch: pytest.MonkeyPatch,
     receipt_factory,
@@ -1773,6 +1798,20 @@ def test_historical_receipt_is_readback_only_for_current_publication(
         lambda *_args, **_kwargs: pytest.fail("historical receipt cannot cause new writes"),
     )
     assert workflow.post_results(gitlab_config(), {"_ocr_toolkit": receipt}) == 1
+
+
+@pytest.mark.parametrize("historical", (True, False))
+def test_ordinary_receipt_version_cannot_claim_the_other_tool_execution_shape(
+    tmp_path: Path, historical: bool
+) -> None:
+    receipt = historical_receipt_v15() if historical else publishable_receipt_current()
+    result = tmp_path / "receipt.json"
+    result.write_text(json.dumps({"_ocr_toolkit": receipt}), encoding="utf-8")
+    assert load_ocr_result(result)["_ocr_toolkit"] == receipt
+    receipt["schema_version"] = TOOLKIT_RESULT_SCHEMA_VERSION if historical else 15
+    result.write_text(json.dumps({"_ocr_toolkit": receipt}), encoding="utf-8")
+    with pytest.raises(OcrResultMalformed, match="OCR toolkit receipt is invalid"):
+        load_ocr_result(result)
 
 
 def test_formatting_only_displays_validated_policy_sha_without_branch_name() -> None:
@@ -1909,7 +1948,8 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
         assert "ignored.py" not in path.read_text()
     assert receipt["publication"]["original"]["operational_partial"] is True
     receipt_identity = validated_review_identity(receipt)
-    assert receipt_identity is not None and receipt_identity.schema_version == 15
+    assert receipt_identity is not None
+    assert receipt_identity.schema_version == TOOLKIT_RESULT_SCHEMA_VERSION
     assert workflow.verified_review_coverage(projected, receipt_identity).excluded == 1
     assert workflow._admitted_operational_partial(projected)
     rejected = deepcopy(projected)

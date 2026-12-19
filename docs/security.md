@@ -6,7 +6,7 @@ No input becomes safe merely because a trusted pipeline acquired it.
 
 One runner-owned immutable B/H range is proved before range-dependent evidence
 and independently matched to native requested/resolved/exact-range fields at
-admission. Complete coverage does not prove range identity. Current ordinary and partial result receipts bind that claim; frozen v9-v13 remain historical readback and
+admission. Complete coverage does not prove range identity. Current ordinary and partial result receipts bind that claim; frozen v9–v13 and v15 remain historical readback and
 pre-execution v5/v6 keep their unchanged embedded review tuples. The v7 hard-evidence
 budget status uses the existing v11 review tuple and carries only closed numeric
 resource facts, without a review result or approval authority.

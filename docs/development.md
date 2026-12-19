@@ -763,9 +763,9 @@ For a changed reporting signal, generate the normal producer output and follow i
 
 `ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION` owns the current ordinary receipt format;
 `PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION` owns the qualified gitlink partial
-receipt v14. Posting accepts the exact current form for each result route;
+receipt v14. The ordinary receipt is v16. Posting accepts the exact current form for each result route;
 automatic approval accepts only an eligible ordinary receipt with verified native range and
-complete immutable changed-path coverage. The frozen v9-v13 result readback
+complete immutable changed-path coverage. The frozen v9–v13 and v15 result readback
 rules, shared tuple parser, and pre-execution
 status v5/v6 with unchanged embedded v11/v12 tuples are separate
 version-specific contracts. Evidence-budget status v7 also binds the existing

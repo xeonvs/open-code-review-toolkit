@@ -269,7 +269,7 @@ mode and per-source state, legacy policy state, DLP mode, stage-aware publicatio
 accounting, mandatory evidence, governed federation reconciliation, and cleanup.
 Context/evidence/federation accounting remains content-free. The separately
 admitted optional typed diagram may carry bounded labels and source references;
-see [diagram admission and delivery](diagrams.md). Exact v9-v13 receipts retain
+see [diagram admission and delivery](diagrams.md). Exact v9–v13 and v15 receipts retain
 their frozen historical invariants but cannot publish a current result; v1-v8
 remain unsupported. Ephemeral results have no migration path.
 

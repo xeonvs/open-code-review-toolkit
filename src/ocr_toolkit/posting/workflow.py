@@ -1359,6 +1359,11 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     comments_value = result.get("comments", [])
     warnings_value = result.get("warnings", [])
     tool_calls_summary = format_tool_calls_summary(result.get("tool_calls"))
+    read_miss_counts = (
+        toolkit_metadata["tool_execution"].get("read_miss_breakdown")
+        if receipt_identity is not None and toolkit_metadata is not None
+        else None
+    )
     mcp_usage_summary = format_mcp_usage_summary(result.get(TOOLKIT_RESULT_KEY))
     token_usage_summary = format_token_usage_summary(result)
     review_model = toolkit_metadata.get("review_model") if toolkit_metadata is not None else None
@@ -1634,6 +1639,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 readback_omitted_count=readback_omitted,
                 comments=(),
                 tool_calls_summary=tool_calls_summary,
+                read_miss_counts=read_miss_counts,
                 mcp_usage_summary=mcp_usage_summary,
                 token_usage_summary=token_usage_summary,
                 review_model=review_model,
@@ -1943,6 +1949,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             stub_count=stub_count,
             readback_omitted_count=readback_omitted,
             tool_calls_summary=tool_calls_summary,
+            read_miss_counts=read_miss_counts,
             mcp_usage_summary=mcp_usage_summary,
             token_usage_summary=token_usage_summary,
             review_model=review_model,

@@ -23,6 +23,7 @@
   "guide_focus_finding": "{label} · файл {location} · фрагмент: {snippet}",
   "guide_focus_more": "Остальные опубликованные замечания — {count}.",
   "guide_comment_label": "замечание ревью",
+  "ocr_read_misses": "- Пропуски чтения OCR: {count} (файл отсутствует: {missing_file}, за пределами файла: {past_end})",
   "outcome_text_stub_one": "пропущен пустой комментарий или заглушка ({count})",
   "outcome_text_stub_many": "пропущено пустых комментариев и заглушек — {count}",
   "omitted_title": "**Пропущенные комментарии Open Code Review**",

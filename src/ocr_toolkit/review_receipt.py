@@ -11,7 +11,6 @@ from ocr_toolkit.evidence.actions import ACTION_RECEIPT_BUCKETS, EVIDENCE_ACTION
 from ocr_toolkit.evidence.invocation import MAX_CI_IDENTIFIER_CHARS
 from ocr_toolkit.evidence.mcp import COVERAGE_TOOL_NAME, SEARCH_TOOL_NAME, TOOL_NAME
 from ocr_toolkit.ocr_result import (
-    HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS,
     MAX_TOOLKIT_MCP_TOOL_NAME_CHARS,
     MAX_TOOLKIT_MCP_TOOLS_PER_SERVER,
     MAX_TOOLKIT_MCP_USAGE_COUNT,
@@ -38,7 +37,12 @@ RECEIPT_V12 = 12
 RECEIPT_V13 = 13
 RECEIPT_V14 = 14
 RECEIPT_V15 = 15
-SUPPORTED_REVIEW_TUPLE_VERSIONS = frozenset({11, 12, 13, 14, 15})
+RECEIPT_V16 = 16
+_RANGE_RECEIPT_VERSIONS = frozenset({RECEIPT_V13, RECEIPT_V14, RECEIPT_V15, RECEIPT_V16})
+_REQUIRED_RANGE_RECEIPT_VERSIONS = _RANGE_RECEIPT_VERSIONS - {RECEIPT_V13}
+_REVIEW_COVERAGE_RECEIPT_VERSIONS = frozenset({RECEIPT_V15, RECEIPT_V16})
+_READ_MISS_KEYS = {"read_misses", "read_miss_breakdown"}
+SUPPORTED_REVIEW_TUPLE_VERSIONS = frozenset({11, 12, 13, 14, 15, 16})
 _FEDERATION_SCHEMA_BY_RECEIPT_VERSION = {
     9: "ocr.federation/v1",
     10: "ocr.federation/v2",
@@ -47,6 +51,7 @@ _FEDERATION_SCHEMA_BY_RECEIPT_VERSION = {
     RECEIPT_V13: "ocr.federation/v2",
     RECEIPT_V14: "ocr.federation/v2",
     RECEIPT_V15: "ocr.federation/v2",
+    RECEIPT_V16: "ocr.federation/v2",
 }
 _PUBLICATION_SCHEMA_BY_RECEIPT_VERSION = {
     9: None,
@@ -56,6 +61,7 @@ _PUBLICATION_SCHEMA_BY_RECEIPT_VERSION = {
     RECEIPT_V13: "ocr.publication/v2",
     RECEIPT_V14: "ocr.publication/v2",
     RECEIPT_V15: "ocr.publication/v2",
+    RECEIPT_V16: "ocr.publication/v2",
 }
 UNPROTECTED_APPROVAL_REASON = (
     "the GitLab target branch was unprotected; limited reviews are comment-only"
@@ -265,6 +271,7 @@ def _parse_review_identity(review: Any, receipt_version: int) -> ReceiptReviewId
         RECEIPT_V13,
         RECEIPT_V14,
         RECEIPT_V15,
+        RECEIPT_V16,
     } or set(review) not in {
         _V11_REVIEW_KEYS,
         _V11_REVIEW_KEYS | {"ci_job_id"},
@@ -364,23 +371,19 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
         }
         | (
             {"review_model"}
-            if receipt_version in {RECEIPT_V13, RECEIPT_V14, RECEIPT_V15}
+            if receipt_version in _RANGE_RECEIPT_VERSIONS
             and model_slug(toolkit_metadata.get("review_model"))
             else set()
         )
         | (
             {"analysis_hmac_sha256"}
-            if receipt_version in {RECEIPT_V13, RECEIPT_V14, RECEIPT_V15}
+            if receipt_version in _RANGE_RECEIPT_VERSIONS
             and _sha256(toolkit_metadata.get("analysis_hmac_sha256"))
             else set()
         )
         | ({"repository_coverage"} if receipt_version in {RECEIPT_V12, RECEIPT_V14} else set())
-        | ({"review_coverage"} if receipt_version == RECEIPT_V15 else set())
-        | (
-            {"range", "diagram"}
-            if receipt_version in {RECEIPT_V13, RECEIPT_V14, RECEIPT_V15}
-            else set()
-        )
+        | ({"review_coverage"} if receipt_version in _REVIEW_COVERAGE_RECEIPT_VERSIONS else set())
+        | ({"range", "diagram"} if receipt_version in _RANGE_RECEIPT_VERSIONS else set())
     ):
         return invalid
 
@@ -389,13 +392,13 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
         return invalid
     current_range = None
     diagram = None
-    if receipt_version in {RECEIPT_V13, RECEIPT_V14, RECEIPT_V15}:
+    if receipt_version in _RANGE_RECEIPT_VERSIONS:
         try:
             current_range = parse_range_payload(toolkit_metadata["range"])
             diagram = parse_diagram_payload(toolkit_metadata["diagram"], review_range=current_range)
         except (OcrResultContractError, DiagramError):
             return invalid
-        if receipt_version in {RECEIPT_V14, RECEIPT_V15} and current_range is None:
+        if receipt_version in _REQUIRED_RANGE_RECEIPT_VERSIONS and current_range is None:
             return invalid
         if current_range is not None and (current_range.base, current_range.head) != (
             review_identity.diff_base_sha,
@@ -410,7 +413,7 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
         except RepositoryCoverageError:
             return invalid
     review_coverage = None
-    if receipt_version == RECEIPT_V15:
+    if receipt_version in _REVIEW_COVERAGE_RECEIPT_VERSIONS:
         try:
             review_coverage = parse_review_coverage(toolkit_metadata["review_coverage"])
         except ReviewCoverageError:
@@ -636,24 +639,17 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
     cleanup = toolkit_metadata.get("cleanup")
     original = publication.get("original")
     if (
-        receipt_version not in {RECEIPT_V13, RECEIPT_V14, RECEIPT_V15}
+        receipt_version not in _RANGE_RECEIPT_VERSIONS
         and isinstance(original, dict)
         and "operational_partial" in original
     ):
         return invalid
-    if (
-        receipt_version in HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS
-        and isinstance(original, dict)
-        and "excluded" in original
-    ):
+    if receipt_version < RECEIPT_V14 and isinstance(original, dict) and "excluded" in original:
         return invalid
     publication_state = publication_dlp_state(publication)
     # Posting verifies any gap between native and preview exclusions against the selection proof.
     if publication_state == "publication-filtered" and (
-        (
-            receipt_version in HISTORICAL_TOOLKIT_RESULT_SCHEMA_VERSIONS
-            and not any(publication["reason_counts"].values())
-        )
+        (receipt_version < RECEIPT_V14 and not any(publication["reason_counts"].values()))
         or (receipt_version == RECEIPT_V14 and type(original.get("excluded")) is not int)
         or (
             review_coverage is not None
@@ -670,7 +666,8 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
     if (
         publication_state is None
         or not isinstance(tool_execution, dict)
-        or set(tool_execution) != {"state", "failed"}
+        or set(tool_execution)
+        != ({"state", "failed"} | (_READ_MISS_KEYS if receipt_version == RECEIPT_V16 else set()))
         or not isinstance(failure_state, str)
         or failure_state not in {"absent", "invalid", "conflicting", "verified"}
         or (
@@ -686,10 +683,30 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
     ):
         return invalid
     validated_failed = failed_tools if type(failed_tools) is int else 0
+    validated_misses = 0
+    if receipt_version == RECEIPT_V16:
+        misses = tool_execution["read_misses"]
+        breakdown = tool_execution["read_miss_breakdown"]
+        if failure_state == "verified":
+            if (
+                type(misses) is not int
+                or not 0 <= misses <= validated_failed
+                or not isinstance(breakdown, dict)
+                or set(breakdown) != {"missing_file", "past_end"}
+                or any(type(count) is not int or count < 0 for count in breakdown.values())
+                or sum(breakdown.values()) != misses
+            ):
+                return invalid
+            validated_misses = misses
+        elif misses is not None or breakdown is not None:
+            return invalid
     if (
         diagram is not None
         and diagram.failed_calls > 0
-        and (failure_state != "verified" or diagram.failed_calls > validated_failed)
+        and (
+            failure_state != "verified"
+            or diagram.failed_calls + validated_misses > validated_failed
+        )
     ):
         return invalid
     if not dlp["enabled"]:
@@ -714,7 +731,7 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
         return "publication DLP filtered the complete review result"
     if failure_state in {"invalid", "conflicting"}:
         return "OCR tool failure diagnostics were malformed or contradictory"
-    if failure_state == "verified" and validated_failed > (
+    if failure_state == "verified" and validated_failed - validated_misses > (
         diagram.failed_calls if diagram is not None else 0
     ):
         return "one or more OCR tool calls failed"
@@ -724,7 +741,7 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
         return "mutable review context was admitted"
     if external and federation["state"] == "degraded":
         return "external MCP use was advisory, incomplete or accounting-mismatched"
-    if receipt_version in {RECEIPT_V13, RECEIPT_V14, RECEIPT_V15} and current_range is None:
+    if receipt_version in _RANGE_RECEIPT_VERSIONS and current_range is None:
         return "native review range identity was not verified"
     if receipt_version in {RECEIPT_V12, RECEIPT_V14}:
         return "changed Git submodule pointers were not reviewed; automatic approval is unavailable"

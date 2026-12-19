@@ -336,7 +336,7 @@ An intentionally absent toolkit receipt retains a compatible standalone
 direct-posting path outside GitLab CI, without automatic approval or a current ordinary receipt
 freshness claim. A detached GitLab MR job requires the applicable receipt for normal result
 publication: a missing receipt stays in the job and cannot publish findings or
-replace the previous review. A present v9-v13 receipt remains readable for
+replace the previous review. A present v9–v13 or v15 receipt remains readable for
 historical diagnostics but blocks a new current MR publication.
 
 For ordinary merge requests, a direct GitLab Runner checkout can use an

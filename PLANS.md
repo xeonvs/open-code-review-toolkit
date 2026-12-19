@@ -141,7 +141,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-07 — For REQ-008, instrument the CLI and transport, verify totals and freeze the timing format. Independent of #443. `done`
 - [x] WQ-08 — For REQ-012, move all guide templates into packaged catalogs. Test both languages and legacy parsing. `done`
 - [x] WQ-09 — For REQ-009, use the localized guide from WQ-08 and verified exclusion counts in both GitLab summary branches. Preserve technical outcomes in telemetry. `done`
-- [ ] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `in_progress`
+- [x] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `done`
 - [ ] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `pending`
 - [ ] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `pending`
 - [ ] WQ-14 — For REQ-015, reproduce both linked worktree paths, make refusals actionable, then verify the common store and private Analysis view end to end. Run before the existing WQ-13 integration check. `pending`
@@ -311,6 +311,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 - Make these examples a shared synthetic regression set. Require both the expected disclosure and the next operation for changes to DLP or reuse. Update the applicable repository routes and decision flow with those checks. Count valid examples withheld and protected examples admitted separately. A pass in one direction cannot offset a failure in the other.
 
 ### Latest Validation Results
+
+2026-12-19 — WQ-10 qualified both terminal read misses on 1.14.14 and 1.14.15 with controlled Darwin arm64 and Linux amd64 peers. The requested path came from arguments, not the group file. Local qualification passed 409 tests and the initially skipped native probe passed separately. Receipt v16 retains total failures and validates the disjoint subtotals.
 
 2026-12-19 — WQ-08/09 verified both languages and both posting paths. With two completed files and one verified binary exclusion, technical coverage and telemetry remained incomplete. No approval or deletion of prior findings occurred. Mixed exclusions and other limitations retained the incomplete title.
 

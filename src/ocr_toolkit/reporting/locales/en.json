@@ -23,6 +23,7 @@
   "guide_focus_finding": "{label}; affected path: {location}; snippet: {snippet}",
   "guide_focus_more": "... and {count} more published finding(s).",
   "guide_comment_label": "review finding",
+  "ocr_read_misses": "- OCR read misses: {count} (missing file {missing_file}, past end {past_end})",
   "outcome_text_stub_one": "{count} empty or placeholder comment discarded",
   "outcome_text_stub_many": "{count} empty or placeholder comments discarded",
   "omitted_title": "**Open Code Review omitted comments**",

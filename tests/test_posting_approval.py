@@ -175,6 +175,12 @@ def publishable_receipt_current(
         protection_mode=protection_mode,
         **kwargs,
     )
+    tool_execution = receipt["tool_execution"]
+    verified = tool_execution["state"] == "verified"
+    tool_execution.update(
+        read_misses=0 if verified else None,
+        read_miss_breakdown={"missing_file": 0, "past_end": 0} if verified else None,
+    )
     receipt.update(
         schema_version=ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION,
         review_coverage={
@@ -188,6 +194,60 @@ def publishable_receipt_current(
         },
     )
     return receipt
+
+
+def historical_receipt_v15() -> dict[str, Any]:
+    """Return a frozen ordinary v15 receipt with the exact original tool keys."""
+    receipt = publishable_receipt_current()
+    receipt["schema_version"] = 15
+    receipt["tool_execution"].pop("read_misses")
+    receipt["tool_execution"].pop("read_miss_breakdown")
+    return receipt
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"read_misses": True},
+        {"read_misses": -1},
+        {"read_misses": 2},
+        {"read_misses": "1"},
+        {"read_miss_breakdown": {"missing_file": True, "past_end": 0}},
+        {"read_miss_breakdown": {"missing_file": 0, "past_end": 0}},
+        {"read_miss_breakdown": {"missing_file": 1, "past_end": -1}},
+        {"read_miss_breakdown": {"missing_file": 1}},
+        {"state": "conflicting", "failed": None},
+    ],
+)
+def test_current_receipt_rejects_malformed_read_miss_accounting(patch: dict[str, Any]) -> None:
+    receipt = publishable_receipt_current()
+    receipt["tool_execution"] = {
+        "state": "verified",
+        "failed": 1,
+        "read_misses": 1,
+        "read_miss_breakdown": {"missing_file": 1, "past_end": 0},
+        **patch,
+    }
+    assert not approval.toolkit_receipt_is_valid(receipt)
+
+
+def test_current_receipt_keeps_optional_diagram_failures_disjoint_from_read_misses() -> None:
+    from ocr_toolkit.diagrams.contracts import DiagramResult
+
+    receipt = publishable_receipt_current(
+        diagram=DiagramResult("on", "omitted-invalid", "unavailable", calls=1, failed_calls=1)
+    )
+    receipt["tool_execution"].update(
+        read_misses=1, read_miss_breakdown={"missing_file": 0, "past_end": 1}
+    )
+    assert not approval.toolkit_receipt_is_valid(receipt)
+    receipt["tool_execution"]["failed"] = 2
+    assert approval.toolkit_receipt_is_valid(receipt)
+    assert approval.automatic_approval_metadata_reason(receipt) == ""
+    receipt["tool_execution"]["failed"] = 3
+    assert (
+        approval.automatic_approval_metadata_reason(receipt) == "one or more OCR tool calls failed"
+    )
 
 
 def execute_current_approval(

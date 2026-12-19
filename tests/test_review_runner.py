@@ -803,6 +803,12 @@ def test_safe_mr_and_enrichment_data_preserve_auto_approval_but_remediation_does
         review_range=ReviewRange("c" * 40, "a" * 40),
     )
     metadata["schema_version"] = ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION
+    metadata["tool_execution"] = {
+        "state": "absent",
+        "failed": None,
+        "read_misses": None,
+        "read_miss_breakdown": None,
+    }
     complete_coverage = {
         "schema_version": "ocr.review-coverage/v1",
         "state": "complete",
@@ -849,6 +855,7 @@ def test_safe_mr_and_enrichment_data_preserve_auto_approval_but_remediation_does
             review_range=ReviewRange("c" * 40, "a" * 40),
         )
         blocked["schema_version"] = ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION
+        blocked["tool_execution"] = metadata["tool_execution"]
         blocked["review_coverage"] = complete_coverage
         blocked["publication"] = {"schema": "ocr.publication/v2", "state": "passed"}
         decision = approval.evaluate_approval_policy(
@@ -1330,6 +1337,49 @@ def test_valid_failure_details_are_console_only_and_keep_the_review_postable(
     assert "Authorization: ***" in diagnostics
     assert secret not in diagnostics
     assert "\x1b" not in diagnostics
+
+
+@pytest.mark.parametrize("problem", ("none", "wrong-total", "duplicate-failure"))
+def test_read_miss_counts_require_consistent_additive_telemetry(problem: str, monkeypatch) -> None:
+    head = "b" * 40
+    counts = {
+        "total": 4 if problem == "wrong-total" else 3,
+        "by_tool": {"file_read": 3},
+        "failure": 3,
+        "failure_by_tool": {"file_read": 3},
+        "failure_details": [
+            {
+                "tool_call_number": 1,
+                "tool_name": "file_read",
+                "arguments": '{"file_path":"missing.py"}',
+                "error": f'file "missing.py" does not exist in revision {head}.',
+            },
+            {
+                "tool_call_number": 1 if problem == "duplicate-failure" else 2,
+                "tool_name": "file_read",
+                "arguments": '{"file_path":"present.py","start_line":8,"end_line":9}',
+                "error": 'file "present.py" has only 3 lines, requested range 8-9',
+            },
+            {"tool_call_number": 3, "tool_name": "file_read", "error": "another failure"},
+        ],
+    }
+    failures = review_runner._tool_failure_telemetry(
+        counts, native_version="1.14.15", review_range=ReviewRange("a" * 40, head)
+    )
+    assert failures.valid is (problem != "duplicate-failure")
+    assert (failures.missing_file, failures.past_end) == ((1, 1) if problem == "none" else (0, 0))
+    if problem == "none":
+        assert failures.failed == 3
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "English")
+        assert (
+            "- OCR read misses: 2 (missing file 1, past end 1)"
+            in review_runner._render_tool_failure_diagnostics(failures)
+        )
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "Russian")
+        assert any(
+            "Пропуски чтения OCR: 2" in line
+            for line in review_runner._render_tool_failure_diagnostics(failures)
+        )
 
 
 @pytest.mark.parametrize("public_case", ["clean", "finding", "filtered", "warning", "partial"])

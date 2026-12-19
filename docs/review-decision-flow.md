@@ -388,7 +388,7 @@ flowchart TD
     present -- Yes --> absent[State: absent<br/>no diagnostic log]
     present -- No --> shape{failure, failure_by_tool, and<br/>failure_details form one bounded envelope?}
     shape -- No --> invalid[State: invalid<br/>static malformed notice in console]
-    shape -- Yes --> omit_args[Discard optional opaque arguments<br/>before normalized diagnostics and publication DLP]
+    shape -- Yes --> omit_args[Verify qualified read misses and discard raw arguments<br/>before normalized diagnostics and publication DLP]
     omit_args --> failed{Failed count is zero?}
     failed -- Yes --> verified_zero[State: verified, failed: 0<br/>no detail lines]
     failed -- No --> reconcile{Contradicts toolkit-owned<br/>completed evidence actions?}
@@ -419,13 +419,15 @@ flowchart TD
 Valid detail records are bounded, credential-redacted, and control-safe before they reach the
 local stderr or CI job log. Dynamic detail text, paths, and per-tool failure maps never enter the
 finalized result, receipt, merge-request comments, publication-DLP telemetry, or later-action
-inputs. The ordinary receipt stores only `absent|verified|invalid|conflicting` and a bounded aggregate
-`failed` integer for `verified`; the toolkit action receipt v3 remains authoritative for evidence
-attempts and completions.
+inputs. Ordinary receipt v16 records the failure state and original failure count.
+Verified diagnostics also carry a read-miss total and separate counts for missing
+files and ranges starting past the last line. Approval deducts those misses and
+disjoint optional diagram failures. The toolkit action receipt v4 remains authoritative
+for evidence attempts and completions.
 
 The optional raw `arguments` string is bounded to 32768 characters and 131072
-UTF-8 bytes, then discarded rather than rendered. Its private content alone cannot
-change publication-DLP counters, review status, findings, or summary text. Invalid
+UTF-8 bytes. For a qualified `file_read` diagnostic it binds the request to the
+admitted range before the raw string is discarded. Invalid
 arguments make the additive diagnostic envelope invalid while retaining the review
 signal. Public findings, warnings and suggestions still pass the full DLP checks.
 Raw OCR stderr can contain arguments and stays private. A recovered comment batch
@@ -517,7 +519,7 @@ base, H its source head, and `B != T` is valid. The code tuple and authority are
 checked before each current-result write and again before an eligible approval. A policy-only
 fast-forward of the same still-protected default branch may finish against
 captured P when ancestry is proved; a changed default, lost protection, rewrite,
-unverifiable ancestry, or moved code tuple stops. Exact v9-v13 receipts remain
+unverifiable ancestry, or moved code tuple stops. Exact v9–v13 and v15 receipts remain
 historically readable under their frozen invariants but cannot authorize a
 new current publication. Pre-execution v5/v6 retain embedded v11/v12 review
 tuples; v7 retains the embedded v11 tuple for hard evidence-budget diagnostics.

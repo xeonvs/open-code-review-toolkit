@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from ocr_toolkit.native_capabilities import supports_native_capability
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.telemetry.publications import parse_publication
 from tests.analysis_peer import source_probe
@@ -40,6 +41,7 @@ def _check_installed_ci_selector_dlp(
     only_binary: bool = False,
     analysis: bool | str = False,
     runner_include: bool = False,
+    read_miss_expected: bool = False,
 ) -> None:
     """Compare the delivered GitLab review on one range with and without CI context."""
 
@@ -505,6 +507,15 @@ raise SystemExit(cli.main())
                 assert coverage["exclusion_reasons"]["binary"] == 1
                 assert artifact["status"] == ("skipped" if only_binary else "complete")
                 assert "binary-sentinel" not in result.read_text()
+                if read_miss_expected and not only_binary:
+                    execution = artifact["_ocr_toolkit"]["tool_execution"]
+                    assert execution == {
+                        "state": "verified",
+                        "failed": 1,
+                        "read_misses": 1,
+                        "read_miss_breakdown": {"missing_file": 1, "past_end": 0},
+                    }
+                    assert "terminal-missing.py" not in result.read_text()
                 post_args = [str(cli), "post", *outputs]
                 if investigate:
                     admitted = artifact["toolkit_analysis"]
@@ -556,6 +567,11 @@ raise SystemExit(cli.main())
                     parsed = parse_publication(summary)
                     assert parsed and parsed["coverage"]["excluded"] == 1
                     assert parsed["coverage"]["completed"] == 1
+                    if read_miss_expected:
+                        assert (
+                            "- Пропуски чтения OCR: 1" if russian else "- OCR read misses: 1"
+                        ) in summary
+                        assert "terminal-missing.py" not in summary
                     if investigate:
                         assert len(notes) == (3 if draft_mode else 2) and not labels and not drafts
                         (report,) = [
@@ -623,7 +639,7 @@ raise SystemExit(cli.main())
                 )
                 assert metadata["review"]["diff_base_sha"] == base
                 assert metadata["review"]["source_sha"] == head
-                assert metadata["schema_version"] == 15
+                assert metadata["schema_version"] == 16
                 coverage = metadata["review_coverage"]
                 assert (coverage["state"], coverage["changed"], coverage["excluded"]) == (
                     "partial",
@@ -1188,7 +1204,8 @@ def test_installed_native_binary_gitlab(
     runner_include,
 ):
     """Distinguish a complete primary review from a skipped native investigation."""
-    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    read_miss_expected = supports_native_capability(version, "file_read_misses")
     monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
     from ocr_qualification import peer
 
@@ -1219,6 +1236,11 @@ def test_installed_native_binary_gitlab(
                 "name": "code_comment",
                 "arguments": json.dumps({"comments": [finding]}),
             }, "comment"
+        if read_miss_expected and len(requests) == 4:
+            return {
+                "name": "file_read",
+                "arguments": '{"file_path":"terminal-missing.py"}',
+            }, "read-miss"
         return {"name": "task_done", "arguments": "{}"}, "done"
 
     observations = []
@@ -1232,6 +1254,7 @@ def test_installed_native_binary_gitlab(
             only_binary=only_binary,
             analysis=analysis,
             runner_include=runner_include,
+            read_miss_expected=read_miss_expected,
         )
         assert (peer._StubHandler.request_count == 0) == only_binary
         assert peer._StubHandler.request_stages.count("analysis") == (
