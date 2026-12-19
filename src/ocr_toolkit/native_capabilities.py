@@ -50,6 +50,7 @@ _QUALIFIED_LOCAL_ASSETS: dict[str, dict[str, frozenset[tuple[int, str]]]] = {
             if name in asset["capabilities"]
         )
         for name in (
+            "file_read_misses",
             "gitignore_preview_exclusions",
             "local_review_continuation",
             "local_review_incremental",

@@ -260,6 +260,9 @@ malformed metadata, or any other severity/category are not eligible.
 
 Ordinary receipt v16 keeps the original failed-call count. GitLab Technical
 details and the job log also report qualified missing-file and past-end reads.
+For automatic approval, only executable bytes matched to the release asset
+tested for this behavior qualify. A different build of the same version
+retains the failure.
 Only these verified read misses and verified optional diagram failures are
 deducted from tool failures for approval. A read miss can leave relevant context
 unexamined. Review and post must use the same toolkit version.

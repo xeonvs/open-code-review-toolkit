@@ -5105,6 +5105,19 @@ def _run_evidence_review(
         if state.continuation is not None or state.incremental_session is not None:
             assert reuse_binary is not None
             ocr_binary = reuse_binary
+        # A version alone does not qualify the executable for an approval exception.
+        read_miss_version = None
+        if not state.local:
+            pinned = preflight.stage_local_review_executable(
+                ocr_binary, native_version, "file_read_misses", session_home
+            )
+            if pinned is not None:
+                ocr_binary = pinned
+                read_miss_version = native_version
+        elif preflight.local_review_executable_qualified(
+            ocr_binary, native_version, "file_read_misses"
+        ):
+            read_miss_version = native_version
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,
@@ -5254,7 +5267,7 @@ def _run_evidence_review(
                     diagram_execution=diagram_execution,
                     evidence_cause=evidence_cause,
                     ocr_exit_code=exit_code,
-                    native_version=native_version,
+                    native_version=read_miss_version,
                     **({"configured_model": configured_model} if configured_model else {}),
                     **({"analysis_requested": True} if state.analysis.enabled else {}),
                     **(

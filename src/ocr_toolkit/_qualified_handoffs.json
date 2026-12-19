@@ -82,6 +82,7 @@
     "local_review_assets": [
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"
@@ -92,6 +93,7 @@
       },
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"
@@ -117,6 +119,7 @@
     "local_review_assets": [
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"
@@ -127,6 +130,7 @@
       },
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"

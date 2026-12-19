@@ -233,7 +233,7 @@ For an already qualified release, set `OCR_GITLINK_QUALIFY_BINARY`
 Set `OCR_READ_MISS_QUALIFY_BINARY` to the same path for
 `tests/test_native_read_misses.py`. Check the emitted details before relying on
 the receipt classification. A skipped case leaves the boundary unverified.
-Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py`.
+Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py tests/test_native_read_misses.py`.
 For a new candidate use the qualification workflow, which binds
 `OCR_QUALIFY_CANDIDATE` to the verified asset.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
