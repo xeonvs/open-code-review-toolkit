@@ -1,5 +1,34 @@
 # DLP causal review
 
+## 0.18.3 historical replay
+
+The [historical replay](../../tests/test_dlp_historical_replay.py) tests the
+same synthetic inputs in publication and the offline audit. Interpret the
+following expectations per role. One source line can legitimately have two
+different outcomes.
+
+| Family | Required admission | Independent protection |
+| --- | --- | --- |
+| #248, #292, #314, #338 | Complete decimals, versions, grouped amounts, local networks, clocks and dates | Contacts and credentials on either side remain blocked |
+| #251, #282, #337 | Complete symbolic reference or verified variable use in its source role | A compound credential field loses the standalone exception. Prose cannot borrow verified code syntax |
+| #253, #286, #297, #358 | Inert formatting, complete binary-size assignment, date range and parsed local heading | Formatted phone numbers remain private. Literal code cannot assume Markdown link semantics |
+| #250, #339 | Keep a safe sibling and usage when the other finding is withheld | Check omission counts and the actual primary detector |
+| #427, #429 | Bare vocabulary in ordinary prose | [Schema-specific checks](../../tests/federation/test_schema_publication.py) retain protected references and independent forbidden origins |
+| #452 | All six adjacent count and ISO day examples in both roles | The separate phone and the whole document containing it stay protected in both roles |
+
+Before the fix, the ten-line #452 sample has six false blocks among nine
+benign lines per role (66.7%). The control phone has zero missed detections
+in one attempt per role. Whole-document probes are separate from lines.
+The [audit comparison](../dlp-audit.md#replay-and-compare) must continue
+to report the known discrepancy until the behavior changes. Classifying
+the examples does not change the detector.
+
+The wider baseline uses the tracked tree at `94342c5`, split into tests
+and all remaining files to stay within the unit limit. Treat different
+outputs as a review queue. In particular, repeated calendar-style versions
+in dependency metadata can look like phone numbers. A file name or the
+frequency of a spelling cannot establish the role of an arbitrary number.
+
 ## 0.14.6: safe presentation and exact material boundaries
 
 The authenticated public corpus is the toolkit tree at immutable revision

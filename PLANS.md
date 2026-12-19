@@ -6,13 +6,13 @@ plan_schema_version: 2
 
 Status: active
 Owner: root
-Last Updated: 2026-12-18
+Last Updated: 2026-12-19
 Release classification: release-required
 Target release: 0.18.3
 
 ### Goal
 
-Deliver the eleven issues in [v0.18.3](https://github.com/xeonvs/open-code-review-toolkit/milestone/40) through [draft #442](https://github.com/xeonvs/open-code-review-toolkit/pull/442). Preserve usable Analysis findings, support isolated Analysis in linked worktrees, reduce evidence startup work, explain GitLab review and approval outcomes, and show where time and cost go. The proposed receipt change in #447 requires a coordinated release. This planning draft awaits implementation approval.
+Deliver the eleven issues in [v0.18.3](https://github.com/xeonvs/open-code-review-toolkit/milestone/40) through [draft #442](https://github.com/xeonvs/open-code-review-toolkit/pull/442). Preserve usable Analysis findings, support isolated Analysis in linked worktrees, reduce evidence startup work, explain GitLab review and approval outcomes, and show where time and cost go. The proposed receipt change in #447 requires a coordinated release. The owner approved implementation on 2026-12-19.
 
 ### Plan Origin
 
@@ -46,17 +46,17 @@ direct_execution
 | REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | pending |
 | REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | pending |
 | REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | pending |
-| REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-19 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | pending |
+| REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-19 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | in_progress |
 | REQ-015 | Isolate local Analysis in linked Git worktrees | [#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450) | WQ-14, WQ-13 | Verified full review can seed reuse. Changed submodule pointers remain isolated without reuse. Unsupported layouts give accurate recovery advice. | pending |
 | REQ-016 | Explain file history decisions and avoid redundant work when independently safe | [#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451) | WQ-15, WQ-16 | Both reports explain withheld history. The next selection agrees with verified completions. A suppressed finding never qualifies its file for a skip. | pending |
 | REQ-017 | Interpret a complete ISO day adjacent to a short count | [#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452) | WQ-17, WQ-13 | Admit all six reported forms in prose and code. Verify inverse controls, audit, publication and reuse | pending |
-| REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | pending |
+| REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | in_progress |
 | REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | pending |
 | REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | pending |
 
 ### Explicit Non-Goals
 
-This planning revision changes no runtime, schemas, release pins or package versions. No model run is needed for planning. The owner delegated local review and budget selection for implementation. Release publication and history rewrites remain separate decisions.
+Keep release pins and package versions unchanged until release preparation. The owner delegated local review and budget selection for implementation. Release publication and history rewrites remain separate decisions.
 
 ### Constraints
 
@@ -72,9 +72,9 @@ This planning revision changes no runtime, schemas, release pins or package vers
 
 ### User Decisions And Answers
 
-The owner requested the additional issues in this release and flagged #450, #451 and #452 during review. GitHub lists no explicit blocking edges for these eleven issues. The dependencies below come from the current producers and readers. The owner confirmed the #452 policy and the five quality requirements below. Implementation still awaits approval.
+The owner requested the additional issues in this release and flagged #450, #451 and #452 during review. GitHub lists no explicit blocking edges for these eleven issues. The dependencies below come from the current producers and readers. The owner confirmed the #452 policy and the five quality requirements below. Implementation is underway.
 
-The owner requested separate commits by logical change, immediate review and prompt pushes to #442. Keep the existing planning history. The sequence below applies to implementation after approval.
+The owner requested separate commits by logical change, immediate review and prompt pushes to #442. Keep the existing planning history. The sequence below applies to implementation.
 
 ### Analysis decisions for #441
 
@@ -131,8 +131,8 @@ Use the same verified body for local and GitLab output. Share the transformation
 
 ### Current Work Queue
 
-- [ ] WQ-18 — For REQ-018, start before WQ-01. Freeze the historical cases and inverse controls, identify coverage gaps and establish the baseline before changing behavior. `pending`
-- [ ] WQ-01 — For REQ-001 and REQ-006, reproduce the shared identifier, genuine quote and independent DLP cases using synthetic Git history and controlled OCR responses after approval. Capture the old outputs first. `pending`
+- [x] WQ-18 — For REQ-018, start before WQ-01. Freeze the historical cases and inverse controls, identify coverage gaps and establish the baseline before changing behavior. `done`
+- [ ] WQ-01 — For REQ-001 and REQ-006, reproduce the shared identifier, genuine quote and independent DLP cases using synthetic Git history and controlled OCR responses. Capture the old outputs first. `pending`
 - [ ] WQ-02 — For REQ-002, REQ-003 and REQ-019, record each executed check separately. Sign the reason for the final body decision. A later DLP rejection takes priority over an earlier edit. Render localized labels and test legacy and malformed results. This step works independently of any exception. `pending`
 - [ ] WQ-03 — For REQ-004, prove the exact selection for ordinary local reviews first. Reconcile preview, native range, excluded paths and omissions before any exception. Keep private plan identity in memory from capture to finalization. Exclude its repository path, aliases and identical content even across different paths. Reuse verified head objects for workspace snapshots, gitlink projections and GitLab. Measure bounded reads and fallback behavior. `pending`
 - [ ] WQ-04 — For REQ-002, REQ-004 and REQ-006, apply the identifier rule only with verified evidence. Follow the three removal levels, recompute comparison from surviving evidence and sign only the checked result and its omission facts. `pending`
@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-18 captured both halves of the clean 94342c5 tree. The 258 test files yielded 92,904 units and 2,595 rejected role observations. The other 557 files yielded 134,986 units and 781 rejected role observations. Both scans were complete and returned 1 for untriaged observations. Compare the same snapshots after implementation. The focused historical, audit, schema and publication run passed 586 tests, including 40 new cases. Calendar-style package versions need separate examination before changing admission.
+
 2026-12-18 — On the unchanged implementation, 2,046 existing DLP and related property tests passed. A separate synthetic CLI audit of the six #452 examples, three clear controls and a fictional phone evaluated ten lines plus the whole file in two roles. All 16 rejections initially required classification. After annotation and identical replay, 12 benign role observations remained rejected, four were expected protections and no decisions changed. Both replay and comparison returned 1 as expected for unresolved false positives. Candidate acceptance is pending.
 
 2026-12-18 — Compared #441 with the runner, filter order, debug bundle, localized outputs, comparison parser and existing tests. The three run observations belong to the reporter. Reproduction and runtime acceptance remain pending.
@@ -330,11 +332,11 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Await implementation approval. Start at WQ-18 with the historical DLP baseline. Then reproduce #441 in WQ-01 using a plain local merge range without gitlinks, with the plan and README both selected.
+Integrate #441 admission diagnostics after reproducing the WQ-01 collision using a plain local merge range without gitlinks, with the plan and README both selected.
 
 ### Plan Fidelity Check
 
-- [x] All issue acceptance cases have a queue item and observable outcome. Owner decisions narrow the identifier exception and replace blanket withholding with three levels of removal. Implementation still requires approval.
+- [x] All issue acceptance cases have a queue item and observable outcome. Owner decisions narrow the identifier exception and replace blanket withholding with three levels of removal. Implementation was approved on 2026-12-19.
 - [x] Each additional issue has a source, requirement, work item and acceptance checks. Only #447 proposes a change in approval eligibility. #445 changes presentation and #446 explains the policy.
 - [x] Compared all eleven current issue bodies with the planned acceptance cases. Added rendering after budget binding, freshness and redirect accounting, receipt migration, trace consent across updates, both linked worktree paths, date interpretation and history across runs. Each proposed commit names its focused checks.
 
