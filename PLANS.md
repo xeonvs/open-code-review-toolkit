@@ -144,7 +144,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `done`
 - [x] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `done`
 - [x] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `done`
-- [ ] WQ-14 — For REQ-015, reproduce both linked worktree paths, make refusals actionable, then verify the common store and private Analysis view end to end. Run before the existing WQ-13 integration check. `in_progress`
+- [x] WQ-14 — For REQ-015, reproduce both linked worktree paths, make refusals actionable, then verify the common store and private Analysis view end to end. Run before the existing WQ-13 integration check. `done`
 - [ ] WQ-15 — For REQ-016, REQ-019 and REQ-020, reproduce two consecutive runs. Explain fresh history eligibility and distinguish the next selection from finding carry. Verify both languages, actual outputs and docs. `pending`
 - [ ] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `pending`
 - [ ] WQ-17 — For REQ-017 and REQ-018, admit all six #452 forms and revise the bare-date expectation from #358. Exercise real omission and admission across audit, publication and a subsequent review. `pending`
@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-14 reproduced both linked failures with OCR 1.14.15 on macOS. Installed range Analysis with a plan reviewed one file, refused an unsafe include before dispatch, then reused the file without a model request. The controlled native matrix covered detached HEAD, commit, mixed pointers, pointer-only refusal and both languages. The installed no-plan HTTPS variant is Linux-only.
+
 2026-12-19 — WQ-12 verified interrupted trace consent transitions, installed telemetry and 15 browser cases. Two stale expectations treated a size omission as DLP. Both fallback paths now have distinct English and Russian assertions and the focused 69 tests passed. No live job logs were requested.
 
 2026-12-19 — WQ-03–05 verified fragment, block and dependent section removal, joins, final DLP precedence, signed variants and old reports. On receipt v16, 488 focused tests and all 12 installed local and GitLab cases passed with OCR 1.14.15. Another 64 checks passed after extending source proof and reporting tests. GitLab and model responses used local controlled peers.
@@ -350,7 +352,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Verify WQ-14 shared Git layout and private view against the refusal controls.
+Verify WQ-15 decisions on a filtered run and the next review.
 
 ### Plan Fidelity Check
 

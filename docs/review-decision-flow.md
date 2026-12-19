@@ -190,7 +190,9 @@ flowchart TD
     locked_view --> same_preview
     workspace_view -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
     analysis_view -- No --> handshake
-    analysis_view -- Yes --> analysis_repo[Prepare detached GitLab or local repository<br/>and bind MCP to original review store]
+    analysis_view -- Yes --> analysis_layout{Direct Git directory or verified local<br/>linked worktree with common objects?}
+    analysis_layout -- No --> preview_error
+    analysis_layout -- Yes --> analysis_repo[Prepare detached GitLab or local repository<br/>and bind MCP to original review store]
     analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
     same_preview -- No --> preview_error
     same_preview -- Yes --> handshake{Built-in stdio initialize and tools/list<br/>in native directory within 25 seconds?}

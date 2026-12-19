@@ -173,6 +173,10 @@ When `--reuse` is eligible, requesting Analysis reviews the full range. That
 review can still supply findings for your next fix. The toolkit checks a
 [private Git view](operations.md#how-analysis-reads-git) before model execution
 for this combination and for reviews with a changed submodule pointer.
+Both branch and detached checkouts created by `git worktree add` can use
+this path. Repeat the primary review with `--reuse` in the same worktree
+to use confirmed work. A separate Git directory or a bare common repository
+cannot supply the private view.
 
 If the toolkit cannot verify a linked worktree, use a direct checkout at
 the same head. For a range without changed submodule pointers, you can

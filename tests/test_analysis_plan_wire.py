@@ -276,7 +276,19 @@ def test_native_plan_echo_stays_out_of_artifacts(
 
 
 @pytest.mark.parametrize(
-    "layout", ["direct", "direct-reuse", "linked", "linked-reuse", "linked-pointer"]
+    "layout",
+    [
+        "direct",
+        "direct-reuse",
+        "linked",
+        "linked-reuse",
+        "linked-pointer",
+        "linked-pointer-reuse",
+        "linked-pointer-only",
+        "linked-commit-reuse",
+        "linked-refuse-reuse",
+        "linked-refuse-pointer",
+    ],
 )
 def test_native_plain_range_proves_shared_assignment(
     tmp_path, monkeypatch, qualified_native_ocr, capsys, layout
@@ -303,9 +315,12 @@ def test_native_plain_range_proves_shared_assignment(
         if key.startswith(("OCR_", "GIT_")):
             monkeypatch.delenv(key)
     path = repo / "PLAN.md"
-    path.write_text(PLAN)
+    if layout == "linked-pointer-only":
+        base = git(repo, "rev-parse", "HEAD")
+    else:
+        path.write_text(PLAN)
     git(repo, "add", "PLAN.md")
-    if layout == "linked-pointer":
+    if "pointer" in layout:
         git(repo, "update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",schema")
     git(repo, "commit", "-m", "change plan")
     head = git(repo, "rev-parse", "HEAD")
@@ -313,6 +328,8 @@ def test_native_plain_range_proves_shared_assignment(
         linked = tmp_path / "linked"
         git(repo, "worktree", "add", "--detach", str(linked), head)
         repo = linked
+        if "refuse" in layout:
+            git(repo, "config", "include.path", "missing.conf")
         path = repo / "PLAN.md"
         monkeypatch.chdir(repo)
     rules = repo / ".opencodereview" / "rule.json"
@@ -331,7 +348,7 @@ def test_native_plain_range_proves_shared_assignment(
     }.items():
         monkeypatch.setenv(key, value)
     seen = []
-    if layout == "linked-pointer":
+    if "pointer" in layout:
         monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
 
     def serve(self):
@@ -362,9 +379,7 @@ def test_native_plain_range_proves_shared_assignment(
         status = cli.main(
             [
                 "local",
-                "range",
-                base,
-                head,
+                *(["commit", head] if "commit" in layout else ["range", base, head]),
                 *(["--reuse"] if layout.endswith("-reuse") else []),
                 "--analysis",
                 "--plan",
@@ -374,11 +389,15 @@ def test_native_plain_range_proves_shared_assignment(
             ]
         )
     logs = capsys.readouterr()
-    if layout in {"linked-reuse", "linked-pointer"}:
+    if layout == "linked-pointer-only":
+        assert status == 2 and not seen
+        assert "no ordinary files selected" in logs.err
+        return
+    if "refuse" in layout:
         assert status == 2 and not seen
         (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
         for output in (logs.out, (directory / "review.md").read_text()):
-            if layout == "linked-pointer":
+            if "pointer" in layout:
                 assert "связанное рабочее дерево Git" in output and "--reuse" not in output
             else:
                 assert "linked Git worktree" in output and "same head" in output
@@ -388,13 +407,21 @@ def test_native_plain_range_proves_shared_assignment(
     assert {analysis for analysis, _ in seen} == {True, False}
     (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
     result = json.loads((directory / "review.json").read_text())
+    if "pointer" in layout:
+        for output in (logs.out, (directory / "review.md").read_text()):
+            assert "Частичное покрытие репозитория" in output
+            assert "подмодули Git без проверки — 1" in output
+        assert not (repo / "schema" / ".git").exists()
+    if layout == "linked-reuse":
+        assert result["toolkit_incremental"]["reviewed_now"] == 2
+    if "commit" in layout:
+        assert result["toolkit_incremental"]["reviewed_now"] == 1
+        assert result["toolkit_analysis"]["report_filter"]["reason"] == "plan_quote"
+        return
     assert {item["path"] for item in result["manifest"]["coverage"]["completed"]} == {
         "PLAN.md",
         "README.md",
     }
-    if layout == "linked":
-        assert result["toolkit_analysis"]["report_filter"]["reason"] == "plan_quote"
-        return
     assert result["toolkit_analysis"]["markdown"] == REPORT
     assert REPORT in (directory / "review.md").read_text()
     assert PLAN not in json.dumps(result) and PLAN not in logs.out

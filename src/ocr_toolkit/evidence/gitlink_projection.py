@@ -256,6 +256,106 @@ def _validate_direct_git_store(git_fd: int) -> os.stat_result:
         raise GitProjectionConfigError("OCR Git config isolation requires local objects") from exc
 
 
+@dataclass(frozen=True, slots=True)
+class _GitLayout:
+    root: int
+    admin: int
+    common: int
+    objects: Path
+    identity: bytes
+
+    def read(self, path: Path) -> bytes | None:
+        if not path.is_relative_to(".git"):
+            return _read_input(self.root, path)
+        directory = self.admin if path == Path(".git/config.worktree") else self.common
+        return _read_input(directory, path.relative_to(".git"))
+
+
+@contextmanager
+def _git_layout(root: Path) -> Iterator[_GitLayout]:
+    """Pin Git's reciprocal routing files without accepting a separate gitdir."""
+    if (root / ".git").is_dir():
+        with _direct_git_input(root) as (checkout, git):
+            if _read_input(git, Path("commondir")) is not None:
+                raise GitProjectionConfigError("Unexpected separate Git common directory")
+            yield _GitLayout(checkout, git, git, root / ".git/objects", b"")
+        return
+    with ExitStack() as stack:
+        digest = hashlib.sha256()
+        directories: list[tuple[Path, int]] = []
+        pointers: list[tuple[int, Path, bytes]] = []
+
+        def directory(path: Path) -> int:
+            fd, _ = open_private_parent_directory(path / "entry", create=False)
+            stack.callback(os.close, fd)
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid():
+                raise GitProjectionConfigError("Unexpected Git directory owner")
+            directories.append((path, fd))
+            digest.update(f"{info.st_dev}:{info.st_ino}\0".encode())
+            return fd
+
+        def pointer(fd: int, parent: Path, name: str, prefix: bytes = b"") -> Path:
+            path = Path(name)
+            raw = _read_input(
+                fd, path, limit=4096, matches=lambda item: item.st_uid == os.geteuid()
+            )
+            if not raw or not raw.startswith(prefix):
+                raise GitProjectionConfigError("Missing linked Git pointer")
+            value = raw[len(prefix) :].removesuffix(b"\n")
+            if not value or any(c in value for c in (b"\r", b"\n", b"\0")):
+                raise GitProjectionConfigError("Ambiguous linked Git pointer")
+            pointers.append((fd, path, raw))
+            digest.update(_input_digest_frame(path, raw))
+            return parent / os.fsdecode(value)
+
+        try:
+            checkout, _ = open_private_parent_directory(root / ".git", create=False)
+            stack.callback(os.close, checkout)
+            if os.fstat(checkout).st_uid != os.geteuid():
+                raise GitProjectionConfigError("Unexpected Git checkout owner")
+            directories.append((root, checkout))
+            admin_path = pointer(checkout, root, ".git", b"gitdir: ")
+            admin = directory(admin_path)
+            routed = pointer(admin, admin_path, "commondir")
+            common = directory(routed)
+            common_path = Path(os.path.abspath(routed))
+            backlink = pointer(admin, admin_path, "gitdir")
+            # Walk the original components, including any preceding '..',
+            # before using a normalized pathname for the single alternate.
+            if (
+                common_path.name != ".git"
+                or Path(os.path.abspath(admin_path)).parent != common_path / "worktrees"
+                or backlink.name != ".git"
+                or not same_file_identity(os.fstat(directory(backlink.parent)), os.fstat(checkout))
+                or not same_file_identity(os.fstat(directory(common_path)), os.fstat(common))
+                or _read_input(common, Path("commondir")) is not None
+            ):
+                raise GitProjectionConfigError("Inconsistent linked Git directories")
+            objects = _validate_direct_git_store(common)
+            digest.update(f"{objects.st_dev}:{objects.st_ino}\0".encode())
+            yield _GitLayout(checkout, admin, common, common_path / "objects", digest.digest())
+            if not same_file_identity(_validate_direct_git_store(common), objects):
+                raise GitProjectionConfigError("Linked Git object directory changed")
+            for path, fd in directories:
+                reopened, _ = open_private_parent_directory(path / "entry", create=False)
+                stack.callback(os.close, reopened)
+                if not same_file_identity(os.fstat(fd), os.fstat(reopened)):
+                    raise GitProjectionConfigError("Linked Git directory changed")
+            for fd, name, expected in pointers:
+                if (
+                    _read_input(
+                        fd, name, limit=4096, matches=lambda item: item.st_uid == os.geteuid()
+                    )
+                    != expected
+                ):
+                    raise GitProjectionConfigError("Linked Git pointer changed")
+        except (GitProjectionConfigError, GitProjectionLimitError):
+            raise
+        except (RepositoryEvidenceError, ValueError, OSError) as exc:
+            raise GitProjectionConfigError("Git layout is unsafe or unavailable") from exc
+
+
 def _input_snapshot(
     root: Path, plan: GitlinkInputPlan, *, allow_ordinary_include: bool
 ) -> _GitInputSnapshot:
@@ -271,13 +371,14 @@ def _input_snapshot(
     digest = hashlib.sha256()
     view_config = None
     metadata = {}
-    with _direct_git_input(root) as (root_fd, git_fd):
+    with _git_layout(root) as layout:
+        git_fd = layout.common
+        digest.update(layout.identity)
+        if layout.admin != layout.common:
+            allow_ordinary_include = False
+            paths.add(git_dir / "shallow")
         for path in sorted(paths):
-            payload = (
-                _read_input(git_fd, path.relative_to(git_dir))
-                if path.is_relative_to(git_dir)
-                else _read_input(root_fd, path)
-            )
+            payload = layout.read(path)
             if payload is not None and path in configs:
                 includes = _GIT_CONFIG_INCLUDE.finditer(payload.removeprefix(b"\xef\xbb\xbf"))
                 for include in includes:
@@ -323,8 +424,14 @@ def _private_git_view_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _direct_ignore_case(
-    config: bytes, home: Path, environment: dict[str, str], *, timeout: float = _GIT_TIMEOUT_SECONDS
+def _config_boolean(
+    config: bytes,
+    home: Path,
+    environment: dict[str, str],
+    key: str,
+    *,
+    default: bytes = b"false",
+    timeout: float = _GIT_TIMEOUT_SECONDS,
 ) -> bytes:
     # Ask Git to decode only one boolean in the pinned direct config. The
     # external configuration is never opened, copied or passed to OCR.
@@ -337,7 +444,7 @@ def _direct_ignore_case(
             "-",
             "--type=bool",
             "--get",
-            "core.ignoreCase",
+            key,
         ],
         input=config,
         capture_output=True,
@@ -347,7 +454,7 @@ def _direct_ignore_case(
         check=False,
     )
     if completed.returncode == 1 and not completed.stdout and not completed.stderr:
-        return b"false"
+        return default
     if (
         completed.returncode == 0
         and not completed.stderr
@@ -355,6 +462,57 @@ def _direct_ignore_case(
     ):
         return completed.stdout.rstrip(b"\n")
     raise GitProjectionConfigError("OCR could not read the direct Git config safely")
+
+
+def _direct_ignore_case(
+    config: bytes, home: Path, environment: dict[str, str], *, timeout: float = _GIT_TIMEOUT_SECONDS
+) -> bytes:
+    return _config_boolean(config, home, environment, "core.ignoreCase", timeout=timeout)
+
+
+def _linked_ignore_case(config: bytes, worktree: bytes, home: Path, env: dict[str, str]) -> bytes:
+    """Only import one effective boolean. Never follow config indirection."""
+    for data in (config, worktree):
+        if not data:
+            continue
+        keys = subprocess.run(
+            [
+                *read_only_git_prefix(),
+                "config",
+                "--no-includes",
+                "--file",
+                "-",
+                "-z",
+                "--name-only",
+                "--list",
+            ],
+            input=data,
+            capture_output=True,
+            cwd=home,
+            env=env,
+            timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if (
+            keys.returncode
+            or keys.stderr
+            or any(
+                key.startswith((b"include.", b"includeif."))
+                or key
+                in {
+                    b"core.worktree",
+                    b"extensions.objectformat",
+                    b"extensions.refstorage",
+                }
+                for key in keys.stdout.lower().split(b"\0")
+            )
+            or _config_boolean(data, home, env, "core.bare") == b"true"
+        ):
+            raise GitProjectionConfigError("Unsupported linked Git config")
+    default = _direct_ignore_case(config, home, env)
+    if worktree and _config_boolean(config, home, env, "extensions.worktreeConfig") == b"true":
+        return _config_boolean(worktree, home, env, "core.ignoreCase", default=default)
+    return default
 
 
 def _prepare_private_git_view(

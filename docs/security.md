@@ -220,6 +220,15 @@ for attributes, exclusions and shallow history. The external config is outside
 this projection. This boundary governs Git selection; the Runner and the OS
 account executing the job remain trusted.
 
+Local Analysis can isolate a linked worktree after checking its gitfile,
+administrative directory, reciprocal backlink and common Git directory.
+The toolkit pins directory identities and bounded pointer contents, refuses
+symlink traversal, and rechecks the inputs before and after native execution.
+Only the verified common object directory supplies the private alternate.
+Nested alternates, linked config includes and ambiguous routing stop isolation.
+The Runner exception above is limited to direct checkouts. Workspace snapshots
+still require a direct checkout.
+
 Review checks the projection again after OCR returns. Before a GitLab write,
 posting independently reconstructs selection and checks coverage. Missing
 proof stops publication; a proven exclusion blocks automatic approval.

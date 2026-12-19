@@ -257,6 +257,8 @@
   "outcome_text_empty": "no findings",
   "outcome_text_empty_partial": "no findings in reviewed files",
   "gitlink_unqualified": "Review not started: changed Git submodule pointer(s) could not be qualified and were not reviewed.",
+  "gitlink_empty": "Review not started: no ordinary files were selected; {pointers} changed gitlink pointer(s) remain unreviewed.",
+  "gitlink_partial": "Repository coverage: partial; {completed} of {changed} ordinary diff record(s) completed; {pointers} changed gitlink pointer(s) were not reviewed.",
   "previous_preserved": "Normal review comments were not published. Previous OCR review comments were preserved.",
   "section_findings": "Findings",
   "section_warnings": "Review warnings",

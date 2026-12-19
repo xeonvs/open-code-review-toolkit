@@ -1612,5 +1612,60 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
             assert sum(event[0] for event in events) == (
                 2 if "--plan" in flags or "--analysis=auto" in flags else 0
             )
+        linked = tmp_path / "linked"
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "linked-review", str(linked), head],
+            cwd=repo,
+            env=env,
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        (linked / "PLAN.md").write_text(CLAIM)
+        # Check actual dispatch and the next invocation against the same physical
+        # branch. A successful full fallback without a reusable session must fail.
+        runs = [plan, []]
+        if sys.platform == "linux":
+            runs.extend([["--analysis"], []])
+        for options in runs:
+            events.clear()
+            if not options:
+                # A refusal before dispatch must leave the preceding baseline usable.
+                config = repo / ".git/config"
+                previous = config.read_bytes()
+                config.write_bytes(previous + b"\n[include]\npath = missing.conf\n")
+                try:
+                    refusal = subprocess.run(
+                        [str(cli), "local", *comparison, "--reuse", *plan, "--", "--no-filter"],
+                        cwd=linked,
+                        env=env,
+                        text=True,
+                        capture_output=True,
+                        timeout=70,
+                    )
+                    assert refusal.returncode == 2 and not events
+                    assert "linked Git worktree" in refusal.stdout
+                finally:
+                    config.write_bytes(previous)
+            before = set(reports.iterdir())
+            process = subprocess.run(
+                [str(cli), "local", *comparison, "--reuse", *options, "--", "--no-filter"],
+                cwd=linked,
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=70,
+            )
+            assert process.returncode == 0, (options, process.stdout, process.stderr)
+            (directory,) = set(reports.iterdir()) - before
+            result = json.loads((directory / "review.json").read_text())
+            progress = result["toolkit_incremental"]
+            if options:
+                assert {event[0] for event in events} == {True, False}
+                assert progress["reviewed_now"] == 1
+                assert result["toolkit_analysis"]["status"] == "completed"
+            else:
+                assert not events and progress["reviewed_now"] == 0
+                assert progress["reused_count"] == 1
     assert (repo / ".git/index").read_bytes() == input_index
     assert (repo / "example.py").read_text() == "def value(n=3): return n\n"
