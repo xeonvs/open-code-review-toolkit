@@ -1223,3 +1223,59 @@ def test_bot_activity_counts_distinct_profile_events_in_utc(forge):
     responses["users/7/events"] = {"failure": 403}
     _write(config, responses)
     assert collect_activity(client, 7, date(2026, 10, 31), date(2026, 11, 1)) is None
+
+
+def test_trace_backfill_moves_past_a_missing_trace_on_the_next_update(forge, monkeypatch):
+    config, log = forge
+    responses = _responses()
+    jobs = responses["projects/5/pipelines/55/jobs"]
+    jobs.append({**jobs[0], "id": 556})
+    responses["projects/5/jobs/555/trace"] = {"failure": 404}
+    responses["projects/5/jobs/556/trace"] = {"raw_fixture_output": TRACE_TIMINGS}
+    monkeypatch.setattr(transport, "MAX_TRACE_CALLS", 1)
+    _write(config, responses)
+    first = _collect(collect_timings=True)
+    failed, deferred = first["records"][0]["runs"]
+    assert failed["timing_job_id"] == 555 and "timings" not in failed
+    assert "timing_job_id" not in deferred
+    latest = _collect(previous=first, collect_timings=True)
+    failed, complete = latest["records"][0]["runs"]
+    assert "timings" not in failed and complete["timings"]["store_read"] == 25
+    assert log.read_text().count("/555/trace") == log.read_text().count("/556/trace") == 1
+
+
+@pytest.mark.parametrize("stream", ["01O", "01E"])
+def test_runner_timestamps_preserve_complete_lines_only(stream):
+    prefix = f"2026-09-10T12:34:56.789123Z {stream} "
+    trace = "".join(prefix + line for line in TRACE_TIMINGS.splitlines(keepends=True))
+    assert parse_trace(trace.encode()) == parse_trace(TRACE_TIMINGS.encode())
+    for invalid in ("00O ", "01O+", "02E ", "01X "):
+        assert parse_trace(trace.replace(stream + " ", invalid).encode()) == {}
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("post_retries", 59),
+        ("post_total", 50),
+        ("post_publish", 2.21),
+        ("post_approval_requests", None),
+    ],
+)
+def test_saved_posting_groups_must_reconcile(key, value):
+    from ocr_toolkit.telemetry.collection.timings import valid_timings
+
+    timings = parse_trace(TRACE_TIMINGS.encode())
+    run = dict(
+        status="success",
+        started_at=CREATED,
+        finished_at=PUBLISHED,
+        timing_job_id=555,
+        timings=timings,
+    )
+    assert valid_timings(run)
+    if value is None:
+        del timings[key]
+    else:
+        timings[key] = value
+    assert not valid_timings(run)

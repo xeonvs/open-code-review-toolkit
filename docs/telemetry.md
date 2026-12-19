@@ -41,13 +41,17 @@ The first collection defaults to November 1, 2026 through today in UTC, inclusiv
 
 Use `collect --job-timings` to read traces from verified completed review
 jobs. For an existing snapshot, `collect --update --job-timings` also
-checks unchanged MRs with missing measurements. Ordinary collection and
+checks unchanged MRs whose eligible jobs have not yet been sampled. Ordinary collection and
 offline reporting make zero trace requests. Updates keep previously
 verified timings for the same attempt, including when trace collection is
 disabled. Resume an interrupted collection with its original trace setting.
 Each trace has a separate bounded read with no retry. Inaccessible,
-expired or oversized traces leave timing coverage incomplete. Only closed
-numeric signals and the job identity required to match the same verified
+expired or oversized traces leave timing coverage incomplete. After a read,
+even an empty one, the job identity prevents another attempt on update.
+Jobs skipped for lack of budget remain eligible for the next update.
+Use a fresh collection to retry earlier failures. The parser accepts complete
+job lines with or without the Runner UTC timestamp and `01O` or `01E` prefix.
+Only closed numeric signals and the job identity required to match the same verified
 attempt are kept in private state. Raw trace text never enters the snapshot,
 checkpoint or report.
 
@@ -187,8 +191,9 @@ pre-start wait. Earlier pipeline stages are one possible cause. Older
 snapshots can supply the total without a split. The JSON key
 `delivery.latency.queue` preserves the historical successful-job metric.
 
-Automatic approval refusals count one primary reason per review result
-from its Technical details. Unknown published reasons count as Other.
+Automatic approval refusals count one primary reason per recognized publication,
+including skipped reviews. The reason comes from its Technical details.
+Unknown published reasons count as Other.
 Older snapshots without that field contribute to the coverage denominator.
 Guide text and additional blockers do not contribute primary reasons.
 

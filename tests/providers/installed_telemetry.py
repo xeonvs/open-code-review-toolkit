@@ -462,19 +462,21 @@ def main(cli: Path) -> None:
     trace_reads = Path("trace-reads")
     assert not trace_reads.exists()
     timing_payload = fixture_responses(True)
-    for job in (77300, *range(77633, 77637)):
+    for duration, job in enumerate((77300, *range(77633, 77637)), 23):
         timing_payload[f"projects/{PROJECT}/jobs/{job}/trace"] = (
             f"{PRIVATE_TEXT}\nOCR progress: phase=configuration elapsed=0s\n"
             "OCR progress: phase=evidence elapsed=1s\n"
             "OCR evidence MCP startup: process_started=1 store_loaded=1 "
-            "store_ready_ms=26000 store_read_ms=25000"
+            f"store_ready_ms=28000 store_read_ms={duration}000"
         )
     responses.write_text(json.dumps(timing_payload), encoding="utf-8")
     invoke("collect", "--update", "--job-timings")
     measured = json.loads((state / "snapshot.json").read_text())
-    assert {job["timings"]["store_read"] for row in measured["records"] for job in row["runs"]} == {
-        25
-    }
+    assert {
+        (row["iid"], job["timing_job_id"]): job["timings"]["store_read"]
+        for row in measured["records"]
+        for job in row["runs"]
+    } == {(IID, 77300): 23, **{(IID + i, 77633 + i): 24 + i for i in range(4)}}
     verified_reads = trace_reads.read_text().splitlines()
     assert len(verified_reads) == len(set(verified_reads)) == 5
     invoke("collect", "--update")

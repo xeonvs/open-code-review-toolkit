@@ -94,6 +94,11 @@ def technical_summary(
     unpriced: Counter[str] = Counter()
     source_costs: dict[str, Decimal] = defaultdict(Decimal)
     for row in recognized:
+        if row.get("approval_state") == "not eligible":
+            observed["recognized_refusals"] += 1
+            reason = closed(row.get("approval_primary_reason"), PRIMARY_REFUSAL_CODES)
+            if reason != "unknown":
+                approval_refusals[reason] += 1
         observed["outcomes." + closed(row.get("outcome"), OUTCOMES)] += 1
         observed[
             "kinds."
@@ -177,10 +182,6 @@ def technical_summary(
             if (state := row.get(field)) in choices:
                 fields[field] += 1
                 observed[field + "." + state] += 1
-        if row.get("approval_state") == "not eligible":
-            reason = closed(row.get("approval_primary_reason"), PRIMARY_REFUSAL_CODES)
-            if reason != "unknown":
-                approval_refusals[reason] += 1
         observed["legacy_context_policy"] += row.get("legacy_context_policy") is True
         if mcp := data(row.get("mcp")):
             kind = closed(mcp.get("kind"), OCR_MCP_KINDS.values())
@@ -314,7 +315,7 @@ def technical_summary(
         "approval_refusals": {
             "by_primary_reason": dict(approval_refusals),
             "primary_reason_coverage": ratio(
-                sum(approval_refusals.values()), observed["approval_state.not eligible"]
+                sum(approval_refusals.values()), observed["recognized_refusals"]
             ),
         },
         "tool_call_distribution": {

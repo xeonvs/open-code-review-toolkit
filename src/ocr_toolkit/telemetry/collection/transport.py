@@ -327,11 +327,11 @@ class GitLabClient:
         ]
         return self._request(command, pages=False)
 
-    def trace(self, project_id: int, job_id: int) -> bytes:
+    def trace(self, project_id: int, job_id: int) -> bytes | None:
         """Read one authorized job on the active host, with a separate optional budget."""
 
         if self.trace_calls >= MAX_TRACE_CALLS or self.trace_seconds_remaining <= 0:
-            return b""
+            return None
         self.trace_calls += 1
         started = time.monotonic()
         try:

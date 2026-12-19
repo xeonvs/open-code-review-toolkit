@@ -312,6 +312,15 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — Findings 23–28. Count refusals across recognized publications, bind timings to distinct jobs, validate stored groups and parse timestamped Runner output. Updates advance past inaccessible traces without consuming the next job's turn. All 138 focused and installed telemetry checks passed. Another 142 history and reuse checks passed with the native binary.
+
+2026-12-19 — Manual comparison for finding 18, separate from the no-plan ChatGPT run and controlled plan tests.
+
+- Supported — All eleven issues have implementation and regression coverage. Controlled installed clients demonstrated plan delivery and file-level reuse after filtering.
+- Conflicts — The Linux auto case lost the local Analysis budget and approval initially trusted a version more broadly than the tested assets. Both have corrections and regression tests. Verify the corrected Linux installation in the matrix.
+- Inferences — Fewer model inputs and fewer repeated reads can reduce work. Neither observation quantifies monetary savings.
+- Unknowns — The live Analysis result remains unknown. Git process overrides prevented its isolated view before any Analysis request. The controlled GitLab tests do not establish production latency.
+
 2026-12-19 — Findings 2, 3, 5, 6, 15, 16 and 22. Fixed exclusive cleanup and readback accounting, a full diagnostic pipe and binary coverage with a nonfailure budget message. Clarified release notes. The posting, progress and operator checks passed 400 tests and 96 subtests.
 
 2026-12-19 — Findings 1, 7–10 and 17. Require a verified native run before reporting even an empty file completion set. Extend next-run checks to shared DLP helpers. Clarify setup constraints, MCP loading and matrix evidence.
@@ -370,7 +379,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Review the aggregate range and finish WQ-13 validation. Confirm ChatGPT model access before dispatch.
+Finish WQ-13 by reconciling local quality and the manual CI matrix on the corrected head. Keep the missing live Analysis evidence explicit. Do not repeat the primary model pass automatically.
 
 ### Plan Fidelity Check
 

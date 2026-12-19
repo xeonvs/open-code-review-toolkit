@@ -26,6 +26,7 @@ DURATION_FIELDS = (
 COUNTER_FIELDS = tuple("post_" + key for key in POST_COUNTERS)
 _TIMING_LIMIT = 1_000_000  # Seconds, accommodating the evidence receipt's millisecond bound.
 _MAX_OBSERVATIONS = 128
+_RUNNER_PREFIX = re.compile(rb"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z 01[OE] ")
 _TRACE_COLOR = re.compile(rb"\x1b\[(?:[0-9]{0,3}(?:;[0-9]{1,3}){0,3}m|0K)")
 _INTEGER = r"(?:0|[1-9][0-9]{0,9})"
 _PROGRESS = re.compile(
@@ -54,7 +55,7 @@ def eligible_trace(run: dict[str, Any]) -> bool:
 
 
 def needs_trace(runs: list[dict[str, Any]]) -> bool:
-    return any(eligible_trace(run) and "timings" not in run for run in runs)
+    return any(eligible_trace(run) and "timing_job_id" not in run for run in runs)
 
 
 def _review(lines: list[str]) -> dict[str, float]:
@@ -115,20 +116,24 @@ def _startup(line: str) -> dict[str, float]:
     return timings
 
 
+def _consistent_posting(ticks: dict[str, int], counts: dict[str, int]) -> bool:
+    return (
+        max(ticks.values()) <= 10 * _TIMING_LIMIT
+        and max(counts.values()) <= MAX_ACTION_CALLS
+        and abs(ticks["total"] - sum(ticks[key] for key in POST_PHASES)) <= 4
+        and ticks["retry_sleep"] <= ticks["total"] + 1
+        and counts["requests"] == sum(counts[key] for key in POST_COUNTERS[2:])
+        and counts["retries"] <= counts["requests"]
+    )
+
+
 def _posting(line: str) -> dict[str, float | int]:
     match = _POSTING.fullmatch(line)
     if match is None:
         return {}
     ticks = {key: int(match[key].replace(".", "")) for key in POST_DURATIONS}
     counts = {key: int(match[key]) for key in POST_COUNTERS}
-    if (
-        max(ticks.values()) > 10 * _TIMING_LIMIT
-        or max(counts.values()) > MAX_ACTION_CALLS
-        or abs(ticks["total"] - sum(ticks[key] for key in POST_PHASES)) > 4
-        or ticks["retry_sleep"] > ticks["total"] + 1
-        or counts["requests"] != sum(counts[key] for key in POST_COUNTERS[2:])
-        or counts["retries"] > counts["requests"]
-    ):
+    if not _consistent_posting(ticks, counts):
         return {}
     return {
         **{"post_" + key: value / 10 for key, value in ticks.items()},
@@ -144,6 +149,7 @@ def parse_trace(raw: bytes) -> dict[str, float | int]:
     posting: set[str] = set()
     for wire in io.BytesIO(raw):
         line = _TRACE_COLOR.sub(b"", wire[:1024]).rstrip(b"\r\n")
+        line = _RUNNER_PREFIX.sub(b"", line)
         observed = line if len(wire) <= 1024 else b""
         if line.startswith(b"OCR progress:"):
             progress.append(observed.decode("ascii", errors="replace"))
@@ -160,9 +166,25 @@ def parse_trace(raw: bytes) -> dict[str, float | int]:
     }
 
 
+def _saved_posting(values: dict[str, Any]) -> bool:
+    if not any(key.startswith("post_") for key in values):
+        return True
+    if any("post_" + key not in values for key in (*POST_DURATIONS, *POST_COUNTERS)):
+        return False
+    ticks = {}
+    for key in POST_DURATIONS:
+        value = values["post_" + key] * 10
+        if value != int(value):
+            return False
+        ticks[key] = int(value)
+    return _consistent_posting(ticks, {key: values["post_" + key] for key in POST_COUNTERS})
+
+
 def valid_timings(run: dict[str, Any]) -> bool:
     if "timings" not in run and "timing_job_id" not in run:
         return True
+    if "timings" not in run:
+        return eligible_trace(run) and bool(identity(run["timing_job_id"]))
     values = run.get("timings")
     return bool(
         eligible_trace(run)
@@ -178,4 +200,5 @@ def valid_timings(run: dict[str, Any]) -> bool:
             or (key in COUNTER_FIELDS and type(value) is int and 0 <= value <= MAX_ACTION_CALLS)
             for key, value in values.items()
         )
+        and _saved_posting(values)
     )

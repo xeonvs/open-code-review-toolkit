@@ -171,7 +171,7 @@ def read_attempts(
     saved = {
         run["timing_job_id"]: run
         for run in previous_runs or []
-        if "timings" in run and valid_timings(run)
+        if "timing_job_id" in run and valid_timings(run)
     }
     for run, _sha in attempts:
         job_id = run.pop("_job_id")
@@ -181,9 +181,14 @@ def read_attempts(
         if older and all(
             run[key] == older.get(key) for key in ("started_at", "finished_at", "status")
         ):
-            run.update(timing_job_id=job_id, timings=older["timings"])
-        elif collect_timings and (timings := parse_trace(client.trace(project_id, job_id))):
-            run.update(timing_job_id=job_id, timings=timings)
+            run["timing_job_id"] = job_id
+            if "timings" in older:
+                run["timings"] = older["timings"]
+        elif collect_timings and (raw := client.trace(project_id, job_id)) is not None:
+            # An attempted read consumes the job's turn even when its log has expired.
+            run["timing_job_id"] = job_id
+            if timings := parse_trace(raw):
+                run["timings"] = timings
     return sorted(
         attempts,
         key=lambda entry: (

@@ -169,10 +169,23 @@ def test_operations_counts_each_known_or_other_refusal_once(lang):
         reviews.append(
             {**reviews[0], "approval_primary_reason": reason, "approval_other_reasons": [reason]}
         )
+    reviews.append(
+        {
+            **reviews[0],
+            "outcome": "skipped",
+            "model_started": False,
+            "approval_primary_reason": "paths_excluded",
+        }
+    )
     document, report = build_report(snapshot, anonymize=True, costs=False, lang=lang)
     assert report["technical"]["approval_refusals"] == {
-        "by_primary_reason": {"review_warnings": 1, "coverage_incomplete": 1, "other": 1},
-        "primary_reason_coverage": ratio(3, 4),
+        "by_primary_reason": {
+            "review_warnings": 1,
+            "coverage_incomplete": 1,
+            "other": 1,
+            "paths_excluded": 1,
+        },
+        "primary_reason_coverage": ratio(4, 5),
     }
     operations = _operations(document)
     for reason in ("review_warnings", "coverage_incomplete", "other"):
