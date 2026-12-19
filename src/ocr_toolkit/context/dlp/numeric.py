@@ -232,6 +232,8 @@ _SPECIFIER_PREFIX = re.compile(
     rf'\{{ *name *= *"{_PACKAGE_NAME}", *specifier *= *">=\Z', re.ASCII | re.I
 )
 _SPECIFIER_END = re.compile(r'(?:,<20[0-9]{2})?" *\}')
+_REQUIREMENT_PREFIX = re.compile(rf'^[ \t]{{0,32}}"{_PACKAGE_NAME}>=\Z', re.ASCII | re.I | re.M)
+_REQUIREMENT_END = re.compile(r'(?:,<20[0-9]{2})?",?[ \t]{0,32}$', re.M)
 _ARTIFACT_PREFIX = re.compile(
     rf'\{{ *url *= *"https://[a-z0-9.-]{{1,128}}/[a-z0-9_./-]{{1,256}}/{_PACKAGE_NAME}-\Z',
     re.ASCII | re.I,
@@ -261,6 +263,7 @@ def _package_version(value: str, match: re.Match[str]) -> bool:
         return False
     for prefix, suffix in (
         (_SPECIFIER_PREFIX, _SPECIFIER_END),
+        (_REQUIREMENT_PREFIX, _REQUIREMENT_END),
         (_ARTIFACT_PREFIX, _ARTIFACT_END),
     ):
         if not suffix.match(value, match.end(), match.end() + 384):
@@ -345,6 +348,24 @@ def _technical_number(value: str, match: re.Match[str], *, publication: bool = F
         if re.match(r"(?:\.[.\w-]|[/-]\d)", after):
             return False
         if after.startswith(":"):
+            if (
+                publication
+                and authority
+                and candidate == "127.0.0.1"
+                and re.match(
+                    r""":\{[a-zA-Z][a-zA-Z0-9_]{0,62}\.server_?port\}(?=[/?#"'\s]|$)""", after
+                )
+            ):
+                return True
+            # Recheck the renderer's terminal punctuation and literal closing
+            # tags without treating arbitrary entities as port delimiters.
+            if publication and match.end() + len(after) == len(value):
+                projected = re.fullmatch(
+                    r":([0-9]{1,5})(?:&#(?:96|33);|&lt;&#47;[A-Za-z][A-Za-z0-9]{0,30}&gt;)",
+                    after,
+                )
+                if projected:
+                    return 1 <= int(projected[1]) <= 65535
             # Accept URL delimiters or a prose ending after the complete port.
             port = re.match(r""":([0-9]{1,5})(?=[/#?]|[.,;!]?(?:$|[\s*"'<>\x60)\]}]))""", after)
             return bool(port and 1 <= int(port[1]) <= 65535)

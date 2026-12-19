@@ -47,6 +47,7 @@ on both sides). The counts below are per family and per role.
 | Decimal, network, version, symbolic reference, markup, timestamp, grouping, calendar, loopback, range, size assignment, prose | 0/1 (0%) each | 0/8 (0%) each |
 | Count with ISO day | 0/6 (0%) | 0/48 (0%) |
 | Dated package entries, including releases with separate build dates | 0/5 (0%) | 0/40 (0%) |
+| Quoted requirements, byte limits and loopback port templates | 0/5 (0%) | 0/40 (0%) |
 | Ten-line audit of count and day, including three additional clear controls | 0/9 (0%) | 0/1 (0%) |
 
 These are regression outcomes on a small labeled set. They do not estimate
@@ -74,6 +75,35 @@ the 109 verified lockfile lines changed, each in both roles. There were
 no new rejections or unexplained admissions. The 2,688 test observations
 and 568 other rejections remained unclassified and unchanged. Both broad
 comparisons returned 1. The labeled comparison returned 0.
+
+### Follow-up on the 3,256 remaining observations
+
+Reconstruct the same 844 files at `982546f` and verify their fingerprints
+against the retained inventories. Match every rejection by file, unit,
+role, detector, reason and evidence. Replaying with just the refreshed
+dependencies changed no decisions. Classify exact observations in the
+private audit state. A label never changes runtime behavior.
+
+| Classification | Observations | Basis |
+| --- | ---: | --- |
+| Confirmed false blocks | 63 | 40 loopback templates, 12 byte limits, 8 quoted requirements and 3 whole-file decisions |
+| Expected protection | 881 | 450 email examples, 249 contact controls, 80 credential literals, 70 document boundaries and 32 unsafe presentations |
+| Conservative ambiguity | 2,312 | 1,240 possible credentials or references, 511 other numeric matches, 407 whole files and 154 possible addresses or mentions |
+
+The 60 line observations represent 30 lines in two roles. Independently
+replacing only the loopback template in two synthetic peers explained the
+three additional whole-file decisions. Two other whole-file refusals in
+literal code remained in force. The manifest still triggered a displayed
+phone check and the qualification peer triggered the HTML tag check.
+Do not grant an entire file the authority of one verified line.
+
+After review, both comparisons returned 0. The test corpus gained 40
+admissions and the remaining files gained 23. No new rejections, lost
+protections or unexplained admissions remained. The ambiguous group still
+requires stronger evidence before any policy change. Outside this sample,
+generated cases also caught IPv4 ports immediately before escaped terminal
+punctuation or a closing tag. Recheck the exact projected text and reject
+invalid ports, arbitrary entities and neighboring contacts.
 
 ## 0.14.6: safe presentation and exact material boundaries
 

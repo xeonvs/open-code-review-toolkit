@@ -31,6 +31,11 @@ PACKAGE_ROWS = {
 # Expected to be safe in both roles without any source or schema exception.
 TECHNICAL = {
     **PACKAGE_ROWS,
+    "manifest-requirement": '"demo-pkg>=2026.11.20,<2027",',
+    "manifest-types": '"demo-types>=4.26.0.20260518",',
+    "byte-limit": "MAX_FILE_BYTES = 128 * 1024",
+    "byte-limit-mib": "MAX_TOTAL_BYTES = 384 * 1024 * 1024",
+    "loopback-template": 'url = f"http://127.0.0.1:{server.server_port}/v1"',
     "decimal-248": "0.000077",
     "network-248": "10.0.0.0/8",
     "version-248": "Release 1.14.15",
@@ -61,6 +66,64 @@ DATE_COUNTS = (
     "on 2026-01-15 3 items",
 )
 CLEAR_CONTROLS = ("2026-01-15", "§7 on 2026-01-15.", "see §7, 2026-01-15.")
+
+
+@pytest.mark.parametrize("sink", [TextSink.PROSE, TextSink.LITERAL_CODE])
+def test_technical_forms_require_the_complete_role(sink):
+    for family in ("manifest-requirement", "manifest-types", "loopback-template"):
+        assert check_text(TECHNICAL[family], budgets=BUDGETS, sink=sink).reason == "pii"
+    for value in (
+        '"phone>=2026.11.20",',
+        'Contact: "demo-pkg>=2026.11.20",',
+        '"demo-pkg>=2026.2.29",',
+        '"demo-pkg>=2026.11.20.555",',
+        '"demo-pkg>=2026.11.20',
+        "demo-pkg>=2026.11.20",
+        '"demo-pkg>=202.555.0114",',
+        "MAX_PHONE_BYTES = 128 * 1024",
+        "MAX_PHONE_BYTES = 384 * 1024 * 1024",
+        "MAX_BYTES = 202 * 1024",
+        "MAX_BYTES = 128 * 1025",
+        "MAX_BYTES = 128 ** 1024",
+        "MAX_BYTES = 128 * 1024 * 512",
+        "value = 128 * 1024",
+        'f"http://127.0.0.1:{server.phone}"',
+        'f"http://127.0.0.1:{server.server_port}22"',
+        'f"http://127.0.0.1:{server.server_port"',
+        'f"http://192.0.2.1:{server.server_port}"',
+        'f"http://127.0.0.1:99999"',
+    ):
+        assert not check_text(value, budgets=BUDGETS, publication=True, sink=sink).admitted, value
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("IP 192.0.2.1:1`", "IP 192.0.2.1:1&#96;"),
+        ("IP 192.0.2.1:65535!", "IP 192.0.2.1:65535&#33;"),
+        ("<span>IP 192.0.2.1:1</span>", "&lt;span&gt;IP 192.0.2.1:1&lt;&#47;span&gt;"),
+        ("version != 2020.0.0", "version &#33;= 2020.0.0"),
+    ],
+)
+def test_publication_rechecks_projected_technical_values(value, expected):
+    result = check_text(value, budgets=BUDGETS, publication=True)
+    assert result.admitted and result.text == expected
+    assert check_text(result.text, budgets=BUDGETS, publication=True).admitted
+
+
+def test_publication_rejects_invalid_port_boundaries():
+    for unsafe in (
+        "IP 192.0.2.1:0&#33;",
+        "IP 192.0.2.1:65536&lt;&#47;span&gt;",
+        "IP 192.0.2.1:1&lt;&#47;span&gt;123",
+        "IP 192.0.2.1:0`",
+        "IP 192.0.2.1:65536`",
+        "IP 192.0.2.1:1&#96;123",
+        "IP 192.0.2.1:1&#97;",
+        "Call 192.0.2.1:1`",
+        "IP 192.0.2.1:1`; +1 202 555 0114",
+    ):
+        assert not check_text(unsafe, budgets=BUDGETS, publication=True).admitted, unsafe
 
 
 @pytest.mark.parametrize("sink", [TextSink.PROSE, TextSink.LITERAL_CODE])

@@ -671,8 +671,9 @@ a percent-encoded byte next to a date or a longer numeric sequence does not
 qualify. This interpretation does not extend to model input.
 
 Publication also checks whether the entire candidate is a dated package
-version. It requires a named lower-bound constraint or an HTTPS wheel or
-source archive entry with a SHA-256 field. The version must contain a valid
+version. It requires a named lower-bound constraint in a lock entry or
+on its own double-quoted requirement line, or an HTTPS wheel or source
+archive entry with a SHA-256 field. The version must contain a valid
 calendar day. A dated build suffix cannot precede its release day. This
 recognizes the shape of the entry only. It does not verify the download or
 trust the registry. Bare numbers, incomplete entries, contact labels and
@@ -682,7 +683,11 @@ A standalone assignment such as `size = 16 * 1024 * 1024`, or that exact text
 inside a supported inline code span, preserves its multiplication operators
 during phone checks. This form accepts two to four power-of-two operands of up
 to five decimal digits without leading zeros. At least two must be 1024 or
-greater. Each `*` or `**` takes one to eight spaces or tabs on each side.
+greater. An uppercase constant ending in `_BYTES` also supports a short
+positive coefficient below 1,000 multiplied by 1024 twice, or a power of
+two below 1,000 multiplied by 1024 once. These additional forms require
+ordinary multiplication and exclude contact labels.
+Each `*` or `**` takes one to eight spaces or tabs on each side.
 Text that also requires Mermaid entity decoding can still be withheld during
 the independent check of the decoded representation.
 Explicit contact context, adjacent phone numbers and credential checks still apply. Literal code
@@ -741,7 +746,12 @@ address. Escaped network punctuation is reconstructed around that exact numeric
 fragment, while original-text checks remain active. Recognized labels and one
 terminal prose period stay outside the address; explicit contact context is checked
 before the complete token. Other contacts and credentials in the same unit
-remain subject to their independent checks. Numeric HTML references retain
+remain subject to their independent checks. For publication, a valid IPv4
+port can end at an escaped backtick, exclamation mark or literal closing
+tag at the end of the rendered text.
+An HTTP or HTTPS loopback URL at `127.0.0.1` may use a bounded port
+placeholder such as `{server.server_port}`. No template is evaluated.
+Numeric HTML references retain
 standard-library scalar mappings with bounded integer conversion, including long
 leading-zero forms; decoded HTML/decimal-Mermaid newlines obey the line limit.
 DLP does not validate network configuration: malformed text

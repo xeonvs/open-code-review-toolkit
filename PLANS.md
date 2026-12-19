@@ -58,7 +58,7 @@ direct_execution
 | REQ-023 | Prioritize recurring DLP false positives | Owner follow-up to #452 | WQ-22 | Explain changed admissions by role across the frozen corpus. Keep neighboring contacts and secrets blocked. | done |
 | REQ-024 | Upgrade the locked libraries in this draft | Owner override | WQ-23 | Dedicated commit in #442, locked sync, dependency audit and compatibility checks. | in_progress |
 | REQ-025 | Resolve the Python HTTP finalization warning | Owner follow-up | WQ-24, WQ-13 | Identify allocation and failing path, exercise closure and repeat the full local gate without suppression. | done |
-| REQ-026 | Triage the remaining 3,256 DLP observations for this release | Owner follow-up to #452 | WQ-25 | Reconcile every observation by role, separate known protection, ambiguity and false blocks, test confirmed improvements with independent controls. | in_progress |
+| REQ-026 | Triage the remaining 3,256 DLP observations for this release | Owner follow-up to #452 | WQ-25 | Reconcile every observation by role, separate known protection, ambiguity and false blocks, test confirmed improvements with independent controls. | done |
 
 ### Explicit Non-Goals
 
@@ -159,7 +159,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-22 — For REQ-023, classify repeated publication rejections and verify bounded package-version evidence with labeled controls and a frozen-tree replay. `done`
 - [x] WQ-21 — For REQ-022, audit the active guides and examples against current commands, operator settings, runtime decisions and workflows. Verify corrections with documentation tests and link checks. `done`
 - [x] WQ-24 — For REQ-025, trace HTTP response ownership on Python 3.14 and verify the actual failure and cleanup paths. `done`
-- [ ] WQ-25 — For REQ-026, reconcile the historical observations on the pinned tree, fix demonstrated recurring false positives and verify changes in both roles. `in_progress`
+- [x] WQ-25 — For REQ-026, reconcile the historical observations on the pinned tree, fix demonstrated recurring false positives and verify changes in both roles. `done`
 - [ ] WQ-23 — For REQ-024, inspect resolved changes and update dependencies in a dedicated commit after the DLP regressions found during the upgrade are covered. Verify imports, packaging, audit and quality on the locked set. `in_progress`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
@@ -330,6 +330,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-25. [Classified all 3,256 historical observations](docs/engineering/dlp_causal_review.md#follow-up-on-the-3256-remaining-observations). Verified 63 newly admitted observations, 881 expected protections and 2,312 conservative refusals across 234,256 units. Two retained refusals changed detector. Both comparisons returned 0 after review. Removed both raw audit snapshots. The original lock passed 2,514 focused tests. The refreshed candidate passed 437 extended DLP tests at seed 1832502 after correcting terminal port handling and checking the renderer's exact exclamation mark escape.
+
 2026-12-19 — WQ-24. Tracing open responses on 239c64f identified two unclosed 403 responses in the User-Agent test's direct urllib control requests. The later route test triggered garbage collection. Close the HTTPError in the test and assert closure. Repeating the trace on both suites found no open responses, with 22 tests passing and unraisable warnings promoted to errors. Three unrelated workflow cases in the diagnostic subset lacked a bare python command on PATH. All 12 classifier cases passed in the project environment. Repeat the ordinary full gate in WQ-13.
 
 2026-12-19 — WQ-13. Python 3.14 again reported an HTTP response finalization warning on 982546f. Three controlled TLS tests reproduced an open 503 response after metadata, CI and discussion reads raised their provider errors. An HTTP failure can happen before the response context manager starts. Close that response before propagating the original error, including on refused redirects. The historical warning contains no allocation trace, so the exact earlier source remains uncertain.
@@ -419,7 +421,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Finish WQ-25 by comparing the frozen corpus and rendered projections. Then commit the WQ-23 lock refresh separately and repeat the WQ-13 matrix. Keep #442 in draft. The Codex Security diff check has no result.
+Finish WQ-23 with the dedicated lock refresh. Repeat the WQ-13 matrix and check the new candidate tree. Keep #442 in draft. The Codex Security diff check has no result.
 
 ### Plan Fidelity Check
 
