@@ -321,6 +321,17 @@ last head and OCR run recorded by an eligible reuse review. Their earlier findin
 result. **Unfinished** identifies outstanding native work. A cross-file edit
 can introduce a defect in a skipped file; opt for a full review to inspect it.
 
+With eligible `--reuse`, the terminal and Markdown explain which fresh
+completions qualify for file history. The same decision appears in
+`toolkit_incremental.file_history` when the result fits. A hidden finding,
+other publication loss or changed inputs can prevent new entries. Filtering
+only private fields or the separate Analysis report does not by itself
+invalidate primary findings. The eligibility count precedes delivery. Check
+stderr for confirmation of the subsequent write. A write failure leaves the
+delivered report available. Rerun with fresh output paths to retry review.
+Previously retained entries and an interruption checkpoint have separate
+checks. If no compatible history remains, expect a full review.
+
 The file identity includes both paths, modes and blobs at the base and head.
 With matching settings, changed or unfinished files go to OCR. Only an exact
 second native preview authorizes exclusions. Commas, case collisions, an

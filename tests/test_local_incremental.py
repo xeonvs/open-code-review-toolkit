@@ -2481,3 +2481,61 @@ def _native_incremental_case(
         result, _ = run("ordinary", third, incremental=False)
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert "toolkit_incremental" not in result
+
+
+@pytest.mark.parametrize(
+    "reason", ["publication", "unstable", "private", "unverified", "empty", "write_failure"]
+)
+def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, reason):
+    from ocr_toolkit.local_reuse import LocalReuse
+    from tests.test_dlp_v2_producer import _payload
+
+    slot = tmp_path / "slot"
+    reuse = LocalReuse(slot, b"k", "a" * 64)
+    reuse.completed = set() if reason == "empty" else {"src/example.py"}
+    session = local_incremental.IncrementalSession(
+        tmp_path,
+        slot,
+        ReviewRange("1" * 40, "2" * 40),
+        [],
+        "c" * 64,
+        (),
+        (),
+        ForbiddenMatcher.compile(()),
+        None,
+        reuse=reuse,
+        rule_inputs_stable=reason != "unstable",
+    )
+    native = _payload(public_fields=2)
+    if reason != "publication":
+        native["comments"] = []
+    projected, publication, _ = review_runner._publication_projection(
+        native, forbidden=(), allowed_tools=frozenset()
+    )
+    report = replace(
+        failed_report("result-validation"),
+        failure_stage=None,
+        outcome=ReviewOutcome("complete", "clean", False),
+        publication=None if reason == "unverified" else publication,
+    )
+    result, delivered = session.admit(projected, report, forbidden=())
+    expected = "eligible" if reason in {"private", "write_failure"} else reason
+    history = {"reason": expected, "eligible": int(expected == "eligible")}
+    assert result[RESULT_KEY]["file_history"] == history
+    assert delivered.incremental.compact_payload()["file_history"] == history
+    summary = local_summary(delivered)
+    assert "withheld findings" not in summary and "Private local file history" not in summary
+    writes = []
+
+    def store(self, fresh, **kwargs):
+        writes.append(set(fresh))
+        if reason == "write_failure":
+            raise OSError("private failure text")
+
+    monkeypatch.setattr(LocalReuse, "persist", store)
+    session.save()
+    err = capsys.readouterr().err
+    assert writes == ([reuse.completed] if expected in {"eligible", "empty"} else [])
+    assert ("could not retain private review state" in err) == (reason == "write_failure")
+    assert ("Private local file history" in err) == (reason in {"private", "empty"})
+    assert "private failure text" not in err

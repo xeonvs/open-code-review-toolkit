@@ -182,6 +182,10 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                     )
                 )
         lines.append(labels["reuse_cost"])
+        if reuse.history_reason:
+            lines.append(
+                labels["history_" + reuse.history_reason].format(count=reuse.history_eligible)
+            )
         if reuse.full_reason and not reuse.resumed_files:
             lines.append(labels["reuse_full"].format(reason=reuse.full_reason))
         if reuse.baseline_qualified_files is not None:

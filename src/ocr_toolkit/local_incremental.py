@@ -1378,8 +1378,22 @@ class IncrementalSession:
             skipped_files = tuple(
                 (path, *self.reuse.matching[path]) for path in sorted(self.skipped)
             )
+            # Eligibility precedes delivery. Only save() can confirm a write.
+            eligible = len(self.reuse.completed) if self.persist_completions else 0
+            if not self.rule_inputs_stable:
+                history = "unstable"
+            elif admitted == "publication-filtered" and publication is not None:
+                history = "findings" if publication["omitted"]["comments"] else "publication"
+            elif not self.persist_completions:
+                history = "unverified"
+            elif eligible:
+                history = "eligible"
+            else:
+                history = "empty"
             incremental = replace(
                 incremental,
+                history_reason=history,
+                history_eligible=eligible,
                 skipped_files=skipped_files,
                 resumed_files=tuple(
                     (path, *self.reuse.matching[path]) for path in sorted(self.resumed)
@@ -1487,7 +1501,10 @@ class IncrementalSession:
                     },
                     checkpoint_digest=checkpoint_digest,
                 )
-                print(f"Private local file history {str(self.reuse.path)!a}", file=sys.stderr)
+                print(
+                    report_labels()["history_written"].format(path=ascii(str(self.reuse.path))),
+                    file=sys.stderr,
+                )
             if self.pending is None and self.pending_checkpoint is None:
                 return
             if self.pending is None:
@@ -1500,7 +1517,7 @@ class IncrementalSession:
             else:
                 write_cache(self.cache_path, self.pending, retire_checkpoint=True)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
-            print("OCR incremental review: could not retain private review state", file=sys.stderr)
+            print(report_labels()["history_write_failed"], file=sys.stderr)
         else:
             if self.pending is None:
                 assert self.pending_checkpoint is not None
