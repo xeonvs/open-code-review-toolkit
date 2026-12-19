@@ -45,14 +45,14 @@ direct_execution
 | REQ-010 | Explain concurrent approval blockers | [#446](https://github.com/xeonvs/open-code-review-toolkit/issues/446) | WQ-11, WQ-12 | Stable primary reason, deduplicated other causes and unchanged decisions for the same policy | done |
 | REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | done |
 | REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | done |
-| REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | in_progress |
+| REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | done |
 | REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-19 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | in_progress |
-| REQ-015 | Isolate local Analysis in linked Git worktrees | [#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450) | WQ-14, WQ-13 | Verified full review can seed reuse. Changed submodule pointers remain isolated without reuse. Unsupported layouts give accurate recovery advice. | in_progress |
+| REQ-015 | Isolate local Analysis in linked Git worktrees | [#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450) | WQ-14, WQ-13 | Verified full review can seed reuse. Changed submodule pointers remain isolated without reuse. Unsupported layouts give accurate recovery advice. | done |
 | REQ-016 | Explain file history decisions and avoid redundant work when independently safe | [#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451) | WQ-15, WQ-16 | Both reports explain withheld history. The next selection agrees with verified completions. A suppressed finding never qualifies its file for a skip. | done |
-| REQ-017 | Interpret a complete ISO day adjacent to a short count | [#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452) | WQ-17, WQ-13 | Admit all six reported forms in prose and code. Verify inverse controls, audit, publication and reuse | in_progress |
+| REQ-017 | Interpret a complete ISO day adjacent to a short count | [#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452) | WQ-17, WQ-13 | Admit all six reported forms in prose and code. Verify inverse controls, audit, publication and reuse | done |
 | REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | done |
 | REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | done |
-| REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | in_progress |
+| REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | done |
 
 ### Explicit Non-Goals
 
@@ -72,7 +72,7 @@ Keep release pins and package versions unchanged until release preparation. The 
 
 ### User Decisions And Answers
 
-The owner requested the additional issues in this release and flagged #450, #451 and #452 during review. GitHub lists no explicit blocking edges for these eleven issues. The dependencies below come from the current producers and readers. The owner confirmed the #452 policy and the five quality requirements below. Implementation is underway.
+The owner requested the additional issues in this release and flagged #450, #451 and #452 during review. GitHub lists no explicit blocking edges for these eleven issues. The dependencies below come from the current producers and readers. The owner confirmed the #452 policy and the five quality requirements below. Implementation is in draft #442.
 
 The owner requested separate commits by logical change, immediate review and prompt pushes to #442. Keep the existing planning history. The sequence below applies to implementation.
 
@@ -312,12 +312,20 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-13. All eleven issues have release fragments and belong to milestone 40. The [manual matrix](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/50476412891) passed on c9447c7 across all six Linux and macOS combinations. Ubuntu 3.14 passed the 14 required installed cases, including the corrected automatic Analysis budget, then 8,695 source tests with 17 skips and 91.71% combined coverage. The v14 and v15 fixture failures on 79e256c were corrected alongside the exact executable bindings for findings 4, 11 and 19 in 0011c2d.
+
+Local `scripts/quality.sh check` passed on c9447c7 with OCR 1.14.15, 8,715 passed tests, 366 passed subtests and 19 skips. Coverage was 93.55% of statements, 87.50% of branches and 91.78% combined. Across the 60 measured runtime modules touched by this patch, statement and branch coverage were 92.91% and 87.26%. All enforced floors passed. The 95% goal remains open.
+
+Both local full suites reported one Python 3.14 warning during HTTP response finalization. A focused run of 191 forge, GitLab and route tests passed with that warning promoted to an error. The source remains unresolved.
+
+The original ChatGPT Review used OCR 1.14.12, low effort, no plan and 11,925,795 tokens. The 36 paths excluded by the primary preview were tests. The test-specific preview selected all 38 changed test paths for separate manual inspection. The admitted change diagram is in #442. Analysis used zero tokens. A controlled native test reproduced the Git process override refusal and successful dispatch with repository-local settings. The installed plan tests and manual comparison below remain independent evidence.
+
 2026-12-19 — Findings 23–28. Count refusals across recognized publications, bind timings to distinct jobs, validate stored groups and parse timestamped Runner output. Updates advance past inaccessible traces without consuming the next job's turn. All 138 focused and installed telemetry checks passed. Another 142 history and reuse checks passed with the native binary.
 
 2026-12-19 — Manual comparison for finding 18, separate from the no-plan ChatGPT run and controlled plan tests.
 
 - Supported — All eleven issues have implementation and regression coverage. Controlled installed clients demonstrated plan delivery and file-level reuse after filtering.
-- Conflicts — The Linux auto case lost the local Analysis budget and approval initially trusted a version more broadly than the tested assets. Both have corrections and regression tests. Verify the corrected Linux installation in the matrix.
+- Conflicts — The Linux auto case lost the local Analysis budget and approval initially trusted a version more broadly than the tested assets. Both have corrections and passing regression tests.
 - Inferences — Fewer model inputs and fewer repeated reads can reduce work. Neither observation quantifies monetary savings.
 - Unknowns — The live Analysis result remains unknown. Git process overrides prevented its isolated view before any Analysis request. The controlled GitLab tests do not establish production latency.
 
@@ -327,9 +335,9 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 2026-12-19 — Findings 12–14 and 20–21. Rechecked complete assignment boundaries, Setext and table-only sections, list siblings and the final allowed join. All 144 focused tests passed, including the native plan wire.
 
-2026-12-19 — Aggregate review on f544283..79e256c completed 99 selected files with 28 findings. No tool call failed. Analysis skipped for Git process overrides. Keep the four-category comparison manual and test plan delivery separately. Findings 4, 11 and 19 require exact executable bindings for approval and explicit operator guidance. The full local gate also exposed a v14 fixture carrying v16 fields. Exercise v14, v15 and v16 independently.
+2026-12-19 — Aggregate review on f544283..79e256c completed 99 selected files with 28 findings. No tool call failed. Analysis skipped for Git process overrides. The full local gate exposed a v14 fixture carrying v16 fields. Regression tests now exercise v14, v15 and v16 independently.
 
-2026-12-19 — WQ-13 uncovered a missing local Analysis budget in the installed Linux auto case on 79e256c. A cross-platform CLI check reproduced it with an explicit override. Bind the effective limit before plan processing for both local and GitLab results and keep one-shot job metadata exclusive to GitLab. Repeat the installed Linux case on the correction.
+2026-12-19 — WQ-13 uncovered a missing local Analysis budget in the installed Linux auto case on 79e256c. A cross-platform CLI check reproduced it with an explicit override. Commit 610935c binds the effective limit before plan processing for both local and GitLab results and keeps one-shot job metadata exclusive to GitLab.
 
 2026-12-19 — WQ-19 added route checks for paired privacy controls, signed signals, store loading and repeated local delivery. The Ubuntu 3.14 coverage step now supplies the qualified binary for read misses and runs the native installed cases that lack a binary in the general Ubuntu 3.12 suite. Hosted execution remains to be verified on a source run.
 
@@ -379,7 +387,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Finish WQ-13 by reconciling local quality and the manual CI matrix on the corrected head. Keep the missing live Analysis evidence explicit. Do not repeat the primary model pass automatically.
+WQ-13 remains open for acceptance. The aggregate Codex Security diff check has no result. Live Analysis skipped before dispatch and has no model report. Preserve Git isolation and do not repeat the primary model pass automatically. Keep #442 in draft pending review of these gaps.
 
 ### Plan Fidelity Check
 
