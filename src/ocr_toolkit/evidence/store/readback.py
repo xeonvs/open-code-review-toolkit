@@ -22,7 +22,12 @@ from ocr_toolkit.evidence.store.contracts import (
     EvidenceStoreError,
     EvidenceStoreLimits,
 )
-from ocr_toolkit.evidence.store.values import safe_delta_metadata, safe_diagnostic, safe_value
+from ocr_toolkit.evidence.store.values import (
+    evidence_redaction_scope,
+    safe_delta_metadata,
+    safe_diagnostic,
+    safe_value,
+)
 
 
 class ReadbackStore(Protocol):
@@ -69,6 +74,7 @@ def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+@evidence_redaction_scope()
 def read_store(path: Path, factory: Callable[[EvidenceStoreLimits], StoreT]) -> StoreT:
     """Read and strictly validate an untrusted serialized store."""
 

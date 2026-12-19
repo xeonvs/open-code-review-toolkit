@@ -25,7 +25,7 @@ from ocr_toolkit.context.contracts import (
     STORE_SCHEMA,
     TextBudgets,
 )
-from ocr_toolkit.context.dlp import check_text, normalize_text
+from ocr_toolkit.context.dlp import check_text, normalize_text, store_admission_scope
 from ocr_toolkit.context.policy import normalize_ci_path_prefix
 
 MAX_STORE_BYTES = 4_000_000
@@ -729,6 +729,7 @@ class ContextStore:
         )
 
     @classmethod
+    @store_admission_scope()
     def read(
         cls,
         path: Path,

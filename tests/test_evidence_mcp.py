@@ -1096,6 +1096,46 @@ def test_initialize_falls_back_for_type_confused_protocol_version() -> None:
     assert negotiated["result"]["protocolVersion"] == PROTOCOL_VERSION
 
 
+def test_stdio_defers_validating_evidence_until_first_tool_call(tmp_path, monkeypatch) -> None:
+    target = tmp_path / "evidence.json"
+    _store().write(target)
+    reads = []
+    original = EvidenceStore.read
+
+    def read(path):
+        store = original(path)
+        reads.append(path)
+        return store
+
+    monkeypatch.setattr(EvidenceStore, "read", staticmethod(read))
+    reads_after_reply = []
+
+    class ObservedOutput(io.StringIO):
+        def flush(self) -> None:
+            reads_after_reply.append(tuple(reads))
+            super().flush()
+
+    call = {"name": TOOL_NAME, "arguments": {"action": "summary"}}
+    requests = (
+        {"method": "initialize", "params": {"protocolVersion": PROTOCOL_VERSION}},
+        {"method": "tools/list"},
+        {"method": "tools/call", "params": call},
+        {"method": "tools/call", "params": call},
+    )
+    stdin = io.StringIO(
+        "".join(
+            json.dumps({"jsonrpc": "2.0", "id": i, **request}) + "\n"
+            for i, request in enumerate(requests)
+        )
+    )
+    output = ObservedOutput()
+    assert serve(target, stdin, output) == 0
+    replies = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert [reply["id"] for reply in replies] == [0, 1, 2, 3]
+    assert reads_after_reply == [(), (), (target,), (target,)]
+    assert [_payload(reply["result"])["records"] for reply in replies[2:]] == [3, 3]
+
+
 def test_stdio_uses_stdout_only_for_protocol_and_bounds_requests() -> None:
     store = _store()
     with tempfile.TemporaryDirectory() as directory:
