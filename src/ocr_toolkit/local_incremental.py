@@ -834,7 +834,8 @@ class IncrementalSession:
     proposed_skips: set[str] = field(default_factory=set)
     skipped: set[str] = field(default_factory=set)
     resumed: set[str] = field(default_factory=set)
-    persist_completions: bool = False
+    history_files: frozenset[str] | None = field(default=None, repr=False)
+    filtered_files: set[str] = field(default_factory=set, repr=False)
     strict_selection: bool = True
     allows_gitignore_omission: bool = False
 
@@ -1286,6 +1287,58 @@ class IncrementalSession:
                 raise IncrementalError("OCR did not prove the narrowed incremental review") from exc
             return False
 
+    def qualify_filtered_files(self, payload: dict[str, object], indices: set[int]) -> None:
+        """File-only credit for independent, trace-verified groups after finding loss."""
+        self.filtered_files.clear()
+        comments = payload.get("comments")
+        if (
+            self.reuse is None
+            or not self.rule_inputs_stable
+            or not indices
+            or not self.strict_selection
+            or self.carried is not None
+            or self.resumed
+            or not isinstance(comments, list)
+            or len(comments) > MAX_FINDINGS
+            or not self.fresh_scopes
+            or self.observed_dependencies is None
+        ):
+            return
+        completed = self.reuse.completed
+        scopes = self.fresh_scopes
+        if (
+            not completed.issuperset(scopes)
+            or any(
+                not isinstance(item, dict)
+                or not isinstance(path := item.get("path"), str)
+                or path not in scopes
+                for item in comments
+            )
+            or not indices <= set(range(len(comments)))
+        ):
+            return
+        blocked = {comments[index]["path"] for index in indices}
+        # Trace groups form a partition. Drop entire groups, including readers
+        # of blocked groups. General tool replays lack a closed file footprint.
+        groups = {scope.members: scope for scope in scopes.values()}
+        for members, scope in groups.items():
+            if not members or any(scopes.get(member) != scope for member in members):
+                return
+            if scope.replays:
+                blocked.update(members)
+        if set(scopes) != {member for members in groups for member in members}:
+            return
+        blocked.update(completed - scopes.keys())
+        while True:
+            size = len(blocked)
+            dependencies = {dependency_path(path) for path in blocked}
+            for members, scope in groups.items():
+                if not blocked.isdisjoint(members) or not dependencies.isdisjoint(scope.head_paths):
+                    blocked.update(members)
+            if len(blocked) == size:
+                break
+        self.filtered_files = completed - blocked
+
     def admit(
         self,
         projected: dict[str, object],
@@ -1330,9 +1383,12 @@ class IncrementalSession:
             and original.get("operational_partial") is True
         )
         assessment = self.fresh_groups if not filtered_partial else None
-        self.persist_completions = (
-            admitted in {"passed", "private-sanitized"} and self.rule_inputs_stable
-        )
+        self.history_files = None
+        if self.reuse is not None and self.rule_inputs_stable:
+            if admitted in {"passed", "private-sanitized"}:
+                self.history_files = frozenset(self.reuse.completed)
+            elif admitted == "publication-filtered" and self.filtered_files:
+                self.history_files = frozenset(self.reuse.completed & self.filtered_files) or None
         if (
             self.strict_selection
             and not self.skipped
@@ -1383,12 +1439,16 @@ class IncrementalSession:
                 (path, *self.reuse.matching[path]) for path in sorted(self.skipped)
             )
             # Eligibility precedes delivery. Only save() can confirm a write.
-            eligible = len(self.reuse.completed) if self.persist_completions else 0
+            eligible = len(self.history_files) if self.history_files is not None else 0
             if not self.rule_inputs_stable:
                 history = "unstable"
             elif admitted == "publication-filtered" and publication is not None:
-                history = "findings" if publication["omitted"]["comments"] else "publication"
-            elif not self.persist_completions:
+                history = (
+                    "independent"
+                    if eligible
+                    else ("findings" if publication["omitted"]["comments"] else "publication")
+                )
+            elif self.history_files is None:
                 history = "unverified"
             elif eligible:
                 history = "eligible"
@@ -1497,11 +1557,11 @@ class IncrementalSession:
                 != self.checkout_scope
             ):
                 raise IncrementalError("incremental checkout moved before state capture")
-            if self.reuse is not None and self.persist_completions:
+            if self.reuse is not None and self.history_files is not None:
                 self.reuse.persist(
                     {
                         path: (self.review_range.head, self.native_run)
-                        for path in self.reuse.completed
+                        for path in self.history_files
                     },
                     checkpoint_digest=checkpoint_digest,
                 )

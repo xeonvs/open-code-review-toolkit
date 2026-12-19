@@ -33,6 +33,18 @@ ARTIFACT_VERSION = "0.0.dev0"
 _PLAN_QUOTE = "Keep the private quartz orchard sequence in the designated release folder."
 
 
+_LOOPBACK_ENTRY = """
+import os
+from urllib.parse import urlsplit
+from ocr_toolkit import cli, provider_config
+original = provider_config._parse_https_url
+provider_config._parse_https_url = lambda value, name: (
+    urlsplit(value) if value == os.environ["OCR_LLM_URL"] else original(value, name)
+)
+raise SystemExit(cli.main())
+"""
+
+
 def _check_installed_ci_selector_dlp(
     root: Path,
     python: Path,
@@ -481,16 +493,7 @@ PY
                 environment["OCR_LLM_URL"] = gateway
                 # Allow just the loopback fixture in the installed URL parser,
                 # as in the local reuse probe. Native execution is unchanged.
-                entry = """
-import os
-from urllib.parse import urlsplit
-from ocr_toolkit import cli, provider_config
-original = provider_config._parse_https_url
-provider_config._parse_https_url = lambda value, name: (
-    urlsplit(value) if value == os.environ["OCR_LLM_URL"] else original(value, name)
-)
-raise SystemExit(cli.main())
-"""
+
                 environment["OCR_TELEMETRY_ENABLED"] = "false"
                 environment["OCR_STRICT_POSTING"] = "false"
                 if analysis:
@@ -503,7 +506,7 @@ raise SystemExit(cli.main())
                 result = root / "native.json"
                 outputs = ["--result", str(result), "--stderr", str(root / "native.stderr")]
                 plan_flags = []
-                entry_point = [str(python), "-I", "-c", entry]
+                entry_point = [str(python), "-I", "-c", _LOOPBACK_ENTRY]
                 if plan_requested:
                     plan = root / "PLAN.md"
                     plan.write_text(_PLAN_QUOTE)
@@ -1669,3 +1672,125 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
                 assert progress["reused_count"] == 1
     assert (repo / ".git/index").read_bytes() == input_index
     assert (repo / "example.py").read_text() == "def value(n=3): return n\n"
+
+
+@pytest.mark.parametrize("distribution", ["installed_wheel", "installed_rebuilt_wheel"])
+def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, distribution):
+    """Observe real OCR assignments across a filtered run, edit and clean recovery."""
+    import re
+
+    from tests.test_local_incremental import _edit, _fixture, load_script
+
+    binary, _ = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    python, cli = request.getfixturevalue(distribution)
+    compat = load_script()
+    home = tmp_path / "home"
+    env = compat.execution._isolated_probe_environment(home)
+    repo, base, head, paths, changed = _fixture(tmp_path, env)
+    for key in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        env.pop(key)
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    env.update(
+        PATH=str(tmp_path) + os.pathsep + str(cli.parent) + os.pathsep + env["PATH"],
+        OCR_LLM_MODEL="synthetic-model",
+        OCR_LLM_TOKEN="synthetic-token",
+        OCR_LLM_PROTOCOL="openai",
+        OCR_REVIEW_DIAGRAM_MODE="off",
+        OCR_TELEMETRY_ENABLED="false",
+    )
+    seen = set()
+    affected, edited = paths[:2]
+    withhold = True
+
+    def reply(body):
+        messages = body["messages"]
+        for message in messages:
+            for block in re.findall(
+                r"<review_files>(.*?)</review_files>", message.get("content") or "", re.S
+            ):
+                seen.update(re.findall(r'<file path="([^"]+)">', block))
+        calls = [call["function"]["name"] for m in messages for call in m.get("tool_calls") or []]
+        if not calls:
+            name, args = "ocr_toolkit_evidence", {"action": "summary"}
+        elif (
+            withhold
+            and "code_comment" not in calls
+            and compat.peer._StubHandler._review_path(messages) == affected
+        ):
+            name, args = (
+                "code_comment",
+                {
+                    "comments": [
+                        {
+                            "path": affected,
+                            "existing_code": "    return 2 + 0",
+                            "content": "Contact synthetic@example.invalid.",
+                            "category": "bug",
+                            "severity": "low",
+                        }
+                    ]
+                },
+            )
+        else:
+            name, args = "task_done", {}
+        return {"name": name, "arguments": json.dumps(args)}, f"review-{len(calls)}"
+
+    def run(revision):
+        seen.clear()
+        reports = home / ".ocr-toolkit/reports"
+        before = set(reports.iterdir()) if reports.exists() else set()
+        process = subprocess.run(
+            [
+                str(python),
+                "-I",
+                "-c",
+                _LOOPBACK_ENTRY,
+                "local",
+                "range",
+                base,
+                revision,
+                "--reuse",
+                "--",
+                "--no-filter",
+                "--concurrency",
+                "2",
+            ],
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=100,
+        )
+        assert process.returncode == 0, (process.stdout, process.stderr)
+        (directory,) = set(reports.iterdir()) - before
+        payload = json.loads((directory / "review.json").read_text())
+        for text in (process.stdout, (directory / "review.md").read_text(), json.dumps(payload)):
+            assert "synthetic@example.invalid" not in text
+        if revision == first_head:
+            for text in (process.stdout, (directory / "review.md").read_text()):
+                assert "Only independent file completions qualify for history — 16." in text
+        return payload["toolkit_incremental"]
+
+    with compat.peer._stub_gateway(tool_script=reply) as url:
+        env["OCR_LLM_URL"] = url
+        first_head = head
+        first = run(head)
+        assert seen == set(paths)
+        assert first["file_history"] == {"reason": "independent", "eligible": len(paths) - 1}
+        assert first["baseline_qualified_files"] is None
+        head = _edit(repo, env, {edited: changed.replace("return 2 +", "return 3 +")})
+        repeated = run(head)
+        assert seen == {affected, edited}
+        assert repeated["file_history"] == {"reason": "findings", "eligible": 0}
+        withhold = False
+        second = run(head)
+        assert seen == {affected, edited}
+        assert second["reviewed_now"] == 2
+        assert {file["source_head"] for file in second["skipped_files"]} == {first_head}
+        assert second["not_reviewed_again"] == len(paths) - 2
+        assert second["reused_count"] == 0
+        assert second["skipped_files"] == repeated["skipped_files"]
+        third = run(head)
+        assert not seen and third["reviewed_now"] == 0

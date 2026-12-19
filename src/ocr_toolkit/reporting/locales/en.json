@@ -218,6 +218,7 @@
   "reuse_arguments": "The native exclusion arguments could not be combined unambiguously.",
   "reuse_history": "Local file history is unavailable; reviewing the full selection.",
   "history_findings": "Publication filtering withheld findings. No new file completions qualify for history.",
+  "history_independent": "Publication filtering withheld findings. Only independent file completions qualify for history — {count}.",
   "history_publication": "Publication filtering affected other review data. No new file completions qualify for history.",
   "history_unstable": "Review inputs changed during execution. No new file completions qualify for history.",
   "history_unverified": "File history eligibility could not be verified.",

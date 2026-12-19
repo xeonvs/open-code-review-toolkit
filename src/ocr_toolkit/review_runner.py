@@ -1302,6 +1302,7 @@ def _safe_publication_comments(
     prepared_comments: object = None,
     unsafe_rendered: frozenset[tuple[object, ...]] = frozenset(),
     require_bound_path: bool = False,
+    dropped_slots: set[tuple[object, ...]] | None = None,
 ) -> tuple[list[dict[str, object]], int, int]:
     """Retain safe findings and any path required by the immutable proof."""
 
@@ -1334,6 +1335,8 @@ def _safe_publication_comments(
                 action="omit-field",
             ):
                 omitted_fields += 1
+                if dropped_slots is not None:
+                    dropped_slots.add(("comments", index, key))
                 content_unsafe = content_unsafe or key == "content"
                 continue
             projected[key] = (
@@ -1677,6 +1680,7 @@ def _publication_projection(
     dlp_enabled: bool = True,
     code_proof: Callable[[dict[str, object]], OpaqueCodeProof] | None = None,
     review_manifest_check: Callable[[dict[str, object]], object] | None = None,
+    finding_losses: Callable[[set[int]], None] | None = None,
     debug: DebugBundle | None = None,
 ) -> tuple[dict[str, object], dict[str, object], bool]:
     """Return a DLP-safe result plus one disjoint v2 publication state."""
@@ -1878,6 +1882,7 @@ def _publication_projection(
         )
     if publication_changed:
         publication_prepared = prepared_copy(bounded_payload, prepared)
+        dropped_slots: set[tuple[object, ...]] | None = set() if finding_losses else None
         comments, omitted_comments, omitted_fields = _safe_publication_comments(
             payload.get("comments"),
             budgets=budgets,
@@ -1888,6 +1893,7 @@ def _publication_projection(
             prepared_comments=publication_prepared.get("comments"),
             unsafe_rendered=frozenset(unsafe_rendered),
             require_bound_path=review_manifest_check is not None,
+            dropped_slots=dropped_slots,
         )
         warnings, omitted_warnings = _safe_publication_warnings(
             payload.get("warnings"),
@@ -1897,6 +1903,16 @@ def _publication_projection(
             prepared_warnings=publication_prepared.get("warnings"),
             unsafe_rendered=frozenset(unsafe_rendered),
         )
+        # Hand off only closed comment positions before the manifest disappears.
+        # A global loss or a change to the proof cannot be scoped to a file.
+        if finding_losses is not None and omitted_comments and not omitted_warnings:
+            losses = original_unsafe | unsafe_rendered
+            if (
+                losses == dropped_slots
+                and len(losses) == omitted_fields
+                and all(payload.get(key) == sanitized.get(key) for key in ("manifest", "groups"))
+            ):
+                finding_losses({index for _, index, _ in losses if isinstance(index, int)})
         projected: dict[str, object] = {
             "status": "budget_exceeded" if outcome.budget_exceeded else "completed_with_errors",
             "message": (
@@ -2257,6 +2273,11 @@ def _finalize_ocr_result(
             dlp_enabled=dlp_enabled,
             code_proof=lambda comment: proofs.get(id(comment), OpaqueCodeProof()),
             review_manifest_check=check_review_manifest if projection is not None else None,
+            finding_losses=(
+                (lambda indices: incremental.qualify_filtered_files(payload, indices))
+                if incremental is not None and incremental.reuse is not None
+                else None
+            ),
             **({"debug": state.debug} if state is not None and state.debug is not None else {}),
         )
         if state is not None:

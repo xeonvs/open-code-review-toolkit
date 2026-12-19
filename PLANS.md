@@ -48,7 +48,7 @@ direct_execution
 | REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | in_progress |
 | REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-19 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | in_progress |
 | REQ-015 | Isolate local Analysis in linked Git worktrees | [#450](https://github.com/xeonvs/open-code-review-toolkit/issues/450) | WQ-14, WQ-13 | Verified full review can seed reuse. Changed submodule pointers remain isolated without reuse. Unsupported layouts give accurate recovery advice. | in_progress |
-| REQ-016 | Explain file history decisions and avoid redundant work when independently safe | [#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451) | WQ-15, WQ-16 | Both reports explain withheld history. The next selection agrees with verified completions. A suppressed finding never qualifies its file for a skip. | in_progress |
+| REQ-016 | Explain file history decisions and avoid redundant work when independently safe | [#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451) | WQ-15, WQ-16 | Both reports explain withheld history. The next selection agrees with verified completions. A suppressed finding never qualifies its file for a skip. | done |
 | REQ-017 | Interpret a complete ISO day adjacent to a short count | [#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452) | WQ-17, WQ-13 | Admit all six reported forms in prose and code. Verify inverse controls, audit, publication and reuse | pending |
 | REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | in_progress |
 | REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | in_progress |
@@ -146,7 +146,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `done`
 - [x] WQ-14 — For REQ-015, reproduce both linked worktree paths, make refusals actionable, then verify the common store and private Analysis view end to end. Run before the existing WQ-13 integration check. `done`
 - [x] WQ-15 — For REQ-016, REQ-019 and REQ-020, reproduce two consecutive runs. Explain fresh history eligibility and distinguish the next selection from finding carry. Verify both languages, actual outputs and docs. `done`
-- [ ] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `pending`
+- [x] WQ-16 — For REQ-016, qualify selective file completion before projection loses attribution. Keep the conservative outcome wherever independent completion cannot be proved. `done`
 - [ ] WQ-17 — For REQ-017 and REQ-018, admit all six #452 forms and revise the bare-date expectation from #358. Exercise real omission and admission across audit, publication and a subsequent review. `pending`
 - [ ] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `pending`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `pending`
@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-16 exercised installed wheel and sdist-derived wheel with OCR 1.14.15 and a synthetic loopback gateway. The test adapter permits that one HTTP URL. A hidden finding in 17 independent groups left 16 eligible files. After an unrelated edit only two went to OCR. The 15 skipped files retained their original run. Missing proof, a shared group, transitive reads and global losses have separate negative controls.
+
 2026-12-19 — WQ-15 exercised the three-file case in both languages on OCR 1.14.15. After a hidden synthetic finding and an unrelated edit, all three files went back to OCR. The next report no longer attributed the full run to line counts. A clean baseline still explained changed counts for the one-file assignment with two unchanged files. File write failure was tested independently.
 
 2026-12-19 — WQ-14 reproduced both linked failures with OCR 1.14.15 on macOS. Installed range Analysis with a plan reviewed one file, refused an unsafe include before dispatch, then reused the file without a model request. The controlled native matrix covered detached HEAD, commit, mixed pointers, pointer-only refusal and both languages. The installed no-plan HTTPS variant is Linux-only.
@@ -354,7 +356,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Verify WQ-16 independent fresh completions and actual next-run model inputs.
+Integrate WQ-17 calendar decisions and compare actual publication and subsequent review.
 
 ### Plan Fidelity Check
 

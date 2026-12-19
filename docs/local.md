@@ -335,6 +335,14 @@ The line-count explanation requires matching completed files and the same
 prior preview used for finding carry. Older histories without this evidence
 can still match files.
 
+When publication hides a finding, the toolkit can retain the history of
+independently verified files. It checks the original completed items and
+group membership against Git and the native trace. The affected group and
+groups that depend on it must run again. A global omission or uncertain
+attribution prevents selective saving. The next review shows which earlier
+files it skipped. This file history cannot restore findings, create a
+continuation checkpoint or establish full coverage.
+
 The file identity includes both paths, modes and blobs at the base and head.
 With matching settings, changed or unfinished files go to OCR. Only an exact
 second native preview authorizes exclusions. Commas, case collisions, an

@@ -253,13 +253,14 @@ flowchart TD
     dlp_state -- publication-filtered --> partial[Safe partial output; analysis stays complete<br/>only when native coverage proves it]
     publishable --> mode{Execution profile}
     partial --> mode
-    mode -- Local --> local_result[Validate receipt-less local result;<br/>bind observed dependencies to native coverage for reuse;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
+    mode -- Local --> local_history[Determine fresh file history eligibility<br/>from original coverage and publication decisions.<br/>After a hidden finding retain only proven independent groups.<br/>Global loss or uncertain attribution blocks fresh entries.]
+    local_history --> local_result[Validate receipt-less local result;<br/>bind observed dependencies to native coverage for reuse;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
     local_delivery -- Yes --> workspace_local{Workspace snapshot?}
     workspace_local -- Yes --> local_done
-    workspace_local -- No --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a full-selection provider partial can save a checkpoint<br/>for completed groups with verified dependencies;<br/>a narrowed partial leaves the existing checkpoint unchanged]
+    workspace_local -- No --> checkpoint[Write eligible file history and confirm success separately.<br/>Only an admitted full-selection provider partial can seed<br/>a checkpoint for verified groups.<br/>A narrowed partial leaves the existing checkpoint unchanged.]
     checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
