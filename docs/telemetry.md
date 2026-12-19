@@ -175,6 +175,11 @@ pre-start wait. Earlier pipeline stages are one possible cause. Older
 snapshots can supply the total without a split. The JSON key
 `delivery.latency.queue` preserves the historical successful-job metric.
 
+Automatic approval refusals count one primary reason per review result
+from its Technical details. Unknown published reasons count as Other.
+Older snapshots without that field contribute to the coverage denominator.
+Guide text and additional blockers do not contribute primary reasons.
+
 The technical summary counts current findings retained from earlier inline discussions or verified fallback notes separately
 from new inline or fallback publications and reviewer suppression. Current
 summaries state the count, including zero. Older summaries with an explicit

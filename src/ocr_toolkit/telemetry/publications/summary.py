@@ -5,6 +5,7 @@ from typing import Any
 
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 
+from .approval import primary_approval
 from .metrics import (
     finding_counts,
     operational_signals,
@@ -241,4 +242,5 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         **parse_usage(metrics_text),
         **operational,
         **presentation_signals(metrics_text, visible),
+        **primary_approval(technical or ""),
     }

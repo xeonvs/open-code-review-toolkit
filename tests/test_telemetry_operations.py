@@ -160,6 +160,25 @@ def test_queue_split_uses_each_attempt_and_preserves_unknowns():
     assert stats["queue"]["count"] == 2
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_operations_counts_each_known_or_other_refusal_once(lang):
+    snapshot = _snapshot()
+    reviews = snapshot["records"][0]["reviews"]
+    reviews[0].update(approval_state="not eligible")
+    for reason in ("review_warnings", "coverage_incomplete", "other"):
+        reviews.append(
+            {**reviews[0], "approval_primary_reason": reason, "approval_other_reasons": [reason]}
+        )
+    document, report = build_report(snapshot, anonymize=True, costs=False, lang=lang)
+    assert report["technical"]["approval_refusals"] == {
+        "by_primary_reason": {"review_warnings": 1, "coverage_incomplete": 1, "other": 1},
+        "primary_reason_coverage": ratio(3, 4),
+    }
+    operations = _operations(document)
+    for reason in ("review_warnings", "coverage_incomplete", "other"):
+        assert _label(f"ops_code_{reason}", lang=lang) in operations
+
+
 def test_operations_uses_distinct_dates_and_populations_for_jobs_and_publications() -> None:
     document, report = build_report(_snapshot(), anonymize=False, costs=True, lang="en")
     operations = _operations(document)

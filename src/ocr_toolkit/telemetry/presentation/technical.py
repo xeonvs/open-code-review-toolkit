@@ -183,11 +183,14 @@ def _errors(ui: ReportMarkup, delivery: dict[str, Any], technical: dict[str, Any
         }
         if values:
             by_source.append(_ranked(ui, field, values))
+    refusal = technical["approval_refusals"]
     return (
         _cards(ui, {"ops_job_error_rate": delivery["failed_started_attempts"]})
         + ui.note("ops_job_errors_note")
         + _ranked(ui, "failure_reasons", delivery["failure_reasons"])
         + ui.folded(ui.label("ops_publication_errors"), "".join(by_source) or ui.note("no_data"))
+        + _cards(ui, {"approval_primary_reason_coverage": refusal["primary_reason_coverage"]})
+        + _ranked(ui, "approval_refusals_by_primary_reason", refusal["by_primary_reason"])
     )
 
 

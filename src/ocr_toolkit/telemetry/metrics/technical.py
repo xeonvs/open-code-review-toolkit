@@ -9,6 +9,7 @@ from ocr_toolkit.ocr_result import PUBLIC_REVIEW_TOOL_CALL_NAMES
 from ocr_toolkit.posting.fallback import FALLBACK_REASONS
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDING_SEVERITY_ORDER
 from ocr_toolkit.telemetry.assumptions import ModelAssumption
+from ocr_toolkit.telemetry.publications.approval import PRIMARY_REFUSAL_CODES
 from ocr_toolkit.telemetry.publications.grammar import (
     OCR_FAILURE_STATUS_TYPES,
     OCR_FEDERATION_COUNTERS,
@@ -82,6 +83,7 @@ def technical_summary(
     ]
     model_rows = [row for row, _ in model_entries]
     observed, fields = Counter(), Counter()
+    approval_refusals: Counter[str] = Counter()
     groups: dict[str, Counter[str]] = defaultdict(Counter)
     dlp: dict[str, Counter[str]] = defaultdict(Counter)
     by_model: dict[str, Counter[str]] = defaultdict(Counter)
@@ -175,6 +177,10 @@ def technical_summary(
             if (state := row.get(field)) in choices:
                 fields[field] += 1
                 observed[field + "." + state] += 1
+        if row.get("approval_state") == "not eligible":
+            reason = closed(row.get("approval_primary_reason"), PRIMARY_REFUSAL_CODES)
+            if reason != "unknown":
+                approval_refusals[reason] += 1
         observed["legacy_context_policy"] += row.get("legacy_context_policy") is True
         if mcp := data(row.get("mcp")):
             kind = closed(mcp.get("kind"), OCR_MCP_KINDS.values())
@@ -305,6 +311,12 @@ def technical_summary(
         },
         "counts": {field: dict(values) for field, values in groups.items() if values},
         "publication_dlp": {field: dict(values) for field, values in dlp.items() if values},
+        "approval_refusals": {
+            "by_primary_reason": dict(approval_refusals),
+            "primary_reason_coverage": ratio(
+                sum(approval_refusals.values()), observed["approval_state.not eligible"]
+            ),
+        },
         "tool_call_distribution": {
             key.removesuffix("_seconds"): value for key, value in tool_distribution.items()
         },
