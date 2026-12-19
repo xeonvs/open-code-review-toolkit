@@ -56,6 +56,9 @@ direct_execution
 | REQ-021 | Restore ordinary local Analysis under transport-only Git settings | Owner follow-up to #450 | WQ-20, WQ-13 | Real native dispatch for a plain range with the host's transport settings. Preserve source-affecting overrides and checkout protections. | done |
 | REQ-022 | Reconcile engineering and user documentation with this release | Owner follow-up | WQ-21 | Check navigation, CLI and CI contracts, lifecycle status and maintenance guidance. Explain the scope of local reuse. Preserve historical evidence. | done |
 | REQ-023 | Prioritize recurring DLP false positives | Owner follow-up to #452 | WQ-22 | Explain changed admissions by role across the frozen corpus. Keep neighboring contacts and secrets blocked. | done |
+| REQ-024 | Upgrade the locked libraries in this draft | Owner override | WQ-23 | Dedicated commit in #442, locked sync, dependency audit and compatibility checks. | in_progress |
+| REQ-025 | Resolve the Python HTTP finalization warning | Owner follow-up | WQ-24, WQ-13 | Identify allocation and failing path, exercise closure and repeat the full local gate without suppression. | done |
+| REQ-026 | Triage the remaining 3,256 DLP observations for this release | Owner follow-up to #452 | WQ-25 | Reconcile every observation by role, separate known protection, ambiguity and false blocks, test confirmed improvements with independent controls. | in_progress |
 
 ### Explicit Non-Goals
 
@@ -155,6 +158,9 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-20 — For REQ-021, reproduce transport-only Git override refusal on the ordinary local path. Bind the same child settings to preview, startup and execution. Check the installed client and a bounded live range. `done`
 - [x] WQ-22 — For REQ-023, classify repeated publication rejections and verify bounded package-version evidence with labeled controls and a frozen-tree replay. `done`
 - [x] WQ-21 — For REQ-022, audit the active guides and examples against current commands, operator settings, runtime decisions and workflows. Verify corrections with documentation tests and link checks. `done`
+- [x] WQ-24 — For REQ-025, trace HTTP response ownership on Python 3.14 and verify the actual failure and cleanup paths. `done`
+- [ ] WQ-25 — For REQ-026, reconcile the historical observations on the pinned tree, fix demonstrated recurring false positives and verify changes in both roles. `in_progress`
+- [ ] WQ-23 — For REQ-024, inspect resolved changes and update dependencies in a dedicated commit after the DLP regressions found during the upgrade are covered. Verify imports, packaging, audit and quality on the locked set. `in_progress`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
 ### Commit and review sequence
@@ -227,6 +233,8 @@ No inferred cause for historical `filtered` results. A matching identifier prove
 - Verify the required native source and installed wheel and sdist scenarios on the candidate revision with the qualified binary and controlled peers. Check explicit passing selectors for local reuse and GitLab publication. The current [coverage job](.github/workflows/ci.yml) excludes the installed module and draft checks defer runtime jobs. Require actual installed runs before readiness. A skipped case, mocked-only run or successful collection cannot establish native behavior.
 
 ### Verification
+
+The owner requested a single dependency commit in this PR instead of the usual separate upgrade PR. Keep runtime constraints and Actions pins unless evidence requires a change. Isolate the warning reproduction on 239c64f from the dependency update. Trace allocation without logging arguments, bodies or credentials. Verify the corrected client against a controlled peer and the ordinary test suite. For DLP use the retained private reports and the exact 982546f source. Verify identity before joining lines, review changed decisions independently and keep ambiguity protected. Do not equate synthetic sensitive fixtures or whole-document limits with false positives. Compare the same baseline with dependencies and rule changes distinguished. Revert a failing layer independently and preserve all previous decisions.
 
 **WQ-22 — DLP follow-up.** Snapshot the committed public tree at 982546f in separate test and non-test runs. Compare every changed decision using the same snapshot. The largest non-test line cluster is the normalized phone detector in package artifact URLs and specifiers. Require a complete typed entry and a validated calendar version before interpreting that exact candidate as technical. Do not exempt a file, registry, single bare version, arbitrary URL or general dotted sequence. Preserve source, markup, contact and independent secret checks. Exercise positive, near-miss and neighboring sensitive values in both roles. Retain the strict decision if the evidence is ambiguous. A second live investigation is optional and cannot establish the false-positive rate.
 
@@ -322,6 +330,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-24. Tracing open responses on 239c64f identified two unclosed 403 responses in the User-Agent test's direct urllib control requests. The later route test triggered garbage collection. Close the HTTPError in the test and assert closure. Repeating the trace on both suites found no open responses, with 22 tests passing and unraisable warnings promoted to errors. Three unrelated workflow cases in the diagnostic subset lacked a bare python command on PATH. All 12 classifier cases passed in the project environment. Repeat the ordinary full gate in WQ-13.
+
 2026-12-19 — WQ-13. Python 3.14 again reported an HTTP response finalization warning on 982546f. Three controlled TLS tests reproduced an open 503 response after metadata, CI and discussion reads raised their provider errors. An HTTP failure can happen before the response context manager starts. Close that response before propagating the original error, including on refused redirects. The historical warning contains no allocation trace, so the exact earlier source remains uncertain.
 
 2026-12-19 — WQ-21. Checked paths, option references and operator variables across 36 active Markdown files. Reviewed the local, GitLab, security and engineering instructions affected by this release. Corrected the intake branch, historical design status, private diagnostics, approval evidence and the scope of local reuse. Navigation reported no warnings or errors. The documentation, configuration and route checks passed 131 tests. Archived release evidence was preserved.
@@ -409,7 +419,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-For WQ-13 verify the final source matrix, including reinforced Linux evidence, and reconcile aggregate quality results in the draft. The Codex Security diff check has no result. Keep #442 in draft pending maintainer acceptance.
+Finish WQ-25 by comparing the frozen corpus and rendered projections. Then commit the WQ-23 lock refresh separately and repeat the WQ-13 matrix. Keep #442 in draft. The Codex Security diff check has no result.
 
 ### Plan Fidelity Check
 
