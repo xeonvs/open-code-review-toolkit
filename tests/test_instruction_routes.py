@@ -91,6 +91,9 @@ def test_changed_boundaries_select_their_behavioral_guards():
     }
     for path in (
         "context/dlp/admission.py",
+        "common/redaction.py",
+        "common/value_boundaries.py",
+        "common/literal_context.py",
         "dlp_audit/scanner.py",
         "review_runner.py",
         "local_reuse.py",

@@ -8,7 +8,7 @@ This matrix records what the repository test suite proves and, equally important
 | --- | --- | --- |
 | DLP and source evidence | `test_dlp_historical_replay.py` pairs published values with protected neighbors through audit and projection. `test_analysis_source_proof.py` checks independent file evidence. See [labeled results](dlp_causal_review.md). | The labeled families do not estimate the error rate of an unclassified corpus. Shared identifiers do not establish authorship. |
 | Delivery and history | `test_local_reuse.py` and `test_local_incremental.py` check interrupted writes, group dependencies and reasons. Installed `test_installed_filtered_history` inspects real OCR assignments, retained origins and recovery on both distributions. | The loopback peer controls findings and permits one test HTTP endpoint. Avoided file reviews cannot establish token savings. |
-| Native delivery | Ubuntu 3.14 runs the qualified read-miss probe, installed local Analysis and native GitLab cases. Ubuntu 3.12 owns the general installed suite. | Local peers exercise the protocol. Live provider and forge behavior require separate evidence. Draft jobs can skip these checks. |
+| Native delivery | The Ubuntu 3.14 step selects the qualified read-miss probe, installed local Analysis and native GitLab cases. Ubuntu 3.12 owns the general installed suite. | Local peers exercise the protocol. Live provider and forge behavior require separate evidence. Draft or reused jobs may skip execution. Check the source run and SHA. |
 
 ## Evidence server startup
 

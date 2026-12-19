@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — Findings 1, 7–10 and 17. Require a verified native run before reporting even an empty file completion set. Extend next-run checks to shared DLP helpers. Clarify setup constraints, MCP loading and matrix evidence.
+
 2026-12-19 — Findings 12–14 and 20–21. Rechecked complete assignment boundaries, Setext and table-only sections, list siblings and the final allowed join. All 144 focused tests passed, including the native plan wire.
 
 2026-12-19 — Aggregate review on f544283..79e256c completed 99 selected files with 28 findings. No tool call failed. Analysis skipped for Git process overrides. Keep the four-category comparison manual and test plan delivery separately. Findings 4, 11 and 19 require exact executable bindings for approval and explicit operator guidance. The full local gate also exposed a v14 fixture carrying v16 fields. Exercise v14, v15 and v16 independently.

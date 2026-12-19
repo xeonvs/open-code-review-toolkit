@@ -2484,7 +2484,8 @@ def _native_incremental_case(
 
 
 @pytest.mark.parametrize(
-    "reason", ["publication", "unstable", "private", "unverified", "empty", "write_failure"]
+    "reason",
+    ["publication", "unstable", "private", "unverified", "no_preview", "empty", "write_failure"],
 )
 def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, reason):
     from ocr_toolkit.local_reuse import LocalReuse
@@ -2505,6 +2506,7 @@ def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, r
         None,
         reuse=reuse,
         rule_inputs_stable=reason != "unstable",
+        native_run="" if reason == "no_preview" else "a" * 32,
     )
     native = _payload(public_fields=2)
     if reason != "publication":
@@ -2520,6 +2522,9 @@ def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, r
     )
     result, delivered = session.admit(projected, report, forbidden=())
     expected = "eligible" if reason in {"private", "write_failure"} else reason
+    if reason == "no_preview":
+        assert session.full is None and not session.verify_native(native)
+        expected = "unverified"
     history = {"reason": expected, "eligible": int(expected == "eligible")}
     assert result[RESULT_KEY]["file_history"] == history
     assert delivered.incremental.compact_payload()["file_history"] == history

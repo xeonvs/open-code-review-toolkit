@@ -1384,7 +1384,7 @@ class IncrementalSession:
         )
         assessment = self.fresh_groups if not filtered_partial else None
         self.history_files = None
-        if self.reuse is not None and self.rule_inputs_stable:
+        if self.reuse is not None and self.rule_inputs_stable and self.native_run:
             if admitted in {"passed", "private-sanitized"}:
                 self.history_files = frozenset(self.reuse.completed)
             elif admitted == "publication-filtered" and self.filtered_files:

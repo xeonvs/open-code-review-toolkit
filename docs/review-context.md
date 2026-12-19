@@ -7,7 +7,7 @@ it. Optional external tools use the separate governed federation described in
 [configuration](configuration.md#governed-mcp-federation-and-trust-boundary).
 
 The built-in MCP serves initialization and tool discovery before loading its
-stores. The first valid tool call loads and validates the repository evidence
+stores. The first well-formed request to a recognized tool loads and validates the repository evidence
 and any configured private context store, then the session reuses the loaded
 stores. Each store read takes its own snapshot of environment secrets when
 text first requires checking. Validation releases that snapshot even on error.

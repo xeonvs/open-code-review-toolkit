@@ -32,7 +32,9 @@ private repository with the review session.
 
 Local commit and range reviews support a direct checkout or a linked
 worktree with a verified backlink and a common non-bare checkout. Keep the
-common checkout accessible for the entire run. The private view reads
+common checkout accessible for the entire run. Linked worktrees with `include` or
+`includeIf` in the common or per-worktree Git configuration cannot use this
+isolation. The private view reads
 common attributes, exclusions and shallow boundaries, and uses the effective
 `core.ignoreCase` when Git enables per-worktree configuration. For a separate
 Git directory, use a direct checkout of the same revision. A shared
