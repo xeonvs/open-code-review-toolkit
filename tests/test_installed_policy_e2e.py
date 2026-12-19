@@ -1599,6 +1599,7 @@ def test_installed_local_sources_and_analysis(request, tmp_path, monkeypatch, qu
             if "--plan" in flags:
                 assert all(stage == claim for stage, claim, _, _ in events)
                 assert "100,000" in report.read_text()
+                assert result["toolkit_analysis"]["budget"] == 100_000
                 assert result["toolkit_analysis"]["plan"]["comparison"] == "reported"
                 assert result["toolkit_analysis"]["report_filter"] == {
                     "action": "edited",

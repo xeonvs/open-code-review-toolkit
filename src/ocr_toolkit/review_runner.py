@@ -2135,13 +2135,9 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
                 ) from exc
-        if (
-            state is not None
-            and analysis_result is not None
-            and identity.target_protection != "local"
-        ):
+        if state is not None and analysis_result is not None:
             analysis_result["budget"] = state.analysis.budget
-            if state.label_job is not None:
+            if identity.target_protection != "local" and state.label_job is not None:
                 state.label_job.bind(analysis_result)
         if state is not None and state.plan is not None and analysis_result is not None:
             tokens: frozenset[str] = frozenset()

@@ -118,6 +118,10 @@ ocr-ci local range BASE HEAD --analysis --plan PLANS.md -- --max-tokens-budget 0
 
 Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
 
+The `budget` field records the effective Analysis token limit, including
+an explicit zero for unlimited Analysis. Older local results may omit it.
+Compare this limit with `usage.total_tokens` when usage is available.
+
 If Analysis finishes but the report is withheld, check `report_filter` in
 that object. The reason distinguishes a DLP rejection (`dlp`), a quotation
 from the supplied plan (`plan_quote`) and an unfinished safety check

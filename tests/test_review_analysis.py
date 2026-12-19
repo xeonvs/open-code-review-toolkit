@@ -996,6 +996,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             "usage": {"input_tokens": 4, "output_tokens": 2, "total_tokens": 6},
         }
         assert admitted["toolkit_analysis"] == {
+            "budget": 40,
             **analysis,
             **(
                 {"markdown": REPORT_TEXT}

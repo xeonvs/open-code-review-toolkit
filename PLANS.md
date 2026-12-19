@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-13 uncovered a missing local Analysis budget in the installed Linux auto case on 79e256c. A cross-platform CLI check reproduced it with an explicit override. Bind the effective limit before plan processing for both local and GitLab results and keep one-shot job metadata exclusive to GitLab. Repeat the installed Linux case on the correction.
+
 2026-12-19 — WQ-19 added route checks for paired privacy controls, signed signals, store loading and repeated local delivery. The Ubuntu 3.14 coverage step now supplies the qualified binary for read misses and runs the native installed cases that lack a binary in the general Ubuntu 3.12 suite. Hosted execution remains to be verified on a source run.
 
 2026-12-19 — WQ-17 compared the same authenticated snapshots. All 12 expected role admissions changed, four protections held and the labeled comparison returned 0. Six changed observations on the public corpus were confirmed benign. The 3,370 unchanged unclassified observations kept that comparison at exit 1. DLP properties passed 435 cases with the CI profile (seed 183452), and 99 calendar, numeric, rendered and representation cases with the extended profile (seed 451183).
