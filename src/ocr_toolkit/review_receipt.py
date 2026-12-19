@@ -30,6 +30,7 @@ from ocr_toolkit.review_model import model_slug
 from ocr_toolkit.review_range import parse_range_payload
 
 INVALID_APPROVAL_RECEIPT_REASON = "the review-time approval receipt is missing or invalid"
+EXCLUDED_PATHS_APPROVAL_REASON = "one or more immutable changed paths were excluded from review"
 # Keep historical wire shapes explicit; changing the current producer version
 # must never reinterpret a persisted v11 receipt as a future format.
 RECEIPT_V11 = 11
@@ -345,10 +346,10 @@ def _parse_review_identity(review: Any, receipt_version: int) -> ReceiptReviewId
     )
 
 
-def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
-    """Return the closed review-time receipt blocker for automatic approval."""
+def approval_metadata_reasons(toolkit_metadata: Any) -> tuple[str, ...]:
+    """Return the review-time approval blockers in policy order."""
 
-    invalid = INVALID_APPROVAL_RECEIPT_REASON
+    invalid = (INVALID_APPROVAL_RECEIPT_REASON,)
     if not isinstance(toolkit_metadata, dict):
         return invalid
     receipt_version = toolkit_metadata.get("schema_version")
@@ -723,31 +724,40 @@ def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
         ):
             return invalid
         if review_identity.protection_mode == "auto":
-            return AUTO_UNPROTECTED_APPROVAL_REASON
-        return UNPROTECTED_APPROVAL_REASON
+            return (AUTO_UNPROTECTED_APPROVAL_REASON,)
+        return (UNPROTECTED_APPROVAL_REASON,)
+    reasons = []
     if dlp_reason:
-        return dlp_reason
+        reasons.append(dlp_reason)
     if publication_state == "publication-filtered":
-        return "publication DLP filtered the complete review result"
+        reasons.append("publication DLP filtered the complete review result")
     if failure_state in {"invalid", "conflicting"}:
-        return "OCR tool failure diagnostics were malformed or contradictory"
+        reasons.append("OCR tool failure diagnostics were malformed or contradictory")
     if failure_state == "verified" and validated_failed - validated_misses > (
         diagram.failed_calls if diagram is not None else 0
     ):
-        return "one or more OCR tool calls failed"
+        reasons.append("one or more OCR tool calls failed")
     if context.get("state") == "degraded" or required_degraded:
-        return "the selected review context was degraded"
+        reasons.append("the selected review context was degraded")
     if mutable_admitted:
-        return "mutable review context was admitted"
+        reasons.append("mutable review context was admitted")
     if external and federation["state"] == "degraded":
-        return "external MCP use was advisory, incomplete or accounting-mismatched"
+        reasons.append("external MCP use was advisory, incomplete or accounting-mismatched")
     if receipt_version in _RANGE_RECEIPT_VERSIONS and current_range is None:
-        return "native review range identity was not verified"
+        reasons.append("native review range identity was not verified")
     if receipt_version in {RECEIPT_V12, RECEIPT_V14}:
-        return "changed Git submodule pointers were not reviewed; automatic approval is unavailable"
+        reasons.append(
+            "changed Git submodule pointers were not reviewed; automatic approval is unavailable"
+        )
     if review_coverage is not None and review_coverage.state == "partial":
-        return "one or more immutable changed paths were excluded from review"
-    return ""
+        reasons.append(EXCLUDED_PATHS_APPROVAL_REASON)
+    return tuple(reasons)
+
+
+def automatic_approval_metadata_reason(toolkit_metadata: Any) -> str:
+    """Return the first review-time receipt blocker for automatic approval."""
+    reasons = approval_metadata_reasons(toolkit_metadata)
+    return reasons[0] if reasons else ""
 
 
 def toolkit_receipt_is_valid(toolkit_metadata: Any) -> bool:

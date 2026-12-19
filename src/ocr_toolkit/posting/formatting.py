@@ -908,6 +908,10 @@ def summarize_result(
     )
     if approval_result is not None:
         technical.append(approval_summary_line(approval_result))
+        if approval_result.other_blockers:
+            technical.append(
+                labels["approval_other"].format(reasons=", ".join(approval_result.other_blockers))
+            )
     technical.append(f"- {labels['retained_label']}: {carried_forward_count}")
     if suppressed_count:
         technical.append(f"- Reviewer suppression: {suppressed_count}")

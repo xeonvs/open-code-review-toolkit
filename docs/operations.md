@@ -251,6 +251,12 @@ Only these verified read misses and verified optional diagram failures are
 deducted from tool failures for approval. A read miss can leave relevant context
 unexamined. Review and post must use the same toolkit version.
 
+The summary keeps one automatic approval state and its first applicable
+reason. An otherwise authoritative protected review with automatic approval
+enabled may also list other blocking conditions. Exclusions and their effect
+on coverage appear together. The findings entry uses the original findings
+before reviewer suppression and the posting limit.
+
 Before writing, the toolkit repeats the [current-MR freshness check](#current-mr-freshness) for source H, target branch/T/protection, diff base/start/head/version, and policy branch/P/protection. It also requires an open MR, the same positive author ID, `detailed_merge_status` outside `checking` and `approvals_syncing`, and a non-null `patch_id_sha`. If the authenticated toolkit user is that author, self-approval is skipped without a write. Otherwise it passes the exact reviewed H to GitLab's approve API and confirms the authenticated user, exact SHA, and unchanged non-bot author in post-write approval readback. A moved or unverifiable identity before the write skips approval; a post-write mismatch fails closed and leaves GitLab's existing approval state untouched.
 
 Approve and summary-update writes are not retried after timeout, connection

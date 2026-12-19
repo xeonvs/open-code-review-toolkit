@@ -42,8 +42,8 @@ direct_execution
 | REQ-007 | Reduce evidence store read cost | [#443](https://github.com/xeonvs/open-code-review-toolkit/issues/443) | WQ-06 | One environment snapshot per populated read, identical redaction and no discovery delay | done |
 | REQ-008 | Measure GitLab posting | [#444](https://github.com/xeonvs/open-code-review-toolkit/issues/444) | WQ-07, WQ-12 | One bounded timing line on success or late failure, reconciled times and request counts | in_progress |
 | REQ-009 | Describe binary exclusions accurately | [#445](https://github.com/xeonvs/open-code-review-toolkit/issues/445) | WQ-09, WQ-12 | Both languages distinguish completed text review from incomplete coverage without granting approval | in_progress |
-| REQ-010 | Explain concurrent approval blockers | [#446](https://github.com/xeonvs/open-code-review-toolkit/issues/446) | WQ-11, WQ-12 | Stable primary reason, deduplicated other causes and unchanged decisions for the same policy | pending |
-| REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | in_progress |
+| REQ-010 | Explain concurrent approval blockers | [#446](https://github.com/xeonvs/open-code-review-toolkit/issues/446) | WQ-11, WQ-12 | Stable primary reason, deduplicated other causes and unchanged decisions for the same policy | in_progress |
+| REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | done |
 | REQ-012 | Localize the GitLab reviewer guide | [#448](https://github.com/xeonvs/open-code-review-toolkit/issues/448) | WQ-08, WQ-09 | Russian guide, security and focus sections, stable default English and parser compatibility | done |
 | REQ-013 | Explain refusals, phase time, pre-start delays and estimated costs | [#449](https://github.com/xeonvs/open-code-review-toolkit/issues/449) | WQ-12, WQ-13 | All four measures verified from collection through offline HTML and JSON, including old snapshots | pending |
 | REQ-014 | Review and push each ready logical change promptly | Owner | WQ-01 through WQ-19 | Each commit has matching tests and review evidence, a verified remote head and a scoped response to findings | in_progress |
@@ -142,7 +142,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-08 — For REQ-012, move all guide templates into packaged catalogs. Test both languages and legacy parsing. `done`
 - [x] WQ-09 — For REQ-009, use the localized guide from WQ-08 and verified exclusion counts in both GitLab summary branches. Preserve technical outcomes in telemetry. `done`
 - [x] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `done`
-- [ ] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `pending`
+- [x] WQ-11 — For REQ-010, collect grouped policy reasons using WQ-10. Test the interaction with WQ-09 and both posting branches. `done`
 - [ ] WQ-12 — For REQ-013, add queue and pricing data independently. Integrate the WQ-07 timing format, WQ-09 coverage and WQ-11 reasons into collection, updates, offline reports and the browser demo. `pending`
 - [ ] WQ-14 — For REQ-015, reproduce both linked worktree paths, make refusals actionable, then verify the common store and private Analysis view end to end. Run before the existing WQ-13 integration check. `pending`
 - [ ] WQ-15 — For REQ-016, REQ-019 and REQ-020, reproduce two consecutive runs. Explain fresh history eligibility and distinguish the next selection from finding carry. Verify both languages, actual outputs and docs. `pending`
@@ -311,6 +311,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 - Make these examples a shared synthetic regression set. Require both the expected disclosure and the next operation for changes to DLP or reuse. Update the applicable repository routes and decision flow with those checks. Count valid examples withheld and protected examples admitted separately. A pass in one direction cannot offset a failure in the other.
 
 ### Latest Validation Results
+
+2026-12-19 — WQ-10/11 rechecked v16 after integration. The 736-test run with 303 subtests and all nine installed native GitLab cases passed. Approval explanations retained a single primary line and separate localized secondary causes across provisional and final delivery.
 
 2026-12-19 — WQ-10 qualified both terminal read misses on 1.14.14 and 1.14.15 with controlled Darwin arm64 and Linux amd64 peers. The requested path came from arguments, not the group file. Local qualification passed 409 tests and the initially skipped native probe passed separately. Receipt v16 retains total failures and validates the disjoint subtotals.
 

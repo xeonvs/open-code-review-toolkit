@@ -528,6 +528,12 @@ standalone direct-posting path; local review stays receipt-less and does not pos
 to GitLab. Pre-write checks leave a provider-side race; neither the diagram nor a comment-only
 outcome implies that an earlier bot approval was revoked.
 
+An approval refusal in a protected current ordinary review with an authoritative
+manifest keeps the policy's first reason. The Technical details line for other
+blockers groups exclusions with their dependent coverage and uses findings
+before suppression and publication caps. Both the provisional and final note
+carry the same refusal.
+
 Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set.
 
 The draft publication sequence below applies to findings on the reviewed MR version.
