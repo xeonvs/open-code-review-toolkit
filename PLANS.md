@@ -54,7 +54,7 @@ direct_execution
 | REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | done |
 | REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | done |
 | REQ-021 | Restore ordinary local Analysis under transport-only Git settings | Owner follow-up to #450 | WQ-20, WQ-13 | Real native dispatch for a plain range with the host's transport settings. Preserve source-affecting overrides and checkout protections. | done |
-| REQ-022 | Reconcile engineering and user documentation with this release | Owner follow-up | WQ-21 | Check navigation, CLI and CI contracts, lifecycle status and maintenance guidance. Explain the scope of local reuse. Preserve historical evidence. | in_progress |
+| REQ-022 | Reconcile engineering and user documentation with this release | Owner follow-up | WQ-21 | Check navigation, CLI and CI contracts, lifecycle status and maintenance guidance. Explain the scope of local reuse. Preserve historical evidence. | done |
 | REQ-023 | Prioritize recurring DLP false positives | Owner follow-up to #452 | WQ-22 | Explain changed admissions by role across the frozen corpus. Keep neighboring contacts and secrets blocked. | done |
 
 ### Explicit Non-Goals
@@ -154,7 +154,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [x] WQ-19 — For REQ-018, REQ-019 and REQ-020, verify the decision contracts, enforce route selection and reconcile the corpus, installed clients and multi-run evidence before WQ-13. `done`
 - [x] WQ-20 — For REQ-021, reproduce transport-only Git override refusal on the ordinary local path. Bind the same child settings to preview, startup and execution. Check the installed client and a bounded live range. `done`
 - [x] WQ-22 — For REQ-023, classify repeated publication rejections and verify bounded package-version evidence with labeled controls and a frozen-tree replay. `done`
-- [ ] WQ-21 — For REQ-022, audit the active guides and examples against current commands, operator settings, runtime decisions and workflows. Verify corrections with documentation tests and link checks. `pending`
+- [x] WQ-21 — For REQ-022, audit the active guides and examples against current commands, operator settings, runtime decisions and workflows. Verify corrections with documentation tests and link checks. `done`
 - [ ] WQ-13 — For REQ-014 and REQ-020, verify each implementation commit was reviewed and pushed as it became ready. Review the combined range, verify installed delivery, reconcile documentation, Towncrier fragments and the milestone, and resolve outstanding findings before requesting readiness. `in_progress`
 
 ### Commit and review sequence
@@ -322,6 +322,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-21. Checked paths, option references and operator variables across 36 active Markdown files. Reviewed the local, GitLab, security and engineering instructions affected by this release. Corrected the intake branch, historical design status, private diagnostics, approval evidence and the scope of local reuse. Navigation reported no warnings or errors. The documentation, configuration and route checks passed 131 tests. Archived release evidence was preserved.
+
 2026-12-19 — WQ-22. The [frozen replay](docs/engineering/dlp_causal_review.md#dated-package-versions) covered 234,256 units on 982546f. All 218 newly admitted observations matched verified dated package entries. No other decisions changed. The 3,256 unchanged unclassified rejections kept the broad comparisons at exit 1. The labeled audit returned 0 and all three snapshots reported raw data removed. The focused run passed 521 tests. DLP properties passed 436 tests at seed 183109 and the extended numeric run passed 18 at seed 183218.
 
 2026-12-19 — WQ-20. The [six-job matrix](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/50483165154) passed on 982546f. Ubuntu 3.14 passed 14 installed cases and 8,709 source tests with 17 skips and 91.72% combined coverage. Commit 857af3e added paired Git controls and required direct Linux evidence for the two findings. Verify the reinforced tests on the next source run.
@@ -405,7 +407,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Finish WQ-21 with the active documentation checks. For WQ-13 verify the reinforced Linux evidence and aggregate quality results. The aggregate Codex Security diff check has no result. Keep #442 in draft.
+For WQ-13 verify the final source matrix, including reinforced Linux evidence, and reconcile aggregate quality results in the draft. The Codex Security diff check has no result. Keep #442 in draft pending maintainer acceptance.
 
 ### Plan Fidelity Check
 

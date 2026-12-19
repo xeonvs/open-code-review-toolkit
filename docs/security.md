@@ -18,8 +18,9 @@ loss of a sensitive condition omits the complete candidate. The renderer accepts
 only admitted types and owns all Mermaid syntax. Optional construction, MCP,
 source, cleanup and rendering faults cannot change review health or authorize an
 action. This recovery does not bypass mandatory evidence/range gates or atomic
-rejection of a malformed persisted result. Only validated fixed output-tool
-failures can be excluded from approval's auxiliary-read failure count.
+rejection of a malformed persisted result. [Automatic approval](operations.md#automatic-approval-lifecycle)
+can discount verified optional diagram failures and qualified missing-file
+or past-end reads. Receipt v16 preserves the original failed-call count.
 
 ## Threat model
 
@@ -154,7 +155,7 @@ metadata client may use an explicit queried URL and sends the configured model
 credential/headers to that operator-selected endpoint.
 
 The binary version probe inherits the process environment and its current HOME. Standalone preflight and the early Analysis or ChatGPT capability probe use the operator HOME. Diagram and gitlink fallback probes run after review setup has selected the private session HOME. Before launching the OCR preview and model review, the toolkit removes `OCR_RAW_LOGGING` and consumes
-`OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET`. The child inherits the remaining operator environment. Its fresh private HOME isolates session/configuration files;
+`OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET`. The child inherits the remaining operator environment subject to [local Analysis Git settings](#local-analysis-git-settings). Its fresh private HOME isolates session/configuration files;
 it does not clear environment variables or sandbox the executable. Gateway
 credentials stay out of OCR configuration and arguments, but corresponding
 operator variables can remain in the inherited environment. Trust the installed

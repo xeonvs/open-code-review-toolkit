@@ -353,6 +353,12 @@ attribution prevents selective saving. The next review shows which earlier
 files it skipped. This file history cannot restore findings, create a
 continuation checkpoint or establish full coverage.
 
+For example, consider 17 files in independent groups. One finding is
+withheld and you edit one other file in the next commit. If all checks
+pass, the next `ocr-ci local range "$base" HEAD --reuse` sends those two
+files to OCR and skips 15. Check the skipped file count in the report.
+The number of model requests and the token cost can still vary.
+
 The file identity includes both paths, modes and blobs at the base and head.
 With matching settings, changed or unfinished files go to OCR. Only an exact
 second native preview authorizes exclusions. Commas, case collisions, an

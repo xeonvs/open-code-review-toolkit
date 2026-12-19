@@ -19,6 +19,10 @@ binary.
 
 ## Follow a running review
 
+Each job starts a fresh review of the selected MR changes. A later push
+can reuse earlier discussion decisions. It cannot load the file history
+of a [local review](local.md#review-a-fix-after-an-earlier-review).
+
 Starting with 0.18.2, look for `OCR progress:` in the job log after
 preflight. A supported Linux runner shows major stages and a line every
 30 seconds during long waits. The [progress fields](configuration.md#review-progress)

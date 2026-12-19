@@ -4,6 +4,12 @@ This document is the durable source of truth for the product and architecture di
 
 ## Product purpose
 
+The [local workflow](../local.md#review-a-fix-after-an-earlier-review) can
+reuse verified file history across commits. Keep that decision independent
+of whether every finding could be published. Analysis needs the full selected
+range. [GitLab jobs](../gitlab.md#follow-a-running-review) reconcile earlier
+discussions separately from file coverage.
+
 Open Code Review Toolkit is a provider-neutral review control and integration layer around Alibaba Open Code Review (OCR), with GitLab CI as the current forge implementation. Its purpose is to make OCR review predictable and safe in real pipelines: configuration is validated, project evidence is deterministic and bounded, and model-controlled results are normalized before forge publication.
 
 The toolkit does not replace OCR. OCR owns diff review, file selection and bundling, codebase exploration, rule matching, its agent tool loop, finding generation, and initial finding positioning. The toolkit owns CI orchestration, OCR/provider/MCP configuration, deterministic project evidence, compact trusted bootstrap generation, project-policy overlays, OCR compatibility validation, safe result publication, and the discussion deduplication, suppression, ownership, and resolution lifecycle. Forge API identity, pagination, acquisition, and writes remain provider-edge responsibilities; common context, DLP, store, MCP, receipt, and lifecycle contracts do not import GitLab semantics and are reusable by a future GitHub adapter.
