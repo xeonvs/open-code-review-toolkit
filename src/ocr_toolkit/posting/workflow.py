@@ -1569,6 +1569,36 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         and summary_outcome.kind in {"clean", "warning"}
         else summary_outcome.kind
     )
+    # This status describes the text review only. Approval, retention and
+    # machine-readable coverage still consume the original outcome.
+    binary_excluded_count = 0
+    if (
+        ordinary_coverage is not None
+        and repository_coverage is None
+        and summary_status == "partial"
+        and summary_outcome.kind in {"clean", "partial"}
+        and summary_outcome.manifest_present
+        and summary_outcome.completed_count
+        == summary_outcome.selected_count
+        == ordinary_coverage.selected
+        > 0
+        and not (
+            summary_outcome.failed_count
+            or summary_outcome.waived_count
+            or summary_outcome.reused_count
+            or summary_outcome.publication_incomplete
+            or publication_state == "publication-filtered"
+            or warnings
+            or omitted_count
+            or stub_count
+            or readback_omitted
+            or "budget" in outcome_message.casefold()
+        )
+        and ordinary_coverage.exclusion_reasons["binary"] == ordinary_coverage.excluded > 0
+    ):
+        binary_excluded_count = ordinary_coverage.excluded
+        summary_status = "clean"
+    exclusion_reasons = ordinary_coverage.exclusion_reasons if ordinary_coverage else None
     reviewer_guide = format_reviewer_guide(
         comments,
         omitted_count,
@@ -1622,6 +1652,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                     if repository_coverage is not None
                     else ""
                 ),
+                binary_excluded_count=binary_excluded_count,
+                exclusion_reasons=exclusion_reasons,
                 coverage_diagnostics=coverage_diagnostics,
                 coverage_outcome=summary_outcome,
                 warnings=warnings,
@@ -1930,6 +1962,8 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 if repository_coverage is not None
                 else ""
             ),
+            binary_excluded_count=binary_excluded_count,
+            exclusion_reasons=exclusion_reasons,
             coverage_diagnostics=coverage_diagnostics,
             coverage_outcome=summary_outcome,
             warnings=warnings,

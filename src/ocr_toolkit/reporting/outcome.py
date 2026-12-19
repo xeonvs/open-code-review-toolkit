@@ -27,6 +27,7 @@ def review_outcome_line(
     outcome_status: str,
     outcome_message: str,
     unreviewed_file_count: int | None = None,
+    binary_excluded_count: int = 0,
     emoji: bool = False,
     labels: dict[str, str] | None = None,
 ) -> str:
@@ -88,6 +89,7 @@ def review_outcome_line(
             ("suppressed", findings.suppressed or None),
             ("retained", findings.carried_forward or None),
             ("unreviewed", unreviewed_file_count if partial_result else None),
+            ("binary_excluded", binary_excluded_count or None),
         ):
             if count is not None:
                 form = "one" if count == 1 else "many"

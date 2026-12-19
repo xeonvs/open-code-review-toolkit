@@ -209,6 +209,12 @@ Rules such as `**/*.jpg` cannot override binary detection. An all-binary
 ordinary range is skipped without a model request. If preview omits a tracked
 ignored path, use the [recommended OCR patch](compatibility.md).
 
+When all selected files completed and verified binary files are the only
+exclusions, the summary can show a completed text review with a separate
+binary count. Technical details list verified exclusions by reason. Binary
+files count as unreviewed in coverage and telemetry. The review remains
+ineligible for automatic approval, and earlier finding discussions are retained.
+
 The reviewer guide, security focus, and finding navigation follow
 `OCR_REVIEW_LANGUAGE` for English and Russian. The guide and Technical details
 use the same localized coverage text.

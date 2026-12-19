@@ -25,7 +25,7 @@ from .status import (
     parse_status_note,
     publication_body,
 )
-from .translations import canonical_outcome_line
+from .translations import binary_exclusion_count, canonical_outcome_line
 from .usage import parse_ocr_token_usage, parse_review_model, parse_usage
 
 
@@ -177,6 +177,19 @@ def parse_publication(body: str) -> dict[str, Any] | None:
     posting, coverage, coverage_invalid = posting_counts(
         metrics_text, canonical_status=canonical_status
     )
+    if (
+        canonical_status
+        and outcome == "complete"
+        and (binary_excluded := binary_exclusion_count(status_text)) is not None
+    ):
+        outcome = "incomplete"
+        if not (
+            binary_excluded > 0
+            and coverage.get("excluded") == binary_excluded
+            and coverage.get("selected", 0) > 0
+            and coverage.get("selected") == coverage.get("completed")
+        ):
+            coverage, coverage_invalid = {}, True
     findings, counts = finding_counts(status_text, visible, metrics_text)
     if outcome == "skipped":
         findings = None

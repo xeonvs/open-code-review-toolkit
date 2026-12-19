@@ -84,7 +84,7 @@ from ocr_toolkit.reporting.usage import format_verified_mcp_usage
 from ocr_toolkit.reporting.usage import nonnegative_int as nonnegative_int
 from ocr_toolkit.reporting.usage import tool_call_counts_from_items as tool_call_counts_from_items
 from ocr_toolkit.reporting.usage import tool_call_name as tool_call_name
-from ocr_toolkit.result_contract import ReviewOutcome
+from ocr_toolkit.result_contract import EXCLUSION_REASONS, ReviewOutcome
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
@@ -754,6 +754,7 @@ def _review_outcome_line(
     outcome_status: str,
     outcome_message: str,
     unreviewed_file_count: int | None,
+    binary_excluded_count: int,
     emoji: bool,
 ) -> str:
     """Combine review health and finding publication into one visible status."""
@@ -773,6 +774,7 @@ def _review_outcome_line(
         outcome_status=outcome_status,
         outcome_message=outcome_message,
         unreviewed_file_count=unreviewed_file_count,
+        binary_excluded_count=binary_excluded_count,
         emoji=emoji,
     )
 
@@ -804,6 +806,8 @@ def summarize_result(
     coverage_summary: str = "",
     repository_coverage_summary: str = "",
     coverage_diagnostics: CoverageDiagnostics | None = None,
+    binary_excluded_count: int = 0,
+    exclusion_reasons: Mapping[str, int] | None = None,
     coverage_outcome: ReviewOutcome | None = None,
     warnings: Sequence[Any] = (),
     suppressed_count: int = 0,
@@ -840,6 +844,7 @@ def summarize_result(
             if coverage_outcome is not None
             else diagnostics.file_count
         ),
+        binary_excluded_count=binary_excluded_count,
         emoji=use_emoji,
     )
     lines = ["## Open Code Review", "", outcome_line]
@@ -909,6 +914,16 @@ def summarize_result(
         if coverage_outcome is not None and coverage_summary == coverage_outcome.coverage_summary:
             coverage_summary = coverage_description(coverage_outcome, labels)
         technical.append(f"- {coverage_summary}")
+    if exclusion_reasons:
+        reasons = ", ".join(
+            labels["exclusion_reason_count"].format(
+                reason=labels[f"exclusion_reason_{reason}"], count=count
+            )
+            for reason, count in sorted(exclusion_reasons.items())
+            if reason in EXCLUSION_REASONS and count > 0
+        )
+        if reasons:
+            technical.append("- " + labels["exclusion_reasons"].format(reasons=reasons))
     if fallback_reasons:
         reasons = ", ".join(
             f"{inline_code(reason)}: {count}"

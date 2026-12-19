@@ -564,9 +564,13 @@ def test_unfiltered_partial_coverage_carries_forward_matching_findings(
 
     assert workflow.post_results(gitlab_config(), result) == 0
     assert deleted == [92] and len(summaries) == 1
-    assert "no new findings published from reviewed files" in summaries[0]
+    if reason == "excluded":
+        assert "Review complete — no new findings published" in summaries[0]
+        assert "1 binary file not reviewed" in summaries[0]
+    else:
+        assert "no new findings published from reviewed files" in summaries[0]
+        assert ("1 file not reviewed" in summaries[0]) is (reason != "reused")
     assert "1 matching previous finding retained" in summaries[0]
-    assert ("1 file not reviewed" in summaries[0]) is (reason != "reused")
     assert "Automatic approval: `not eligible`" in summaries[0]
     assert "Publication filtering signal" not in summaries[0]
 
@@ -2059,3 +2063,201 @@ def test_suppressed_remapped_finding_keeps_its_duplicate_off_the_retry(
     previous.suppressed_fingerprints.add(marker)
     publish()
     assert posted == []
+
+
+@pytest.mark.parametrize(
+    ("scenario", "language", "publish_findings"),
+    [
+        ("binary", "en", False),
+        ("binary", "en", True),
+        ("binary", "ru", False),
+        ("binary", "ru", True),
+        ("mixed", "en", True),
+        ("warning", "en", True),
+        ("failed", "en", True),
+    ],
+)
+def test_verified_exclusions_in_gitlab_summary(
+    tmp_path, monkeypatch, isolate_git_coverage, request, scenario, language, publish_findings
+):
+    """Produce a receipt from an actual Git range and read the published note as telemetry."""
+    from ocr_toolkit import review_runner
+    from ocr_toolkit.common.catalogs import report_labels
+    from ocr_toolkit.evidence.gitlink_projection import (
+        PreviewExclusion,
+        gitlink_selection_proof,
+        make_gitlink_projection,
+    )
+    from ocr_toolkit.evidence.gitlinks import plan_review_input
+    from ocr_toolkit.evidence.repository import GitRepositoryReader
+    from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
+    from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
+    from ocr_toolkit.telemetry.publications import parse_publication
+    from tests.test_gitlinks import _git
+    from tests.test_review_runner import (
+        BUILTIN_EVIDENCE_TOOLS,
+        DEFAULT_IDENTITY,
+        SUMMARY_ACTION_COUNTS,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.name", "Synthetic")
+    _git(tmp_path, "config", "user.email", "synthetic@example.invalid")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "asset.txt").write_bytes(b"synthetic\0binary")
+    for name in ("module.py", "worker.py"):
+        (tmp_path / name).write_text("value = 1\n", encoding="utf-8")
+    if scenario == "mixed":
+        (tmp_path / "unused.jpg").write_text("synthetic text\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "head")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    reader = GitRepositoryReader(tmp_path)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    assert projection.binary_paths == {"asset.txt"}
+    selected = tuple(entry for entry in projection.ordinary_diff if entry.path.endswith(".py"))
+    excluded = tuple(
+        PreviewExclusion(
+            entry, "binary" if entry.path in projection.binary_paths else "user_exclude"
+        )
+        for entry in projection.ordinary_diff
+        if entry not in selected
+    )
+    records = {
+        entry.path: {"item_id": item_id, "path": entry.path, "fingerprint": digest}
+        for entry, (item_id, digest) in zip(
+            projection.ordinary_diff, projection.fingerprints, strict=True
+        )
+    }
+
+    result = _result("partial" if scenario == "failed" else "clean", comments=publish_findings)
+    result.pop("_ocr_toolkit")
+    if scenario == "warning":
+        result["warnings"] = ["Synthetic OCR warning."]
+    result["tool_calls"] = {"total": 1, "by_tool": {"ocr_toolkit_evidence": 1}}
+    manifest = result["manifest"]
+    manifest["input"] = {
+        **native_range_input(base, head),
+        "source_artifact_sha256": gitlink_selection_proof(projection, selected)[
+            "source_artifact_sha256"
+        ],
+    }
+    manifest["execution"] = {"ocr_version": f"v{RECOMMENDED_OCR_VERSION}"}
+    manifest["coverage"] = {
+        "selected": [records["module.py"], records["worker.py"]],
+        "completed": [records["module.py"]]
+        if scenario == "failed"
+        else [records["module.py"], records["worker.py"]],
+        "excluded": [
+            {
+                "item_id": records[item.entry.path]["item_id"],
+                "path": item.entry.path,
+                "exclude_reason": item.reason,
+            }
+            for item in excluded
+        ],
+        "failed": [{**records["worker.py"], "classification": "provider"}]
+        if scenario == "failed"
+        else [],
+        "reused": [],
+        "waived": [],
+    }
+    identity = replace(
+        DEFAULT_IDENTITY,
+        source_sha=head,
+        diff_head_sha=head,
+        diff_start_sha=base,
+        diff_base_sha=base,
+        target_sha=base,
+        policy_sha=base,
+    )
+    path = tmp_path / "review.json"
+    path.write_text(json.dumps(result), encoding="utf-8")
+    review_runner._finalize_ocr_result(
+        path,
+        MCPComposition(
+            {}, (MCPCapability("ocr_toolkit_evidence", BUILTIN_EVIDENCE_TOOLS, True),), (), ()
+        ),
+        identity,
+        None,
+        SUMMARY_ACTION_COUNTS,
+        forbidden=(),
+        ocr_exit_code=1 if scenario == "failed" else 0,
+        projection=projection,
+        selected_diff=selected,
+        excluded_diff=excluded,
+    )
+    projected = load_ocr_result(path)
+    monkeypatch.setattr(workflow, "verified_review_coverage", isolate_git_coverage)
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+    monkeypatch.setenv("CI_MERGE_REQUEST_EVENT_TYPE", "detached")
+    monkeypatch.setenv("CI_COMMIT_SHA", head)
+    monkeypatch.setenv("CI_MERGE_REQUEST_DIFF_BASE_SHA", base)
+    monkeypatch.setenv("OCR_AUTO_APPROVE", "true")
+    monkeypatch.setenv("OCR_POST_MODE", "direct")
+    for setting in (workflow.post_mode, workflow.auto_approve):
+        setting.cache_clear()
+        request.addfinalizer(setting.cache_clear)
+    monkeypatch.setattr(
+        workflow,
+        "validate_review_freshness",
+        lambda *_: freshness.ReviewFreshnessResult(base, False),
+    )
+    monkeypatch.setattr(
+        workflow,
+        "collect_previous_bot_comment_refs",
+        lambda *_: BotCommentRefs(plain_note_ids=[53]),
+    )
+    monkeypatch.setattr(workflow, "finalize_posting", lambda *_: True)
+    monkeypatch.setattr(
+        workflow, "post_review_discussion", lambda **_kwargs: gitlab.GitLabWriteResult("posted")
+    )
+    monkeypatch.setattr(
+        workflow, "execute_approval", lambda *_: pytest.fail("partial coverage approved")
+    )
+    monkeypatch.setattr(
+        workflow.gitlab_api, "delete_plain_note", lambda *_: pytest.fail("prior findings deleted")
+    )
+    summaries = []
+    monkeypatch.setattr(
+        workflow,
+        "post_review_note_bounded",
+        lambda _config, _title, body, _txn: summaries.append(body) or {"id": 100},
+    )
+
+    assert workflow.post_results(gitlab_config(), projected) == 0
+    assert len(summaries) == 1
+    summary = summaries[0]
+    labels = report_labels()
+    if scenario == "binary":
+        assert f"**{labels['outcome_title_done']} — " in summary
+        assert labels["outcome_text_binary_excluded_one"].format(count=1) in summary
+        assert labels["guide_scope_partial"] not in summary
+    else:
+        assert "**Review incomplete — " in summary
+        assert "binary file not reviewed" not in summary
+        assert labels["guide_scope_partial"] in summary
+    technical = summary.split("<details>", 1)[1]
+    reasons = labels["exclusion_reason_count"].format(
+        reason=labels["exclusion_reason_binary"], count=1
+    )
+    if scenario == "mixed":
+        reasons += ", user exclusion 1"
+    assert labels["exclusion_reasons"].format(reasons=reasons) in technical
+    coverage = dict(
+        selected=2,
+        completed=1 if scenario == "failed" else 2,
+        reused=0,
+        failed=1 if scenario == "failed" else 0,
+        waived=0,
+        excluded=len(excluded),
+    )
+    assert technical.splitlines().count("- " + labels["review_exclusions"].format(**coverage)) == 1
+    assert "Automatic approval: `not eligible`" in technical
+    observed = parse_publication(summary)
+    assert observed is not None
+    assert observed["outcome"] == "incomplete"
+    assert observed["coverage"] == coverage
+    assert observed["findings"] == int(publish_findings)
