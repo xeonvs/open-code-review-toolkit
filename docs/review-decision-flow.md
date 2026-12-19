@@ -438,6 +438,12 @@ evaluates the already-published result independently.
 
 ## Posting and later-action states
 
+The public `ocr-ci post` command emits one timing line after the posting
+path completes, including failure paths. Stage times and request attempts
+include nested freshness checks and any recovery the command performs.
+See [GitLab posting measurements](gitlab.md#measure-gitlab-posting) for the
+console fields.
+
 ```mermaid
 flowchart TD
     handoff[Finalized result handoff] --> workspace_private{Workspace schema or marker present?}

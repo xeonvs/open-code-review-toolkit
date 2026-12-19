@@ -40,7 +40,7 @@ direct_execution
 | REQ-005 | Document and verify compatibility | #441 | WQ-05 | Installed clients, catalogs, historical artifacts and operator instructions agree | pending |
 | REQ-006 | Preserve independently safe findings when the report quotes the plan | Owner | WQ-01, WQ-04, WQ-05 | Verify fragment, block and section removal separately. No protected match survives assembly | in_progress |
 | REQ-007 | Reduce evidence store read cost | [#443](https://github.com/xeonvs/open-code-review-toolkit/issues/443) | WQ-06 | One environment snapshot per populated read, identical redaction and no discovery delay | done |
-| REQ-008 | Measure GitLab posting | [#444](https://github.com/xeonvs/open-code-review-toolkit/issues/444) | WQ-07, WQ-12 | One bounded timing line on success or late failure, reconciled times and request counts | pending |
+| REQ-008 | Measure GitLab posting | [#444](https://github.com/xeonvs/open-code-review-toolkit/issues/444) | WQ-07, WQ-12 | One bounded timing line on success or late failure, reconciled times and request counts | in_progress |
 | REQ-009 | Describe binary exclusions accurately | [#445](https://github.com/xeonvs/open-code-review-toolkit/issues/445) | WQ-09, WQ-12 | Both languages distinguish completed text review from incomplete coverage without granting approval | pending |
 | REQ-010 | Explain concurrent approval blockers | [#446](https://github.com/xeonvs/open-code-review-toolkit/issues/446) | WQ-11, WQ-12 | Stable primary reason, deduplicated other causes and unchanged decisions for the same policy | pending |
 | REQ-011 | Distinguish qualified file read misses | [#447](https://github.com/xeonvs/open-code-review-toolkit/issues/447) | WQ-10, WQ-11 | Versioned receipt, validated totals and no relaxation for unknown failures | pending |
@@ -138,7 +138,7 @@ Use the same verified body for local and GitLab output. Share the transformation
 - [ ] WQ-04 — For REQ-002, REQ-004 and REQ-006, apply the identifier rule only with verified evidence. Follow the three removal levels, recompute comparison from surviving evidence and sign only the checked result and its omission facts. `pending`
 - [ ] WQ-05 — For REQ-005, trace the Analysis result through installed local and GitLab clients, posting and historical readers. Update the operator contracts, release fragment and test evidence. Repeat the signed handoff check after WQ-10. `pending`
 - [x] WQ-06 — For REQ-007, profile synthetic reads, scope redaction to one read and compare redacted output. Independent of #441. `done`
-- [ ] WQ-07 — For REQ-008, instrument the CLI and transport, verify totals and freeze the timing format. Independent of #443. `pending`
+- [x] WQ-07 — For REQ-008, instrument the CLI and transport, verify totals and freeze the timing format. Independent of #443. `done`
 - [ ] WQ-08 — For REQ-012, move all guide templates into packaged catalogs. Test both languages and legacy parsing. `pending`
 - [ ] WQ-09 — For REQ-009, use the localized guide from WQ-08 and verified exclusion counts in both GitLab summary branches. Preserve technical outcomes in telemetry. `pending`
 - [ ] WQ-10 — For REQ-011, qualify the two native error forms, version the ordinary receipt and test failure accounting, historical readers and approval authority. `pending`
@@ -311,6 +311,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 - Make these examples a shared synthetic regression set. Require both the expected disclosure and the next operation for changes to DLP or reuse. Update the applicable repository routes and decision flow with those checks. Count valid examples withheld and protected examples admitted separately. A pass in one direction cannot offset a failure in the other.
 
 ### Latest Validation Results
+
+2026-12-19 — WQ-07 exercised the post command with a synthetic HTTPS peer. Request counts included freshness checks and allowed redirects. Draft delivery, direct rollback, zero-finding approval, two GET retries and an independent approval poll matched the exclusive timing stages. The fixed output fixture is available for WQ-12.
 
 2026-12-19 — WQ-01/03 ran the same synthetic native plain range on 94342c5 and the candidate. Both files completed on OCR 1.14.15. The baseline omitted Markdown and the candidate retained the exact table. The focused run passed 307 tests. All 23 source-proof cases passed after expanding symlink, copied plan, identifier length and resource coverage.
 

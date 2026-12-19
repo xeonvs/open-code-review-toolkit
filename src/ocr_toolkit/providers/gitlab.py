@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ocr_toolkit.common.posting_timing import count_gitlab_attempt
 from ocr_toolkit.common.provider_http import (
     DEFAULT_FORGE_API_USER_AGENT,
     FORGE_API_USER_AGENT_VARIABLE,
@@ -211,6 +212,7 @@ def _read_json(
         method="GET",
     )
     try:
+        count_gitlab_attempt()
         with URL_OPENER.open(request, timeout=remaining) as response:
             chunks: list[bytes] = []
             size = 0

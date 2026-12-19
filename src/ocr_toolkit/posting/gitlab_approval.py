@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from ocr_toolkit.common.posting_timing import posting_stage
 from ocr_toolkit.ocr_result import TOOLKIT_RESULT_SCHEMA_VERSION
 from ocr_toolkit.posting import gitlab
 from ocr_toolkit.posting.approval import (
@@ -182,6 +183,7 @@ def _write_rejection(result: gitlab.GitLabWriteResult, action: str) -> ApprovalR
     )
 
 
+@posting_stage("approval")
 def execute_approval(
     config: gitlab.GitLabConfig,
     eligibility: ApprovalEligibility,

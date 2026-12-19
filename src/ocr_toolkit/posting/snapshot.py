@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from ocr_toolkit.common.posting_timing import posting_stage
 from ocr_toolkit.posting.comments import comment_line, line_number
 from ocr_toolkit.posting.formatting import rendered_finding_severity
 from ocr_toolkit.posting.gitlab import (
@@ -381,6 +382,7 @@ def collect_review_refs(config: GitLabConfig) -> BotCommentRefs | None:
     return collect_previous_bot_comment_refs(config, scope_review=True)
 
 
+@posting_stage("snapshot")
 def collect_previous_bot_comment_refs(
     config: GitLabConfig, *, preserve_human_touched: bool = True, scope_review: bool = False
 ) -> BotCommentRefs | None:
@@ -515,6 +517,7 @@ def collect_previous_bot_comment_refs(
     return refs
 
 
+@posting_stage("snapshot")
 def collect_terminal_status_note_ids(config: GitLabConfig) -> list[int] | None:
     """Collect only owned plain terminal-status notes for an idempotent status upsert."""
 
@@ -609,6 +612,7 @@ def delete_previous_terminal_notes(config: GitLabConfig, refs: BotCommentRefs) -
         print(f"Deleted {deleted} previous terminal merge-request note(s).")
 
 
+@posting_stage("other")
 def rollback_current_run_comments(
     config: GitLabConfig,
     previous_bot_comment_refs: BotCommentRefs | None,

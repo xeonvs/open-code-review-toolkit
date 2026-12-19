@@ -28,6 +28,32 @@ No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
 silence these lines. Runners that cannot reopen the stderr pipe safely
 still run the review without these updates.
 
+## Measure GitLab posting
+
+`ocr-ci post` emits one `OCR posting timing:` line at the end of the command,
+including when publication fails. It appears even when `OCR_REVIEW_PROGRESS`
+is `false`. Each duration is in seconds to one decimal place.
+
+```text
+OCR posting timing: total=43.6s snapshot=3.1s drafts=24.0s publish=2.2s readback=6.5s summary=1.8s approval=4.0s other=2.0s requests=58 retries=2 retry_sleep=0.3s snapshot_requests=8 drafts_requests=32 publish_requests=2 readback_requests=8 summary_requests=4 approval_requests=3 other_requests=1
+```
+
+`snapshot` reads existing notes and discussions. `drafts` includes finding
+draft creation and position checks. `publish` covers draft publication and
+direct finding writes, and `readback` covers verification and reconciliation.
+`summary` includes review and Analysis report delivery, `approval` includes
+approval synchronization and writes, and `other` accounts for time elsewhere
+in the command, including setup and final cleanup. Freshness requests count
+in the stage that needs them. Stage times sum to `total` within rounding.
+
+`requests` is the sum of the seven stage request counters. It includes GET
+retry attempts, allowed redirect follow-ups and failed attempts. `retries`
+counts GET retry attempts, and `retry_sleep` measures their backoff within
+each stage's elapsed time. Approval polling belongs to `approval` and its
+ordinary polling waits do not count as retry sleep. The line contains only
+durations and counts. Posting outcomes still come from the command exit code
+and the publication messages.
+
 ## One-shot Analysis
 
 Use the existing review job. With a [compatible release](compatibility.md), **no new CI

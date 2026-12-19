@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
+from ocr_toolkit.common.posting_timing import posting_stage
 from ocr_toolkit.posting import gitlab
 from ocr_toolkit.posting.markers import author_id_from_note, write_id_from_body
 
@@ -59,6 +60,7 @@ def _discussion_match(
     return matched[0] if matched else None
 
 
+@posting_stage("readback")
 def reconcile_ambiguous_inline_create(
     config: gitlab.GitLabConfig, result: gitlab.GitLabWriteResult
 ) -> gitlab.GitLabWriteResult:
@@ -120,6 +122,7 @@ def reconcile_ambiguous_inline_create(
     return result
 
 
+@posting_stage("readback")
 def published_writes(
     config: gitlab.GitLabConfig,
     expected: set[str],
