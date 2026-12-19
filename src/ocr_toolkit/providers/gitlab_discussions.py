@@ -19,7 +19,12 @@ from ocr_toolkit.common.provider_http import (
 )
 from ocr_toolkit.context.contracts import DiscussionPolicy, RemediationThreadPolicy
 from ocr_toolkit.context.dlp import check_text
-from ocr_toolkit.providers.gitlab import GitLabProviderError, _api_root, _numeric_identifier
+from ocr_toolkit.providers.gitlab import (
+    GitLabProviderError,
+    _api_root,
+    _close_http_error,
+    _numeric_identifier,
+)
 from ocr_toolkit.providers.gitlab_context import (
     SHA_RE,
     RawGitLabSnapshot,
@@ -123,6 +128,7 @@ def _read_page(
                 raise GitLabProviderError("GitLab discussions page exceeds its byte limit")
             next_page = response.headers.get("X-Next-Page", "")
     except urllib.error.HTTPError as exc:
+        _close_http_error(exc)
         raise GitLabProviderError("GitLab discussions are unavailable") from exc
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise GitLabProviderError("GitLab discussion request failed") from exc

@@ -6,7 +6,7 @@ No input becomes safe merely because a trusted pipeline acquired it.
 
 One runner-owned immutable B/H range is proved before range-dependent evidence
 and independently matched to native requested/resolved/exact-range fields at
-admission. Complete coverage does not prove range identity. Current ordinary and partial result receipts bind that claim; frozen v9-v13 remain historical readback and
+admission. Complete coverage does not prove range identity. Current ordinary and partial result receipts bind that claim; frozen v9–v13 and v15 remain historical readback and
 pre-execution v5/v6 keep their unchanged embedded review tuples. The v7 hard-evidence
 budget status uses the existing v11 review tuple and carries only closed numeric
 resource facts, without a review result or approval authority.
@@ -18,8 +18,9 @@ loss of a sensitive condition omits the complete candidate. The renderer accepts
 only admitted types and owns all Mermaid syntax. Optional construction, MCP,
 source, cleanup and rendering faults cannot change review health or authorize an
 action. This recovery does not bypass mandatory evidence/range gates or atomic
-rejection of a malformed persisted result. Only validated fixed output-tool
-failures can be excluded from approval's auxiliary-read failure count.
+rejection of a malformed persisted result. [Automatic approval](operations.md#automatic-approval-lifecycle)
+can discount verified optional diagram failures and qualified missing-file
+or past-end reads. Receipt v16 preserves the original failed-call count.
 
 ## Threat model
 
@@ -154,7 +155,7 @@ metadata client may use an explicit queried URL and sends the configured model
 credential/headers to that operator-selected endpoint.
 
 The binary version probe inherits the process environment and its current HOME. Standalone preflight and the early Analysis or ChatGPT capability probe use the operator HOME. Diagram and gitlink fallback probes run after review setup has selected the private session HOME. Before launching the OCR preview and model review, the toolkit removes `OCR_RAW_LOGGING` and consumes
-`OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET`. The child inherits the remaining operator environment. Its fresh private HOME isolates session/configuration files;
+`OCR_ANALYSIS` and `OCR_ANALYSIS_MAX_TOKENS_BUDGET`. The child inherits the remaining operator environment subject to [local Analysis Git settings](#local-analysis-git-settings). Its fresh private HOME isolates session/configuration files;
 it does not clear environment variables or sandbox the executable. Gateway
 credentials stay out of OCR configuration and arguments, but corresponding
 operator variables can remain in the inherited environment. Trust the installed
@@ -220,6 +221,25 @@ for attributes, exclusions and shallow history. The external config is outside
 this projection. This boundary governs Git selection; the Runner and the OS
 account executing the job remain trusted.
 
+<a id="local-analysis-git-settings"></a>
+
+For ordinary local Analysis, preview, evidence startup and review share one
+Git environment with transports and lazy fetch disabled. The toolkit can
+omit an entire `GIT_CONFIG_COUNT` batch of up to 99 entries from that child
+environment. Only HTTPS-scoped `credential` settings for `helper` and
+`useHttpPath`, and `http` settings for `proactiveAuth` and `followRedirects`,
+qualify. Mixed, incomplete and unsupported batches stay intact for native
+checks. The parent environment and repository configuration are unchanged.
+
+Local Analysis can isolate a linked worktree after checking its gitfile,
+administrative directory, reciprocal backlink and common Git directory.
+The toolkit pins directory identities and bounded pointer contents, refuses
+symlink traversal, and rechecks the inputs before and after native execution.
+Only the verified common object directory supplies the private alternate.
+Nested alternates, linked config includes and ambiguous routing stop isolation.
+The Runner exception above is limited to direct checkouts. Workspace snapshots
+still require a direct checkout.
+
 Review checks the projection again after OCR returns. Before a GitLab write,
 posting independently reconstructs selection and checks coverage. Missing
 proof stops publication; a proven exclusion blocks automatic approval.
@@ -274,11 +294,23 @@ See [label cleanup and race recovery](operations.md#recover-a-label-request).
 
 The [isolated plan input](engineering/workspace-analysis-plan.md#what-the-isolated-plan-experiment-established)
 selected with `--analysis --plan FILE` sends admitted Markdown to the configured API provider.
-Only supply material that provider may process. Before signing or saving
-Analysis, the toolkit withholds Markdown containing the entire plan, an
-exact plan line of at least 16 characters, or a matching 32-character
-passage after whitespace normalization. Short fragments and paraphrases
-can still reveal claims. Inspect admitted text before sharing it. A single-run listener
+Only supply material that provider may process. Plan input, private source
+checks, Analysis report admission and final GitLab note checks always apply DLP,
+including when `OCR_DLP_ENABLED=false`.
+
+Before signing or saving Analysis, the toolkit checks for the entire plan,
+an exact plan line of at least 16 characters, or matching 32-character passages
+after whitespace normalization. A match confined to an exact technical token
+and its formatting can survive if a different selected and completed file at
+the immutable reviewed head contains the same token. The check excludes the
+plan path, known alias blobs and copies. Whole-plan matches and matching prose
+around a shared token remain protected. Missing proof keeps the strict check.
+The toolkit removes quotes at the fragment, block or section level, then checks
+the surviving text and rendered variants. It withholds the report if usable text
+cannot be safely delivered. Short fragments and paraphrases can still reveal
+claims. Inspect admitted text before sharing it.
+
+A single-run listener
 binds to IPv4 loopback with an ephemeral credential in the private OCR home.
 As with other private session files, protect the operator account from
 untrusted processes. The transport uses verified HTTPS with the local trust
@@ -630,11 +662,32 @@ fragment in the current document or a local `.md` or `.markdown` file can retain
 Unicode letters in its heading. This requires a letter-based slug followed by a
 literal ISO date and a destination without a query. An optional one- to
 three-digit ordinal can precede the slug.
+
+For publication, a whole numeric candidate can also consist of an ISO day
+and a one- or two-digit count separated by up to 16 spaces, in either order.
+The count may precede the day with a single hyphen instead. Calendar validity,
+token boundaries and contact checks still apply. A numeric link fragment,
+a percent-encoded byte next to a date or a longer numeric sequence does not
+qualify. This interpretation does not extend to model input.
+
+Publication also checks whether the entire candidate is a dated package
+version. It requires a named lower-bound constraint in a lock entry or
+on its own double-quoted requirement line, or an HTTPS wheel or source
+archive entry with a SHA-256 field. The version must contain a valid
+calendar day. A dated build suffix cannot precede its release day. This
+recognizes the shape of the entry only. It does not verify the download or
+trust the registry. Bare numbers, incomplete entries, contact labels and
+other protected material remain subject to the usual checks.
+
 A standalone assignment such as `size = 16 * 1024 * 1024`, or that exact text
 inside a supported inline code span, preserves its multiplication operators
 during phone checks. This form accepts two to four power-of-two operands of up
 to five decimal digits without leading zeros. At least two must be 1024 or
-greater. Each `*` or `**` takes one to eight spaces or tabs on each side.
+greater. An uppercase constant ending in `_BYTES` also supports a short
+positive coefficient below 1,000 multiplied by 1024 twice, or a power of
+two below 1,000 multiplied by 1024 once. These additional forms require
+ordinary multiplication and exclude contact labels.
+Each `*` or `**` takes one to eight spaces or tabs on each side.
 Text that also requires Mermaid entity decoding can still be withheld during
 the independent check of the decoded representation.
 Explicit contact context, adjacent phone numbers and credential checks still apply. Literal code
@@ -693,7 +746,12 @@ address. Escaped network punctuation is reconstructed around that exact numeric
 fragment, while original-text checks remain active. Recognized labels and one
 terminal prose period stay outside the address; explicit contact context is checked
 before the complete token. Other contacts and credentials in the same unit
-remain subject to their independent checks. Numeric HTML references retain
+remain subject to their independent checks. For publication, a valid IPv4
+port can end at an escaped backtick, exclamation mark or literal closing
+tag at the end of the rendered text.
+An HTTP or HTTPS loopback URL at `127.0.0.1` may use a bounded port
+placeholder such as `{server.server_port}`. No template is evaluated.
+Numeric HTML references retain
 standard-library scalar mappings with bounded integer conversion, including long
 leading-zero forms; decoded HTML/decimal-Mermaid newlines obey the line limit.
 DLP does not validate network configuration: malformed text

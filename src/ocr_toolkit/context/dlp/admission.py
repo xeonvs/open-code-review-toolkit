@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from functools import wraps
+from functools import cache, wraps
 from typing import ParamSpec
 
 import regex
@@ -60,6 +60,19 @@ DLP_ENV_NAME = "OCR_DLP_ENABLED"
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 _DLP_ENABLED: ContextVar[bool] = ContextVar("ocr_dlp_enabled", default=True)
+_STORE_SECRETS: ContextVar[Callable[[], tuple[str, ...]] | None] = ContextVar(
+    "ocr_store_secrets", default=None
+)
+
+
+@contextmanager
+def store_admission_scope() -> Iterator[None]:
+    """Snapshot lazily for exactly one synchronous context store validation."""
+    token = _STORE_SECRETS.set(cache(environment_secret_values))
+    try:
+        yield
+    finally:
+        _STORE_SECRETS.reset(token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -449,8 +462,7 @@ def _check_material(
         return DLPResult(False, None, "limit", detector)
     if not (_DLP_ENABLED.get() if enabled is None else enabled):
         return DLPResult(True, normalized, "disabled")
-    # One immutable snapshot per admission; later admissions see current env again.
-    secrets = environment_secret_values()
+    secrets = (_STORE_SECRETS.get() or environment_secret_values)()
     if (
         isinstance(value, str) and redact_env_secret_values(value, values=secrets) != value
     ) or redact_env_secret_values(normalized, values=secrets) != normalized:

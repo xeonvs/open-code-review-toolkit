@@ -115,12 +115,14 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     hosted = subprocess.run(
         ["sh", "-eu", "-c", coverage_steps[0]["run"]],
         cwd=PROJECT_ROOT,
-        env=environment,
+        env={**environment, "OCR_READ_MISS_QUALIFY_BINARY": str(fake_uv)},
         capture_output=True,
         text=True,
         check=True,
         timeout=30,
     )
+
+    assert "test_installed_policy_e2e.py::test_installed_filtered_history" in hosted.stdout
 
     def coverage_policy(output: str, prefix: str) -> Counter[tuple[str, ...]]:
         return Counter(

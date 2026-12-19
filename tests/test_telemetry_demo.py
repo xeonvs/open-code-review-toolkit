@@ -72,6 +72,15 @@ def test_demo_supports_cohort_decisions_and_auditable_drilldown(demo: dict[str, 
     assert projects["example/hedge"]["delivery"]["attempts"] == 0
     assert report["technical"]["counts"]["tokens"]["cached"] > 0
     assert report["technical"]["partial_model_results"] > 0
+    timings = report["delivery"]["job_timings"]
+    assert 0 < timings["coverage"]["value"] < 1
+    assert timings["durations"]["store_read"]["p50_seconds"] > 0
+    assert (
+        timings["durations"]["store_ready"]["p90_seconds"]
+        > timings["durations"]["store_read"]["p90_seconds"]
+    )
+    assert report["technical"]["approval_refusals"]["by_primary_reason"]["coverage_incomplete"] > 0
+    assert report["technical"]["cost"]["by_source"]["operator_assumed_model"]["estimated_usd"] > 0
     costs = report["quality"]["cost"]
     assert costs["per_successful_result"]["estimated_usd"] > 0
     assert costs["per_successful_result"]["pricing_coverage"]["value"] < 1

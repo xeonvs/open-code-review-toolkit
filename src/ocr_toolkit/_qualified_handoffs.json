@@ -73,6 +73,7 @@
       "analysis_plan",
       "chatgpt_auth",
       "diagram_output",
+      "file_read_misses",
       "gitignore_preview_exclusions",
       "gitlink_projection",
       "local_review_continuation",
@@ -81,6 +82,7 @@
     "local_review_assets": [
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"
@@ -91,6 +93,7 @@
       },
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"
@@ -107,6 +110,7 @@
       "analysis_plan",
       "chatgpt_auth",
       "diagram_output",
+      "file_read_misses",
       "gitignore_preview_exclusions",
       "gitlink_projection",
       "local_review_continuation",
@@ -115,6 +119,7 @@
     "local_review_assets": [
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"
@@ -125,6 +130,7 @@
       },
       {
         "capabilities": [
+          "file_read_misses",
           "gitignore_preview_exclusions",
           "local_review_continuation",
           "local_review_incremental"

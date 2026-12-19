@@ -14,6 +14,12 @@ def identity(value: object) -> int | None:
     return value if type(value) is int and 0 < value < 2**63 else None
 
 
+def seconds(value: Any) -> float | None:
+    """Keep only finite non-negative durations representable as exact seconds."""
+
+    return float(value) if type(value) in (float, int) and 0 <= value < 2**53 else None
+
+
 def actor(value: Any) -> int | None:
     """Compare provider account identity without retaining its profile."""
 

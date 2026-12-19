@@ -168,13 +168,19 @@ def test_unknown_system_attribute_location_is_not_assumed_empty(tmp_path, monkey
 
 
 @pytest.mark.parametrize("stage", ["preview", "execution"])
-def test_runner_rejects_preview_or_execution_drift(tmp_path, monkeypatch, stage):
+@pytest.mark.parametrize("linked", [True, False])
+def test_runner_rejects_preview_or_execution_drift(tmp_path, monkeypatch, stage, linked):
     """Use a real private Git view with a controlled native boundary."""
     from ocr_toolkit import review_analysis, review_runner
     from ocr_toolkit.evidence.artifacts import repository_artifacts
 
     repo, home = tmp_path / "source", tmp_path / "private"
-    projection = _projection(repo, home, "ordinary")
+    if linked:
+        repo, _common, admin, reader, plan = _linked(tmp_path)
+        home.mkdir()
+        projection = make_gitlink_projection(reader, plan)
+    else:
+        projection = _projection(repo, home, "ordinary")
     monkeypatch.chdir(repo)
     plan = projection.plan
     result = tmp_path / "result.json"
@@ -189,7 +195,10 @@ def test_runner_rejects_preview_or_execution_drift(tmp_path, monkeypatch, stage)
     def execute(result_path, stderr_path, args, **kwargs):
         runs.append(args)
         result_path.write_text("unadmitted")
-        (kwargs["native_root"] / ".git/index").unlink()
+        if linked:
+            (admin / "config.worktree").write_text("[core]\nignoreCase = false\n")
+        else:
+            (kwargs["native_root"] / ".git/index").unlink()
         return 0
 
     monkeypatch.setattr(review_runner, "_qualify_review_background", preview)
@@ -249,3 +258,108 @@ def test_detached_ci_view_ignores_live_default_rule(tmp_path):
     view = prepare_analysis_view(repo, home, projection, policy_sha=policy)
     assert (view.root / ".opencodereview/rule.json").read_text() == '{"rules":[]}'
     view.verify()
+
+
+def _linked(tmp_path):
+    from pathlib import Path
+
+    source, linked = tmp_path / "source", tmp_path / "linked"
+    source.mkdir()
+    base, head = _ordinary_exclusion_fixture(source)
+    _git(source, "worktree", "add", "--detach", str(linked), head)
+    admin = Path(_git(linked, "rev-parse", "--absolute-git-dir"))
+    reader = GitRepositoryReader(linked, local_only=True)
+    return linked, source / ".git", admin, reader, plan_review_input(reader, base, head)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("relative", [True, False])
+def test_linked_inputs_match_git_and_pin_common_store(tmp_path, enabled, relative):
+    import os
+
+    linked, common, admin, reader, plan = _linked(tmp_path)
+    if relative:
+        (linked / ".git").write_text(f"gitdir: {os.path.relpath(admin, linked)}\n")
+        (admin / "gitdir").write_text(os.path.relpath(linked / ".git", admin) + "\n")
+    else:
+        (admin / "commondir").write_text(str(common) + "\n")
+    _git(linked, "config", "extensions.worktreeConfig", str(enabled).lower())
+    _git(linked, "config", "core.ignoreCase", "true")
+    (admin / "config.worktree").write_text("[core]\nignoreCase = false\n")
+    (common / "info/attributes").write_text("*.other binary\n")
+    before = (admin / "index").read_bytes()
+    projection = make_gitlink_projection(reader, plan)
+    view = prepare_analysis_view(linked, tmp_path, projection)
+    view.verify()
+    assert (
+        _git(view.root, "config", "--bool", "core.ignoreCase")
+        == _git(linked, "config", "--bool", "core.ignoreCase")
+        == str(not enabled).lower()
+    )
+    assert (view.root / ".git/info/attributes").read_text() == "*.other binary\n"
+    assert (view.root / ".git/objects/info/alternates").read_text() == str(
+        common / "objects"
+    ) + "\n"
+    assert before == (admin / "index").read_bytes()
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "config",
+        "info/exclude",
+        "info/attributes",
+        "shallow",
+        "objects/info/alternates",
+        "objects/info/http-alternates",
+        "config.worktree",
+        "commondir",
+        "gitdir",
+        ".git",
+    ],
+)
+def test_linked_view_rejects_source_drift(tmp_path, file):
+    linked, common, admin, reader, plan = _linked(tmp_path)
+    projection = make_gitlink_projection(reader, plan)
+    view = prepare_analysis_view(linked, tmp_path, projection)
+    parent = admin if file in {"config.worktree", "commondir", "gitdir"} else common
+    target = linked / file if file == ".git" else parent / file
+    target.write_text("changed\n")
+    with pytest.raises(RepositoryEvidenceError):
+        view.verify()
+
+
+@pytest.mark.parametrize(
+    "mode", ["conditional", "include", "symlink", "parent", "backlink", "oversize", "bare", "route"]
+)
+def test_linked_view_refuses_ambiguous_routing(tmp_path, mode):
+    linked, common, admin, reader, plan = _linked(tmp_path)
+    if mode == "conditional":
+        (admin / "config.worktree").write_text('[includeIf "onbranch:main"]\npath = private\n')
+    elif mode == "include":
+        _git(linked, "config", "include.path", "other")
+    elif mode == "symlink":
+        (admin / "commondir").unlink()
+        (admin / "commondir").symlink_to(admin / "gitdir")
+    elif mode == "parent":
+        (tmp_path / "alias").symlink_to(common)
+        (linked / ".git").write_text(f"gitdir: {tmp_path / 'alias/worktrees' / admin.name}\n")
+    elif mode == "backlink":
+        (admin / "gitdir").write_text(str(common) + "\n")
+    elif mode == "oversize":
+        (admin / "gitdir").write_bytes(b"x" * 4097)
+    else:
+        (admin / "config.worktree").write_text(
+            "[core]\n" + ("bare = true" if mode == "bare" else "worktree = ..")
+        )
+    with pytest.raises(RepositoryEvidenceError):
+        projection = make_gitlink_projection(reader, plan, ordinary_config_home=tmp_path)
+        prepare_analysis_view(linked, tmp_path, projection)
+
+
+def test_linked_inputs_must_match_projection_before_preparing_view(tmp_path):
+    linked, _, admin, reader, plan = _linked(tmp_path)
+    projection = make_gitlink_projection(reader, plan)
+    (admin / "config.worktree").write_text("[core]\nignoreCase = false\n")
+    with pytest.raises(RepositoryEvidenceError, match="since projection"):
+        prepare_analysis_view(linked, tmp_path, projection)

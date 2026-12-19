@@ -159,9 +159,49 @@ def test_reads_current_posting_facts_and_keeps_only_closed_data():
     assert parsed["warning_count"] == 1
     assert parsed["fallback_reasons"] == {"invalid_position": 1}
     assert parsed["approval_state"] == "not eligible"
+    assert parsed["approval_primary_reason"] == "other"
     assert parsed["terminal_lifecycle"] == "closed"
     assert private_label not in json.dumps(parsed)
     assert "Synthetic warning prose" not in json.dumps(parsed)
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [
+        ("the OCR review reported warnings", "review_warnings"),
+        ("1 finding above `low`", "blocking_severity"),
+        ("3 findings outside the category allowlist", "blocking_category"),
+        ("a finding had a malformed severity", "blocking_severity"),
+        ("a finding had a malformed category", "blocking_category"),
+        ("4 findings above `low`", "other"),
+        ("coverage contained failed, waived, or excluded items", "coverage_incomplete"),
+        ("synthetic arbitrary prose", "other"),
+    ],
+)
+def test_primary_refusal_reads_only_one_technical_declaration(reason, code):
+    line = f"- Automatic approval: `not eligible` — {reason}."
+    guide = "- Automatic approval: `not eligible` — a finding had a blocking or malformed category."
+    rendered = summarize_result(
+        0,
+        0,
+        0,
+        0,
+        approval_result=ApprovalResult(ApprovalStatus.NOT_ELIGIBLE, reason),
+        reviewer_guide=guide,
+    )
+    parsed = parse_publication(build_marked_note_body(rendered))
+    assert parsed["approval_primary_reason"] == code
+    assert "synthetic arbitrary prose" not in json.dumps(parsed)
+    duplicates = rendered.replace(
+        f"\n{line}", f"\n{line}\n- Automatic approval: invalid second declaration"
+    )
+    assert duplicates != rendered
+    parsed = parse_publication(build_marked_note_body(duplicates))
+    assert parsed["approval_state"] is None and "approval_primary_reason" not in parsed
+    guide_only = parse_publication(
+        build_marked_note_body(summarize_result(0, 0, 0, 0, reviewer_guide=guide))
+    )
+    assert "approval_primary_reason" not in guide_only
 
 
 def test_reads_current_publication_dlp_producer_and_separates_cleanup():

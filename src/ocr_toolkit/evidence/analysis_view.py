@@ -13,8 +13,11 @@ from ocr_toolkit.evidence.gitlink_projection import (
     GitProjectionLimitError,
     _direct_git_input,
     _direct_ignore_case,
+    _git_layout,
     _git_output,
     _input_digest_frame,
+    _input_snapshot,
+    _linked_ignore_case,
     _read_input,
     _validate_direct_git_store,
     immutable_raw_diff,
@@ -49,24 +52,39 @@ def _paths(projection: GitlinkProjection) -> tuple[Path, ...]:
     return tuple(sorted(paths))
 
 
-def _capture(root: Path, paths: tuple[Path, ...]) -> tuple[bytes, dict[Path, bytes]]:
+def _capture(
+    root: Path, paths: tuple[Path, ...]
+) -> tuple[bytes, dict[Path, bytes], Path, bytes, bytes | None]:
     """Read only the selection inputs, with a second identity check after execution."""
     files = {}
     total = 0
     digest = hashlib.sha256()
-    with _direct_git_input(root) as (directory, git):
-        objects = _validate_direct_git_store(git)
+    with _git_layout(root) as layout:
+        digest.update(layout.identity)
+        objects = _validate_direct_git_store(layout.common)
         digest.update(f"{objects.st_dev}:{objects.st_ino}".encode("ascii"))
-        digest.update(_input_digest_frame(Path("config"), _read_input(git, Path("config"))))
+        config = layout.read(Path(".git/config"))
+        digest.update(_input_digest_frame(Path("config"), config))
+        worktree = layout.read(Path(".git/config.worktree"))
+        digest.update(_input_digest_frame(Path("config.worktree"), worktree))
+        linked = layout.admin != layout.common
+        if linked and not config:
+            raise GitProjectionConfigError("Missing linked Git config")
         for path in paths:
-            raw = _read_input(directory, path)
+            raw = layout.read(path)
             digest.update(_input_digest_frame(path, raw))
             if raw is not None:
                 total += len(raw)
                 if total > _MAX_INPUT_BYTES:
                     raise GitProjectionLimitError("Analysis metadata exceeds its byte bound")
                 files[path] = raw
-    return digest.digest(), files
+    return (
+        digest.digest(),
+        files,
+        layout.objects,
+        config or b"",
+        (worktree or b"") if linked else None,
+    )
 
 
 def _check_system_attributes(root: Path, env: dict[str, str]) -> None:
@@ -150,7 +168,12 @@ def prepare_analysis_view(
     reader = GitRepositoryReader(source, local_only=True)
     if policy_sha is not None:
         paths = tuple(path for path in paths if path != _RULE)
-    digest, files = _capture(source, paths)
+    digest, files, object_path, config, worktree = _capture(source, paths)
+    if worktree is not None and (
+        _input_snapshot(source, plan, allow_ordinary_include=False).digest
+        != projection.input_digest
+    ):
+        raise GitProjectionConfigError("Linked Git inputs changed since projection")
     if policy_sha is not None:
         # Even with an explicit --rule, never let an implicit project rule
         # from the live checkout into the detached GitLab view.
@@ -159,13 +182,15 @@ def prepare_analysis_view(
             if len(rule) + sum(map(len, files.values())) > _MAX_INPUT_BYTES:
                 raise GitProjectionLimitError("Analysis metadata exceeds its byte bound")
             files[_RULE] = rule
-    objects = os.fsencode(source / ".git/objects")
+    objects = os.fsencode(object_path)
     if not objects.startswith(b"/") or b"\n" in objects or b"\r" in objects:
         raise GitProjectionConfigError("Unsupported Analysis object directory")
     env = analysis_environment(projection)
-    with _direct_git_input(source) as (_, git):
-        config = _read_input(git, Path("config")) or b""
-    ignore_case = _direct_ignore_case(config, home, env)
+    ignore_case = (
+        _direct_ignore_case(config, home, env)
+        if worktree is None
+        else _linked_ignore_case(config, worktree, home, env)
+    )
     local = (
         b"[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
         b"\thooksPath = /dev/null\n\tattributesFile = /dev/null\n"

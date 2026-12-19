@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import stat
@@ -10,12 +11,17 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ocr_toolkit import review_analysis
 from ocr_toolkit.analysis_limits import MAX_PLAN_BYTES, MAX_PLAN_LINES
+from ocr_toolkit.analysis_quotes import PlanQuotes
+from ocr_toolkit.analysis_redaction import omit_quotes, substantive
+from ocr_toolkit.common.catalogs import LANGUAGES, catalog, report_labels
 from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
-from ocr_toolkit.common.markdown import markdown_fence_transition
+from ocr_toolkit.common.markdown import markdown_code_block, markdown_fence_transition
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, check_text
 from ocr_toolkit.evidence.gitlink_projection import _read_input
+from ocr_toolkit.posting.analysis_report import projected_notes
 
 # A full ASCII file must fit. UTF-8 byte length bounds the character count.
 _LIMIT = TextBudgets(max_chars=MAX_PLAN_BYTES, max_bytes=MAX_PLAN_BYTES, max_lines=MAX_PLAN_LINES)
@@ -42,6 +48,7 @@ class AnalysisPlan:
     """One immutable admitted input. Repr and report metadata omit the text and path."""
 
     text: str = field(repr=False)
+    path: Path | None = field(default=None, repr=False, compare=False)
 
     @property
     def digest(self) -> str:
@@ -65,12 +72,20 @@ class AnalysisPlan:
         ):
             raise ValueError("Analysis plan did not pass source checks")
 
-    def bind(self, admitted: dict[str, object], *, delivered: bool) -> None:
+    def bind(
+        self,
+        admitted: dict[str, object],
+        *,
+        delivered: bool,
+        checks: review_analysis.AnalysisChecks | None = None,
+        independent_tokens: frozenset[str] = frozenset(),
+        forbidden: tuple[str | ForbiddenValue, ...] = (),
+        head: str | None = None,
+    ) -> None:
         """Bind only the private Analysis projection, before any job signature."""
         report = admitted.get("markdown")
-        if isinstance(report, str) and _quotes_plan(self.text, report):
-            admitted.pop("markdown")
-            admitted["report_state"] = "filtered"
+        if isinstance(report, str):
+            self._qualify_report(admitted, report, independent_tokens, forbidden, head, checks)
         admitted["plan"] = {
             "sha256": self.digest,
             "comparison": comparison_state(admitted.get("markdown"))
@@ -78,28 +93,62 @@ class AnalysisPlan:
             else "unavailable",
         }
 
-
-def _quotes_plan(plan: str, report: str) -> bool:
-    """Catch verbatim claims and fragments. Paraphrases cannot be detected here."""
-    source = " ".join(plan.split())
-    text = " ".join(report.split())
-    # Both inputs already have fixed character and line budgets. Match a
-    # substantial passage even when the provider wraps or truncates a line.
-    width = 32
-    if source and source in text:
-        return True
-    if any(
-        16 <= len(claim) < width and claim in text
-        for line in plan.splitlines()
-        if (claim := " ".join(line.split()))
-    ):
-        return True
-    # Index the shorter document so a large plan never dictates the set size.
-    if min(len(source), len(text)) < width:
-        return False
-    shorter, longer = (source, text) if len(source) <= len(text) else (text, source)
-    windows = {shorter[i : i + width] for i in range(len(shorter) - width + 1)}
-    return any(longer[i : i + width] in windows for i in range(len(longer) - width + 1))
+    def _qualify_report(
+        self,
+        admitted: dict[str, object],
+        report: str,
+        independent_tokens: frozenset[str],
+        forbidden: tuple[str | ForbiddenValue, ...],
+        head: str | None,
+        checks: review_analysis.AnalysisChecks | None,
+    ) -> None:
+        quotes = PlanQuotes(self.text, independent_tokens)
+        edit = omit_quotes(report, quotes, report_labels()["report_quote_omission"])
+        if checks is not None:
+            checks.plan_quote = (
+                "incomplete" if edit.incomplete else ("filtered" if edit.omissions else "admitted")
+            )
+            checks.omitted_units = edit.omissions
+        if edit.text is None:
+            review_analysis.withhold_report(
+                admitted, "verification_incomplete" if edit.incomplete else "plan_quote"
+            )
+            return
+        if edit.omissions:
+            checked = review_analysis.check_report_markdown(edit.text, forbidden)
+            if not checked.admitted:
+                filter_reason, stage, reason = review_analysis.dlp_failure(checked)
+                if checks is not None:
+                    checks.final_dlp, checks.final_dlp_reason = stage, reason
+                review_analysis.withhold_report(admitted, filter_reason)
+                return
+            if checked.text != edit.text:
+                # Preserve the wording and structure of every survived unit.
+                if checks is not None:
+                    checks.final_dlp = "incomplete"
+                review_analysis.withhold_report(admitted, "verification_incomplete")
+                return
+            if checks is not None:
+                checks.final_dlp = "admitted"
+            admitted["markdown"] = edit.text
+            admitted["report_filter"] = {
+                "action": "edited",
+                "reason": "plan_quote",
+                "omissions": edit.omissions,
+            }
+        presentations = [markdown_code_block("text", edit.text)]
+        if head is not None:
+            presentations.extend(projected_notes(admitted, head))
+        if any(
+            quotes.matches(text) or (decoded != text and quotes.matches(decoded))
+            for text in presentations
+            if (decoded := html.unescape(text))
+        ):
+            # The rendered match has no reliable position in the original
+            # Markdown. Suppression is safer than splicing a projection.
+            review_analysis.withhold_report(admitted, "plan_quote")
+            if checks is not None:
+                checks.plan_quote = "filtered"
 
 
 def _stamp(info: os.stat_result) -> tuple[int, ...]:
@@ -157,7 +206,8 @@ def capture_plan(
     ):
         raise ValueError(_UNSAFE)
     try:
-        text = _read_markdown(path.absolute()).decode("utf-8-sig")
+        path = path.absolute()
+        text = _read_markdown(path).decode("utf-8-sig")
     except (OSError, ValueError):
         raise ValueError(_UNSAFE) from None
     if len(text) > _LIMIT.max_chars or len(text.splitlines()) > _LIMIT.max_lines:
@@ -176,7 +226,7 @@ def capture_plan(
         )
     if not checked.admitted or not checked.text or time.monotonic() > deadline:
         raise ValueError("Analysis plan did not pass input checks")
-    return AnalysisPlan(checked.text)
+    return AnalysisPlan(checked.text, path)
 
 
 def comparison_state(report: object) -> str:
@@ -193,16 +243,21 @@ def comparison_state(report: object) -> str:
     if sections.count(heading) != 1:
         return "unavailable"
     remaining = sections[sections.index(heading) + 1 :]
+    markers = tuple(
+        catalog("reporting", language)["report_quote_omission"] for language in LANGUAGES
+    )
     categories = []
-    content = False
+    content: list[str] = []
     for line in remaining:
         if line.startswith("#"):
-            if categories and not content:
+            if categories and not substantive("\n".join(content), markers):
                 return "unavailable"
             categories.append(line)
-            content = False
-        elif line.strip():
-            content = True
-    if content and categories == ["### " + name for name in _CATEGORIES]:
+            content.clear()
+        else:
+            content.append(line)
+    if categories == ["### " + name for name in _CATEGORIES] and substantive(
+        "\n".join(content), markers
+    ):
         return "reported"
     return "unavailable"

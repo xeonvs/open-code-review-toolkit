@@ -183,11 +183,14 @@ def _errors(ui: ReportMarkup, delivery: dict[str, Any], technical: dict[str, Any
         }
         if values:
             by_source.append(_ranked(ui, field, values))
+    refusal = technical["approval_refusals"]
     return (
         _cards(ui, {"ops_job_error_rate": delivery["failed_started_attempts"]})
         + ui.note("ops_job_errors_note")
         + _ranked(ui, "failure_reasons", delivery["failure_reasons"])
         + ui.folded(ui.label("ops_publication_errors"), "".join(by_source) or ui.note("no_data"))
+        + _cards(ui, {"approval_primary_reason_coverage": refusal["primary_reason_coverage"]})
+        + _ranked(ui, "approval_refusals_by_primary_reason", refusal["by_primary_reason"])
     )
 
 
@@ -197,11 +200,16 @@ def _elapsed(ui: ReportMarkup, seconds: float | None) -> str:
     return f"{ui.scalar(seconds)} {ui.label('ops_seconds')}"
 
 
+def _shown_latency(delivery: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in delivery["latency"].items() if key != "queue"}
+
+
 def _latency(ui: ReportMarkup, delivery: dict[str, Any]) -> str:
-    stats = delivery["latency"]
+    stats = _shown_latency(delivery)
     ceiling = max((value["p90_seconds"] or 0 for value in stats.values()), default=0) or 1
     entries = []
     for key, value in stats.items():
+        cohort = "successful_attempts" if key in {"execution", "pipeline_to_result"} else "attempts"
         median, high = value["p50_seconds"], value["p90_seconds"]
         graphic = ""
         if median is not None and high is not None:
@@ -214,13 +222,36 @@ def _latency(ui: ReportMarkup, delivery: dict[str, Any]) -> str:
         entries.append(
             '<div class="ops-latency-row"><div class="ops-latency-label">'
             f"<strong>{ui.label(key)}</strong><small>{ui.label('ops_known_timings')} "
-            f"{ui.scalar(value['count'])} / {ui.scalar(delivery['successful_attempts'])}</small></div>"
+            f"{ui.scalar(value['count'])} / {ui.scalar(delivery[cohort])}</small></div>"
             + graphic
             + '<div class="ops-latency-values">'
             f"<span>{ui.label('ops_median')} {_elapsed(ui, median)}</span>"
             f"<span>{ui.label('ops_p90')} {_elapsed(ui, high)}</span></div></div>"
         )
     return ui.note("ops_latency_note") + f'<div class="ops-latency">{"".join(entries)}</div>'
+
+
+def _job_timings(ui: ReportMarkup, timings: dict[str, Any]) -> str:
+    population = timings["coverage"]["denominator"]
+    return (
+        ui.note("ops_job_timings_note")
+        + _cards(ui, {"ops_job_timing_coverage": timings["coverage"]})
+        + ui.table(
+            [
+                ui.label(key)
+                for key in ("ops_job_interval", "ops_known_timings", "ops_median", "ops_p90")
+            ],
+            [
+                [
+                    ui.label(key),
+                    f"{ui.scalar(values['count'])} / {ui.scalar(population)}",
+                    _elapsed(ui, values["p50_seconds"]),
+                    _elapsed(ui, values["p90_seconds"]),
+                ]
+                for key, values in timings["durations"].items()
+            ],
+        )
+    )
 
 
 def _calendar_series(
@@ -521,7 +552,7 @@ def _technical_details(ui: ReportMarkup, report: dict[str, Any]) -> str:
             }
         ),
         "field_coverage": ui.mapping(technical["field_coverage"]),
-        "latency": ui.mapping(delivery["latency"]),
+        "latency": ui.mapping(_shown_latency(delivery)),
         "invariants": ui.mapping(report["invariants"]),
     }
     return "".join(ui.folded(ui.label(title), body) for title, body in folded.items())
@@ -551,6 +582,12 @@ def technical_section(
         + _panel(ui, "ops_errors", _errors(ui, delivery, technical))
         + _panel(ui, "ops_latency", _latency(ui, delivery))
         + "</div>"
+        + _panel(
+            ui,
+            "ops_job_timings",
+            _job_timings(ui, delivery["job_timings"]),
+            kind="ops-trace-timings",
+        )
         + _panel(ui, "ops_weekly", _weekly(ui, report, costs=costs))
         + '<div class="panel ops-calendar">'
         + activity_calendar(ui, report)

@@ -84,7 +84,7 @@ from ocr_toolkit.reporting.usage import format_verified_mcp_usage
 from ocr_toolkit.reporting.usage import nonnegative_int as nonnegative_int
 from ocr_toolkit.reporting.usage import tool_call_counts_from_items as tool_call_counts_from_items
 from ocr_toolkit.reporting.usage import tool_call_name as tool_call_name
-from ocr_toolkit.result_contract import ReviewOutcome
+from ocr_toolkit.result_contract import EXCLUSION_REASONS, ReviewOutcome
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
@@ -598,7 +598,7 @@ def estimate_review_effort(comments: Sequence[dict[str, Any]], omitted_count: in
     return 5
 
 
-def guide_comment_label(comment: dict[str, Any]) -> str:
+def guide_comment_label(comment: dict[str, Any], labels: dict[str, str]) -> str:
     """Return compact severity/category label for the reviewer guide."""
 
     parts = [
@@ -607,23 +607,23 @@ def guide_comment_label(comment: dict[str, Any]) -> str:
     ]
     parts = [part for part in parts if part]
     if not parts:
-        return "review finding"
+        return labels["guide_comment_label"]
     return _inline_code(
         compact_control_text(", ".join(parts[:2]), MAX_REVIEWER_GUIDE_LABEL_CHARS),
     )
 
 
-def guide_comment_location(comment: dict[str, Any]) -> str:
+def guide_comment_location(comment: dict[str, Any], labels: dict[str, str]) -> str:
     """Return a compact path/line label for the reviewer guide."""
 
-    path = clean_text(comment.get("path")) or "unknown"
+    path = clean_text(comment.get("path")) or labels["unknown"]
     line = comment_line(comment)
     location = f"{path}:L{line}" if line > 0 else path
     location = compact_control_text(location, MAX_REVIEWER_GUIDE_LOCATION_CHARS)
     return _inline_code(location)
 
 
-def guide_comment_snippet(comment: dict[str, Any]) -> str:
+def guide_comment_snippet(comment: dict[str, Any], labels: dict[str, str]) -> str:
     """Return one Markdown-neutral summary snippet for an OCR finding."""
 
     content = neutralize_suggestion_fences(
@@ -631,7 +631,7 @@ def guide_comment_snippet(comment: dict[str, Any]) -> str:
     )
     excerpt = compact_escaped_text(content, MAX_REVIEWER_GUIDE_TEXT_CHARS)
     if not excerpt:
-        return report_labels()["finding_missing"]
+        return labels["finding_missing"]
 
     return excerpt
 
@@ -682,50 +682,36 @@ def format_reviewer_guide(
     if not comments and omitted_count <= 0:
         return ""
 
+    labels = report_labels()
     effort = estimate_review_effort(comments, omitted_count)
     security_comments = [comment for comment in comments if comment_has_security_signal(comment)]
 
     lines = [""]
     if security_comments:
-        lines.append("## Security review focus")
-        lines.append(
-            f"- **Security signal:** {len(security_comments)} newly published OCR finding(s) explicitly mention security-sensitive terms."
-        )
-        lines.append(
-            "- Prioritize these findings before ordinary reliability or maintainability items."
+        lines.extend(
+            [
+                f"## {labels['guide_security_title']}",
+                "- " + labels["guide_security_findings"].format(count=len(security_comments)),
+                "- " + labels["guide_security_priority"],
+            ]
         )
 
     lines.extend(
-        [
-            "",
-            "## Reviewer guide",
-            f"- Estimated effort to review: {effort}/5",
-        ]
+        ["", f"## {labels['guide_title']}", "- " + labels["guide_effort"].format(effort=effort)]
     )
     if outcome_status in {"budget_exceeded", "partial"}:
-        lines.append(
-            "- Review scope: OCR reported partial coverage; treat all findings as a partial review."
-        )
+        lines.append("- " + labels["guide_scope_partial"])
     if coverage_summary:
-        lines.append(f"- Review coverage: {coverage_summary}")
+        lines.append("- " + labels["guide_coverage"].format(coverage=coverage_summary))
 
     if not security_comments and (omitted_count or readback_omitted_count):
-        lines.append(
-            "- Security signal: none in newly published OCR findings. The assessment covers the findings shown here."
-        )
+        lines.append("- " + labels["guide_security_visible"])
     elif not security_comments:
-        lines.append(
-            "- Security signal: no security-sensitive findings detected in newly published OCR comments."
-        )
+        lines.append("- " + labels["guide_security_none"])
     if carried_forward_count:
-        lines.append(
-            "- Earlier OCR discussions contain retained findings outside this guide's security assessment."
-        )
-
+        lines.append("- " + labels["guide_security_retained"])
     if omitted_count:
-        lines.append(
-            f"- Visibility: {omitted_count} finding(s) omitted by `OCR_MAX_POST_COMMENTS`; rerun with a higher limit if needed."
-        )
+        lines.append("- " + labels["guide_visibility"].format(count=omitted_count))
 
     ranked_comments = sorted(
         enumerate(comments),
@@ -737,20 +723,20 @@ def format_reviewer_guide(
         else []
     )
     if guide_comments:
-        lines.append("")
-        lines.append("### Recommended focus areas")
-        lines.append(
-            "These are abbreviated navigation snippets; read the posted inline or fallback OCR discussions for the full findings."
-        )
+        lines.extend(["", f"### {labels['guide_focus_title']}", labels["guide_focus_intro"]])
         for comment in guide_comments:
             lines.append(
-                f"- {guide_comment_label(comment)}; affected path: "
-                f"{guide_comment_location(comment)}; snippet: {guide_comment_snippet(comment)}"
+                "- "
+                + labels["guide_focus_finding"].format(
+                    label=guide_comment_label(comment, labels),
+                    location=guide_comment_location(comment, labels),
+                    snippet=guide_comment_snippet(comment, labels),
+                )
             )
 
         remaining = len(comments) - len(guide_comments)
         if remaining > 0:
-            lines.append(f"- ... and {remaining} more published finding(s).")
+            lines.append("- " + labels["guide_focus_more"].format(count=remaining))
 
     return "\n".join(lines)
 
@@ -768,6 +754,7 @@ def _review_outcome_line(
     outcome_status: str,
     outcome_message: str,
     unreviewed_file_count: int | None,
+    binary_excluded_count: int,
     emoji: bool,
 ) -> str:
     """Combine review health and finding publication into one visible status."""
@@ -787,6 +774,7 @@ def _review_outcome_line(
         outcome_status=outcome_status,
         outcome_message=outcome_message,
         unreviewed_file_count=unreviewed_file_count,
+        binary_excluded_count=binary_excluded_count,
         emoji=emoji,
     )
 
@@ -802,6 +790,7 @@ def summarize_result(
     stub_count: int = 0,
     readback_omitted_count: int = 0,
     tool_calls_summary: str = "",
+    read_miss_counts: dict[str, int] | None = None,
     mcp_usage_summary: str = "",
     token_usage_summary: str = "",
     review_model: str | None = None,
@@ -818,6 +807,8 @@ def summarize_result(
     coverage_summary: str = "",
     repository_coverage_summary: str = "",
     coverage_diagnostics: CoverageDiagnostics | None = None,
+    binary_excluded_count: int = 0,
+    exclusion_reasons: Mapping[str, int] | None = None,
     coverage_outcome: ReviewOutcome | None = None,
     warnings: Sequence[Any] = (),
     suppressed_count: int = 0,
@@ -854,6 +845,7 @@ def summarize_result(
             if coverage_outcome is not None
             else diagnostics.file_count
         ),
+        binary_excluded_count=binary_excluded_count,
         emoji=use_emoji,
     )
     lines = ["## Open Code Review", "", outcome_line]
@@ -916,6 +908,10 @@ def summarize_result(
     )
     if approval_result is not None:
         technical.append(approval_summary_line(approval_result))
+        if approval_result.other_blockers:
+            technical.append(
+                labels["approval_other"].format(reasons=", ".join(approval_result.other_blockers))
+            )
     technical.append(f"- {labels['retained_label']}: {carried_forward_count}")
     if suppressed_count:
         technical.append(f"- Reviewer suppression: {suppressed_count}")
@@ -923,6 +919,16 @@ def summarize_result(
         if coverage_outcome is not None and coverage_summary == coverage_outcome.coverage_summary:
             coverage_summary = coverage_description(coverage_outcome, labels)
         technical.append(f"- {coverage_summary}")
+    if exclusion_reasons:
+        reasons = ", ".join(
+            labels["exclusion_reason_count"].format(
+                reason=labels[f"exclusion_reason_{reason}"], count=count
+            )
+            for reason, count in sorted(exclusion_reasons.items())
+            if reason in EXCLUSION_REASONS and count > 0
+        )
+        if reasons:
+            technical.append("- " + labels["exclusion_reasons"].format(reasons=reasons))
     if fallback_reasons:
         reasons = ", ".join(
             f"{inline_code(reason)}: {count}"
@@ -939,6 +945,12 @@ def summarize_result(
     ):
         if summary:
             technical.append(summary)
+    if read_miss_counts and sum(read_miss_counts.values()):
+        technical.append(
+            labels["ocr_read_misses"].format(
+                count=sum(read_miss_counts.values()), **read_miss_counts
+            )
+        )
     if (model := admitted_model(review_model)) is not None:
         technical.append(f"- Review model v1: `{model}`")
     technical.append(f"- Review mode: `{post_mode()}`")

@@ -1082,7 +1082,12 @@ class PostingIdentityTests(unittest.TestCase):
         inline_bodies: list[str] = []
         notes: list[tuple[str, str]] = []
         receipt = publishable_receipt_current()
-        receipt["tool_execution"] = {"state": "invalid", "failed": None}
+        receipt["tool_execution"] = {
+            "state": "invalid",
+            "failed": None,
+            "read_misses": None,
+            "read_miss_breakdown": None,
+        }
         result_data = {
             "status": "complete",
             "message": "Review completed with one actionable finding.",

@@ -387,7 +387,12 @@ def test_quality_costs_keep_pricing_and_cohorts_explicit():
         "units": 1,
         "pricing_coverage": ratio(1, 2),
         "estimated_usd": pytest.approx(0.22),
-        "by_source": {"publication_model": 0, "current_project_configuration": 1, "unavailable": 1},
+        "by_source": {
+            "publication_model": 0,
+            "operator_assumed_model": 0,
+            "current_project_configuration": 1,
+            "unavailable": 1,
+        },
     }
     assert costs["per_successful_result"]["estimated_usd"] == pytest.approx(0.20)
     assert costs["per_successful_result"]["pricing_coverage"] == ratio(1, 2)

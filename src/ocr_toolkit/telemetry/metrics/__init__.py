@@ -6,6 +6,7 @@ from hashlib import sha256
 from typing import Any
 
 from ocr_toolkit.telemetry.activity import checked_activity
+from ocr_toolkit.telemetry.assumptions import read_assumption
 from ocr_toolkit.telemetry.collection.merge_request import MR_STATES
 from ocr_toolkit.telemetry.links import INSTANCE_PATH, project_path, web_location
 from ocr_toolkit.telemetry.rates import publication_model
@@ -121,6 +122,7 @@ def aggregate_report(
     records = rows(snapshot.get("records"))
     project_model_observed_at: dict[int, datetime] = {}
     project_models: dict[int, str] = {}
+    assumption = read_assumption(snapshot.get("assumed_model")) if costs else None
     if costs:
         for project in projects:
             model = project.get("cost_model")
@@ -179,6 +181,7 @@ def aggregate_report(
             project_model_hints=[project_models.get(project_id)] * len(project_reviews)
             if costs
             else None,
+            assumption=assumption,
         )
         if costs:
             observed_at = project_model_observed_at.get(project_id)
@@ -196,6 +199,7 @@ def aggregate_report(
                 prices,
                 project_models,
                 applied=quality["proposal_application"]["numerator"],
+                assumption=assumption,
             )
         project_rows.append(
             {
@@ -315,7 +319,11 @@ def aggregate_report(
     quality = quality_summary(all_findings, start, horizon)
     if costs:
         quality["cost"] = insight_costs(
-            records, prices, project_models, applied=quality["proposal_application"]["numerator"]
+            records,
+            prices,
+            project_models,
+            applied=quality["proposal_application"]["numerator"],
+            assumption=assumption,
         )
     report = {
         "attention": _attention_summary(attention),
@@ -351,6 +359,7 @@ def aggregate_report(
             prices=prices,
             costs=costs,
             project_model_hints=project_model_hints if costs else None,
+            assumption=assumption,
         ),
         "quality": quality,
         "analysis": analysis_summary(all_analyses, start, horizon),
@@ -377,6 +386,7 @@ def aggregate_report(
             prices=prices,
             costs=costs,
             project_models=project_models,
+            assumption=assumption,
         ),
         "projects": project_rows,
     }

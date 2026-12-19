@@ -731,6 +731,12 @@ def test_current_project_model_prices_only_unattributed_reviews_and_keeps_source
     assert cost["pricing_coverage"] == ratio(2, 5)
     assert cost["usage_coverage"] == ratio(4, 5)
     assert cost["by_source"] == {
+        "operator_assumed_model": {
+            "model_results": 0,
+            "estimated_usd": None,
+            "pricing_coverage": ratio(0, 0),
+            "usage_coverage": ratio(0, 0),
+        },
         "publication_model": {
             "model_results": 2,
             "estimated_usd": 0.132,
@@ -781,6 +787,43 @@ def test_current_project_model_prices_only_unattributed_reviews_and_keeps_source
         "current project configuration",
     ):
         assert field not in exported
+
+
+def test_operator_model_is_dated_and_separate_in_offline_totals():
+    source = _snapshot()
+    assumed = "synthetic/assumed"
+    fallback = "synthetic/current"
+    source["assumed_model"] = {"model": assumed, "since": "2026-01-19", "until": "2026-01-20"}
+    source["prices"].update(
+        {assumed: {"prompt": "1", "completion": "2"}, fallback: {"prompt": "3", "completion": "4"}}
+    )
+    source["projects"][0].update(cost_model=fallback, cost_model_observed_at="2026-03-02T09:00:00Z")
+    baseline = {"outcome": "complete", "tokens": {"input": 1, "output": 1}}
+    source["records"][0]["reviews"] = [
+        {**baseline, "created_at": "2026-01-18T19:00:00-05:00"},
+        {**baseline, "created_at": "2026-01-20T23:59:59Z"},
+        {**baseline, "created_at": "2026-01-20T19:00:00-05:00"},
+        {**baseline, "created_at": "2026-01-20T08:00:00Z", "model": "synthetic/no-rate"},
+        {**baseline, "created_at": "2026-01-20T09:00:00Z", "model_rejected": True},
+        {**baseline, "created_at": "2026-01-20T10:00:00Z", "tokens": {}},
+    ]
+    document, report = build_report(source, anonymize=True, costs=True, lang="en")
+    costs = report["technical"]["cost"]
+    assert costs["estimated_usd"] == 13
+    assert costs["pricing_coverage"] == ratio(3, 6)
+    assert costs["by_source"]["operator_assumed_model"]["estimated_usd"] == 6
+    assert costs["by_source"]["current_project_configuration"]["estimated_usd"] == 7
+    assert costs["unpriced_by_reason"] == {
+        "model_unavailable": 1,
+        "usage_unavailable": 1,
+        "rates_unavailable": 1,
+    }
+    daily = {row["date"]: row for row in report["trends"]["daily"]}
+    assert daily["2026-01-19"]["priced_operator_assumed_model_results"] == 1
+    assert daily["2026-01-20"]["priced_operator_assumed_model_results"] == 1
+    assert daily["2026-01-21"]["priced_current_project_configuration_results"] == 1
+    assert "operator&#x27;s assumed model" in document
+    assert assumed not in document + json.dumps(report)
 
 
 def test_rejected_model_line_never_prices_using_the_current_project_setting():

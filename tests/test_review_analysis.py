@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from ocr_toolkit import cli, native_capabilities, preflight, review_analysis, review_runner
+from ocr_toolkit.common.git import local_analysis_environment
 from ocr_toolkit.posting.analysis_report import render
 from ocr_toolkit.reporting.analysis_failure import AnalysisFailure, DispatchStop, PrimaryFailure
 from ocr_toolkit.result_contract import parse_result_outcome
@@ -22,6 +23,62 @@ from tests.test_ocr_compat import load_script
 RAW_MARKER = "Synthetic raw Analysis trace only."
 REPORT_TEXT = "The example returns a different value."
 FORBIDDEN_REPORT = "provider credential synthetic-model-access-token"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"GIT_CONFIG_COUNT": "2"},
+        {"GIT_CONFIG_COUNT": "+1"},
+        {"GIT_CONFIG_COUNT": "01"},
+        {"GIT_CONFIG_COUNT": "9" * 5000},
+        {"GIT_CONFIG_PARAMETERS": "'core.ignorecase=true'"},
+        {"GIT_CONFIG_KEY_1": "core.ignorecase"},
+        {"GIT_CONFIG_KEY_0": "credential.helper"},
+        {"GIT_CONFIG_KEY_0": "credential.https://forge.invalid.helper.other"},
+        {"GIT_CONFIG_KEY_0": "http.https://forge.invalid.proxy"},
+        {"GIT_CONFIG_KEY_0": "include.path"},
+        {"GIT_CONFIG_KEY_0": "core.attributesFile"},
+        {"GIT_CONFIG_KEY_0": "credential.https://forge.invalid.helper\n"},
+        {
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_1": "diff.ignoreSubmodules",
+            "GIT_CONFIG_VALUE_1": "all",
+        },
+    ],
+)
+def test_local_analysis_preserves_nontransport_or_ambiguous_batches(extra):
+    source = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "credential.https://forge.invalid/repo.helper",
+        "GIT_CONFIG_VALUE_0": "",
+        **extra,
+    }
+    assert local_analysis_environment(source) == {
+        **source,
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+    }
+
+
+def test_local_analysis_omits_only_complete_transport_batches_from_child():
+    source = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "credential.https://forge.invalid:443/repo.helper",
+        "GIT_CONFIG_VALUE_0": "synthetic",
+        "GIT_INDEX_FILE": "custom-index",
+        "GIT_ALLOW_PROTOCOL": "https",
+    }
+    original = source.copy()
+    assert local_analysis_environment(source) == {
+        "GIT_INDEX_FILE": "custom-index",
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_NO_LAZY_FETCH": "1",
+    }
+    assert source == original
+    assert "GIT_CONFIG_COUNT" not in local_analysis_environment({"GIT_CONFIG_COUNT": "0"})
+    del source["GIT_CONFIG_VALUE_0"]
+    assert local_analysis_environment(source)["GIT_CONFIG_COUNT"] == "1"
 
 
 def test_native_analysis_distinguishes_local_config_from_process_overrides(
@@ -47,7 +104,24 @@ def test_native_analysis_distinguishes_local_config_from_process_overrides(
 
     inspect_source = source_probe("example.py", observations, REPORT_TEXT)
 
-    for case, extra in (("local", {}), ("override", overrides)):
+    transport = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://forge.invalid/project.followRedirects",
+        "GIT_CONFIG_VALUE_0": "false",
+    }
+    mixed = {
+        **overrides,
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_KEY_2": transport["GIT_CONFIG_KEY_0"],
+        "GIT_CONFIG_VALUE_2": transport["GIT_CONFIG_VALUE_0"],
+    }
+    for case, extra in (
+        ("local", {}),
+        ("override", overrides),
+        ("unfiltered", transport),
+        ("transport", transport),
+        ("mixed", mixed),
+    ):
         observations.clear()
         child = compat.execution._isolated_probe_environment(tmp_path / case)
         result = tmp_path / f"{case}.json"
@@ -76,7 +150,9 @@ def test_native_analysis_distinguishes_local_config_from_process_overrides(
                     "agent",
                 ],
                 ocr_binary=str(Path(binary).resolve(strict=True)),
-                child_environment=child,
+                child_environment=child
+                if case in {"local", "unfiltered"}
+                else local_analysis_environment(child),
             )
             stages = compat.peer._StubHandler.request_stages
         assert code == 0, stderr.read_text()[-2000:]
@@ -84,7 +160,7 @@ def test_native_analysis_distinguishes_local_config_from_process_overrides(
         assert admit_native_range(payload, ReviewRange(base, head)) == ReviewRange(base, head)
         admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
         assert admitted and "main" in stages
-        if extra:
+        if case in {"override", "unfiltered", "mixed"}:
             assert "analysis" not in stages and not observations
             assert admitted["status"] == "skipped" and admitted["reason"] == "git_view"
         else:
@@ -351,8 +427,8 @@ def test_partial_stop_survives_filtered_text_but_never_follows_declared_completi
     )
     assert admitted and "markdown" not in admitted
     assert (
-        review_analysis.describe(admitted)
-        == "partial, round limit reached, declared partial, filtered"
+        review_analysis.describe(admitted) == "partial, round limit reached, declared partial, "
+        "Analysis report text withheld by data protection checks"
     )
     payload = _combined()
     payload["analysis_meta"]["stop_reason"] = "max_rounds"
@@ -913,7 +989,7 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
         f"with open({str(calls_path)!r}, 'a', encoding='utf-8') as calls:\n"
         "    print(json.dumps({'args': args, 'home': str(home), 'leaked_env': "
         "any(key in os.environ for key in ('OCR_ANALYSIS', 'OCR_ANALYSIS_MAX_TOKENS_BUDGET', "
-        "'OCR_RAW_LOGGING', 'OCR_HOME')), "
+        "'OCR_RAW_LOGGING', 'OCR_HOME', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0')), "
         "'git_fetch': [os.environ.get('GIT_NO_LAZY_FETCH'), os.environ.get('GIT_ALLOW_PROTOCOL')]}), "
         "file=calls)\n"
         "if '--preview' in args:\n"
@@ -946,6 +1022,25 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     monkeypatch.setenv("OCR_RAW_LOGGING", "true")
     monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "https")
+    for name in tuple(os.environ):
+        if (
+            name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+            or name == "GIT_CONFIG_PARAMETERS"
+        ):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "credential.https://forge.invalid/repo.helper")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "synthetic")
+    startup = []
+    real_startup = review_runner.verify_startup
+
+    def observe_startup(composition, artifacts, cwd, environment):
+        startup.append({key for key in environment if key.startswith("GIT_CONFIG_")})
+        assert environment["GIT_ALLOW_PROTOCOL"] == ""
+        assert environment["GIT_NO_LAZY_FETCH"] == "1"
+        return real_startup(composition, artifacts, cwd, environment)
+
+    monkeypatch.setattr(review_runner, "verify_startup", observe_startup)
     monkeypatch.setenv("OCR_DLP_ENABLED", "false")
     monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
 
@@ -975,6 +1070,9 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     )
     assert os.environ.get("HOME") == previous_home
     assert os.environ["OCR_HOME"] == str(tmp_path / "persistent-native-store")
+    assert os.environ["GIT_CONFIG_VALUE_0"] == "synthetic"
+    assert len(startup) == 1
+    assert startup[0].isdisjoint({"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"})
     preview, review = (json.loads(line) for line in calls_path.read_text().splitlines())
     assert preview["args"][-1] == "--preview"
     assert review["args"] == [
@@ -996,11 +1094,20 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             "usage": {"input_tokens": 4, "output_tokens": 2, "total_tokens": 6},
         }
         assert admitted["toolkit_analysis"] == {
+            "budget": 40,
             **analysis,
             **(
                 {"markdown": REPORT_TEXT}
                 if markdown == REPORT_TEXT
-                else {"report_state": "filtered"}
+                else {
+                    "report_state": "filtered",
+                    "report_filter": {
+                        "action": "withheld",
+                        "reason": "dlp"
+                        if markdown == FORBIDDEN_REPORT
+                        else "verification_incomplete",
+                    },
+                }
             ),
         }
         assert admitted["status"] == ("partial" if partial else "skipped")
@@ -1030,6 +1137,19 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     assert stderr.read_bytes() == b""
     assert RAW_MARKER not in serialized and FORBIDDEN_REPORT not in serialized
     journal = json.loads((debug / "journal.json").read_text())
+    if exit_code == int(partial) and expected_exit == exit_code:
+        expected_check = {
+            REPORT_TEXT: ("admitted", None),
+            FORBIDDEN_REPORT: ("filtered", "secret"),
+        }.get(markdown, ("incomplete", "limit"))
+        assert journal["analysis_checks"] == {
+            "initial_dlp": expected_check[0],
+            "initial_dlp_reason": expected_check[1],
+            "plan_quote": "not_run",
+            "final_dlp": "not_run",
+            "final_dlp_reason": None,
+            "omitted_units": 0,
+        }
     assert journal["artifacts"]["raw-result.json"]["status"] == "not-run"
     assert journal["artifacts"]["raw-stderr.log"]["status"] == "not-run"
     assert not (debug / "safe-result.json").exists()

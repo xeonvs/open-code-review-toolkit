@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import re
 
-from ocr_toolkit.context.dlp.contact_labels import _explicit_context
+from ocr_toolkit.context.dlp.contact_labels import _contact_context, _explicit_context
 from ocr_toolkit.context.dlp.decoding import _technical_decode, bounded_nfkc
 from ocr_toolkit.context.dlp.markup import interpret_markdown, strip_format_markers
 
 _INTEGER = r"[1-9][0-9]{0,4}"
 _OPERATOR = r"[ \t]{1,8}\*\*?[ \t]{1,8}"
 _ASSIGNMENT = re.compile(
-    rf"[A-Za-z_][A-Za-z0-9_]{{0,63}}[ \t]{{0,8}}=[ \t]{{0,8}}"
+    rf"(?P<name>[A-Za-z_][A-Za-z0-9_]{{0,63}})[ \t]{{0,8}}=[ \t]{{0,8}}"
     rf"(?P<expression>{_INTEGER}(?:{_OPERATOR}{_INTEGER}){{1,3}})"
 )
 _OPERATORS = re.compile(_OPERATOR)
@@ -23,10 +23,23 @@ def _assignment_phone_view(value: str) -> str:
         return value
     expression = assignment["expression"]
     operands = [int(token) for token in _OPERATORS.split(expression)]
-    # Require two four-digit-or-larger scale factors so short telephone groups
-    # cannot gain authority merely from ASCII stars in an assignment.
-    if sum(operand >= 1024 for operand in operands) < 2 or any(
-        operand & (operand - 1) for operand in operands
+    name = assignment["name"]
+    # A byte constant can use a short binary coefficient with one KiB scale
+    # or a short decimal coefficient with two explicit scales (MiB).
+    byte_limit = (
+        name.isupper()
+        and name.endswith("_BYTES")
+        and not any(_contact_context(part) for part in name.split("_"))
+        and "**" not in expression
+        and operands[0] < 1000
+        and (
+            (operands[1:] == [1024] and operands[0] & (operands[0] - 1) == 0)
+            or operands[1:] == [1024, 1024]
+        )
+    )
+    if not byte_limit and (
+        sum(operand >= 1024 for operand in operands) < 2
+        or any(operand & (operand - 1) for operand in operands)
     ):
         return value
     return value[: assignment.start("expression")] + expression.replace("*", "\u00d7")

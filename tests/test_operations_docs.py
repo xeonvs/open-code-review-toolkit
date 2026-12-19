@@ -470,7 +470,7 @@ def test_canonical_decision_flow_has_stable_palette_and_runtime_boundaries() -> 
     for phrase in (
         "core integrity boundary deliberately precedes additive diagnostics",
         "cannot replace an otherwise valid manifest, findings, summary, or posting transaction",
-        "toolkit action receipt v3 remains authoritative",
+        "toolkit action receipt v4 remains authoritative",
         "not a local-mode exception",
         "not an automatic-approval feature",
         "publication owns review-signal delivery",

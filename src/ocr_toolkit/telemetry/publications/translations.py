@@ -35,6 +35,17 @@ def _template(label: str) -> re.Pattern[str]:
     return re.compile(re.escape(label).replace(re.escape("{count}"), r"([0-9]{1,12})"))
 
 
+def binary_exclusion_count(status_text: str) -> int | None:
+    """Read the binary count from the final canonical producer phrase."""
+    ending = status_text.removesuffix("\n").removesuffix("**").rsplit("; ", 1)
+    if len(ending) == 2:
+        labels = catalog("reporting", DEFAULT_LANGUAGE)
+        for key in ("outcome_text_binary_excluded_one", "outcome_text_binary_excluded_many"):
+            if match := _template(labels[key]).fullmatch(ending[-1]):
+                return int(match[1])
+    return None
+
+
 def warning_overflow(line: str) -> int | None:
     for code in LANGUAGES:
         pattern = _template("- " + catalog("reporting", code)["section_more"])

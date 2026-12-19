@@ -8,6 +8,9 @@ from datetime import date, datetime
 from urllib.parse import unquote
 
 _ISO_DAY = r"\d{4}-\d{2}-\d{2}"
+_COUNT_DAY = re.compile(
+    rf"(?:\d{{1,2}}(?: {{1,16}}|-)(?P<after>{_ISO_DAY})|(?P<before>{_ISO_DAY}) {{1,16}}\d{{1,2}})"
+)
 CALENDAR_DAY_PATTERN = rf"(?:{_ISO_DAY}|\d{{2}}\.\d{{2}}\.\d{{4}})"
 _DATE_RANGE = re.compile(
     rf"(?P<first>{_ISO_DAY})[ \t]{{0,16}}(?:\.\.\.?|\u2026|\u2013)[ \t]{{0,16}}"
@@ -41,6 +44,26 @@ def calendar_day(value: str) -> str:
 def _word_part(char: str) -> bool:
     """Recognize Unicode word continuations at numeric token boundaries."""
     return char.isalnum() or unicodedata.category(char).startswith("M")
+
+
+def complete_count_day(value: str, start: int, end: int) -> bool:
+    """Require the entire numeric candidate to be one ISO day and one short count."""
+    pair = _COUNT_DAY.fullmatch(value, start, end)
+    if pair is None:
+        return False
+    left = value[start - 1] if start else ""
+    tail = value[end : end + 2]
+    if left and (_word_part(left) or left in "#%_.:+/-"):
+        return False
+    if tail and (_word_part(tail[0]) or tail[0] in "_+/-"):
+        return False
+    if len(tail) == 2 and tail[0] in ".:" and (_word_part(tail[1]) or tail[1] in "_.:+/-"):
+        return False
+    try:
+        calendar_day(pair["before"] or pair["after"])
+    except ValueError:
+        return False
+    return True
 
 
 def complete_date_range(value: str, start: int, end: int) -> bool:

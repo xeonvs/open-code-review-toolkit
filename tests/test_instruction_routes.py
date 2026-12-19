@@ -63,6 +63,21 @@ def test_changed_boundaries_select_their_behavioral_guards():
         )
     ]
     expected = {
+        "src/ocr_toolkit/common/git.py": "test:tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis",
+        "src/ocr_toolkit/context/dlp/numeric.py": "test:tests/test_dlp_historical_replay.py",
+        "src/ocr_toolkit/context/dlp/datetimes.py": "test:tests/test_dlp_date_ranges.py",
+        "src/ocr_toolkit/dlp_audit/scanner.py": "test:tests/test_dlp_audit.py",
+        "src/ocr_toolkit/analysis_quotes.py": "test:tests/test_analysis_source_proof.py",
+        "src/ocr_toolkit/context/store.py": "test:tests/test_context_store.py",
+        "src/ocr_toolkit/evidence/store/readback.py": "test:tests/test_evidence_store.py",
+        "src/ocr_toolkit/tool_read_misses.py": "test:tests/test_native_read_misses.py",
+        "src/ocr_toolkit/common/posting_timing.py": "test:tests/test_posting_timing.py",
+        "src/ocr_toolkit/telemetry/collection/timings.py": "test:tests/test_telemetry_collection.py",
+        "src/ocr_toolkit/posting/approval.py": "test:tests/test_posting_approval.py",
+        "src/ocr_toolkit/local_reuse.py": "test:tests/test_local_reuse.py",
+        "src/ocr_toolkit/local_incremental.py": "test:tests/test_local_incremental.py",
+        "src/ocr_toolkit/reporting/incremental.py": "test:tests/reporting/test_report_catalogs.py",
+        "src/ocr_toolkit/providers/local.py": "test:tests/providers/test_local_artifact.py",
         "examples/gitlab/README.md": "test:tests/test_environment_contract.py",
         "src/ocr_toolkit/review_analysis.py": "test:tests/test_environment_contract.py",
         "src/ocr_toolkit/context/dlp/markup.py": "test:tests/federation/test_schema_publication.py",
@@ -75,6 +90,31 @@ def test_changed_boundaries_select_their_behavioral_guards():
         ".github/workflows/actions-storage.yml": "test:tests/test_actions_cleanup.py",
         "scripts/actions_cleanup.py": "test:tests/test_actions_cleanup.py",
     }
+    for path in (
+        "context/dlp/admission.py",
+        "common/redaction.py",
+        "common/value_boundaries.py",
+        "common/literal_context.py",
+        "dlp_audit/scanner.py",
+        "review_runner.py",
+        "local_reuse.py",
+        "local_incremental.py",
+        "local_incremental_state.py",
+        "local_continuation.py",
+        "providers/local.py",
+        "reporting/incremental.py",
+        "posting/formatting.py",
+        "analysis_redaction.py",
+    ):
+        assert any(
+            "test:tests/test_installed_policy_e2e.py::test_installed_filtered_history"
+            in route["guards"].split("|")
+            and any(
+                PurePosixPath("src/ocr_toolkit", path).match(pattern)
+                for pattern in route["triggers"].split("|")
+            )
+            for route in routes
+        ), path
     for source, guard in expected.items():
         assert (PROJECT_ROOT / source).is_file()
         assert any(

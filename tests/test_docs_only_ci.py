@@ -406,7 +406,13 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
     assert test["env"] == {
         "OCR_FEDERATION_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
         "OCR_GITLINK_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
+        "OCR_READ_MISS_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
     }
+    assert 'test -x "$OCR_READ_MISS_QUALIFY_BINARY"' in test["run"]
+    installed = test["run"].split("uv run --no-sync pytest --ignore=", 1)[0]
+    assert "OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest" in installed
+    for boundary in ("filtered_history", "local_sources_and_analysis", "native_binary_gitlab"):
+        assert f"tests/test_installed_policy_e2e.py::test_installed_{boundary}" in installed
 
     mac_test = next(
         step

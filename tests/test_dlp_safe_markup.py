@@ -172,17 +172,19 @@ def test_html_literal_projection_cannot_activate_its_inner_markdown(value):
     assert "<code" not in rendered
 
 
-@pytest.mark.parametrize(("version", "enabled"), ((15, True), (15, False), (14, False)))
+@pytest.mark.parametrize(
+    ("version", "enabled"), ((16, True), (16, False), (15, True), (15, False), (14, False))
+)
 def test_actual_persisted_current_result_rechecks_prepared_prose(tmp_path, version, enabled):
     import json
 
     from ocr_toolkit.ocr_result import TOOLKIT_RESULT_KEY, OcrResultMalformed, load_ocr_result
-    from tests.test_posting_approval import publishable_receipt_current
+    from tests.test_posting_approval import historical_receipt_v15, publishable_receipt_current
     from tests.test_repository_coverage import _coverage
 
     raw = "<!-- marker -->"
     prepared = check_text(raw, budgets=BUDGETS, publication=True, enabled=enabled).text
-    receipt = publishable_receipt_current()
+    receipt = publishable_receipt_current() if version == 16 else historical_receipt_v15()
     if version == 14:
         del receipt["review_coverage"]
         receipt.update(schema_version=14, repository_coverage=_coverage())

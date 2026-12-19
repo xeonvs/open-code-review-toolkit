@@ -124,8 +124,11 @@ def observation_work(
     previous_end: str,
     watermark: str | None,
     retry_projects: set[int],
+    collect_timings: bool = False,
 ) -> list[tuple[dict[str, Any], int, bool]]:
     """Combine MR, pipeline and discussion refresh work under one fixed bound."""
+
+    from .timings import needs_trace
 
     work: list[tuple[dict[str, Any], int, bool]] = []
     for project in projects:
@@ -158,6 +161,7 @@ def observation_work(
             iid
             for iid, record in known.items()
             if record["reviews"]
+            or (collect_timings and needs_trace(record["runs"]))
             or record["discussions"]
             or record.get("findings")
             or record.get("analyses")

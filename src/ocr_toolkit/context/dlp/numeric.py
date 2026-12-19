@@ -14,6 +14,7 @@ from ocr_toolkit.context.dlp.datetimes import (
     CALENDAR_DAY_PATTERN,
     _word_part,
     calendar_day,
+    complete_count_day,
     complete_date_range,
     complete_datetime,
 )
@@ -221,6 +222,62 @@ def _decimal_partition(value: str, start: int, end: int) -> bool:
     return found and all(char in " ()" for char in value[cursor:end])
 
 
+_PACKAGE_VERSION = re.compile(
+    r"(?:(?P<year>20[0-9]{2})\.(?P<month>[0-9]{1,2})\.(?P<day>[0-9]{1,2})"
+    r"(?:\.(?:[0-9]{1,2}|(?P<build>20[0-9]{6})))?"
+    r"|(?:[0-9]{1,2}\.){3}(?P<stamp>20[0-9]{6}))"
+)
+_PACKAGE_NAME = r"(?P<name>[a-z][a-z0-9_-]{0,62}[a-z0-9])"
+_SPECIFIER_PREFIX = re.compile(
+    rf'\{{ *name *= *"{_PACKAGE_NAME}", *specifier *= *">=\Z', re.ASCII | re.I
+)
+_SPECIFIER_END = re.compile(r'(?:,<20[0-9]{2})?" *\}')
+_REQUIREMENT_PREFIX = re.compile(rf'^[ \t]{{0,32}}"{_PACKAGE_NAME}>=\Z', re.ASCII | re.I | re.M)
+_REQUIREMENT_END = re.compile(r'(?:,<20[0-9]{2})?",?[ \t]{0,32}$', re.M)
+_ARTIFACT_PREFIX = re.compile(
+    rf'\{{ *url *= *"https://[a-z0-9.-]{{1,128}}/[a-z0-9_./-]{{1,256}}/{_PACKAGE_NAME}-\Z',
+    re.ASCII | re.I,
+)
+_ARTIFACT_END = re.compile(
+    r"(?:\.tar\.gz|-[a-z][a-z0-9_.]{0,31}-[a-z0-9_.]{1,32}-[a-z0-9_.]{1,128}\.whl)"
+    r'", *hash *= *"sha256:[0-9a-f]{64}"'
+    r'(?:, *size *= *[0-9]{1,12}, *upload-time *= *"20[0-9]{2}-[0-9]{2}-[0-9]{2}'
+    r't[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?z")? *\}',
+    re.ASCII | re.I,
+)
+
+
+def _package_version(value: str, match: re.Match[str]) -> bool:
+    """Bind the whole candidate to a dated package constraint or hashed distribution."""
+    version = _PACKAGE_VERSION.fullmatch(match[0])
+    if not version:
+        return False
+    try:
+        if stamp := version["stamp"]:
+            calendar_day(stamp)
+        else:
+            day = calendar_day(f"{version['year']}-{version['month']:0>2}-{version['day']:0>2}")
+            if version["build"] and calendar_day(version["build"]) < day:
+                return False
+    except ValueError:
+        return False
+    for prefix, suffix in (
+        (_SPECIFIER_PREFIX, _SPECIFIER_END),
+        (_REQUIREMENT_PREFIX, _REQUIREMENT_END),
+        (_ARTIFACT_PREFIX, _ARTIFACT_END),
+    ):
+        if not suffix.match(value, match.end(), match.end() + 384):
+            continue
+        entry = prefix.search(value, max(0, match.start() - 512), match.start())
+        if (
+            entry
+            and not _explicit_context(value, entry.start())
+            and not any(_contact_context(part) for part in re.split("[-_]", entry["name"]))
+        ):
+            return True
+    return False
+
+
 def _technical_number(value: str, match: re.Match[str], *, publication: bool = False) -> bool:
     """Exclude only bounded, parsed technical syntax from phone candidates."""
 
@@ -233,7 +290,14 @@ def _technical_number(value: str, match: re.Match[str], *, publication: bool = F
         return False
     if (
         complete_datetime(value, *match.span())
-        or (publication and complete_date_range(value, *match.span()))
+        or (
+            publication
+            and (
+                complete_date_range(value, *match.span())
+                or complete_count_day(value, *match.span())
+                or _package_version(value, match)
+            )
+        )
         or _complete_technical_block(value, *match.span())
     ):
         return True
@@ -284,6 +348,24 @@ def _technical_number(value: str, match: re.Match[str], *, publication: bool = F
         if re.match(r"(?:\.[.\w-]|[/-]\d)", after):
             return False
         if after.startswith(":"):
+            if (
+                publication
+                and authority
+                and candidate == "127.0.0.1"
+                and re.match(
+                    r""":\{[a-zA-Z][a-zA-Z0-9_]{0,62}\.server_?port\}(?=[/?#"'\s]|$)""", after
+                )
+            ):
+                return True
+            # Recheck the renderer's terminal punctuation and literal closing
+            # tags without treating arbitrary entities as port delimiters.
+            if publication and match.end() + len(after) == len(value):
+                projected = re.fullmatch(
+                    r":([0-9]{1,5})(?:&#(?:96|33);|&lt;&#47;[A-Za-z][A-Za-z0-9]{0,30}&gt;)",
+                    after,
+                )
+                if projected:
+                    return 1 <= int(projected[1]) <= 65535
             # Accept URL delimiters or a prose ending after the complete port.
             port = re.match(r""":([0-9]{1,5})(?=[/#?]|[.,;!]?(?:$|[\s*"'<>\x60)\]}]))""", after)
             return bool(port and 1 <= int(port[1]) <= 65535)

@@ -6,9 +6,43 @@ import urllib.error
 
 import pytest
 
-from ocr_toolkit.providers import gitlab_ci
+from ocr_toolkit.providers import gitlab, gitlab_ci, gitlab_discussions
 from ocr_toolkit.providers.gitlab import GitLabProviderError
 from tests.test_gitlab_provider import _GitLabHandler, _https_gitlab
+
+
+@pytest.mark.parametrize(
+    "reader",
+    (gitlab._read_json, gitlab_ci._read_page, gitlab_discussions._read_page),
+    ids=("metadata", "ci", "discussions"),
+)
+def test_provider_closes_error_response_before_propagating(tmp_path, monkeypatch, reader):
+    def unavailable(peer):
+        peer.send_error(503)
+
+    monkeypatch.setattr(_GitLabHandler, "do_GET", unavailable)
+    with _https_gitlab(tmp_path) as url:
+        with pytest.raises(GitLabProviderError) as failure:
+            reader(url, "synthetic-token", deadline=time.monotonic() + 5)
+        cause = failure.value.__cause__
+        assert isinstance(cause, urllib.error.HTTPError) and cause.code == 503
+        assert cause.closed
+
+
+def test_response_cleanup_failure_preserves_provider_error(monkeypatch):
+    class BrokenResponse(urllib.error.HTTPError):
+        def close(self):
+            raise OSError("private close diagnostic")
+
+    def unavailable(*args, **kwargs):
+        raise BrokenResponse("https://example.invalid", 403, "private response", {}, None)
+
+    monkeypatch.setattr(gitlab.URL_OPENER, "open", unavailable)
+    with pytest.raises(GitLabProviderError, match=r"HTTP 403$") as failure:
+        gitlab._read_json(
+            "https://example.invalid", "synthetic-token", deadline=time.monotonic() + 5
+        )
+    assert isinstance(failure.value.__cause__, BrokenResponse)
 
 
 @pytest.mark.parametrize(
@@ -48,8 +82,11 @@ def test_ci_page_crosses_real_tls_and_enforces_wire_bounds(tmp_path, monkeypatch
                 True,
             )
         else:
-            with pytest.raises(GitLabProviderError):
+            with pytest.raises(GitLabProviderError) as failure:
                 gitlab_ci._read_page(url, "synthetic-token", deadline=time.monotonic() + 5)
+            if mode in {"redirect", "http"}:
+                cause = failure.value.__cause__
+                assert isinstance(cause, urllib.error.HTTPError) and cause.closed
     assert requests == [("/api/v4", "synthetic-token")]
 
 

@@ -14,7 +14,7 @@ from ocr_toolkit.analysis_limits import DEFAULT_ANALYSIS_TOKENS
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.markdown import markdown_code_block
 from ocr_toolkit.context.contracts import TextBudgets
-from ocr_toolkit.context.dlp import ForbiddenValue, check_text
+from ocr_toolkit.context.dlp import DLPResult, ForbiddenValue, check_text
 from ocr_toolkit.result_contract import COMBINED_SCHEMA as COMBINED_SCHEMA
 
 METADATA_SCHEMA = "ocr.review-analysis/v2"
@@ -43,6 +43,78 @@ _ERROR_STOPS = {
 _GENERIC_ERRORS = {"analysis failed", "analysis failed; inspect the local session for diagnostics"}
 _PROVIDER_STOPS = {"provider_access", "provider_limit", "provider_request", "provider_server"}
 _SUBMISSION_STATES = ("not_submitted", "rejected")
+MAX_REPORT_OMISSIONS = 128
+CheckState = Literal["not_run", "admitted", "filtered", "incomplete"]
+FilterReason = Literal["dlp", "plan_quote", "verification_incomplete"]
+
+
+@dataclass(slots=True)
+class AnalysisChecks:
+    """Fixed, value-free stage facts for the private debug journal."""
+
+    initial_dlp: CheckState = "not_run"
+    initial_dlp_reason: str | None = None
+    plan_quote: CheckState = "not_run"
+    final_dlp: CheckState = "not_run"
+    final_dlp_reason: str | None = None
+    omitted_units: int = 0
+
+
+def withhold_report(result: dict[str, object], reason: FilterReason) -> None:
+    result.pop("markdown", None)
+    result["report_state"] = "filtered"
+    result["report_filter"] = {"action": "withheld", "reason": reason}
+
+
+def check_report_markdown(text: str, forbidden: tuple[str | ForbiddenValue, ...]) -> DLPResult:
+    return check_text(
+        text, publication=True, enabled=True, budgets=_MARKDOWN_BUDGETS, forbidden=forbidden
+    )
+
+
+def dlp_failure(checked: DLPResult) -> tuple[FilterReason, CheckState, str | None]:
+    reason = checked.reason
+    if reason == "limit":
+        return "verification_incomplete", "incomplete", reason
+    return (
+        "dlp",
+        "filtered",
+        (
+            reason
+            if reason in ("forbidden", "secret", "pii", "laundering", "invalid_text")
+            else None
+        ),
+    )
+
+
+def report_filter_label(value: dict[str, object], labels: dict[str, str]) -> str | None:
+    """Use closed reasons from a consistent Toolkit projection, including old results."""
+    filtered = value.get("report_state") == "filtered"
+    text = value.get("markdown")
+    omission = value.get("report_filter")
+    if isinstance(omission, dict):
+        reason = omission.get("reason")
+        if (
+            filtered
+            and "markdown" not in value
+            and set(omission) == {"action", "reason"}
+            and omission.get("action") == "withheld"
+            and reason in ("dlp", "plan_quote", "verification_incomplete")
+        ):
+            return labels[f"report_withheld_{reason}"]
+        count = omission.get("omissions")
+        if (
+            value.get("report_state") is None
+            and isinstance(text, str)
+            and text
+            and set(omission) == {"action", "reason", "omissions"}
+            and omission.get("action") == "edited"
+            and reason == "plan_quote"
+            and type(count) is int
+            and 1 <= count <= MAX_REPORT_OMISSIONS
+        ):
+            return labels["report_edited_plan_quote"].format(count=count)
+    return labels["report_withheld_unknown"] if filtered else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +225,7 @@ def admit_analysis(
     *,
     requested: bool,
     forbidden: tuple[str | ForbiddenValue, ...],
+    checks: AnalysisChecks | None = None,
 ) -> dict[str, object] | None:
     """Consume native data before generic metadata, publication or reporting reads it."""
 
@@ -223,13 +296,20 @@ def admit_analysis(
         if not isinstance(markdown, str) or not markdown:
             result["report_state"] = "unavailable"
             return result
-        checked = check_text(
-            markdown, publication=True, enabled=True, budgets=_MARKDOWN_BUDGETS, forbidden=forbidden
-        )
-        if checked.admitted and checked.text is not None and checked.text.strip():
-            result["markdown"] = checked.text
+        checked = check_report_markdown(markdown, forbidden)
+        if checked.admitted:
+            if checked.text is not None and checked.text.strip():
+                result["markdown"] = checked.text
+            else:
+                result["report_state"] = "unavailable"
+            if checks is not None:
+                checks.initial_dlp = "admitted"
         else:
-            result["report_state"] = "filtered"
+            filter_reason, stage, reason = dlp_failure(checked)
+            withhold_report(result, filter_reason)
+            if checks is not None:
+                checks.initial_dlp = stage
+                checks.initial_dlp_reason = reason
     return result
 
 
@@ -284,12 +364,10 @@ def describe(value: object, labels: dict[str, str] | None = None) -> str:
                 declaration=labels[value["declared_completion"]].lower()
             )
         )
-    if value.get("report_state") in ("filtered", "unavailable"):
-        details.append(
-            labels["local_filtered"]
-            if value["report_state"] == "filtered"
-            else labels["unavailable"].lower()
-        )
+    if filter_label := report_filter_label(value, labels):
+        details.append(filter_label)
+    elif value.get("report_state") == "unavailable":
+        details.append(labels["unavailable"].lower())
     plan = value.get("plan")
     if isinstance(plan, dict):
         details.append(
@@ -305,7 +383,11 @@ def describe(value: object, labels: dict[str, str] | None = None) -> str:
 def markdown_section(value: object, *, budget: int | None = None) -> str:
     """Render already admitted Analysis for a private Markdown destination."""
     labels = report_labels()
-    text = value.get("markdown") if isinstance(value, dict) else None
+    text = (
+        value.get("markdown")
+        if isinstance(value, dict) and value.get("report_state") is None
+        else None
+    )
     usage = value.get("usage") if isinstance(value, dict) else None
     total = usage.get("total_tokens") if isinstance(usage, dict) else None
     accounting = ""

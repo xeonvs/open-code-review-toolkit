@@ -275,6 +275,158 @@ def test_native_plan_echo_stays_out_of_artifacts(
     _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, echo=True)
 
 
+@pytest.mark.parametrize(
+    "layout",
+    [
+        "direct",
+        "direct-reuse",
+        "linked",
+        "linked-reuse",
+        "linked-pointer",
+        "linked-pointer-reuse",
+        "linked-pointer-only",
+        "linked-commit-reuse",
+        "linked-refuse-reuse",
+        "linked-refuse-pointer",
+    ],
+)
+def test_native_plain_range_proves_shared_assignment(
+    tmp_path, monkeypatch, qualified_native_ocr, capsys, layout
+):
+    import os
+
+    from ocr_toolkit import cli
+    from tests.test_analysis_source_proof import PLAN, REPORT, TOKEN
+    from tests.test_evidence_repository import git
+
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY", handoff="analysis_plan")
+    compat = load_script()
+    env = compat.execution._isolated_probe_environment(tmp_path / "home")
+    repo, base, _ = compat.execution._synthetic_repo(
+        tmp_path,
+        env,
+        source_path="README.md",
+        baseline="Previous settings.\n",
+        changed=TOKEN + "\n",
+        context_files={"PLAN.md": "# Previous plan\n\nCheck earlier settings.\n"},
+    )
+    monkeypatch.chdir(repo)
+    for key in tuple(os.environ):
+        if key.startswith(("OCR_", "GIT_")):
+            monkeypatch.delenv(key)
+    path = repo / "PLAN.md"
+    if layout == "linked-pointer-only":
+        base = git(repo, "rev-parse", "HEAD")
+    else:
+        path.write_text(PLAN)
+    git(repo, "add", "PLAN.md")
+    if "pointer" in layout:
+        git(repo, "update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",schema")
+    git(repo, "commit", "-m", "change plan")
+    head = git(repo, "rev-parse", "HEAD")
+    if layout.startswith("linked"):
+        linked = tmp_path / "linked"
+        git(repo, "worktree", "add", "--detach", str(linked), head)
+        repo = linked
+        if "refuse" in layout:
+            git(repo, "config", "include.path", "missing.conf")
+        path = repo / "PLAN.md"
+        monkeypatch.chdir(repo)
+    rules = repo / ".opencodereview" / "rule.json"
+    rules.parent.mkdir(exist_ok=True)
+    rules.write_text(json.dumps({"include": ["README.md", "PLAN.md"]}))
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    for key, value in {
+        "HOME": env["HOME"],
+        "OCR_LLM_MODEL": MODEL,
+        "OCR_LLM_TOKEN": "synthetic-token",
+        "OCR_LLM_PROTOCOL": "openai",
+        "OCR_REVIEW_DIAGRAM_MODE": "off",
+        "OCR_TELEMETRY_ENABLED": "false",
+        "NO_PROXY": "localhost,127.0.0.1",
+    }.items():
+        monkeypatch.setenv(key, value)
+    seen = []
+    if "pointer" in layout:
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+
+    def serve(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        tools = {t["function"]["name"] for t in request["tools"]}
+        analysis = "submit_analysis" in tools
+        seen.append((analysis, request))
+        called = [m for m in request["messages"] if m["role"] == "tool"]
+        if analysis and not called:
+            name, args = "file_read", {"side": "new", "file_path": "README.md", "start_line": 1}
+        elif analysis:
+            assert TOKEN in json.dumps(called)
+            name, args = "submit_analysis", {"declared_completion": "partial", "markdown": REPORT}
+        elif not called:
+            name, args = "ocr_toolkit_evidence", {"action": "summary"}
+        else:
+            name, args = "task_done", {}
+        answer = json.dumps(_answer("openai", name, args, len(seen))).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+    monkeypatch.setattr(_GitLabHandler, "do_POST", serve, raising=False)
+    with _https_gitlab(tmp_path / "tls") as api:
+        monkeypatch.setenv("OCR_LLM_URL", api + "/v1")
+        status = cli.main(
+            [
+                "local",
+                *(["commit", head] if "commit" in layout else ["range", base, head]),
+                *(["--reuse"] if layout.endswith("-reuse") else []),
+                "--analysis",
+                "--plan",
+                str(path),
+                "--",
+                "--no-filter",
+            ]
+        )
+    logs = capsys.readouterr()
+    if layout == "linked-pointer-only":
+        assert status == 2 and not seen
+        assert "no ordinary files selected" in logs.err
+        return
+    if "refuse" in layout:
+        assert status == 2 and not seen
+        (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
+        for output in (logs.out, (directory / "review.md").read_text()):
+            if "pointer" in layout:
+                assert "связанное рабочее дерево Git" in output and "--reuse" not in output
+            else:
+                assert "linked Git worktree" in output and "same head" in output
+                assert "omit --reuse" in output
+        return
+    assert status == 0, logs.err
+    assert {analysis for analysis, _ in seen} == {True, False}
+    (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
+    result = json.loads((directory / "review.json").read_text())
+    if "pointer" in layout:
+        for output in (logs.out, (directory / "review.md").read_text()):
+            assert "Частичное покрытие репозитория" in output
+            assert "подмодули Git без проверки — 1" in output
+        assert not (repo / "schema" / ".git").exists()
+    if layout == "linked-reuse":
+        assert result["toolkit_incremental"]["reviewed_now"] == 2
+    if "commit" in layout:
+        assert result["toolkit_incremental"]["reviewed_now"] == 1
+        assert result["toolkit_analysis"]["report_filter"]["reason"] == "plan_quote"
+        return
+    assert {item["path"] for item in result["manifest"]["coverage"]["completed"]} == {
+        "PLAN.md",
+        "README.md",
+    }
+    assert result["toolkit_analysis"]["markdown"] == REPORT
+    assert REPORT in (directory / "review.md").read_text()
+    assert PLAN not in json.dumps(result) and PLAN not in logs.out
+
+
 def _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, *, echo):
     import os
 
@@ -364,9 +516,15 @@ def _workspace_plan(tmp_path, monkeypatch, qualified_native_ocr, capsys, *, echo
     payload = envelope["review"]
     assert payload["status"] == "complete"
     if echo:
-        assert payload["toolkit_analysis"]["report_state"] == "filtered"
-        assert payload["toolkit_analysis"]["plan"]["comparison"] == "unavailable"
-        assert COMPARISON not in report.read_text()
+        analysis = payload["toolkit_analysis"]
+        assert analysis["report_filter"] == {
+            "action": "edited",
+            "reason": "plan_quote",
+            "omissions": 1,
+        }
+        assert analysis["plan"]["comparison"] == "reported"
+        assert "New value observed." in analysis["markdown"]
+        assert "New value observed." in report.read_text() and COMPARISON in report.read_text()
     else:
         assert payload["toolkit_analysis"]["plan"]["comparison"] == "reported"
         assert COMPARISON in report.read_text()

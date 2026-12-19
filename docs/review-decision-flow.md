@@ -166,7 +166,10 @@ flowchart TD
     gitlink_scope -- No --> gitlink[Closed v6 unqualified status;<br/>model not started]
     gitlink_scope -- Yes --> gitlink_projection[Freeze original trees, ordinary diff,<br/>Git inputs and child overrides]
     gitlink_projection --> preview[Run exact OCR preview with<br/>toolkit-owned child environment]
-    gitlink_check -- No, local --> preview
+    gitlink_check -- No, local --> plain_analysis{Plain local Analysis without<br/>a workspace or reuse session?}
+    plain_analysis -- No --> preview
+    plain_analysis -- Yes --> offline_git[Disable Git transport and lazy fetch<br/>Omit only a complete recognized HTTPS transport batch]
+    offline_git --> preview
     gitlink_check -- No, GitLab --> ordinary_projection[Freeze immutable ordinary diff and Git inputs;<br/>isolate unconditional Runner include]
     ordinary_projection --> preview
     preview --> preview_ok{Preview accepted and applicable<br/>Git partition verified, including<br/>binary exclusions?}
@@ -190,7 +193,9 @@ flowchart TD
     locked_view --> same_preview
     workspace_view -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
     analysis_view -- No --> handshake
-    analysis_view -- Yes --> analysis_repo[Prepare detached GitLab or local repository<br/>and bind MCP to original review store]
+    analysis_view -- Yes --> analysis_layout{Direct Git directory or verified local<br/>linked worktree with common objects?}
+    analysis_layout -- No --> preview_error
+    analysis_layout -- Yes --> analysis_repo[Prepare detached GitLab or local repository<br/>and bind MCP to original review store]
     analysis_repo --> same_preview{Range, patch, selection and<br/>private inputs verified?}
     same_preview -- No --> preview_error
     same_preview -- Yes --> handshake{Built-in stdio initialize and tools/list<br/>in native directory within 25 seconds?}
@@ -233,12 +238,13 @@ flowchart TD
     successful_run -- Yes --> finalize[Enter result finalization]
     finalize --> analysis_admit{Native Analysis fields match request and main status?}
     analysis_admit -- No --> integrity_error
-    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>Discard raw Analysis diagnostics]
+    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>Always run Analysis DLP independently of primary DLP<br/>Discard raw Analysis diagnostics]
     analysis_signals --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
     core -- No --> rejection_diag[Emit closed result shape and execution facts;<br/>missing contract vs zero evidence;<br/>independent summary counts when available]
     rejection_diag --> integrity_error
-    core -- Yes --> diagram_admit[Admit optional typed candidate against native range,<br/>bounded immutable text metadata and whole-unit DLP;<br/>fault, conflict or budget omits whole diagram]
-    diagram_admit --> diag[Classify additive failed-tool diagnostics;<br/>validated diagram failures stay optional]
+    core -- Yes --> analysis_plan_check[For admitted Analysis with a plan, check quotes<br/>Use verified selected head objects for technical tokens<br/>Omit protected units and recheck joins, DLP and rendering]
+    analysis_plan_check --> diagram_admit[Admit optional typed candidate against native range,<br/>bounded immutable text metadata and whole-unit DLP;<br/>fault, conflict or budget omits whole diagram]
+    diagram_admit --> diag[Classify native read misses using qualified error forms;<br/>keep unknown tool failures independent;<br/>validated diagram failures stay optional]
     diag --> dlp_mode{OCR_DLP_ENABLED?}
     dlp_mode -- true --> dlp[Check original, hidden and decoded material;<br/>prepare bounded inert prose and recheck it;<br/>check registered external metadata, result keys and values;<br/>source roles refine keys, never confidentiality;<br/>publication and private-field DLP]
     dlp_mode -- false --> disabled[Skip semantic material rejection;<br/>prepare bounded inert prose;<br/>reject unsafe presentation;<br/>keep risk warning and force comment-only]
@@ -250,19 +256,20 @@ flowchart TD
     dlp_state -- publication-filtered --> partial[Safe partial output; analysis stays complete<br/>only when native coverage proves it]
     publishable --> mode{Execution profile}
     partial --> mode
-    mode -- Local --> local_result[Validate receipt-less local result;<br/>bind observed dependencies to native coverage for reuse;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
+    mode -- Local --> local_history[Determine fresh file history eligibility<br/>from original coverage and publication decisions.<br/>After a hidden finding retain only proven independent groups.<br/>Global loss or uncertain attribution blocks fresh entries.]
+    local_history --> local_result[Validate receipt-less local result;<br/>bind observed dependencies to native coverage for reuse;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
     local_delivery -- Yes --> workspace_local{Workspace snapshot?}
     workspace_local -- Yes --> local_done
-    workspace_local -- No --> checkpoint[Update opted-in private review state from admitted coverage;<br/>a full-selection provider partial can save a checkpoint<br/>for completed groups with verified dependencies;<br/>a narrowed partial leaves the existing checkpoint unchanged]
+    workspace_local -- No --> checkpoint[Write eligible file history and confirm success separately.<br/>Only an admitted full-selection provider partial can seed<br/>a checkpoint for verified groups.<br/>A narrowed partial leaves the existing checkpoint unchanged.]
     checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
     integrity_error -- Explicit local --> local_failure
     local_output -- No --> local_handoff[Private JSON handoff only]
-    transaction_ok -. Confirmed primary and same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Stage new report in draft mode]
+    transaction_ok -. Confirmed primary and same-job post --include-analysis .-> analysis_stage[Verify signature and current MR<br/>Recheck Analysis body and assembled note with DLP<br/>Stage new report in draft mode]
     analysis_stage --> analysis_summary[Publish or update one report per SHA<br/>and verify its link in the summary]
     analysis_summary -. Link alone unconfirmed .-> link_pending[Keep primary review and reservation<br/>Retry delivery without new model work]
     recover_analysis --> recovery_note[Same-job post verifies status-only proof<br/>and reconciles the visible note or verified staged draft]
@@ -293,11 +300,11 @@ flowchart TD
 
     class success,local_result,terminal_note success;
     class warning warning;
-    class local auxiliary;
+    class local,local_history,analysis_plan_check auxiliary;
     class preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
     class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or
@@ -388,7 +395,7 @@ flowchart TD
     present -- Yes --> absent[State: absent<br/>no diagnostic log]
     present -- No --> shape{failure, failure_by_tool, and<br/>failure_details form one bounded envelope?}
     shape -- No --> invalid[State: invalid<br/>static malformed notice in console]
-    shape -- Yes --> omit_args[Discard optional opaque arguments<br/>before normalized diagnostics and publication DLP]
+    shape -- Yes --> omit_args[Verify qualified read misses and discard raw arguments<br/>before normalized diagnostics and publication DLP]
     omit_args --> failed{Failed count is zero?}
     failed -- Yes --> verified_zero[State: verified, failed: 0<br/>no detail lines]
     failed -- No --> reconcile{Contradicts toolkit-owned<br/>completed evidence actions?}
@@ -419,13 +426,15 @@ flowchart TD
 Valid detail records are bounded, credential-redacted, and control-safe before they reach the
 local stderr or CI job log. Dynamic detail text, paths, and per-tool failure maps never enter the
 finalized result, receipt, merge-request comments, publication-DLP telemetry, or later-action
-inputs. The ordinary receipt stores only `absent|verified|invalid|conflicting` and a bounded aggregate
-`failed` integer for `verified`; the toolkit action receipt v3 remains authoritative for evidence
-attempts and completions.
+inputs. Ordinary receipt v16 records the failure state and original failure count.
+Verified diagnostics also carry a read-miss total and separate counts for missing
+files and ranges starting past the last line. Approval deducts those misses and
+disjoint optional diagram failures. The toolkit action receipt v4 remains authoritative
+for evidence attempts and completions.
 
 The optional raw `arguments` string is bounded to 32768 characters and 131072
-UTF-8 bytes, then discarded rather than rendered. Its private content alone cannot
-change publication-DLP counters, review status, findings, or summary text. Invalid
+UTF-8 bytes. For a qualified `file_read` diagnostic it binds the request to the
+admitted range before the raw string is discarded. Invalid
 arguments make the additive diagnostic envelope invalid while retaining the review
 signal. Public findings, warnings and suggestions still pass the full DLP checks.
 Raw OCR stderr can contain arguments and stays private. A recovered comment batch
@@ -437,6 +446,12 @@ not an automatic-approval feature: publication owns review-signal delivery, whil
 evaluates the already-published result independently.
 
 ## Posting and later-action states
+
+The public `ocr-ci post` command emits one timing line after the posting
+path completes, including failure paths. Stage times and request attempts
+include nested freshness checks and any recovery the command performs.
+See [GitLab posting measurements](gitlab.md#measure-gitlab-posting) for the
+console fields.
 
 ```mermaid
 flowchart TD
@@ -511,7 +526,7 @@ base, H its source head, and `B != T` is valid. The code tuple and authority are
 checked before each current-result write and again before an eligible approval. A policy-only
 fast-forward of the same still-protected default branch may finish against
 captured P when ancestry is proved; a changed default, lost protection, rewrite,
-unverifiable ancestry, or moved code tuple stops. Exact v9-v13 receipts remain
+unverifiable ancestry, or moved code tuple stops. Exact v9–v13 and v15 receipts remain
 historically readable under their frozen invariants but cannot authorize a
 new current publication. Pre-execution v5/v6 retain embedded v11/v12 review
 tuples; v7 retains the embedded v11 tuple for hard evidence-budget diagnostics.
@@ -519,6 +534,12 @@ All of those tuples still receive freshness checks. A detached GitLab CI job wit
 standalone direct-posting path; local review stays receipt-less and does not post
 to GitLab. Pre-write checks leave a provider-side race; neither the diagram nor a comment-only
 outcome implies that an earlier bot approval was revoked.
+
+An approval refusal in a protected current ordinary review with an authoritative
+manifest keeps the policy's first reason. The Technical details line for other
+blockers groups exclusions with their dependent coverage and uses findings
+before suppression and publication caps. Both the provisional and final note
+carry the same refusal.
 
 Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set.
 

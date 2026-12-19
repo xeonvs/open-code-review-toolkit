@@ -25,6 +25,7 @@ from ocr_toolkit.posting.payloads import build_marked_note_body
 from ocr_toolkit.posting.snapshot import BotCommentRefs
 from ocr_toolkit.result_contract import EXCLUSION_REASONS, ReviewOutcome
 from ocr_toolkit.review_receipt import receipt_review_identity, validated_review_identity
+from ocr_toolkit.telemetry.publications import parse_publication
 from tests.support import cleared_env, gitlab_config, native_range_input, patched_attr, patched_env
 from tests.test_review_receipt_v13 import CURRENT_RANGE, _receipt_v13
 
@@ -175,6 +176,12 @@ def publishable_receipt_current(
         protection_mode=protection_mode,
         **kwargs,
     )
+    tool_execution = receipt["tool_execution"]
+    verified = tool_execution["state"] == "verified"
+    tool_execution.update(
+        read_misses=0 if verified else None,
+        read_miss_breakdown={"missing_file": 0, "past_end": 0} if verified else None,
+    )
     receipt.update(
         schema_version=ocr_result.TOOLKIT_RESULT_SCHEMA_VERSION,
         review_coverage={
@@ -188,6 +195,208 @@ def publishable_receipt_current(
         },
     )
     return receipt
+
+
+def historical_receipt_v15() -> dict[str, Any]:
+    """Return a frozen ordinary v15 receipt with the exact original tool keys."""
+    receipt = publishable_receipt_current()
+    receipt["schema_version"] = 15
+    receipt["tool_execution"].pop("read_misses")
+    receipt["tool_execution"].pop("read_miss_breakdown")
+    return receipt
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"read_misses": True},
+        {"read_misses": -1},
+        {"read_misses": 2},
+        {"read_misses": "1"},
+        {"read_miss_breakdown": {"missing_file": True, "past_end": 0}},
+        {"read_miss_breakdown": {"missing_file": 0, "past_end": 0}},
+        {"read_miss_breakdown": {"missing_file": 1, "past_end": -1}},
+        {"read_miss_breakdown": {"missing_file": 1}},
+        {"state": "conflicting", "failed": None},
+    ],
+)
+def test_current_receipt_rejects_malformed_read_miss_accounting(patch: dict[str, Any]) -> None:
+    receipt = publishable_receipt_current()
+    receipt["tool_execution"] = {
+        "state": "verified",
+        "failed": 1,
+        "read_misses": 1,
+        "read_miss_breakdown": {"missing_file": 1, "past_end": 0},
+        **patch,
+    }
+    assert not approval.toolkit_receipt_is_valid(receipt)
+
+
+def test_current_receipt_keeps_optional_diagram_failures_disjoint_from_read_misses() -> None:
+    from ocr_toolkit.diagrams.contracts import DiagramResult
+
+    receipt = publishable_receipt_current(
+        diagram=DiagramResult("on", "omitted-invalid", "unavailable", calls=1, failed_calls=1)
+    )
+    receipt["tool_execution"].update(
+        read_misses=1, read_miss_breakdown={"missing_file": 0, "past_end": 1}
+    )
+    assert not approval.toolkit_receipt_is_valid(receipt)
+    receipt["tool_execution"]["failed"] = 2
+    assert approval.toolkit_receipt_is_valid(receipt)
+    assert approval.automatic_approval_metadata_reason(receipt) == ""
+    receipt["tool_execution"]["failed"] = 3
+    assert (
+        approval.automatic_approval_metadata_reason(receipt) == "one or more OCR tool calls failed"
+    )
+
+
+@pytest.mark.parametrize("read_misses", (0, 1))
+def test_approval_explanation_groups_exclusions_and_findings(read_misses: int) -> None:
+    receipt = publishable_receipt_current()
+    coverage = receipt["review_coverage"]
+    coverage.update(state="partial", changed=2, excluded=1)
+    coverage["exclusion_reasons"]["binary"] = 1
+    receipt["tool_execution"] = {
+        "state": "verified",
+        "failed": 1,
+        "read_misses": read_misses,
+        "read_miss_breakdown": {"missing_file": read_misses, "past_end": 0},
+    }
+    outcome = replace(complete_outcome(), kind="partial", excluded_count=1)
+    decision = approval.evaluate_approval_policy(
+        settings.BooleanSetting(True),
+        outcome,
+        [{"severity": "medium", "category": "style"}] * 2,
+        [],
+        0,
+        receipt,
+    )
+    assert not decision.eligible
+    if read_misses:
+        assert (
+            decision.result.reason
+            == "one or more immutable changed paths were excluded from review"
+        )
+        assert decision.result.other_blockers == ("findings (2 above `low`)",)
+    else:
+        assert decision.result.reason == "one or more OCR tool calls failed"
+        assert decision.result.other_blockers == ("excluded paths", "findings (2 above `low`)")
+
+
+def test_localized_secondary_causes_keep_primary_machine_line(monkeypatch) -> None:
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+    outcome = complete_outcome()
+    decision = approval.evaluate_approval_policy(
+        settings.BooleanSetting(True),
+        outcome,
+        [finding("bug", "medium")],
+        ["warning"],
+        1,
+        publishable_receipt_current(),
+    )
+    assert not decision.eligible
+    summary = formatting.summarize_result(
+        1, 0, 0, 1, coverage_summary=outcome.coverage_summary, approval_result=decision.result
+    )
+    assert summary.count("- Automatic approval:") == 1
+    assert "Дополнительные причины отказа в автоодобрении" in summary
+    assert "часть замечаний не опубликована" in summary
+    assert "важностью выше `low` — 1" in summary
+    assert "вне разрешённых категорий — 1" in summary
+    assert parse_publication(summary)["approval_state"] == "not eligible"
+
+
+def test_approval_explanation_preserves_independent_blockers() -> None:
+    receipt = publishable_receipt_current()
+    receipt["tool_execution"] = {
+        "state": "verified",
+        "failed": 1,
+        "read_misses": 0,
+        "read_miss_breakdown": {"missing_file": 0, "past_end": 0},
+    }
+    receipt["context"].update(mode="metadata", classes=["merge_request_metadata"], state="degraded")
+    coverage = receipt["review_coverage"]
+    coverage.update(state="partial", changed=2, excluded=1)
+    coverage["exclusion_reasons"]["binary"] = 1
+    decision = approval.evaluate_approval_policy(
+        settings.BooleanSetting(True),
+        replace(
+            complete_outcome(),
+            kind="partial",
+            budget_exceeded=True,
+            failed_count=1,
+            reused_count=1,
+            excluded_count=1,
+        ),
+        [finding("bug", "medium")] * 4,
+        ["warning"],
+        1,
+        receipt,
+    )
+    assert decision.result.reason == "one or more OCR tool calls failed"
+    assert decision.result.other_blockers == (
+        "the selected review context was degraded",
+        "excluded paths",
+        "the OCR review did not complete cleanly (token budget exhausted)",
+        "coverage contained failed, waived, or excluded items",
+        "coverage reused items without a verified prior GitLab review",
+        "the OCR review reported warnings",
+        "one or more findings were omitted from publication",
+        "findings (4 findings, more than 3, 4 above `low`, 4 outside the category allowlist)",
+    )
+
+
+@pytest.mark.parametrize(
+    ("severity", "category", "count", "reason"),
+    [
+        ("low", "style", 3, "awaiting post-publication SHA verification"),
+        ("low", "style", 4, "the review reported more than 3 findings"),
+        ("medium", "documentation", 1, "1 finding above `low`"),
+        ("bogus", "documentation", 1, "a finding had a malformed severity"),
+        ("low", "bug", 1, "1 finding outside the category allowlist"),
+        ("low", None, 1, "a finding had a malformed category"),
+    ],
+)
+def test_approval_count_and_finding_blockers_keep_policy_order(severity, category, count, reason):
+    decision = approval.evaluate_approval_policy(
+        settings.BooleanSetting(True),
+        complete_outcome(),
+        [{"severity": severity, "category": category}] * count,
+        [],
+        0,
+        publishable_receipt_current(),
+    )
+    assert decision.eligible is (count == 3)
+    assert decision.result.reason == reason
+    assert decision.result.other_blockers == ()
+
+
+@pytest.mark.parametrize(
+    "terminal", ("invalid", "historical", "no-manifest", "disabled", "unprotected")
+)
+def test_approval_terminal_reasons_omit_secondary_explanations(terminal) -> None:
+    receipt = (
+        historical_receipt_v15()
+        if terminal == "historical"
+        else publishable_receipt_current(
+            target_protection="unprotected" if terminal == "unprotected" else "protected"
+        )
+    )
+    if terminal == "invalid":
+        receipt["cleanup"]["result"] = "invalid"
+    decision = approval.evaluate_approval_policy(
+        settings.BooleanSetting(terminal != "disabled"),
+        replace(complete_outcome(), manifest_present=terminal != "no-manifest"),
+        [{"severity": "medium", "category": "style"}] * 4,
+        ["warning"],
+        1,
+        receipt,
+    )
+    assert not decision.eligible
+    assert decision.result.other_blockers == ()
+    if terminal == "invalid":
+        assert decision.result.reason == approval.INVALID_APPROVAL_RECEIPT_REASON
 
 
 def execute_current_approval(
@@ -1732,6 +1941,51 @@ class ApprovalWorkflowTests(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(calls, [])
+
+    def test_refusal_explanations_match_in_provisional_and_final_summary(self) -> None:
+        outcome = complete_outcome()
+        decision = approval.evaluate_approval_policy(
+            settings.BooleanSetting(True),
+            outcome,
+            [finding(severity="medium")] * 2,
+            ["warning"],
+            0,
+            publishable_receipt_current(),
+        )
+        summaries = []
+
+        def summarize(result: approval.ApprovalResult) -> str:
+            summary = formatting.summarize_result(
+                2, 2, 0, 1, coverage_summary=outcome.coverage_summary, approval_result=result
+            )
+            summaries.append(summary)
+            return summary
+
+        with (
+            patched_attr(workflow, "finalize_posting", lambda *_args: True),
+            patched_attr(workflow, "execute_approval", lambda *_a, **_kw: pytest.fail("approval")),
+            patched_attr(workflow, "replace_current_summary", lambda *_a: pytest.fail("rewrite")),
+            patched_attr(workflow, "finalize_previous_review_state", lambda *_args: None),
+        ):
+            status = workflow.finalize_review_approval(
+                gitlab_config(),
+                BotCommentRefs(),
+                outcome,
+                [],
+                decision,
+                self.SHA,
+                None,
+                self.RUN_ID,
+                summarize,
+            )
+        self.assertEqual(status, 0)
+        provisional, final = summaries
+        self.assertEqual(provisional, final)
+        self.assertEqual(final.count("- Automatic approval:"), 1)
+        self.assertIn("- Other approval blockers: findings (2 above `low`).", final)
+        parsed = parse_publication(final)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["approval_state"], "not eligible")
 
     def test_unprotected_review_never_calls_approval_or_rewrites_summary(self) -> None:
         decision = approval.evaluate_approval_policy(

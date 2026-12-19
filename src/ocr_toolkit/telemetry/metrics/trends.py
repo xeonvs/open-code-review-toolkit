@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
+from ocr_toolkit.telemetry.assumptions import ModelAssumption
 from ocr_toolkit.telemetry.publications.grammar import model_publication
 
 from .common import (
@@ -34,6 +35,7 @@ def calendar_trends(
     prices: dict[str, Any],
     costs: bool,
     project_models: dict[int, str],
+    assumption: ModelAssumption | None = None,
 ) -> dict[str, Any]:
     first, last = start.date(), horizon.date()
     day_count = max(0, (last - first).days + 1)
@@ -97,7 +99,9 @@ def calendar_trends(
                 values["tokens"] += tokens
                 values["results_with_tokens"] += 1
             if costs:
-                observation = observe_cost(review, prices, project_model=project_model)
+                observation = observe_cost(
+                    review, prices, project_model=project_model, assumption=assumption
+                )
                 if observation.estimate is not None:
                     values["priced_results"] += 1
                     values[f"priced_{observation.source}_results"] += 1
@@ -120,6 +124,7 @@ def calendar_trends(
             (
                 "priced_results",
                 "priced_publication_model_results",
+                "priced_operator_assumed_model_results",
                 "priced_current_project_configuration_results",
             )
             if costs

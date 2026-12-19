@@ -5,15 +5,24 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Literal
 
+from ocr_toolkit.telemetry.assumptions import ModelAssumption
 from ocr_toolkit.telemetry.publications.grammar import model_publication
 from ocr_toolkit.telemetry.rates import cost_token_counts, publication_model, rates
 
 from .common import ratio, review_rows, rows
 from .delivery import SUCCESS_OUTCOMES
 
-CostSource = Literal["publication_model", "current_project_configuration", "unavailable"]
+CostSource = Literal[
+    "publication_model", "operator_assumed_model", "current_project_configuration", "unavailable"
+]
+CostGap = Literal["model_unavailable", "usage_unavailable", "rates_unavailable"]
 type PricedUnit = tuple[Decimal, CostSource]
-COST_SOURCES = ("publication_model", "current_project_configuration", "unavailable")
+COST_SOURCES = (
+    "publication_model",
+    "operator_assumed_model",
+    "current_project_configuration",
+    "unavailable",
+)
 _FAILED_MODEL_OUTCOMES = ("failed", "failed_result")
 _REPEAT_ATTEMPTS = (
     "retry_same_pipeline",
@@ -30,10 +39,15 @@ class CostObservation:
     source: CostSource
     usage_available: bool
     estimate: Decimal | None = None
+    gap: CostGap | None = None
 
 
 def observe_cost(
-    row: dict[str, Any], prices: dict[str, Any], *, project_model: str | None = None
+    row: dict[str, Any],
+    prices: dict[str, Any],
+    *,
+    project_model: str | None = None,
+    assumption: ModelAssumption | None = None,
 ) -> CostObservation:
     """Prefer the model from the publication, including when its catalog price is missing."""
 
@@ -41,20 +55,26 @@ def observe_cost(
     source: CostSource
     if observed_model is not None:
         model, source = observed_model, "publication_model"
-    elif project_model and row.get("model_rejected") is not True:
+    elif row.get("model_rejected") is True:
+        model, source = None, "unavailable"
+    elif assumption is not None and assumption.applies(row):
+        model, source = assumption.model, "operator_assumed_model"
+    elif project_model:
         model, source = project_model, "current_project_configuration"
     else:
         model, source = None, "unavailable"
 
     usage = cost_token_counts(row.get("tokens"))
+    if model is None:
+        return CostObservation(source, usage is not None, gap="model_unavailable")
     if usage is None:
-        return CostObservation(source, usage_available=False)
+        return CostObservation(source, usage_available=False, gap="usage_unavailable")
     input_tokens, output_tokens, cached, complete = usage
     if not complete:
-        return CostObservation(source, usage_available=True)
-    pricing = rates(prices.get(model)) if model is not None else None
+        return CostObservation(source, usage_available=True, gap="usage_unavailable")
+    pricing = rates(prices.get(model))
     if pricing is None or (cached and "input_cache_read" not in pricing):
-        return CostObservation(source, usage_available=True)
+        return CostObservation(source, usage_available=True, gap="rates_unavailable")
     estimate = (
         (input_tokens - cached) * pricing["prompt"]
         + output_tokens * pricing["completion"]
@@ -92,6 +112,7 @@ def insight_costs(
     project_models: dict[int, str],
     *,
     applied: int,
+    assumption: ModelAssumption | None = None,
 ) -> dict[str, Any]:
     """Estimate published Review usage where the pricing and event units are linked."""
 
@@ -113,7 +134,7 @@ def insight_costs(
                     known_failures += 1
                 continue
             publications += 1
-            observation = observe_cost(row, prices, project_model=model)
+            observation = observe_cost(row, prices, project_model=model, assumption=assumption)
             outcome = row.get("outcome")
             success = isinstance(outcome, str) and outcome in SUCCESS_OUTCOMES
             failed = outcome in _FAILED_MODEL_OUTCOMES
@@ -129,10 +150,15 @@ def insight_costs(
         if publications:
             known_changes += 1
             if len(priced) == publications:
-                source: CostSource = (
-                    "current_project_configuration"
-                    if any(source == "current_project_configuration" for _, source in priced)
-                    else "publication_model"
+                used = {source for _, source in priced}
+                source: CostSource = next(
+                    candidate
+                    for candidate in (
+                        "current_project_configuration",
+                        "operator_assumed_model",
+                        "publication_model",
+                    )
+                    if candidate in used
                 )
                 changes.append((sum((amount for amount, _ in priced), Decimal(0)), source))
         repeats += sum(

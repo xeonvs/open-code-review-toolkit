@@ -222,3 +222,31 @@ def test_unusable_qualified_patch_leaves_no_staged_copy(tmp_path, monkeypatch, f
         monkeypatch.setattr(os, "fchmod", denied)
     assert preflight.stage_local_review_executable(str(binary), "1.14.12", capability, home) is None
     assert not list(home.iterdir())
+
+
+def test_read_miss_approval_uses_only_the_probed_asset_bytes(tmp_path, monkeypatch):
+    for version in ("1.14.14", "1.14.15"):
+        assets = native_capabilities.qualified_local_review_assets(version, "file_read_misses")
+        assert len(assets) == 2
+    version = "1.14.15"
+    executable = tmp_path / "ocr"
+    original = b"release asset"
+    identity = (len(original), hashlib.sha256(original).hexdigest())
+    monkeypatch.setitem(
+        native_capabilities._QUALIFIED_LOCAL_ASSETS,
+        version,
+        {"file_read_misses": frozenset({identity})},
+    )
+    executable.write_bytes(original)
+    staged = preflight.stage_local_review_executable(
+        str(executable), version, "file_read_misses", tmp_path
+    )
+    assert staged is not None
+    executable.write_bytes(b"rebuilt asset")
+    assert preflight.local_review_executable_qualified(staged, version, "file_read_misses")
+    assert (
+        preflight.stage_local_review_executable(
+            str(executable), version, "file_read_misses", tmp_path
+        )
+        is None
+    )

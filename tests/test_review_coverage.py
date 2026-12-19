@@ -14,6 +14,7 @@ from ocr_toolkit.review_receipt import (
     automatic_approval_metadata_reason,
     toolkit_receipt_is_valid,
 )
+from tests.test_posting_approval import publishable_receipt_current
 from tests.test_review_receipt_v11 import _clean_outcome
 from tests.test_review_receipt_v13 import _receipt_v13
 
@@ -63,11 +64,17 @@ def test_v15_receipt_blocks_excluded_changed_paths() -> None:
     ).eligible
 
 
-def test_v15_complete_partition_preserves_clean_approval() -> None:
+def test_only_current_complete_partition_preserves_clean_approval() -> None:
     receipt = _receipt_v13()
     receipt.update(schema_version=15, review_coverage=_coverage())
     assert toolkit_receipt_is_valid(receipt)
     assert automatic_approval_metadata_reason(receipt) == ""
+    historical = evaluate_approval_policy(
+        BooleanSetting(True), _clean_outcome(), [], [], 0, receipt
+    )
+    assert not historical.eligible
+    assert historical.result.reason == "a current ordinary review receipt is required"
+    receipt = publishable_receipt_current()
     assert evaluate_approval_policy(
         BooleanSetting(True), _clean_outcome(), [], [], 0, receipt
     ).eligible

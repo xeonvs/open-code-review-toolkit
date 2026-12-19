@@ -19,8 +19,9 @@ from tests.test_local_incremental import _edit, load_script
         ("Russian", "изменённом файле поменялось количество строк"),
     ],
 )
+@pytest.mark.parametrize("filtered", [False, True])
 def test_native_mixed_files_preserve_last_actual_review(
-    tmp_path, monkeypatch, qualified_native_ocr, language, explanation
+    tmp_path, monkeypatch, qualified_native_ocr, language, explanation, filtered, capsys
 ):
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
@@ -58,11 +59,31 @@ def test_native_mixed_files_preserve_last_actual_review(
     )
     monkeypatch.chdir(root)
     seen = set()
+    withhold = filtered
 
     def reply(request):
         assert "binary-sentinel" not in json.dumps(request)
         messages = request["messages"]
         if any(message.get("tool_calls") for message in messages):
+            if withhold and "code_comment" not in json.dumps(
+                [m.get("tool_calls") for m in messages]
+            ):
+                return {
+                    "name": "code_comment",
+                    "arguments": json.dumps(
+                        {
+                            "comments": [
+                                {
+                                    "path": "app.ts",
+                                    "existing_code": "export const x = 2;",
+                                    "content": "Contact synthetic@example.invalid.",
+                                    "category": "bug",
+                                    "severity": "low",
+                                }
+                            ]
+                        }
+                    ),
+                }, "finding"
             return {"name": "task_done", "arguments": "{}"}, "done"
         for message in messages:
             for block in re.findall(
@@ -115,6 +136,22 @@ def test_native_mixed_files_preserve_last_actual_review(
             )
             payload = json.loads(result.read_text())
             assert seen == expected
+            console = capsys.readouterr()
+            if withhold:
+                assert payload["toolkit_incremental"]["file_history"] == {
+                    "reason": "findings",
+                    "eligible": 0,
+                }
+                explanation_text = (
+                    "withheld findings" if language == "English" else "скрыты находки"
+                )
+                for text in (console.out, report.read_text()):
+                    assert explanation_text in text
+                    assert "synthetic@example.invalid" not in text
+                assert "synthetic@example.invalid" not in result.read_text()
+                for artifact in (result, stderr, report):
+                    artifact.unlink()
+                return payload
             assert {
                 item["path"] for item in payload["manifest"]["coverage"]["completed"]
             } == expected
@@ -126,6 +163,12 @@ def test_native_mixed_files_preserve_last_actual_review(
             return payload
 
         original = review(first, {"app.ts", "app.sh", "App.cs"})
+        if filtered:
+            withhold = False
+            edited = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\n"})
+            retry = review(edited, {"app.ts", "app.sh", "App.cs"})
+            assert explanation not in retry["toolkit_incremental"]["full_reason"]
+            return
         second = _edit(root, environment, {"app.ts": "export const x = 3;\nexport const y = 4;\n"})
         changed = review(second, {"app.ts"}, check_reason=True)
         assert explanation in changed["toolkit_incremental"]["carry_reason"]
@@ -247,7 +290,7 @@ def test_reuse_requires_ancestry_and_the_entire_immutable_preview(tmp_path):
     tracker.persist({"example.py": origin})
     retry = LocalReuse.load(slot, key, tracker.scope)
     retry.inspect(root, ReviewRange(base, head), environment, preview)
-    assert retry.matching == {"example.py": origin} and not retry.counts_only()
+    assert retry.matching == {"example.py": origin} and not retry.counts_only(None)
     retry.begin(set())
     assert not LocalReuse.load(slot, key, tracker.scope).known
 
@@ -321,3 +364,24 @@ def test_type_change_uses_only_local_git_and_declines_file_reuse(tmp_path, monke
             environment,
             {"app.ts": PreviewFile("modified", 1, 1, True, "")},
         )
+
+
+def test_count_explanation_requires_matching_files_and_same_prior_preview(tmp_path):
+    from ocr_toolkit.local_reuse import LocalReuse, _digest
+
+    history = LocalReuse(tmp_path / "slot", b"k", "a" * 64)
+    history.shape = history.previous_shape = "b" * 64
+    history.previous_preview = "c" * 64
+    history.keys = {"changed.py": "a" * 64, "kept.py": "b" * 64}
+    changed, kept = _digest("changed.py"), _digest("kept.py")
+    history.counts = {changed: "a" * 64, kept: "b" * 64}
+    history.prior_counts = {changed: "d" * 64, kept: "b" * 64}
+    assert not history.counts_only(history.previous_preview)
+    history.matching = {"kept.py": ("e" * 40, "12345678-0000-0000-0000-123456789abc")}
+    assert not history.counts_only(None)
+    assert not history.counts_only("f" * 64)
+    assert history.counts_only(history.previous_preview)
+    history.prior_counts[kept] = "d" * 64
+    assert not history.counts_only(history.previous_preview)
+    del history.prior_counts[kept]
+    assert not history.counts_only(history.previous_preview)

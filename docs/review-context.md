@@ -6,6 +6,12 @@ uses the mandatory internal MCP; operator configuration cannot replace or remove
 it. Optional external tools use the separate governed federation described in
 [configuration](configuration.md#governed-mcp-federation-and-trust-boundary).
 
+The built-in MCP serves initialization and tool discovery before loading its
+stores. The first well-formed request to a recognized tool loads and validates the repository evidence
+and any configured private context store, then the session reuses the loaded
+stores. Each store read takes its own snapshot of environment secrets when
+text first requires checking. Validation releases that snapshot even on error.
+
 ## Binary sources
 
 Manifest and nested include readers and source excerpts require valid UTF-8
@@ -263,7 +269,7 @@ mode and per-source state, legacy policy state, DLP mode, stage-aware publicatio
 accounting, mandatory evidence, governed federation reconciliation, and cleanup.
 Context/evidence/federation accounting remains content-free. The separately
 admitted optional typed diagram may carry bounded labels and source references;
-see [diagram admission and delivery](diagrams.md). Exact v9-v13 receipts retain
+see [diagram admission and delivery](diagrams.md). Exact v9–v13 and v15 receipts retain
 their frozen historical invariants but cannot publish a current result; v1-v8
 remain unsupported. Ephemeral results have no migration path.
 

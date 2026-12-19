@@ -146,6 +146,35 @@ def commit(path: Path, **kwargs: object) -> ContextStore:
     return ContextStore.commit(path, **parameters)  # type: ignore[arg-type]
 
 
+def test_context_read_snapshot_expires_after_success_and_failure(tmp_path, monkeypatch):
+    from ocr_toolkit.context.dlp import admission
+
+    path = tmp_path / "context.json"
+    text = "Synthetic admitted issue context."
+    expected = commit(path, records=[pending(text=text)], token_bytes=os.urandom)
+    original = admission.environment_secret_values
+    snapshots = []
+
+    def snapshot():
+        result = original()
+        snapshots.append(text in result)
+        return result
+
+    def read():
+        return ContextStore.read(
+            path, expected_run_id=RUN_ID, expected_policy_digest=POLICY_DIGEST, now=101
+        )
+
+    monkeypatch.setattr(admission, "environment_secret_values", snapshot)
+    assert read() == expected
+    monkeypatch.setenv("OCR_LLM_TOKEN", text)
+    with pytest.raises(ContextStoreError):
+        read()
+    monkeypatch.delenv("OCR_LLM_TOKEN")
+    assert read() == expected
+    assert snapshots == [False, True, False]
+
+
 def test_context_lifetime_starts_at_creation_in_both_readback_and_handle_resolution(
     tmp_path,
 ) -> None:
