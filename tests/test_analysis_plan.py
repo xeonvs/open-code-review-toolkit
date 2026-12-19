@@ -353,6 +353,37 @@ def test_whole_short_plan_is_filtered_even_when_spacing_changes():
     assert result["plan"]["comparison"] == "unavailable"
 
 
+def test_shared_assignment_without_independent_proof_collides_after_dlp(monkeypatch):
+    from tests.test_review_analysis import _combined
+
+    assignment = "EXAMPLE_REVIEW_TIMEOUT_SECONDS=1200"
+    plan = AnalysisPlan(f"# Review plan\n\nUse `{assignment}` during the test.")
+    report = f"| Setting | Observation |\n| --- | --- |\n| Timeout | `{assignment}` |"
+    checks = review_analysis.AnalysisChecks()
+    result = review_analysis.admit_analysis(
+        _combined(report), requested=True, forbidden=(), checks=checks
+    )
+    assert result is not None and assignment in result["markdown"]
+    plan.bind(result, delivered=True, checks=checks)
+    assert "markdown" not in result and result["report_state"] == "filtered"
+    assert result["report_filter"]["reason"] == "plan_quote"
+    assert (checks.initial_dlp, checks.plan_quote) == ("admitted", "filtered")
+    monkeypatch.setenv("CI_JOB_TOKEN", "synthetic-job-material")
+    signature = review_analysis.publication_digest(result, {"id": 8})
+    edited = {**result, "report_filter": {"action": "withheld", "reason": "dlp"}}
+    assert review_analysis.publication_verified(result, signature, {"id": 8})
+    assert not review_analysis.publication_verified(edited, signature, {"id": 8})
+
+    checks = review_analysis.AnalysisChecks()
+    result = review_analysis.admit_analysis(
+        _combined(report), requested=True, forbidden=(assignment,), checks=checks
+    )
+    assert result is not None
+    plan.bind(result, delivered=True, checks=checks)
+    assert result["report_filter"]["reason"] == "dlp"
+    assert (checks.initial_dlp, checks.plan_quote) == ("filtered", "not_run")
+
+
 @pytest.mark.parametrize(
     "quote",
     [

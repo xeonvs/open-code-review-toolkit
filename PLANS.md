@@ -33,12 +33,12 @@ direct_execution
 
 | Requirement | Outcome | Source | Work queue | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
-| REQ-001 | Establish cause and policy boundary | Owner and #441 | WQ-01 | Synthetic cases distinguish the two filters and reproduce the reported collision | pending |
-| REQ-002 | Explain omissions consistently | #441 | WQ-02, WQ-04 | Private JSON, console, local Markdown and authenticated MR output distinguish edits, full withholding and publication checks | pending |
-| REQ-003 | Diagnose without copying rejected content | #441 | WQ-02 | Owner-only debug evidence distinguishes admitted, filtered and unexecuted checks | pending |
+| REQ-001 | Establish cause and policy boundary | Owner and #441 | WQ-01 | Synthetic cases distinguish the two filters and reproduce the reported collision | in_progress |
+| REQ-002 | Explain omissions consistently | #441 | WQ-02, WQ-04 | Private JSON, console, local Markdown and authenticated MR output distinguish edits, full withholding and publication checks | in_progress |
+| REQ-003 | Diagnose without copying rejected content | #441 | WQ-02 | Owner-only debug evidence distinguishes admitted, filtered and unexecuted checks | done |
 | REQ-004 | Exempt only technical identifiers confirmed by another reviewed file | Owner | WQ-03, WQ-04 | A shared assignment alone passes. Private quotes and unproven matches retain protection | pending |
 | REQ-005 | Document and verify compatibility | #441 | WQ-05 | Installed clients, catalogs, historical artifacts and operator instructions agree | pending |
-| REQ-006 | Preserve independently safe findings when the report quotes the plan | Owner | WQ-01, WQ-04, WQ-05 | Verify fragment, block and section removal separately. No protected match survives assembly | pending |
+| REQ-006 | Preserve independently safe findings when the report quotes the plan | Owner | WQ-01, WQ-04, WQ-05 | Verify fragment, block and section removal separately. No protected match survives assembly | in_progress |
 | REQ-007 | Reduce evidence store read cost | [#443](https://github.com/xeonvs/open-code-review-toolkit/issues/443) | WQ-06 | One environment snapshot per populated read, identical redaction and no discovery delay | pending |
 | REQ-008 | Measure GitLab posting | [#444](https://github.com/xeonvs/open-code-review-toolkit/issues/444) | WQ-07, WQ-12 | One bounded timing line on success or late failure, reconciled times and request counts | pending |
 | REQ-009 | Describe binary exclusions accurately | [#445](https://github.com/xeonvs/open-code-review-toolkit/issues/445) | WQ-09, WQ-12 | Both languages distinguish completed text review from incomplete coverage without granting approval | pending |
@@ -51,7 +51,7 @@ direct_execution
 | REQ-016 | Explain file history decisions and avoid redundant work when independently safe | [#451](https://github.com/xeonvs/open-code-review-toolkit/issues/451) | WQ-15, WQ-16 | Both reports explain withheld history. The next selection agrees with verified completions. A suppressed finding never qualifies its file for a skip. | pending |
 | REQ-017 | Interpret a complete ISO day adjacent to a short count | [#452](https://github.com/xeonvs/open-code-review-toolkit/issues/452) | WQ-17, WQ-13 | Admit all six reported forms in prose and code. Verify inverse controls, audit, publication and reuse | pending |
 | REQ-018 | Qualify shared DLP interpretation against historical families | Owner | WQ-18, WQ-17, WQ-19 | Compare identical labeled samples before and after. Separate false blocks, missed protection and unresolved cases by family and role | in_progress |
-| REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | pending |
+| REQ-019 | Isolate effects and explain each decision where it occurs | Owner | WQ-02, WQ-09–11, WQ-15–16 | Execution, disclosure, history, carry and approval remain independently verifiable. Each explanation matches its deciding evidence | in_progress |
 | REQ-020 | Enforce multi-run and privacy checks in maintenance | Owner | WQ-15–19, WQ-13 | Required routes reach executable regressions. Confirm actual next-run assignments and independent native and installed results before readiness | pending |
 
 ### Explicit Non-Goals
@@ -132,8 +132,8 @@ Use the same verified body for local and GitLab output. Share the transformation
 ### Current Work Queue
 
 - [x] WQ-18 — For REQ-018, start before WQ-01. Freeze the historical cases and inverse controls, identify coverage gaps and establish the baseline before changing behavior. `done`
-- [ ] WQ-01 — For REQ-001 and REQ-006, reproduce the shared identifier, genuine quote and independent DLP cases using synthetic Git history and controlled OCR responses. Capture the old outputs first. `pending`
-- [ ] WQ-02 — For REQ-002, REQ-003 and REQ-019, record each executed check separately. Sign the reason for the final body decision. A later DLP rejection takes priority over an earlier edit. Render localized labels and test legacy and malformed results. This step works independently of any exception. `pending`
+- [ ] WQ-01 — For REQ-001 and REQ-006, reproduce the shared identifier, genuine quote and independent DLP cases using synthetic Git history and controlled OCR responses. Capture the old outputs first. `in_progress`
+- [x] WQ-02 — For REQ-002, REQ-003 and REQ-019, record each executed check separately. Sign the reason for the final body decision. A later DLP rejection takes priority over an earlier edit. Render localized labels and test legacy and malformed results. This step works independently of any exception. `done`
 - [ ] WQ-03 — For REQ-004, prove the exact selection for ordinary local reviews first. Reconcile preview, native range, excluded paths and omissions before any exception. Keep private plan identity in memory from capture to finalization. Exclude its repository path, aliases and identical content even across different paths. Reuse verified head objects for workspace snapshots, gitlink projections and GitLab. Measure bounded reads and fallback behavior. `pending`
 - [ ] WQ-04 — For REQ-002, REQ-004 and REQ-006, apply the identifier rule only with verified evidence. Follow the three removal levels, recompute comparison from surviving evidence and sign only the checked result and its omission facts. `pending`
 - [ ] WQ-05 — For REQ-005, trace the Analysis result through installed local and GitLab clients, posting and historical readers. Update the operator contracts, release fragment and test evidence. Repeat the signed handoff check after WQ-10. `pending`
@@ -312,6 +312,8 @@ Bind opt-in and pricing assumptions to [checkpoint identity](src/ocr_toolkit/tel
 
 ### Latest Validation Results
 
+2026-12-19 — WQ-01/02 reproduced the shared assignment at the admission boundary. Initial DLP allowed the assignment, then plan matching withheld it. A forbidden value stopped processing before plan matching. After fixing contradictory private Markdown, 400 focused tests passed with OCR 1.14.15, including signed diagnostics and historical readers.
+
 2026-12-19 — WQ-18 captured both halves of the clean 94342c5 tree. The 258 test files yielded 92,904 units and 2,595 rejected role observations. The other 557 files yielded 134,986 units and 781 rejected role observations. Both scans were complete and returned 1 for untriaged observations. Compare the same snapshots after implementation. The focused historical, audit, schema and publication run passed 586 tests, including 40 new cases. Calendar-style package versions need separate examination before changing admission.
 
 2026-12-18 — On the unchanged implementation, 2,046 existing DLP and related property tests passed. A separate synthetic CLI audit of the six #452 examples, three clear controls and a fictional phone evaluated ten lines plus the whole file in two roles. All 16 rejections initially required classification. After annotation and identical replay, 12 benign role observations remained rejected, four were expected protections and no decisions changed. Both replay and comparison returned 1 as expected for unresolved false positives. Candidate acceptance is pending.
@@ -332,7 +334,7 @@ If common Git inputs cannot be verified, keep the actionable refusal from commit
 
 ### Resume Point
 
-Integrate #441 admission diagnostics after reproducing the WQ-01 collision using a plain local merge range without gitlinks, with the plan and README both selected.
+Verify the WQ-01 #441 collision in a plain Git range with both the plan and README selected. Integrate the independent WQ-06 store changes.
 
 ### Plan Fidelity Check
 

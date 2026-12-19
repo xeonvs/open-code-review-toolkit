@@ -106,7 +106,7 @@ def test_when_accounting_cannot_fit_only_closed_labels_remain(monkeypatch):
     assert len(body.encode()) <= 128
     assert (
         body
-        == "Open Code Review — Impact Analysis\n\nCompleted\n\nReport text filtered at publication."
+        == "Open Code Review — Impact Analysis\n\nCompleted\n\nReport sections omitted for space."
     )
 
 
@@ -123,9 +123,40 @@ def test_russian_status_and_withheld_text_preserve_declared_verification(monkeyp
         SHA,
         emoji=False,
     )
-    assert "Анализ влияния" in text and "Текст отчёта скрыт" in text
+    assert "Анализ влияния" in text and "Текст отчёта анализа скрыт" in text
     assert "Полная проверка" in text and "без ограничений" in text
     assert "Метка MR" in text and "Технические детали" in text
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("dlp", "by data protection checks"),
+        ("plan_quote", "because it quoted the plan"),
+        ("verification_incomplete", "because safety checks could not finish"),
+        ({"provider": "untrusted-content"}, "Analysis report text withheld"),
+        ("untrusted-content", "Analysis report text withheld"),
+    ],
+)
+def test_withholding_at_review_never_claims_publication_rejection(reason, expected, monkeypatch):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "en")
+    result = {
+        "status": "partial",
+        "stop_reason": "token_budget",
+        "report_state": "filtered",
+        "report_filter": {"action": "withheld", "reason": reason},
+    }
+    for text in (render(result, SHA, emoji=True), review_analysis.markdown_section(result)):
+        assert expected in text and "token budget reached" in text
+        assert "at publication" not in text and "untrusted-content" not in text
+
+
+def test_contradictory_filtered_report_never_restores_text(monkeypatch):
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "en")
+    value = {"status": "completed", "report_state": "filtered", "markdown": "withheld-marker"}
+    for text in (render(value, SHA, emoji=False), review_analysis.markdown_section(value)):
+        assert "withheld-marker" not in text
+        assert "Analysis report text withheld" in text
 
 
 def test_accounting_filter_does_not_restore_rejected_content(monkeypatch):

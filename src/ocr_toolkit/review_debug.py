@@ -9,6 +9,7 @@ import re
 import secrets
 import stat
 from collections.abc import Iterable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -18,6 +19,7 @@ from ocr_toolkit.common.filesystem import (
     same_file_identity,
 )
 from ocr_toolkit.reporting.model import FailureStage
+from ocr_toolkit.review_analysis import AnalysisChecks
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_trace import MAX_TRACE_BYTES, NativeTraceSource
 
@@ -165,6 +167,7 @@ class DebugBundle:
         self.decisions: list[dict[str, object]] = []
         self.omitted_transitions = 0
         self.omitted_decisions = 0
+        self.analysis_checks: AnalysisChecks | None = None
         self._native_source: NativeTraceSource | None = None
 
     def bind_native_session(self, home: Path, repository: Path, review_range: ReviewRange) -> None:
@@ -412,6 +415,8 @@ class DebugBundle:
             "dlp_decisions": self.decisions,
             "omitted_decisions": self.omitted_decisions,
         }
+        if self.analysis_checks is not None:
+            document["analysis_checks"] = asdict(self.analysis_checks)
         content = json.dumps(document, sort_keys=True, ensure_ascii=True).encode("utf-8")
         if len(content) > MAX_DEBUG_JOURNAL_BYTES:
             raise ValueError("debug journal exceeds its byte limit")

@@ -1993,11 +1993,15 @@ def _finalize_ocr_result(
         """Prepare an admitted range, receipt and material projection for atomic replacement."""
         nonlocal failure_telemetry, filtered, publication, usage, report, diagnostic
         try:
+            checks = None
+            if analysis_requested and state is not None and state.debug is not None:
+                checks = review_analysis.AnalysisChecks()
+                state.debug.analysis_checks = checks
             analysis_result = review_analysis.admit_analysis(
-                payload, requested=analysis_requested, forbidden=forbidden
+                payload, requested=analysis_requested, forbidden=forbidden, checks=checks
             )
             if state is not None and state.plan is not None and analysis_result is not None:
-                state.plan.bind(analysis_result, delivered=state.plan_delivered)
+                state.plan.bind(analysis_result, delivered=state.plan_delivered, checks=checks)
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
         if ocr_exit_code in {0, 1}:

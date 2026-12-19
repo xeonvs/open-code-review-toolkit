@@ -351,8 +351,8 @@ def test_partial_stop_survives_filtered_text_but_never_follows_declared_completi
     )
     assert admitted and "markdown" not in admitted
     assert (
-        review_analysis.describe(admitted)
-        == "partial, round limit reached, declared partial, filtered"
+        review_analysis.describe(admitted) == "partial, round limit reached, declared partial, "
+        "Analysis report text withheld by data protection checks"
     )
     payload = _combined()
     payload["analysis_meta"]["stop_reason"] = "max_rounds"
@@ -1000,7 +1000,15 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
             **(
                 {"markdown": REPORT_TEXT}
                 if markdown == REPORT_TEXT
-                else {"report_state": "filtered"}
+                else {
+                    "report_state": "filtered",
+                    "report_filter": {
+                        "action": "withheld",
+                        "reason": "dlp"
+                        if markdown == FORBIDDEN_REPORT
+                        else "verification_incomplete",
+                    },
+                }
             ),
         }
         assert admitted["status"] == ("partial" if partial else "skipped")
@@ -1030,6 +1038,17 @@ def test_analysis_cli_runs_plain_preview_and_delivers_only_admitted_private_mark
     assert stderr.read_bytes() == b""
     assert RAW_MARKER not in serialized and FORBIDDEN_REPORT not in serialized
     journal = json.loads((debug / "journal.json").read_text())
+    if exit_code == int(partial) and expected_exit == exit_code:
+        expected_check = {
+            REPORT_TEXT: ("admitted", None),
+            FORBIDDEN_REPORT: ("filtered", "secret"),
+        }.get(markdown, ("incomplete", "limit"))
+        assert journal["analysis_checks"] == {
+            "initial_dlp": expected_check[0],
+            "initial_dlp_reason": expected_check[1],
+            "plan_quote": "not_run",
+            "final_dlp": "not_run",
+        }
     assert journal["artifacts"]["raw-result.json"]["status"] == "not-run"
     assert journal["artifacts"]["raw-stderr.log"]["status"] == "not-run"
     assert not (debug / "safe-result.json").exists()

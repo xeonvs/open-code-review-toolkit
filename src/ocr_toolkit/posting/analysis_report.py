@@ -15,7 +15,7 @@ from ocr_toolkit.common.markdown import (
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import check_text
 from ocr_toolkit.posting.settings import MAX_NOTE_CHARS
-from ocr_toolkit.review_analysis import stop_label
+from ocr_toolkit.review_analysis import report_filter_label, stop_label
 
 _LIMIT = MAX_NOTE_CHARS - 512
 _BOUNDS = TextBudgets(max_chars=64_000, max_bytes=256_000, max_lines=4096)
@@ -133,11 +133,15 @@ def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
     )
     text = value.get("markdown")
     filtered = icon("🔒") + labels["filtered"]
-    if not isinstance(text, str) or not text:
-        text = filtered if value.get("report_state") == "filtered" else labels["missing"]
-    checked = check_text(text, publication=True, enabled=True, budgets=_BOUNDS)
-    if not checked.admitted or checked.text != text:
-        text = filtered
+    notice = report_filter_label(value, labels)
+    if value.get("report_state") == "filtered" or not isinstance(text, str) or not text:
+        text = icon("🔒") + notice if notice else labels["missing"]
+    else:
+        checked = check_text(text, publication=True, enabled=True, budgets=_BOUNDS)
+        if not checked.admitted or checked.text != text:
+            text = filtered
+        elif notice:
+            header += "\n\n" + notice
 
     omitted = labels["omitted"]
     remaining = _LIMIT - len((header + details + omitted).encode()) - 8
@@ -166,6 +170,7 @@ def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
             sections.append(omitted)
             break
         sections.append(content)
+    fallback = omitted
     for parts in ([*sections, details], [header, filtered, details]):
         result = "\n\n".join(parts)
         if len(result.encode()) > _LIMIT:
@@ -180,5 +185,6 @@ def render(value: dict[str, Any], head: str, *, emoji: bool) -> str:
             and check_text(result, publication=True, enabled=True, budgets=_BOUNDS).admitted
         ):
             return result
-    # Accounting can itself trigger a filter. Fall back to closed labels only.
-    return f"{title}\n\n{labels[status]}\n\n{filtered}"
+        fallback = filtered
+    # Accounting can itself trigger a filter or exceed the space available.
+    return f"{title}\n\n{labels[status]}\n\n{fallback}"

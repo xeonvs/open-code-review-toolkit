@@ -117,6 +117,12 @@ ocr-ci local range BASE HEAD --analysis --plan PLANS.md -- --max-tokens-budget 0
 
 Open `review.md` and scroll to **Behavior/Impact Analysis**. When the analysis text passes the data loss prevention (DLP) check, you can read it there. The main review has its own findings and coverage. In `review.json`, read `review.toolkit_analysis` for workspace reviews or `toolkit_analysis` for commits and ranges. Advice follows the same nesting.
 
+If Analysis finishes but the report is withheld, check `report_filter` in
+that object. The reason distinguishes a DLP rejection (`dlp`), a quotation
+from the supplied plan (`plan_quote`) and an unfinished safety check
+(`verification_incomplete`). Older results can lack a reason. The private
+`--debug-dir` journal records which checks ran without copying rejected text.
+
 Read the status before relying on the conclusions. For example, `partial,
 Analysis token budget reached` means OCR stopped the investigation at its
 soft limit. Check the actual usage before raising the limit. A status of

@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ocr_toolkit import review_analysis
 from ocr_toolkit.analysis_limits import MAX_PLAN_BYTES, MAX_PLAN_LINES
 from ocr_toolkit.common.filesystem import open_private_parent_directory, same_file_identity
 from ocr_toolkit.common.markdown import markdown_fence_transition
@@ -65,12 +66,22 @@ class AnalysisPlan:
         ):
             raise ValueError("Analysis plan did not pass source checks")
 
-    def bind(self, admitted: dict[str, object], *, delivered: bool) -> None:
+    def bind(
+        self,
+        admitted: dict[str, object],
+        *,
+        delivered: bool,
+        checks: review_analysis.AnalysisChecks | None = None,
+    ) -> None:
         """Bind only the private Analysis projection, before any job signature."""
         report = admitted.get("markdown")
-        if isinstance(report, str) and _quotes_plan(self.text, report):
-            admitted.pop("markdown")
-            admitted["report_state"] = "filtered"
+        if isinstance(report, str):
+            if _quotes_plan(self.text, report):
+                review_analysis.withhold_report(admitted, "plan_quote")
+                if checks is not None:
+                    checks.plan_quote = "filtered"
+            elif checks is not None:
+                checks.plan_quote = "admitted"
         admitted["plan"] = {
             "sha256": self.digest,
             "comparison": comparison_state(admitted.get("markdown"))

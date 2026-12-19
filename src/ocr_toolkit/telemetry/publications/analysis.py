@@ -104,8 +104,8 @@ def _report(content: str, head: str) -> dict[str, Any]:
         labels = catalog("reporting", code)
         title = labels["analysis_heading"].format(title=labels["analysis_title"])
         if heading == title:
-            # The producer's DLP fallback emits only plain title, status and a fixed notice.
-            if prose in {labels["filtered"], f"🔒 {labels['filtered']}"}:
+            # The producer's bounded fallback emits plain title, status and a fixed notice.
+            if prose in {labels["filtered"], f"🔒 {labels['filtered']}", labels["omitted"]}:
                 for name, (_, outcome) in _STATUS.items():
                     if status_line == labels[name]:
                         result["outcome"] = outcome
