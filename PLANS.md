@@ -20,7 +20,7 @@ direct_execution
 
 ### Requested Scope
 
-Prepare the plan and open a draft against dev for [v0.18.4](https://github.com/xeonvs/open-code-review-toolkit/milestone/41). [Draft #455](https://github.com/xeonvs/open-code-review-toolkit/pull/455) is open. Follow-up work includes local OCR qualification and upgrade, the GitLab posting default, a 512-row history limit, fixes found in review and a design assessment of BL-020 and BL-016. Hold all pushes.
+Prepare the plan and open a draft against dev for [v0.18.4](https://github.com/xeonvs/open-code-review-toolkit/milestone/41). [Draft #455](https://github.com/xeonvs/open-code-review-toolkit/pull/455) is open. Follow-up work includes local OCR qualification and upgrade, the GitLab posting default, a 512-row history limit, fixes found in review and a design assessment of BL-020 and BL-016. The owner subsequently requested full delivery.
 
 Audit limits along the review path from local and CI selection through execution, admission, reporting, delivery and recovery. Correct the confirmed local reuse failures first. Inventory other ways to spend the budget without obtaining the requested result, with a specific test and disposition for each. Keep release pins unchanged at intake.
 
@@ -42,7 +42,7 @@ Audit limits along the review path from local and CI selection through execution
 
 ### Explicit Non-Goals
 
-No paid model calls, merge or publication. No upstream OCR changes, new service, shared CI cache, change of model, token budget defaults, automatic approval or DLP policy. Avoid a new switch for each limit. No implicit range splitting, silent truncation, automatic paid retry or reconstruction of trusted history from a report.
+No paid model calls. No upstream OCR changes, new service, shared CI cache, change of model, token budget defaults, automatic approval or DLP policy. Avoid a new switch for each limit. No implicit range splitting, silent truncation, automatic paid retry or reconstruction of trusted history from a report.
 
 ### Constraints
 
@@ -60,9 +60,11 @@ No paid model calls, merge or publication. No upstream OCR changes, new service,
 
 ### User Decisions And Answers
 
-The owner requested qualification and replacement of the local OCR executable. Preserve the supported patch floor for other installations. Raise only the GitLab finding default, retaining explicit limits. Hold all pushes and external updates. Use the repository probes and synthetic peers without paid provider calls.
+The owner requested qualification and replacement of the local OCR executable. Preserve the supported patch floor for other installations. Raise only the GitLab finding default, retaining explicit limits. The initial push hold ended with the full release request. Use the repository probes and synthetic peers without paid provider calls.
 
-The owner requested a plan and draft, a common home for limits, documentation checks and protection against wasted review spend. Keep the existing CLI small. Proceed with the pre-dispatch policy below and support 512 total rows including up to 512 selected files. Keep the 0.18.4 target and hold release. The owner asked for a design and a critical reassessment of the two parked items. No minor bump was requested. No new paid run is needed to reproduce these failures.
+The owner requested a plan and draft, a common home for limits, documentation checks and protection against wasted review spend. Keep the existing CLI small. Proceed with the pre-dispatch policy below and support 512 total rows including up to 512 selected files. Keep the 0.18.4 target. The owner asked for a design and a critical reassessment of the two parked items. No minor bump was requested. No new paid run is needed to reproduce these failures.
+
+The owner authorized full delivery of 0.18.4 with OCR 1.14.16 after review of the grouping change, its possible impact on usage and the native controls. The minimum remains 1.14.12. The owner included verified post-publication alignment in the [full release procedure](docs/release.md#align-dev-after-publication). Stop on drift or conflicting work.
 
 ### Completed Baseline State
 
@@ -92,9 +94,9 @@ The latest stable tag, main and dev agreed at `885e804`. The branch is `codex/0.
 - [x] WQ-15 — REQ-005. Reproduce the [failed Analysis with a plan](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) with synthetic data. Preserve bounded local evidence for a missing submission and an unknown cause. Verify console, Markdown, private JSON, plan privacy, independent Review status and unchanged GitLab output. `done`
 - [x] WQ-16 — REQ-011, REQ-007. Qualify the submission-only Analysis request after a full declaration. Verify real request delivery and partial reports on all three protocols and refuse lookalikes. `done`
 - [x] WQ-17 — REQ-011. Record bounded, private stage checkpoints, separate Review and Analysis outcomes and the plan transport boundary. Verify live observations, failure isolation and a synthetic reproduction without real providers. `done`
-- [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Resolve the candidate's human review before delivery. Keep release delivery subject to owner authorization. `in_progress`
+- [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Verify the approved recommendation and protected promotion before archiving. `in_progress`
 
-Commit each coherent layer with its tests and current plan state. Self-review before staging. Hold all pushes until the owner resumes delivery to the same draft. Keep behavior changes distinct from mechanical extraction. Do not enable a larger writer before readers and the pre-dispatch gate agree.
+Commit each coherent layer with its tests and current plan state. Self-review before staging. Continue delivery through the same PR. Keep behavior changes distinct from mechanical extraction. Do not enable a larger writer before readers and the pre-dispatch gate agree.
 
 ### Locked Decisions
 
@@ -244,7 +246,7 @@ The HTTP peer received 50 individual draft positions with the old default. The i
 
 ### Resume Point
 
-WQ-09 — Reconcile further intake against draft #455, review the final diff and resolve the maintainer decision on OCR 1.14.16. Keep pushes and release on hold.
+WQ-09 — Verify the protected checks for #455, promote the tested tree, verify the development distributions and prepare the stable release PR.
 
 ### Plan Fidelity Check
 
@@ -263,11 +265,11 @@ WQ-09 — Reconcile further intake against draft #455, review the final diff and
 
 ### Post-Close Delivery
 
-Pending outside the closed repository plan. Follow the [release sequence](docs/release.md#release-required-changes) with fresh authorization. Verify publication, receipt, tag, artifact hashes, supported installations, issue and milestone closure, and branch alignment under the applicable protection rules.
+Pending outside the closed repository plan. Follow the [release sequence](docs/release.md#release-required-changes) under the full release request. Verify publication, receipt, tag, artifact hashes, supported installations, issue and milestone closure, and branch alignment under the applicable protection rules.
 
 ### Handoff Notes
 
-Keep the PR in draft. Pre-dispatch checks and history changes are local. Keep BL-020 and BL-016 as design decisions only. Keep the posting default, qualification repairs and version changes in separate logical layers. Use synthetic data for all public evidence.
+Use the protected release sequence. Pre-dispatch checks and history changes are local. Keep BL-020 and BL-016 as design decisions only. Keep the posting default, qualification repairs and version changes in separate logical layers. Use synthetic data for all public evidence.
 
 ## Recently Completed
 
