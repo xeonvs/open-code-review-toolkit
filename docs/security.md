@@ -326,6 +326,9 @@ from error responses. It never switches native ChatGPT
 login to an API key.
 
 Review and Analysis share one listener and its limits for the whole run.
+Only a successful nonempty response to a qualified Analysis request enables
+the restricted final round. The sole tool must match the complete submission
+definition in that run's verified set. The same model and plan checks apply.
 It permits eight active exchanges, 4,096 forwarded requests,
 16 MB per request, 8 MB per response and 512 MB in aggregate. It allows
 ten seconds to receive a request and 300 seconds for an upstream exchange.

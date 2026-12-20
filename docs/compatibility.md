@@ -77,7 +77,10 @@ The receipt identifies the measured asset. It does not certify a separate
 native run on every supported platform. For every new candidate the toolkit compares requests
 with and without a plan on OpenAI
 Chat Completions, OpenAI Responses and Anthropic. The plan must reach only
-Analysis and the primary review must stay unchanged. A separate Workspace
+Analysis and the primary review must stay unchanged. Each pair also runs
+with a one-token Analysis budget to verify the restricted final request
+and a submitted partial report. Earlier receipts do not prove this additional
+case. A separate Workspace
 run must report the comparison and preserve primary evidence. Missing,
 skipped or failed checks block promotion.
 

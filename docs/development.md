@@ -259,7 +259,10 @@ the range cases in `test_analysis_plan_wire.py` with the qualified binary.
 The same case can combine a plan, linked checkout, submodule change and
 explicit reuse. Compare provider request counts and delivered results with
 and without reuse. A default suite that skips the native cases cannot
-establish those outcomes. For a failed final submission, check the loop
+establish those outcomes. Exercise normal and submission-only rounds for
+all three protocols. Prove that the intended request actually reached the
+test peer before attributing a response to it. A local rejection can give
+OCR the same HTTP status. For a failed final submission, check the loop
 stop, provider response class and usage independently. Keep raw text private.
 Identify the OS and architecture of both the interpreter and the executable
 before a native probe. The fixture normally selects the interpreter platform.

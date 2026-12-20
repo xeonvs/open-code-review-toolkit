@@ -97,6 +97,13 @@ def _answer(protocol, name, args, index):
 @pytest.mark.parametrize("protocol", ["openai", "openai-responses", "anthropic"])
 def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, protocol, monkeypatch):
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY", handoff="analysis_plan")
+    for limited in (False, True):
+        directory = tmp_path / ("limited" if limited else "ordinary")
+        directory.mkdir()
+        _paired_plan_requests(directory, binary, version, protocol, monkeypatch, limited)
+
+
+def _paired_plan_requests(tmp_path, binary, version, protocol, monkeypatch, limited):
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
     repo, base, head = compat.execution._synthetic_repo(tmp_path, env)
@@ -218,6 +225,7 @@ def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, proto
                         "--to",
                         head,
                         "--analysis",
+                        *(["--analysis-max-tokens-budget", "1"] if limited else []),
                         "--no-filter",
                         "--format",
                         "json",
@@ -230,7 +238,16 @@ def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, proto
                 assert not errors, errors
                 payload = json.loads(output)
                 admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
-                assert admitted and admitted.get("status") == "completed", admitted
+                assert admitted and admitted["status"] == ("partial" if limited else "completed")
+                if limited:
+                    assert admitted["stop_reason"] == "token_budget"
+                    inventories = [r["tools"] for stage, r in seen if stage]
+                    assert len(inventories) == 2 and len(inventories[0]) == 6
+                    assert inventories[1] == [
+                        t
+                        for t in inventories[0]
+                        if t.get("function", t)["name"] == "submit_analysis"
+                    ]
                 if use_plan:
                     plan.bind(admitted, delivered=relay.delivered)
                     assert admitted["plan"] == {"sha256": plan.digest, "comparison": "reported"}
@@ -441,6 +458,7 @@ def test_native_plain_range_proves_shared_assignment(
         "README.md",
     }
     if layout == "direct-no-submission":
+        assert [len(r["tools"]) for stage, r in seen if stage] == [6, 1]
         analysis = result["toolkit_analysis"]
         assert result["status"] == "complete" and analysis["status"] == "failed"
         assert analysis["submission_status"] == "not_submitted"

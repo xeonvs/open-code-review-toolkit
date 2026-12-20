@@ -133,7 +133,9 @@ from the supplied plan (`plan_quote`) and an unfinished safety check
 
 Read the status before relying on the conclusions. For example, `partial,
 Analysis token budget reached` means OCR stopped the investigation at its
-soft limit. Check the actual usage before raising the limit. A status of
+soft limit. OCR can still request a final submission with only the report
+tool, including when you supplied a plan. Check the actual usage before
+raising the limit. A status of
 `completed, declared partial` means OCR finished and the model reported
 gaps in what it verified. Increasing the budget may leave those gaps unchanged.
 If Analysis fails, check whether the model submitted a report and whether

@@ -38,6 +38,7 @@ Audit limits along the review path from local and CI selection through execution
 | REQ-008 | Raise the GitLab finding default to 100 | Owner follow-up on 2026-12-20 | WQ-12 | Test direct and draft delivery, explicit limits, readback and omissions | done |
 | REQ-009 | Assess file settings and explicit model profiles against actual usage | Owner follow-up on 2026-12-20 | WQ-13 | Document viable scope, evidence needed and release implications without adding a speculative interface | done |
 | REQ-010 | Diagnose recurring rule omissions and prevent mixed-source validation | Owner retrospective | WQ-14, WQ-08 | Resolve real triggers and section links, detect missing domain routes and reject edits during coverage | done |
+| REQ-011 | Reproduce missing reports and identify the failing boundary without private prompts | Owner debug follow-up | WQ-16, WQ-17 | A controlled final submission reaches the provider, local and remote refusals differ, and an interrupted journal contains a useful checkpoint | in_progress |
 
 ### Explicit Non-Goals
 
@@ -89,7 +90,9 @@ The latest stable tag, main and dev agreed at `885e804`. The branch is `codex/0.
 - [x] WQ-14 — REQ-010. Review repeated incident classes, make applicable instructions reachable and exercise changed-input and route guards on a separate copy. `done`
 - [x] WQ-08 — REQ-010, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007. Exercise installed commands across multiple processes with a controlled provider and both adjacent verified OCR executables. Measure resource use, group assignment, observable model requests and coverage, then review the aggregate range. `done`
 - [x] WQ-15 — REQ-005. Reproduce the [failed Analysis with a plan](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) with synthetic data. Preserve bounded local evidence for a missing submission and an unknown cause. Verify console, Markdown, private JSON, plan privacy, independent Review status and unchanged GitLab output. `done`
-- [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Resolve the candidate's human review before delivery. Keep release delivery subject to owner authorization. `in_progress`
+- [x] WQ-16 — REQ-011, REQ-007. Qualify the submission-only Analysis request after a full declaration. Verify real request delivery and partial reports on all three protocols and refuse lookalikes. `done`
+- [ ] WQ-17 — REQ-011. Record bounded, private stage checkpoints, separate Review and Analysis outcomes and the plan transport boundary. Verify live observations, failure isolation and a synthetic reproduction without real providers. `in_progress`
+- [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Resolve the candidate's human review before delivery. Keep release delivery subject to owner authorization. `pending`
 
 Commit each coherent layer with its tests and current plan state. Self-review before staging. Hold all pushes until the owner resumes delivery to the same draft. Keep behavior changes distinct from mechanical extraction. Do not enable a larger writer before readers and the pre-dispatch gate agree.
 
@@ -182,9 +185,11 @@ Private state sizing, mutation, interrupted writes, localized decisions, documen
 
 #### Failed Analysis after a complete Review
 
-The [PR observation](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) cannot establish the historical cause. The v2 combined report in both adjacent releases exposes a loop stop and error summaries without a round number. A controlled provider refused the last submission request after the soft limit on Darwin arm64 with OCR 1.14.15 and 1.14.16. Both runs retained complete Review coverage, failed Analysis, no submission and no plan comparison. The private JSON preserved the two separate signals and the budget comparison. The localized report and console disclosed the observations without copying provider text. Unknown values stay unknown.
+The [PR observation](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) cannot establish the historical cause. On Darwin arm64 with OCR 1.14.15 and 1.14.16 the initial control produced a token stop and HTTP rejection. It failed to verify that the peer actually received the final request. On 1.14.16 inspection of both sides showed that the local plan relay rejected the submission-only tool set. All three native protocols delivered partial reports without a plan and failed with one. Both success and failure had eleven passing debug phases. The journal on disk during requests still contained no transitions.
 
 The native suite also exposed a stale expectation for a linked checkout with changed submodule pointers. Explicit reuse stopped before dispatch. Ordinary Review with Analysis still covered the ordinary files. The limits route now requires both outcomes. After correction, 693 focused tests passed without skips on 1.14.16. The final stable local gate passed 8,682 tests with 180 skips and 90.91% coverage, including 99% for `review_analysis.py`. All configured floors passed. The native run supplements the default gate and uses no paid provider.
+
+After the repair, the verified Darwin 1.14.15 and 1.14.16 binaries each completed the paired ordinary and restricted controls for all three protocols. The HTTPS peer saw the exact single submission declaration. The positive control returned a partial report with plan comparison. The separate HTTP 400 control verified peer receipt before checking the failure. The focused 1.14.16 plan, relay and qualification suite passed 195 tests.
 
 #### OCR 1.14.16 candidate
 
@@ -217,7 +222,7 @@ The HTTP peer received 50 individual draft positions with the old default. The i
 
 ### Resume Point
 
-WQ-09 — Reconcile any further intake against draft #455 and obtain the maintainer's OCR 1.14.16 adoption decision. Keep the current changes local until the owner authorizes a push. Release and protected branch operations remain on hold.
+WQ-17 — Verify intermediate debug checkpoints and distinguish relay failures from provider responses with a synthetic peer. Keep pushes and release on hold.
 
 ### Plan Fidelity Check
 

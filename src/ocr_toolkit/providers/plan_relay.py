@@ -92,6 +92,7 @@ class PlanRelay:
         self._stop = asyncio.Event()
         self._failed = False
         self.delivered = False
+        self._submission_digest: str | None = None
 
     def native_settings(self) -> dict[str, Any]:
         """Override only the private runtime configuration after provider validation."""
@@ -133,8 +134,12 @@ class PlanRelay:
     async def _forward(
         self, raw: bytes, transport: httpx2.AsyncHTTPTransport
     ) -> tuple[int, bytes, bytes]:
-        body, analysis = project_request(
-            raw, protocol=self.protocol, model=self.model, plan=self.plan
+        body, route = project_request(
+            raw,
+            protocol=self.protocol,
+            model=self.model,
+            plan=self.plan,
+            submission_digest=self._submission_digest,
         )
         self._calls += 1
         self._bytes += len(body)
@@ -165,7 +170,8 @@ class PlanRelay:
                 if len(result) + len(chunk) > _MAX_RESPONSE or self._bytes > _MAX_TOTAL:
                     raise ValueError
                 result.extend(chunk)
-            if analysis and result:
+            if route is not None and result:
+                self._submission_digest = route.submission_digest
                 self.delivered = True
             return 200, bytes(result), b""
         finally:

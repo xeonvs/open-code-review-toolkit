@@ -346,6 +346,36 @@ def test_wire_grammar_and_request_limits(protocol, monkeypatch):
         apply(raw + b" ")
 
 
+def test_submission_only_requires_a_previously_qualified_exact_definition(monkeypatch):
+    submit = {"name": "submit_analysis", "description": "exact definition"}
+    full = [submit, {"name": "file_read"}]
+    monkeypatch.setitem(plan_requests._DECLARATIONS, "openai", plan_requests._digest(full))
+
+    def project(tools, digest=None):
+        body = {"model": "m", "tools": tools, "messages": [{}, {"role": "user", "content": "x"}]}
+        return plan_requests.project_request(
+            json.dumps(body).encode(),
+            protocol="openai",
+            model="m",
+            plan=AnalysisPlan("private"),
+            submission_digest=digest,
+        )
+
+    with pytest.raises(ValueError):
+        project([submit])
+    _, route = project(full)
+    assert route.stage == "analysis"
+    for changed in (
+        [dict(submit, description="different")],
+        [submit, submit],
+        [submit, {"name": "other"}],
+    ):
+        with pytest.raises(ValueError):
+            project(changed, route.submission_digest)
+    body, final = project([submit], route.submission_digest)
+    assert final.stage == "submission" and b"private" in body
+
+
 def test_whole_short_plan_is_filtered_even_when_spacing_changes():
     result = {"markdown": "Echo: Top  claim", "status": "completed"}
     AnalysisPlan("Top claim").bind(result, delivered=True)
