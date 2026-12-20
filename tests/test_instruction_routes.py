@@ -72,6 +72,7 @@ def test_changed_boundaries_select_their_behavioral_guards():
     expected = {
         "scripts/quality_inputs.py": "test:tests/test_quality_script.py",
         "src/ocr_toolkit/review_limits.py": "test:tests/test_review_limits.py",
+        "src/ocr_toolkit/local_arguments.py": "test:tests/test_analysis_plan_wire.py::test_native_plain_range_proves_shared_assignment",
         "src/ocr_toolkit/reporting/reuse_decision.py": "test:tests/reporting/test_report_catalogs.py",
         "src/ocr_toolkit/local_incremental_dependencies.py": "test:tests/test_installed_policy_e2e.py::test_installed_reuse_capacity",
         "src/ocr_toolkit/common/git.py": "test:tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis",

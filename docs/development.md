@@ -254,6 +254,13 @@ Set `OCR_READ_MISS_QUALIFY_BINARY` to the same path for
 `tests/test_native_read_misses.py`. Check the emitted details before relying on
 the receipt classification. A skipped case leaves the boundary unverified.
 Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py tests/test_native_read_misses.py`.
+When changing local selection, refusals or Analysis outcomes, also check
+the range cases in `test_analysis_plan_wire.py` with the qualified binary.
+The same case can combine a plan, linked checkout, submodule change and
+explicit reuse. Compare provider request counts and delivered results with
+and without reuse. A default suite that skips the native cases cannot
+establish those outcomes. For a failed final submission, check the loop
+stop, provider response class and usage independently. Keep raw text private.
 Identify the OS and architecture of both the interpreter and the executable
 before a native probe. The fixture normally selects the interpreter platform.
 For a cross-architecture probe use the exact verified asset receipt and report

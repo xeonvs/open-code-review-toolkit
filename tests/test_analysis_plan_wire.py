@@ -393,6 +393,14 @@ def test_native_plain_range_proves_shared_assignment(
         assert status == 2 and not seen
         assert "no ordinary files selected" in logs.err
         return
+    if layout == "linked-pointer-reuse":
+        assert status == 2 and not seen
+        (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
+        for output in (logs.err, logs.out, (directory / "review.md").read_text()):
+            assert "reuse_gitlink" in output and "--reuse" in output
+            assert PLAN not in output
+        assert not (repo / "schema" / ".git").exists()
+        return
     if "refuse" in layout:
         assert status == 2 and not seen
         (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
