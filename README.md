@@ -106,6 +106,9 @@ Use the branch point as `BASE`. Keep `--reuse` from the first review to
 Across commits, keep the same worktree and base. If DLP hides a finding,
 independent files can still qualify for [local reuse](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
 Analysis requests the full range. GitLab jobs start fresh.
+Before a large review, [count files without calling the model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-limits.md).
+Local history accepts up to 512 files including exclusions. If the toolkit
+cannot prepare that history, `--reuse` stops before model work.
 
 Analysis is off by default. When enabled, it has a separate soft budget
 of 100,000 tokens. Advice adds no model requests. Plan comparison

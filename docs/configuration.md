@@ -1,5 +1,7 @@
 # Environment configuration
 
+See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
+
 For [standalone local review](local.md), run `ocr-ci preflight --local`
 and choose `ocr-ci local workspace`, `ocr-ci local commit REV` or
 `ocr-ci local range BASE HEAD`.

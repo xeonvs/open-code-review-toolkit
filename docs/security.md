@@ -168,8 +168,8 @@ The kernel checks the signed code-directory identity at each launch from the
 installed path, including a retry after native resume refusal. This binds the
 executable across a concurrent replacement between verification and launch.
 An isolated toolkit subprocess holds the native process group until cleanup finishes. It sends the requested environment through a private socket, enforces the image requirement at the installed path, and retires surviving group members when the launcher exits.
-A registered image without the requested recovery handoff receives a protected
-full review. An unsupported asset or OS cannot enter protected macOS recovery. Linux
+A registered image without the file-history handoff cannot start an explicit
+`--reuse` review. See [cost and safety checks](review-limits.md). An unsupported asset or OS cannot enter protected macOS recovery. Linux
 recovery uses the same private verified copy for preview and model work.
 
 HTTP controls belong to each client. Preflight, snapshot, discussion and CI

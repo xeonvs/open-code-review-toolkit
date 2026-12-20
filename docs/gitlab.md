@@ -1,5 +1,7 @@
 # GitLab integration
 
+See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
+
 GitLab is the toolkit's first forge provider. The provider layer owns GitLab API identity, merge-request snapshots, discussions, notes, approval writes, and pagination semantics; the evidence, context broker, DLP, store, MCP, and review lifecycle remain provider-neutral. Merge-request code, metadata, discussions, and repository guidance are untrusted even when CI credentials are protected.
 
 ## Installation

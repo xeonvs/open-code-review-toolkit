@@ -1,5 +1,7 @@
 # GitLab review operations
 
+See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
+
 For local Markdown artifacts and console output without forge acquisition or publication, use the
 [standalone local review](local.md) provider. After confirming delivery, `ocr-ci local` prints
 the saved report path. If automatic output setup fails, check that

@@ -177,17 +177,16 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> federated_incremental{Local reuse requested with governed external MCP?}
-    federated_incremental -- Yes --> incremental_federation_fallback[Use full native selection and record the reason]
-    incremental_federation_fallback --> analysis_view
-    federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
+    selected -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
+    reuse_check -- Yes --> reuse_stop[Exit 2 before model dispatch with a localized reason]
+    reuse_check -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
     continuation -- Yes --> handshake
     continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
     incremental_preview -- Confirmed --> handshake
     incremental_preview -- Execution or artifact failure --> preview_error
-    incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
-    incremental_federation_free --> handshake
+    incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> reuse_full[Keep full native selection]
+    reuse_full --> handshake
     incremental -- No --> workspace_view{Workspace Analysis?}
     workspace_view -- Yes --> locked_view[Recheck the captured range and base rules<br/>in the locked workspace repository]
     locked_view --> same_preview
@@ -301,11 +300,16 @@ flowchart TD
     class success,local_result,terminal_note success;
     class warning warning;
     class local,local_history,analysis_plan_check auxiliary;
-    class preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
+    class reuse_stop,preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
-    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
+    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,reuse_check,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
+
+For [local reuse](review-limits.md), recheck Rules and checkout, bound
+the prospective record and mark assigned work unfinished before dispatch.
+Failure here also stops model work. Report the actual split before launch.
+Only a successful write after delivery confirms new history.
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or
 gitlink-specific v6, or hard-evidence-budget v7, with a closed stage and

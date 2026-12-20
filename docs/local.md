@@ -68,6 +68,9 @@ to GitLab.
 
 ## Optional Behavior/Impact Analysis
 
+[Choose a mode and check limits](review-limits.md) before committing a budget.
+Advice still runs Review. For a model-free estimate use native preview.
+
 To investigate how a change affects callers, add `--analysis` to a local review.
 The investigation uses the same immutable range and runs alongside the main review. It can make
 multiple model requests as it reads evidence. The same modes apply to
@@ -310,9 +313,16 @@ fix rounds. The first run reviews the full selection. Saving file history
 requires enabled DLP and a recovery-qualified OCR executable. Look for
 `Private local file history` after delivery. On macOS, every invocation
 with `--reuse` requires a launch-recognized Apple Silicon executable, macOS 14.4+
-and the launch-verification dependencies. If that check stops execution,
-omit the flag to request an ordinary full review. A launch-recognized
-image without recovery qualification runs the full selection only after host launch enforcement passes. Failed or inconclusive enforcement stops before OCR receives the review.
+and the launch-verification dependencies. Failed or inconclusive enforcement
+stops before OCR receives the review. For explicit reuse the executable must
+also be qualified for file history.
+
+Check the [preview and refusal guide](review-limits.md#before-the-first-model-request).
+The limit is **512 rows including excluded files**. If history cannot be
+prepared, the command exits 2 before model requests. An external `--rule`
+copy triggers this stop even if its contents match repository Rules.
+Use an equivalent file already in BASE or deliberately choose a full
+review with the original copy and no `--reuse`. Avoid automatic retries.
 A run without the flag reviews the full selection without saving reuse state.
 
 ```sh
@@ -365,7 +375,8 @@ second native preview authorizes exclusions. Commas, case collisions, an
 oversized native argument, or an unexpected glob match require a full review.
 A different effective model, Rules, runtime settings or binary selects a full
 run. Requesting Analysis or a diagram also selects the full range. Governed
-external MCP and changed gitlinks retain their own full-review controls.
+external MCP and changed gitlinks cannot prepare file history. Request an
+ordinary review with those controls by leaving out `--reuse`.
 
 Strict finding carry additionally depends on the base, selected paths, shared
 evidence and complete native comparison inventory. OCR shows each group's

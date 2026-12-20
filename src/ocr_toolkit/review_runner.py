@@ -276,6 +276,7 @@ from ocr_toolkit.reporting.model import (
     failed_report,
     report_from_result,
 )
+from ocr_toolkit.reporting.reuse_decision import ReuseRefused
 from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_projection
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
 from ocr_toolkit.result_diagnostics import (
@@ -289,6 +290,7 @@ from ocr_toolkit.result_usage import normalize_token_usage, token_usage_mapping
 from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
+from ocr_toolkit.review_limits import MAX_PREVIEW_BYTES
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_progress import NativeProgress, ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
@@ -2582,6 +2584,12 @@ def _reject_owned_review_options(args: list[str]) -> None:
         )
 
 
+class _ArtifactTooLarge(ReviewRunnerError):
+    def __init__(self, label: str, actual: int, limit: int) -> None:
+        self.label, self.actual, self.limit = label, actual, limit
+        super().__init__(f"OCR {label} exceeds its byte limit")
+
+
 def _read_bounded_artifact(path: Path, *, limit: int, label: str) -> bytes:
     """Read one process artifact through a fixed regular-file byte boundary."""
 
@@ -2590,8 +2598,10 @@ def _read_bounded_artifact(path: Path, *, limit: int, label: str) -> bytes:
     try:
         descriptor = os.open(path, flags)
         metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 or metadata.st_size > limit:
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
             raise ReviewRunnerError(f"OCR {label} is unsafe")
+        if metadata.st_size > limit:
+            raise _ArtifactTooLarge(label, metadata.st_size, limit)
         chunks: list[bytes] = []
         remaining = limit + 1
         while remaining:
@@ -2722,7 +2732,7 @@ def _qualify_review_background(
         except OSError as exc:
             raise ReviewRunnerError(f"could not execute OCR background preview: {exc}") from exc
         stdout = _read_bounded_artifact(
-            stdout_path, limit=2_000_000, label="background preview stdout"
+            stdout_path, limit=MAX_PREVIEW_BYTES, label="background preview stdout"
         )
         stderr = _read_bounded_artifact(
             stderr_path, limit=BACKGROUND_PREVIEW_STDERR_BYTES, label="background preview stderr"
@@ -2978,6 +2988,10 @@ def _run_background_qualified_review(
             qualification, ocr_binary = _bind_gitignore_preview_executable(
                 qualification, production_args, ocr_binary, session_home, projection, state
             )
+    except _ArtifactTooLarge as exc:
+        if state is not None and state.reuse and exc.label == "background preview stdout":
+            raise ReuseRefused("bytes", exc.actual, exc.limit) from exc
+        raise
     except BackgroundQualificationRejected as exc:
         if state is not None:
             state.observe("preview", "failed")
@@ -4408,11 +4422,13 @@ def run_evidence_review(
         state.observe(state.stage, "failed", facts=facts)
         if local and state.stage != "reporting":
             failure = failed_report(
-                state.stage,
+                "preview" if isinstance(exc, ReuseRefused) else state.stage,
                 reviewed_sha=state.reviewed_sha,
                 linked_isolation=state.linked_isolation,
                 gitlink_unqualified=state.gitlink_unqualified,
             )
+            if isinstance(exc, ReuseRefused):
+                failure = replace(failure, reuse_refusal=exc.decision)
             if workspace is not None:
                 failure = replace(failure, workspace_base=workspace.base)
                 if report_destination is not None:
@@ -5006,6 +5022,15 @@ def _run_evidence_review(
                     reuse_binary, native_version, "local_review_incremental"
                 )
             )
+        if state.reuse and not gitlink_detected:
+            if not dlp_enabled:
+                raise ReuseRefused("dlp")
+            if servers:
+                raise ReuseRefused("federation")
+            if projection is not None and projection.gitlink_diff:
+                raise ReuseRefused("gitlink")
+            if reuse_binary is None or file_asset is None:
+                raise ReuseRefused("executable")
         continuation_qualified = (
             state.reuse
             and not state.analysis.enabled
@@ -5049,7 +5074,9 @@ def _run_evidence_review(
         elif state.incremental:
             try:
                 auth_scope = local_continuation.operator_auth_scope(native_store)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                if state.reuse:
+                    raise ReuseRefused("settings") from exc
                 print(
                     "OCR incremental review could not bind the native registration. "
                     "Starting a full review.",
@@ -5106,6 +5133,8 @@ def _run_evidence_review(
                 )
         if state.reuse and state.incremental_session is None:
             state.continuation = None
+            if not gitlink_detected:
+                raise ReuseRefused("settings")
         if state.continuation is not None or state.incremental_session is not None:
             assert reuse_binary is not None
             ocr_binary = reuse_binary

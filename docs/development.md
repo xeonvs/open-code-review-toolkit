@@ -771,8 +771,15 @@ git show HEAD:docs/engineering/review-rules.json > "$review_dir/rules.json"
 chmod 600 "$review_dir/rules.json"
 ```
 
-Then pass `--rule "$review_dir/rules.json"` to that review. This is an explicit
-operator choice; `--debug-dir` only enables diagnostics and does not alter the
+Then pass `--rule "$review_dir/rules.json"` **without `--reuse`** for a
+deliberate full review. Even a byte-identical external copy stops explicit
+reuse before model work. For a reusable run, choose equivalent repository
+Rules present in BASE. An automatically discovered HEAD file is a different
+input. Check the [model-free preview and cost checklist](review-limits.md)
+with the intended Rules, base, head and exclusions. Record aggregate counts
+only. Never retry a refusal as paid work without the operator's intent.
+
+`--debug-dir` only enables diagnostics and does not alter the
 source of Rules. The same Rules can be selected for a forge review through its
 existing policy-authority contract. Do not copy the GitLab example's test
 exclusion into toolkit self-review.

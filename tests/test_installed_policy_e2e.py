@@ -1831,3 +1831,120 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         assert second["skipped_files"] == repeated["skipped_files"]
         third = run(head)
         assert not seen and third["reviewed_now"] == 0
+
+
+def test_installed_reuse_capacity(tmp_path, installed_wheel, qualified_native_ocr):
+    """Observe the cost boundary in separate installed processes with a loopback model."""
+    import re
+
+    from tests.test_local_incremental import _edit, load_script
+
+    binary, _ = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    python, cli = installed_wheel
+    compat = load_script()
+    home = tmp_path / "home"
+    env = compat.execution._isolated_probe_environment(home)
+    repo, base, _ = compat.execution._synthetic_repo(tmp_path, env)
+    for key in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        env.pop(key)
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    env.update(
+        PATH=str(tmp_path) + os.pathsep + str(cli.parent) + os.pathsep + env["PATH"],
+        OCR_LLM_MODEL="synthetic-model",
+        OCR_LLM_TOKEN="synthetic-token",
+        OCR_LLM_PROTOCOL="openai",
+        OCR_REVIEW_DIAGRAM_MODE="off",
+        OCR_TELEMETRY_ENABLED="false",
+    )
+    seen = set()
+
+    def reply(body):
+        messages = body["messages"]
+        for message in messages:
+            for block in re.findall(
+                r"<review_files>(.*?)</review_files>", message.get("content") or "", re.S
+            ):
+                seen.update(re.findall(r'<file path="([^"]+)">', block))
+        if any(m.get("tool_calls") for m in messages):
+            return {"name": "task_done", "arguments": "{}"}, "done"
+        return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
+
+    def run(*extra, refusal="", scripted=False):
+        seen.clear()
+        before = compat.peer._StubHandler.request_count
+        output = tmp_path / f"case-{len(list(tmp_path.glob('case-*')))}"
+        output.mkdir(mode=0o700)
+        files = [
+            "--report",
+            str(output / "report.md"),
+            "--result",
+            str(output / "result.json"),
+            "--stderr",
+            str(output / "stderr"),
+        ]
+        args = (
+            ["review", "--local", "--reuse", *files, "--", "--from", base, "--to", head]
+            if scripted
+            else ["local", "range", base, head, "--reuse", *files, "--"]
+        )
+        proc = subprocess.run(
+            [
+                str(python),
+                "-I",
+                "-c",
+                _LOOPBACK_ENTRY,
+                *args,
+                "--no-filter",
+                "--concurrency",
+                "4",
+                *extra,
+            ],
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        assert proc.returncode == (2 if refusal else 0), (proc.stdout[:800], proc.stderr[-1200:])
+        if refusal:
+            assert compat.peer._StubHandler.request_count == before and not seen
+            for text in (proc.stdout, proc.stderr, (output / "report.md").read_text()):
+                assert refusal in text and "private-copy.json" not in text, text[:900]
+            return proc.stderr
+        assert "Local preview" in proc.stderr, proc.stderr[-900:]
+        assert "Private local file history" in proc.stderr or not seen
+        if not seen:
+            assert compat.peer._StubHandler.request_count == before
+        return json.loads((output / "result.json").read_text())["toolkit_incremental"]
+
+    with compat.peer._stub_gateway(tool_script=reply) as url:
+        env["OCR_LLM_URL"] = url
+        selected = {f"m{i}.py": f"x = {i}\n" for i in range(199)}
+        ignored = {f"g{i}.py": f"y = {i}\n" for i in range(200)}
+        head = _edit(repo, env, selected | ignored)
+        exclusion = ["--exclude", "g*.py"]
+        assert run(*exclusion)["file_history"]["eligible"] == 200
+        assert seen == {*selected, "example.py"}
+        assert run(*exclusion, scripted=True)["reviewed_now"] == 0 and not seen
+        head = _edit(repo, env, {"m0.py": "x = 900\n", "g0.py": "y = 900\n"})
+        assert run(*exclusion)["reviewed_now"] == 1 and seen == {"m0.py"}
+        extra = {f"z{i}.py": f"z = {i}\n" for i in range(112)}
+        head = _edit(repo, env, extra)
+        assert run()["file_history"]["eligible"] == 512
+        assert seen == {*selected, *ignored, *extra, "example.py"}
+        (slot,) = (home / ".ocr-toolkit-state").rglob("*.reuse.json")
+        saved = slot.read_bytes()
+        rule = tmp_path / "private-copy.json"
+        rule.write_text("{}")
+        for options in (["--rule", str(rule)], [f"--rule={rule}"]):
+            run(*options, refusal="reuse_external_rule", scripted=True)
+        run("--exclude", "*.py", refusal="reuse_empty")
+        assert slot.read_bytes() == saved
+        assert run()["reviewed_now"] == 0 and not seen
+        saved = slot.read_bytes()
+        head = _edit(repo, env, {"next.py": "new_value = 1\n"})
+        for options in ([], exclusion):
+            error = run(*options, refusal="reuse_rows")
+            assert "513" in error and "512" in error and slot.read_bytes() == saved
