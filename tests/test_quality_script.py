@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
@@ -123,6 +124,7 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     )
 
     assert "test_installed_policy_e2e.py::test_installed_filtered_history" in hosted.stdout
+    assert "test_installed_policy_e2e.py::test_installed_reuse_capacity" in hosted.stdout
 
     def coverage_policy(output: str, prefix: str) -> Counter[tuple[str, ...]]:
         return Counter(
@@ -392,3 +394,53 @@ def test_gitleaks_wrapper_scans_the_complete_feature_history(
             f"--log-opts=--no-ext-diff --no-textconv --diff-merges=first-parent {base}..{head}",
             ".",
         ]
+
+
+@pytest.mark.parametrize("stage", ["pytest", "report", "generated", "unchanged"])
+def test_quality_rejects_mixed_inputs_before_crediting_coverage(tmp_path, stage):
+    """Simulate a green test run while measured code or tests are edited."""
+    for name in ("src", "tests", "scripts", "bin"):
+        (tmp_path / name).mkdir()
+    shutil.copy(SCRIPT, tmp_path / "scripts")
+    shutil.copy(SCRIPT.with_name("quality_inputs.py"), tmp_path / "scripts")
+    for name in ("src/app.py", "tests/test_app.py", "uv.lock", "pyproject.toml"):
+        (tmp_path / name).write_text("initial")
+    fake_uv = tmp_path / "bin/uv"
+    fake_uv.write_text(
+        """#!/bin/sh
+set -eu
+[ "$1" != sync ] || exit 0
+shift 2
+if [ "$1" = python ]; then exec "$INTERPRETER" -I scripts/quality_inputs.py; fi
+case "$3" in
+  pytest*)
+    if [ "$STAGE" = generated ]; then
+      mkdir -p src/ocr_toolkit tests/.pytest_cache
+      touch src/ocr_toolkit/_version.py tests/.pytest_cache/nodeids
+    fi
+    [ "$STAGE" != pytest ] || printf changed > src/app.py ;;
+  'coverage report'*) echo report; [ "$STAGE" != report ] || printf changed > tests/test_app.py ;;
+esac
+"""
+    )
+    fake_uv.chmod(0o755)
+    env = dict(
+        os.environ,
+        STAGE=stage,
+        INTERPRETER=sys.executable,
+        OCR_TOOLKIT_LOG_DIR=str(tmp_path / "logs"),
+        PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+    )
+    result = subprocess.run(
+        ["scripts/quality.sh", "coverage"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    unchanged = stage in {"unchanged", "generated"}
+    assert result.returncode == (0 if unchanged else 1), result.stderr
+    assert ("Coverage inputs changed" in result.stderr) == (not unchanged)
+    assert ("coverage passed" in result.stdout) == unchanged
+    assert ("report" in (tmp_path / "logs/coverage.log").read_text()) == (stage != "pytest")

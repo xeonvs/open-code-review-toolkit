@@ -138,13 +138,16 @@ For a long-running command, use the completion-driven, bounded-output contract i
 
 On entry or recovery, use the repository map and the affected indexes to
 identify the canonical owner, examples and dependent readers. Update them
-together and check links from the affected entry points. For a structural
-rewrite, verify the approved source revision and preserve incoming links
+together and check links from the affected entry points. On a resumed task, resolve both the operation and changed paths again.
+A general validation route cannot establish a domain's test coverage.
+Follow every affected consumer of a shared producer and reuse checks only
+when their inputs still match. For a structural rewrite, verify the approved source revision and preserve incoming links
 and executable examples. An installed workflow update does not establish
 repository adoption. The workflow state records the last managed migration.
 
 - `README.md` owns the concise public introduction and quick start.
 - `CODE_OF_CONDUCT.md` owns community behavior, scope, confidential reporting, and enforcement; `CONTRIBUTING.md` owns the contribution workflow.
+- `docs/review-limits.md` indexes review budgets, model-free selection checks, refusal codes and their operational consequences.
 - `docs/configuration.md` owns the environment and generated-configuration contract.
 - `docs/operations.md` owns the public review state machine; `docs/gitlab.md` owns GitLab setup and operator procedure.
 - `docs/security.md` owns runtime trust guarantees; `SECURITY.md` owns vulnerability reporting.

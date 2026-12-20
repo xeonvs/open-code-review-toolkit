@@ -30,14 +30,14 @@ Audit limits along the review path from local and CI selection through execution
 | --- | --- | --- | --- | --- | --- |
 | REQ-001 | Identify the failing checks and affected guarantees | Reported large comparison and external Rules fallback | WQ-01, WQ-02 | Reproduce both without paid calls and classify adjacent failure paths | done |
 | REQ-002 | Put related limits in one importable module and audit documentation | Owner request | WQ-02, WQ-03, WQ-07 | One owner per quantity, tested units, linked documentation and no silent drift | done |
-| REQ-003 | Allow large inventories with a bounded selected set | Preview and history readback failures | WQ-03, WQ-05, WQ-08 | New process consumes saved history, validates every row and avoids proven repeat work | in_progress |
-| REQ-004 | Prevent avoidable spend and disclose fallback before a model request | Owner cost concern and Rules recipe | WQ-04, WQ-05, WQ-08 | Controlled provider and event order prove the decision, count and recovery instructions | in_progress |
-| REQ-005 | Explain incomplete work, delivery and persistence independently | Owner outcome concern | WQ-06, WQ-07, WQ-08 | Published facts match terminal status, verified writes and follow-up inputs | in_progress |
+| REQ-003 | Allow large inventories with a bounded selected set | Preview and history readback failures | WQ-03, WQ-05, WQ-08 | New process consumes saved history, validates every row and avoids proven repeat work | done |
+| REQ-004 | Prevent avoidable spend and disclose fallback before a model request | Owner cost concern and Rules recipe | WQ-04, WQ-05, WQ-08 | Controlled provider and event order prove the decision, count and recovery instructions | done |
+| REQ-005 | Explain incomplete work, delivery and persistence independently | Owner outcome concern | WQ-06, WQ-07, WQ-08, WQ-15 | Published facts match terminal status, verified writes and follow-up inputs | in_progress |
 | REQ-006 | Preserve trust boundaries and ship a reviewable change | Repository contracts | WQ-02 through WQ-09 | Privacy, resource, compatibility, installation and review gates pass before promotion | in_progress |
 | REQ-007 | Qualify the new OCR release and update the local executable | Owner follow-up on 2026-12-20 | WQ-10, WQ-11, WQ-08, WQ-09 | Verify binaries, protocol changes, installed behavior and compatibility before delivery | in_progress |
 | REQ-008 | Raise the GitLab finding default to 100 | Owner follow-up on 2026-12-20 | WQ-12 | Test direct and draft delivery, explicit limits, readback and omissions | done |
 | REQ-009 | Assess file settings and explicit model profiles against actual usage | Owner follow-up on 2026-12-20 | WQ-13 | Document viable scope, evidence needed and release implications without adding a speculative interface | done |
-| REQ-010 | Diagnose recurring rule omissions and prevent mixed-source validation | Owner retrospective | WQ-14, WQ-08 | Resolve real triggers and section links, detect missing domain routes and reject edits during coverage | in_progress |
+| REQ-010 | Diagnose recurring rule omissions and prevent mixed-source validation | Owner retrospective | WQ-14, WQ-08 | Resolve real triggers and section links, detect missing domain routes and reject edits during coverage | done |
 
 ### Explicit Non-Goals
 
@@ -87,7 +87,8 @@ The latest stable tag, main and dev agreed at `885e804`. The branch is `codex/0.
 - [x] WQ-06 — REQ-005, REQ-006. Project actual coverage, disposition of findings, eligibility, write outcome and repair guidance through localized output and existing readers. Verify late failures and partial runs. `done`
 - [x] WQ-07 — REQ-002, REQ-005, REQ-006. Publish the limits reference, update both CLI recipes, architecture and agent routes, check documentation against code and add the appropriate Towncrier entry. `done`
 - [x] WQ-14 — REQ-010. Review repeated incident classes, make applicable instructions reachable and exercise changed-input and route guards on a separate copy. `done`
-- [ ] WQ-08 — REQ-010, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007. Exercise installed commands across multiple processes with a controlled provider and both adjacent verified OCR executables. Measure resource use, group assignment, observable model requests and coverage, then review the aggregate range. `in_progress`
+- [x] WQ-08 — REQ-010, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007. Exercise installed commands across multiple processes with a controlled provider and both adjacent verified OCR executables. Measure resource use, group assignment, observable model requests and coverage, then review the aggregate range. `done`
+- [ ] WQ-15 — REQ-005. Reproduce the [failed Analysis with a plan](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) with synthetic data. Preserve bounded local evidence for a missing submission and an unknown cause. Verify console, Markdown, private JSON, plan privacy, independent Review status and unchanged GitLab output. `in_progress`
 - [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Resolve the candidate's human review before delivery. Keep release delivery subject to owner authorization. `pending`
 
 Commit each coherent layer with its tests and current plan state. Self-review before staging. Hold all pushes until the owner resumes delivery to the same draft. Keep behavior changes distinct from mechanical extraction. Do not enable a larger writer before readers and the pre-dispatch gate agree.
@@ -124,6 +125,7 @@ Use one pure module for review limits owned by the toolkit. Keep separate consta
 | Continuation, trace and exclusions | 2,000,000 continuation bytes, 32,000 exclusion argument bytes, separate source and debug trace budgets | Checkpoint versus history, encoded argument size versus number of paths |
 | GitLab publication | `OCR_MAX_POST_COMMENTS` defaults to 100, maximum 200 | Count eligible findings after suppression. Summary, omission notice, Analysis report, API page size and approval thresholds have separate contracts. |
 | Remaining review path | CLI defaults, native preview, evidence, context, provider, Analysis, report, DLP and posting owners | Record every applicable ceiling, timeout, retry, token or tool budget, omission and hard failure. Mark runtime-only uncertainties explicitly. |
+| Explicit Analysis with a plan and no submission | Native v2 execution, submission, stop, errors and admitted token usage | A complete Review can accompany failed Analysis, an unavailable comparison and usage at or above the soft budget. Report the threshold separately from the cause. Never copy unknown native strings or infer a round number. |
 
 Keep the full inventory and selected identities independently bounded at 512. Retain the 256-member dependency group and replay path limits. Test 400/200 and 512/512, then reject 513 before assignment. Compare encoded size, CPU and peak memory without authorizing larger inventories. See the [limits index](docs/review-limits.md).
 
@@ -141,6 +143,7 @@ Use the existing model-free preview with the effective refs, options, Rules and 
 | Only carry or narrowing is unavailable | Explain what can still be saved, any expanded full workload and why. Preserve launch safeguards and independent history. |
 | Explicit Analysis or diagram requires a full selection | State that choice and whether history can still be seeded. Keep auto Analysis, advice, plan and non-reuse behavior distinct. |
 | Only execution can reveal the failure | Preserve verified work and any deliverable result. Report incomplete coverage, lost eligibility or failed persistence independently, with the next safe action. |
+| Analysis failed without a submission | Retain verified reasons and closed local observations independently. Explain missing or conflicting evidence without guessing why execution stopped or recommending a paid retry. |
 
 For external Rules, explicitly explain that the copy is outside the immutable base. Offer a deliberate full run without reuse or a repository-owned Rules file already present in the base when equivalent. Do not silently drop Rules, use HEAD as a trusted substitute or accept arbitrary external content by hash alone. Assess immutable capture, mutation and provenance separately before considering support.
 
@@ -175,7 +178,7 @@ The installed wheel with OCR 1.14.15 and 1.14.16 on Darwin arm64 exercised both 
 
 The Linux loopback case also passed with emulated amd64 OCR. Native checks for history, continuation, federation, launch and gitlinks passed 291 cases. Fourteen local boundary cases including parsing and signed persistence used 1.35 user CPU seconds and 153,354,240 peak resident bytes for the whole pytest process on this host. These figures include interpreter and fixture overhead. Both adjacent cores retained the complete four-file partition after invalid grouping and HTTP rejection. The peer does not model production costs.
 
-Private state sizing, mutation, interrupted writes, localized decisions, documentation, routing, CLI and qualification checks passed in focused tests. The isolated route and gate suite passed 23 tests, including edits during pytest, edits during reporting and normal generated artifacts. The first aggregate coverage measurement spanned source edits and missed 88%. Recheck on stable sources before handoff.
+Private state sizing, mutation, interrupted writes, localized decisions, documentation, routing, CLI and qualification checks passed in focused tests. The first aggregate coverage measurement spanned source edits and was discarded. On stable inputs the local gate passed 8,661 tests. With the new routing and stability controls the isolated gate passed 8,669 tests with 179 skips and 90.90% coverage. All configured floors passed. Source, scripts and tests matched the local checkout before WQ-15. The wrapper tests independently rejected edits during pytest and during reporting.
 
 #### OCR 1.14.16 candidate
 
@@ -193,7 +196,7 @@ Installed qualification on the draft registry passed 107 Darwin checks and 26 Li
 
 1. WQ-11 adds both protocols to the controlled peer and a supplemental native test. It checks inventory, bounded hint rows, accepted grouping and local small changes. Preserve historical readers. The live test distinguishes successful grouping from fallback. The original matrix by itself cannot establish that distinction.
 2. Both full probes passed again with the updated peer. The installed Darwin executable matched the release digest. Local ChatGPT preflight with the draft registry accepted it without a model request. The override used for one candidate handoff at a time masks other capabilities. Run combined package checks with the normal registry. Keep separate file-read evidence, an unregistered negative control and the expanded Tera and background cases.
-3. WQ-08 compares the final manifest with the proposed groups after prompt and size limits. Exercise invalid provider output and outage fallback. Check exact coverage, group dependencies, continuation and subsequent model inputs across related and independent edits. Measure requests and usage, including grouping and partial-budget outcomes. Verify that native `plan_omitted` concerns generated guidance and cannot be reported as a missing operator `--analysis --plan` or proof of a skipped file. Recheck mixed inventory and external Rules on both versions.
+3. WQ-08 verified native assignment and terminal coverage on both versions, including grouping fallback, mixed inventory and external Rules. Native `plan_omitted` concerns generated guidance. It cannot establish a missing operator plan or a skipped file. Synthetic usage does not qualify production costs.
 
 #### GitLab publication
 
@@ -208,7 +211,7 @@ The HTTP peer received 50 individual draft positions with the old default. The i
 
 ### Resume Point
 
-WQ-08 — Check the isolated quality result against the local inputs, finish reviewing and recording the local layers, then reconcile the plan. The main validation has exited and the routing and gate changes are present locally. Hold pushes and release.
+WQ-15 — Check the native v2 metadata contract on both adjacent OCR versions and exercise a failed plan run locally with a controlled provider. Hold pushes and release.
 
 ### Plan Fidelity Check
 

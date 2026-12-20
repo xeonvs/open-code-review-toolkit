@@ -2,6 +2,10 @@
 
 Install [uv](https://docs.astral.sh/uv/) and validate the committed manifest/lockfile before using its environment. CI uses `uv sync --locked`; subsequent commands use `uv run --no-sync` to prevent implicit resolution. Dependabot uses the uv ecosystem as the sole Python update owner. The runtime PyJWT and OpenTelemetry API lower bounds protect resolver-based consumer installs as well as the release lock.
 
+Before starting checks or editing during a run, read [local validation](#local-validation).
+For model-backed reviews, start with [review preparation](local.md#review-preparation)
+and the [cost checklist](review-limits.md).
+
 For local setup and checks:
 
 ```console
@@ -390,6 +394,15 @@ Before a logical commit, update the plan and directly affected status-bearing do
 
 Historical wording is evidence, not a specification. Rebuild a capability matrix from current code, tests, and published behavior before retaining backlog work or dependency edges. Keep implementation, safety, and rollout dependencies distinct so conditional future work does not block an independently safe capability.
 
+For a backlog proposal, first show the operator problem, the current way to
+perform the task and the outcome that remains unavailable. Check the activation
+condition and cheaper existing controls. Separate a request to assess an idea
+from permission to ship it, remove it or [change the release line](release.md#choose-a-release-branch-and-milestone).
+For an efficiency claim, identify the mechanism and baseline. Compare equivalent
+scope, completion, missed findings, false positives and retries. Distinguish
+measured usage, price estimates and unknown cost. Model aliases and a smaller
+selection alone provide no evidence of improved value.
+
 The resume point names only remaining work and the first safe action. Keep
 completed evidence separate. Before committing, compare both with the current
 queue and actual checks so recovery cannot instruct another agent to repeat a
@@ -398,6 +411,17 @@ completed scan, implementation step or publication action.
 When a failure recurs, classify its cause before changing guidance: add or repair the canonical requirement when it is missing or conflicting, correct startup selection when it was not loaded, and otherwise add or repair the concrete subsystem control. Add a pitfalls entry only for a distinct reusable incident class with historical evidence; the catalogue itself does not own the correction.
 
 ## Task coordination and recovery
+
+Use `python3 scripts/instruction_routes.py PATH_OR_ACTIVITY ...` with
+repository-relative paths or activity names from [the router](../AGENTS.md).
+It reads route metadata and lists owners and guards without running commands.
+A named test also selects the routes that require it. Supply the production
+paths too, especially for new tests. The output cannot infer runtime callers
+or replace a review of the affected branch. For example, changing a shared
+runner can affect preview, delivery and the next invocation. Start with the
+[decision flow](review-decision-flow.md) and follow each changed handoff.
+A generic-only match for a new runtime module is a missing route. Add the
+domain owner, a relevant test and a path example in the route tests.
 
 The root maintains current intent, accepted decisions, implementation/integration state, blockers and the next safe action. Delegate only independent bounded work with a self-contained packet and accessible evidence; keep tightly coupled changes with one owner. Workers return focused results and artifact references; only root updates shared plan/backlog state. After context loss, recover from the current plan, Git state and relevant durable artifacts rather than reconstructing transcripts or repeating side effects. Preserve full private logs only when needed for diagnosis or durable validation; transient waiter output is not a substitute for required artifacts.
 
@@ -442,6 +466,19 @@ Use periodic polling only when no completion notification or persistent waiter e
 
 Keep the source and tests fixed from pytest startup through the last coverage
 report. A report produced against edited lines cannot qualify the change.
+Before launching a gate or resuming edits, identify its working directory,
+running session and measured inputs. Finish focused fixes first. If more work
+arrives during validation, use a separate checkout or wait. Keep new work out
+of the measured tree until the command exits. If inputs changed, identify
+which results are still valid before diagnosing a coverage regression.
+
+The local `check` and `coverage` gates compare a single in-memory fingerprint
+of source, tests, scripts, manifest and lockfile before pytest, after it and
+after the last report. Generated version metadata and tool caches are excluded.
+The check detects changes at these boundaries and cannot lock a checkout,
+prove the state of external services or cover a documentation-only change.
+[Wrapper tests](../tests/test_quality_script.py) exercise edits during both
+phases. Apply the same discipline to manual pytest and coverage commands.
 Check the commit and working tree at both ends. If they differ, identify
 the affected inputs and repeat the gate on a stable revision.
 
@@ -533,6 +570,14 @@ start/end events. Distinguish work completion, consumer-visible delivery and
 cleanup instead of assuming their intervals coincide. Exercise valid reorderings,
 delays and cancellation through controlled peers. Timeouts bound an inconclusive
 probe; elapsed time alone does not prove a semantic outcome or the absence of work.
+
+For a repeated defect, reduce related findings to their common cause before
+changing heuristics. For DLP, compare admitted benign cases and blocked
+sensitive neighbors at each affected sink, then inspect the next run. Keep
+unclassified observations separate from confirmed errors. For review history,
+exercise the [installed selection boundary](review-limits.md#before-the-first-model-request)
+and check actual model requests as well as state reload. Treat an unexpected
+full selection as a cost decision. Keep retries within the operator's scope.
 
 Before a full corpus replay or model-backed acceptance, qualify that contract
 with a compact set of structurally different cases, inverse sensitive-material

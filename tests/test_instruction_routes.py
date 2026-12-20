@@ -14,7 +14,14 @@ def test_agent_routes_reference_existing_paths_and_test_selectors():
         metadata = dict(part.split("=", 1) for part in shlex.split(route))
         for owner in metadata["owners"].split("|"):
             if not owner.startswith("skill://"):
-                assert (PROJECT_ROOT / owner).is_file(), (metadata["id"], owner)
+                filename, _, anchor = owner.partition("#")
+                document = PROJECT_ROOT / filename
+                assert document.is_file(), (metadata["id"], owner)
+                if anchor:
+                    headings = re.findall(r"^#{1,6} (.+)$", document.read_text(), re.M)
+                    assert [
+                        re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-") for h in headings
+                    ].count(anchor) == 1, (metadata["id"], owner)
         for trigger in metadata["triggers"].split("|"):
             if "/" in trigger or trigger.endswith((".md", ".py", ".toml", ".lock")):
                 assert any(PROJECT_ROOT.glob(trigger)), (metadata["id"], trigger)
@@ -63,6 +70,10 @@ def test_changed_boundaries_select_their_behavioral_guards():
         )
     ]
     expected = {
+        "scripts/quality_inputs.py": "test:tests/test_quality_script.py",
+        "src/ocr_toolkit/review_limits.py": "test:tests/test_review_limits.py",
+        "src/ocr_toolkit/reporting/reuse_decision.py": "test:tests/reporting/test_report_catalogs.py",
+        "src/ocr_toolkit/local_incremental_dependencies.py": "test:tests/test_installed_policy_e2e.py::test_installed_reuse_capacity",
         "src/ocr_toolkit/common/git.py": "test:tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis",
         "src/ocr_toolkit/context/dlp/numeric.py": "test:tests/test_dlp_historical_replay.py",
         "src/ocr_toolkit/context/dlp/datetimes.py": "test:tests/test_dlp_date_ranges.py",
@@ -119,7 +130,8 @@ def test_changed_boundaries_select_their_behavioral_guards():
         assert (PROJECT_ROOT / source).is_file()
         assert any(
             guard in route["guards"].split("|")
-            and "docs/development.md" in route["owners"].split("|")
+            and "docs/development.md"
+            in {owner.partition("#")[0] for owner in route["owners"].split("|")}
             and any(
                 source.startswith(pattern[:-2])
                 if pattern.endswith("/**")
@@ -128,3 +140,78 @@ def test_changed_boundaries_select_their_behavioral_guards():
             )
             for route in routes
         ), (source, guard)
+
+
+def test_running_coverage_is_reachable_on_resume_and_during_edits():
+    """Both the ordinary edit route and explicit gate invocations need the decision point."""
+    routes = [
+        dict(field.split("=", 1) for field in shlex.split(marker))
+        for marker in re.findall(
+            r"<!-- ew:route (.*?) -->", (PROJECT_ROOT / "AGENTS.md").read_text()
+        )
+    ]
+    for trigger in (
+        "**",
+        "quality.sh check",
+        "quality.sh coverage",
+        "pytest --cov",
+        "coverage report",
+        "editing during validation",
+    ):
+        assert any(
+            trigger in route["triggers"].split("|")
+            and {
+                "docs/development.md#local-validation",
+                "docs/development.md#long-running-command-waits",
+            }
+            <= set(route["owners"].split("|"))
+            for route in routes
+        ), trigger
+
+
+def test_runtime_modules_have_a_domain_route():
+    from scripts.instruction_routes import matches, routes
+
+    specific = [
+        route
+        for route in routes()
+        if route["id"] not in {"repository-change", "trust-boundary", "coverage-stability"}
+    ]
+    package = PROJECT_ROOT / "src/ocr_toolkit"
+    uncovered = [
+        path.relative_to(PROJECT_ROOT).as_posix()
+        for path in package.rglob("*.py")
+        if path != package / "_version.py"
+        and not any(matches(route, path.relative_to(PROJECT_ROOT).as_posix()) for route in specific)
+    ]
+    assert not uncovered
+
+
+def test_route_resolution_uses_guarded_tests_and_combines_shared_owners(capsys):
+    from scripts.instruction_routes import main, matches, routes
+
+    for source, expected in {
+        "src/ocr_toolkit/local_chatgpt.py": {"provider-settings"},
+        "src/ocr_toolkit/review_trace.py": {"review-limits"},
+        "src/ocr_toolkit/review_runner.py": {
+            "review-flow",
+            "history-delivery",
+            "report-localization",
+        },
+        "src/ocr_toolkit/_darwin_task.py": {"ocr-qualification"},
+        "tests/test_installed_policy_e2e.py::test_installed_reuse_capacity": {"review-limits"},
+        "tests/test_dlp_historical_replay.py": {"history-delivery", "dlp"},
+        "tests/reporting/test_report_catalogs.py": {"report-localization"},
+        "tests/test_ocr_qualification_selection.py": {"ocr-qualification"},
+        "cost savings": {"planning"},
+        "scripts/quality.sh check": {"coverage-stability", "quality-gates"},
+        "src/ocr_toolkit/evidence/policy/schema.py": {"evidence-policy"},
+        "src/ocr_toolkit/common/markdown.py": {"report-localization"},
+    }.items():
+        selected = {route["id"] for route in routes() if matches(route, source)}
+        assert expected | {"repository-change", "coverage-stability"} <= selected
+    assert main(["src/ocr_toolkit/review_runner.py", "quality.sh check"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == len(set(lines))
+    assert "  docs/development.md#local-validation" in lines
+    assert "  test:tests/test_installed_policy_e2e.py::test_installed_reuse_capacity" in lines
