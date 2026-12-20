@@ -20,7 +20,7 @@ direct_execution
 
 ### Requested Scope
 
-Prepare the plan and open a draft against dev for [v0.18.4](https://github.com/xeonvs/open-code-review-toolkit/milestone/41). The current handoff ends at the draft. The queue below describes proposed implementation and verification after review of this plan.
+Prepare the plan and open a draft against dev for [v0.18.4](https://github.com/xeonvs/open-code-review-toolkit/milestone/41). [Draft #455](https://github.com/xeonvs/open-code-review-toolkit/pull/455) is open. Follow-up work includes local OCR qualification and upgrade, the GitLab posting default, a 512-row history limit, fixes found in review and a design assessment of BL-020 and BL-016. Hold all pushes.
 
 Audit limits along the review path from local and CI selection through execution, admission, reporting, delivery and recovery. Correct the confirmed local reuse failures first. Inventory other ways to spend the budget without obtaining the requested result, with a specific test and disposition for each. Keep release pins unchanged at intake.
 
@@ -28,16 +28,20 @@ Audit limits along the review path from local and CI selection through execution
 
 | Requirement | Outcome | Source | Work queue | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
-| REQ-001 | Identify the failing checks and affected guarantees | Reported large comparison and external Rules fallback | WQ-01, WQ-02 | Reproduce both without paid calls and classify adjacent failure paths | in_progress |
-| REQ-002 | Put related limits in one importable module and audit documentation | Owner request | WQ-02, WQ-03, WQ-07 | One owner per quantity, tested units, linked documentation and no silent drift | pending |
-| REQ-003 | Allow large inventories with a bounded selected set | Preview and history readback failures | WQ-03, WQ-05, WQ-08 | New process consumes saved history, validates every row and avoids proven repeat work | pending |
-| REQ-004 | Prevent avoidable spend and disclose fallback before a model request | Owner cost concern and Rules recipe | WQ-04, WQ-05, WQ-08 | Controlled provider and event order prove the decision, count and recovery instructions | pending |
-| REQ-005 | Explain incomplete work, delivery and persistence independently | Owner outcome concern | WQ-06, WQ-07, WQ-08 | Published facts match terminal status, verified writes and follow-up inputs | pending |
-| REQ-006 | Preserve trust boundaries and ship a reviewable change | Repository contracts | WQ-02 through WQ-09 | Privacy, resource, compatibility, installation and review gates pass before promotion | pending |
+| REQ-001 | Identify the failing checks and affected guarantees | Reported large comparison and external Rules fallback | WQ-01, WQ-02 | Reproduce both without paid calls and classify adjacent failure paths | done |
+| REQ-002 | Put related limits in one importable module and audit documentation | Owner request | WQ-02, WQ-03, WQ-07 | One owner per quantity, tested units, linked documentation and no silent drift | done |
+| REQ-003 | Allow large inventories with a bounded selected set | Preview and history readback failures | WQ-03, WQ-05, WQ-08 | New process consumes saved history, validates every row and avoids proven repeat work | in_progress |
+| REQ-004 | Prevent avoidable spend and disclose fallback before a model request | Owner cost concern and Rules recipe | WQ-04, WQ-05, WQ-08 | Controlled provider and event order prove the decision, count and recovery instructions | in_progress |
+| REQ-005 | Explain incomplete work, delivery and persistence independently | Owner outcome concern | WQ-06, WQ-07, WQ-08 | Published facts match terminal status, verified writes and follow-up inputs | in_progress |
+| REQ-006 | Preserve trust boundaries and ship a reviewable change | Repository contracts | WQ-02 through WQ-09 | Privacy, resource, compatibility, installation and review gates pass before promotion | in_progress |
+| REQ-007 | Qualify the new OCR release and update the local executable | Owner follow-up on 2026-12-20 | WQ-10, WQ-11, WQ-08, WQ-09 | Verify binaries, protocol changes, installed behavior and compatibility before delivery | in_progress |
+| REQ-008 | Raise the GitLab finding default to 100 | Owner follow-up on 2026-12-20 | WQ-12 | Test direct and draft delivery, explicit limits, readback and omissions | done |
+| REQ-009 | Assess file settings and explicit model profiles against actual usage | Owner follow-up on 2026-12-20 | WQ-13 | Document viable scope, evidence needed and release implications without adding a speculative interface | done |
+| REQ-010 | Diagnose recurring rule omissions and prevent mixed-source validation | Owner retrospective | WQ-14, WQ-08 | Resolve real triggers and section links, detect missing domain routes and reject edits during coverage | in_progress |
 
 ### Explicit Non-Goals
 
-No product changes, paid model calls, merge or publication in this draft preparation. No upstream OCR changes, new service, shared CI cache, change of model, budget defaults, automatic approval or DLP policy. Avoid a new switch for each limit. No implicit range splitting, silent truncation, automatic paid retry or reconstruction of trusted history from a report.
+No paid model calls, merge or publication. No upstream OCR changes, new service, shared CI cache, change of model, token budget defaults, automatic approval or DLP policy. Avoid a new switch for each limit. No implicit range splitting, silent truncation, automatic paid retry or reconstruction of trusted history from a report.
 
 ### Constraints
 
@@ -49,12 +53,15 @@ No product changes, paid model calls, merge or publication in this draft prepara
 ### Inputs And Sources
 
 - Owner request and two local observations on [v0.18.3](https://github.com/xeonvs/open-code-review-toolkit/releases/tag/v0.18.3). Only synthetic examples belong in this plan.
+- [OCR 1.14.16](https://github.com/alibaba/open-code-review/releases/tag/v1.14.16), [adjacent source comparison](https://github.com/alibaba/open-code-review/compare/v1.14.15...v1.14.16), [qualification lanes](docs/compatibility.md#qualification-lanes) and [maintenance procedure](docs/development.md#maintaining-ocr-qualification).
 - Code owners in `src/ocr_toolkit/` include `review_runner.py`, `local_incremental.py`, `local_incremental_state.py`, `local_reuse.py`, `local_continuation.py`, `local_incremental_dependencies.py`, `local_incremental_replay.py`, `result_contract.py`, `evidence/gitlink_projection.py` and `reporting/`.
 - [Local review](docs/local.md#review-a-fix-after-an-earlier-review), [development](docs/development.md), [decision flow](docs/review-decision-flow.md), [signal ownership](docs/engineering/review_signal_ownership.md), [project principles](docs/engineering/project_principles.md), [security](docs/security.md) and [release process](docs/release.md).
 
 ### User Decisions And Answers
 
-The owner requested a plan and draft, a common home for limits, documentation checks and protection against wasted review spend. Keep the existing CLI small. Treat the policy below as a proposal until agreed. No new paid run is needed to reproduce these failures.
+The owner requested qualification and replacement of the local OCR executable. Preserve the supported patch floor for other installations. Raise only the GitLab finding default, retaining explicit limits. Hold all pushes and external updates. Use the repository probes and synthetic peers without paid provider calls.
+
+The owner requested a plan and draft, a common home for limits, documentation checks and protection against wasted review spend. Keep the existing CLI small. Proceed with the pre-dispatch policy below and support 512 total rows including up to 512 selected files. Keep the 0.18.4 target and hold release. The owner asked for a design and a critical reassessment of the two parked items. No minor bump was requested. No new paid run is needed to reproduce these failures.
 
 ### Completed Baseline State
 
@@ -69,18 +76,40 @@ The latest stable tag, main and dev agreed at `885e804`. The branch is `codex/0.
 ### Current Work Queue
 
 - [x] WQ-01 — REQ-001. Characterize the preview and readback boundary on the released code. Trace the external Rules branch, publication order and existing advice. `done`
-- [ ] WQ-02 — REQ-001, REQ-002, REQ-006. Convert findings into failing synthetic regression tests. Complete the limit and consequence inventory below, including controls for genuinely incomplete review. Review the proposed policy before changing CLI behavior. `pending`
-- [ ] WQ-03 — REQ-002, REQ-003, REQ-006. Extract typed, unit-specific bounds into `src/ocr_toolkit/review_limits.py` without changing values first. Separate comparison rows, file keys, group and replay work, serialized bytes and argument bytes. Measure headroom before selecting increased bounds. `pending`
-- [ ] WQ-04 — REQ-004, REQ-006. Return a structured eligibility decision from preparation, selection and confirmation. Apply it in the runner before assignment and provider dispatch. Cover external Rules, comparison failures and every existing full-run fallback. `pending`
-- [ ] WQ-05 — REQ-003, REQ-004, REQ-006. Change preview, exact Git comparison, sizing, persistence and reload together. Prove repeated invocations and interrupted recovery. Keep independent file history available when only strict finding carry is unavailable. `pending`
-- [ ] WQ-06 — REQ-005, REQ-006. Project actual coverage, disposition of findings, eligibility, write outcome and repair guidance through localized output and existing readers. Verify late failures and partial runs. `pending`
-- [ ] WQ-07 — REQ-002, REQ-005, REQ-006. Publish the limits reference, update both CLI recipes, architecture and agent routes, check documentation against code and add the appropriate Towncrier entry. `pending`
-- [ ] WQ-08 — REQ-003, REQ-004, REQ-005, REQ-006. Exercise installed commands across multiple processes with a controlled provider and qualified native executable. Measure resource use, observable model requests and coverage, then review the aggregate range. `pending`
-- [ ] WQ-09 — REQ-006. Reconcile remaining findings, compatibility, user guidance and release checks. Keep release delivery subject to owner authorization. `pending`
+- [x] WQ-10 — REQ-007. Qualify the official Linux amd64 and Darwin arm64 executables for OCR 1.14.16 against 1.14.15 locally. Review the adjacent changes and isolate the grouping probe failure. See the [candidate results](#ocr-11416-candidate). `done`
+- [x] WQ-12 — REQ-008. Raise the default in the posting settings owner. Verify explicit zero, previous limit, upper bound and fallback. Test 99, 100 and 101 findings including paginated readback. Update operator guidance and migration note. `done`
+- [x] WQ-11 — REQ-007. Repair and exercise grouping qualification and prepare the local 1.14.16 update. Verify read diagnostics, combined handoffs, grouping costs and actual history reuse. Keep the 1.14.12 minimum and defer released GitLab pins to the release PR. `done`
+- [x] WQ-13 — REQ-009. Evaluate configuration parity, profile economics and dependencies in the [backlog assessment](#backlog-assessment). `done`
+- [x] WQ-02 — REQ-001, REQ-002, REQ-006. Convert findings into failing synthetic regression tests. Complete the limit and consequence inventory below, including controls for genuinely incomplete review. Review the proposed policy before changing CLI behavior. `done`
+- [x] WQ-03 — REQ-002, REQ-003, REQ-006. Extract typed, unit-specific bounds into `src/ocr_toolkit/review_limits.py` without changing values first. Separate comparison rows, file keys, group and replay work, serialized bytes and argument bytes. Measure headroom before selecting increased bounds. `done`
+- [x] WQ-04 — REQ-004, REQ-006. Return a structured eligibility decision from preparation, selection and confirmation. Apply it in the runner before assignment and provider dispatch. Cover external Rules, comparison failures and every existing full-run fallback. `done`
+- [x] WQ-05 — REQ-003, REQ-004, REQ-006. Change preview, exact Git comparison, sizing, persistence and reload together. Prove repeated invocations and interrupted recovery. Keep independent file history available when only strict finding carry is unavailable. `done`
+- [x] WQ-06 — REQ-005, REQ-006. Project actual coverage, disposition of findings, eligibility, write outcome and repair guidance through localized output and existing readers. Verify late failures and partial runs. `done`
+- [x] WQ-07 — REQ-002, REQ-005, REQ-006. Publish the limits reference, update both CLI recipes, architecture and agent routes, check documentation against code and add the appropriate Towncrier entry. `done`
+- [x] WQ-14 — REQ-010. Review repeated incident classes, make applicable instructions reachable and exercise changed-input and route guards on a separate copy. `done`
+- [ ] WQ-08 — REQ-010, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007. Exercise installed commands across multiple processes with a controlled provider and both adjacent verified OCR executables. Measure resource use, group assignment, observable model requests and coverage, then review the aggregate range. `in_progress`
+- [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Resolve the candidate's human review before delivery. Keep release delivery subject to owner authorization. `pending`
 
-Commit each coherent layer with its tests and current plan state. Self-review before staging, push each verified slice to the same draft and inspect its checks. Keep behavior changes distinct from mechanical extraction. Do not enable a larger writer before readers and the pre-dispatch gate agree.
+Commit each coherent layer with its tests and current plan state. Self-review before staging. Hold all pushes until the owner resumes delivery to the same draft. Keep behavior changes distinct from mechanical extraction. Do not enable a larger writer before readers and the pre-dispatch gate agree.
 
 ### Locked Decisions
+
+#### Retrospective and prevention
+
+- The source stability requirement already existed. Broad validation began before implementation settled and overlapping edits made the first result unusable. The [local gate](docs/development.md#local-validation) now checks an in-memory fingerprint at the test and reporting boundaries. The [wait procedure](docs/development.md#long-running-command-waits) applies on resume and concurrent work. Additional edits use a separate checkout.
+- A generic owner path could hide the required decision in a long document. The previous selector test rejected section fragments, validated declared selectors only and did not inventory missing producers. The [router](AGENTS.md) now leads with the current operation, resolves exact sections and guarded tests, and routes every runtime module to a domain. A shared producer still requires semantic review of affected consumers. The [incident catalogue](docs/codex/AGENT_EXECUTION_PITFALLS.md) records INC-018 and INC-019.
+- A platform mismatch and isolated candidate capabilities can look like missing OCR support. Separate interpreter and executable architecture, exact receipt checks, the isolated probe and combined installed behavior. Use the existing [qualification procedure](docs/development.md#maintaining-ocr-qualification).
+- A green process or producer test alone previously left review coverage, delivery, DLP filtering and history ambiguous. Keep the existing paired DLP controls, catalog tests, release rules and installed next-run tests. The new cost and history decision is checked across both entry points. Treat suggestions as hypotheses and preserve the operator's scope when evaluating backlog work.
+
+#### Backlog assessment
+
+**BL-020, non-secret settings.** The current GitLab example expands review limits into native arguments. Local users pass those arguments after `--`. Analysis and effort already have environment settings. The history failures arose from row limits and Rules provenance. A shared file cannot make an external Rules copy immutable. Keep this design parked unless repeated local/CI drift survives the [common checklist](docs/review-limits.md).
+
+If activated, start with one opt-in UTF-8 JSON object with an explicit version, Review effort, tool limit, Review token budget and separate Analysis token budget. Read one bounded, owner-controlled regular file outside the checkout or a protected CI file variable. Never discover it from an MR. Exclude credentials, arbitrary headers, URLs, Rules, MCP, DLP, approval, posting and Analysis activation. Reject duplicate or unknown keys, invalid types, ambiguous options and unreadable inputs before dispatch. Preserve existing behavior without a file. Resolve explicit CLI options, operator environment, file and defaults in that order. Distinguish zero from absence. Remove unconditional sample-job overrides in the opt-in recipe. Reuse existing validators and record only effective safe values and their source. Bind execution and history to the resolved values. Compare local, scripted and serialized CI argv, conflicting sources, malicious inputs and rollback to environment-only operation before adoption. No public variable or flag is reserved.
+
+**BL-016, explicit model profiles.** Aliases alone save no tokens. Review cost can change through price per token, actual input/output volume, retries and required follow-up work. Existing configured model selection is sufficient to test those effects. A cheaper model can increase total cost or miss important findings. The ChatGPT and API contracts differ and plan comparison already requires the configured API model. Keep BL-016 parked and BL-018 conditional. Revisit only when operators need repeated, validated combinations. Preserve explicit budgets, allowlists and one model per run.
+
+A future comparison needs approved representative changes, independently adjudicated findings and comparable cold runs with the same range, selection, Rules, evidence, tooling, effort and budgets. Compare completed coverage, important misses, false positives and total priced work including retries. Treat missing prices or incomplete coverage as unknown savings. Require acceptable quality and cost thresholds before any routing decision. This assessment authorizes no paid benchmark. A future configuration surface or routing policy needs its own design review. The [release rule](docs/release.md#choose-a-release-branch-and-milestone) keeps the patch line unless the owner explicitly requests a minor change.
 
 #### Limit ownership and audit
 
@@ -88,20 +117,21 @@ Use one pure module for review limits owned by the toolkit. Keep separate consta
 
 | Current boundary to verify | Observed value or source | Required distinction |
 | --- | --- | --- |
-| Preview capture and incremental parser | 2,000,000 bytes, 256 rows, 512 path characters | Capture versus parse, total versus selected, supported paths versus unsafe ones |
+| Preview capture and incremental parser | 2,000,000 bytes, 512 rows, 512 path characters | Capture versus parse, total versus selected, supported paths versus unsafe ones |
 | Immutable diff and native coverage | 20,000 raw diff entries, 10,000 records per coverage array | Different contracts, no inference that either size is safe for history |
-| Reuse and baseline | 256 file and count entries today, 2,000,000 state bytes | Selected identities versus complete count map, serialized envelope versus logical entries |
+| Reuse and baseline | 512 file and count entries, 2,000,000 state bytes | Selected identities versus complete count map, serialized envelope versus logical entries |
 | Replay and findings | 32 replays per group, 2,048 argument bytes, 512 findings, 24,000 characters per bounded text field | Lost carry proof versus lost file completion |
 | Continuation, trace and exclusions | 2,000,000 continuation bytes, 32,000 exclusion argument bytes, separate source and debug trace budgets | Checkpoint versus history, encoded argument size versus number of paths |
+| GitLab publication | `OCR_MAX_POST_COMMENTS` defaults to 100, maximum 200 | Count eligible findings after suppression. Summary, omission notice, Analysis report, API page size and approval thresholds have separate contracts. |
 | Remaining review path | CLI defaults, native preview, evidence, context, provider, Analysis, report, DLP and posting owners | Record every applicable ceiling, timeout, retry, token or tool budget, omission and hard failure. Mark runtime-only uncertainties explicitly. |
 
-Start with a synthetic 400-row inventory containing 200 selected paths. Evaluate 512, 1,024 and larger inventories under existing byte and work bounds. Pick a documented total-row ceiling from measured encoded size, CPU, peak memory, bounded Git work and worst-case reload. Test selected capacity separately, including more than 256 selected. Preserve the existing selected bound until evidence supports increasing it. Guarantee the 400/200 case for ordinary supported short paths. Never solve the issue by globally raising `MAX_FILES` or discarding excluded rows.
+Keep the full inventory and selected identities independently bounded at 512. Retain the 256-member dependency group and replay path limits. Test 400/200 and 512/512, then reject 513 before assignment. Compare encoded size, CPU and peak memory without authorizing larger inventories. See the [limits index](docs/review-limits.md).
 
-#### Proposed decision before spending
+#### Decision before spending
 
 Use the existing model-free preview with the effective refs, options, Rules and qualified binary. Validate the complete comparison and predictable state size before `begin_review`, checkpoint invalidation or model execution. Verify the same decision after narrowing or continuation preparation. Keep preflight and native preview distinct from a paid invocation. Check early returns in the runner as well as the incremental session. A missing session must retain the reason for its absence.
 
-| Condition | Proposed action and observable result |
+| Condition | Action and observable result |
 | --- | --- |
 | Mandatory safety or input check failed | Preserve the hard stop. Never suggest omitting reuse to bypass that failure. |
 | Nothing is selected | Explain the empty selection and exclusions. Avoid a charge or replacement of valid history with a claimed new completion. |
@@ -116,12 +146,14 @@ For external Rules, explicitly explain that the copy is outside the immutable ba
 
 For each known failure name the stage and safe reason, observed count, bound and unit when known, affected guarantee, likely repeat work and remedy. Keep unknown values unknown. Derive machine codes at the point of decision. Use packaged English and Russian catalogs with fallback. Persist only bounded, validated fields where the existing result contract permits. A late write failure needs a separate terminal outcome because an earlier report can only assert eligibility. Never relabel a delivered review as missing or show success for unverified persistence.
 
-#### Review of the proposal
+#### Review of the decision
 
-- An early stop changes unattended scripts. Warning and continuing preserves the old exit behavior but can still incur an unexpected charge. Decide this policy before WQ-04. Do not equate an ordinary cold start with inability to save.
+- An early stop changes unattended scripts. Warning and continuing preserves the old exit behavior but can still incur an unexpected charge. The approved plan stops explicit reuse when no file history can be prepared. Do not equate an ordinary cold start with inability to save.
 - A smaller selection can still exceed an inventory limit. Tell operators when extra exclude patterns cannot help. Provide a model-free preview recipe showing total, selected and excluded counts. A changed base sacrifices earlier coverage and must never be selected automatically.
 - A later inability to save may leave the review entirely useful. Do not ask for a new paid pass to diagnose it. Show how to inspect the existing result and the final write confirmation. Verify that every supported writer output passes the actual loader, including the authenticated envelope and byte limits.
 - Separate locally enforceable limits from provider estimates. No prediction of completion, tokens saved or review quality can be inferred from path counts alone.
+- The default now lands exactly on a GitLab pagination boundary. Read past a full page, verify each identity and keep uncertain writes ineligible for automatic retry or approval. Track delivery time and request counts separately from OCR token use. Check zero, 50 and 200 as explicit overrides. Do not silently clamp a valid override to the new default.
+- Candidate qualification and limit fixes can proceed independently. Keep grouping and launch checks in WQ-11, then use both adjacent OCR versions for the large-range acceptance in WQ-08. WQ-09 owns final review and pin reconciliation. A missing optional diagnostic must not turn a verified completion into a failed review.
 
 ### Verification
 
@@ -131,10 +163,41 @@ For each known failure name the stage and safe reason, observed count, bound and
 4. **Late failures** — Inject budget exhaustion with exit zero, missing completion, failed or waived tasks, provider rejection, unavailable trace, oversized result, report write failure, disk-full and atomic replace failure. Check actual retained artifacts and next-run behavior. Verify successful full review without history separately from a review with unfinished files. Ensure no automatic paid retry.
 5. **Contracts and docs** — Check both locales and fallback, private JSON, console, Markdown, compatibility and redaction. Update README entry points, `docs/local.md`, the absolute copy recipe in `docs/development.md`, decision flow, signal ownership, operations, configuration and security references where applicable. Audit GitLab examples against actual CI behavior. Cross-link the limits table and add a drift test and agent route for limit changes.
 6. **Gates** — Run focused incremental, reuse, continuation, artifact, CLI, report catalog, DLP history, integration, instructions and documentation tests. Run installed filtered-history and native reuse scenarios with `OCR_FEDERATION_QUALIFY_BINARY` and the relevant gitlink checks with `OCR_GITLINK_QUALIFY_BINARY`. Record skipped host cases separately. Exercise installed distributions outside the checkout. Compare line and branch coverage per changed module against the baseline, aiming for 95% where practical. Run `scripts/quality.sh check` at implementation handoff, secret and dependency checks before pushes and the protected ready matrix before merge.
+7. **OCR adoption** — Complete the candidate checks below. Repeat the qualification matrix on the proposed code, verify both installed platforms and frozen evidence readback, and reconcile support metadata, launch identity, handoffs, preflight, compatibility notes and examples. If any capability lacks proof, retain the previous recommendation and record the affected scope.
 
 ### Latest Validation Results
 
 2026-12-20 — On the 0.18.3 source, synthetic previews with 200 selected rows passed at 255 and 256 total rows and failed at 257 and 400. A separate private temporary record with valid authentication, empty file map and a synthetic counts map round-tripped through the low-level writer and reader at all four sizes. The application loader adopted 255, 256, zero and zero count entries respectively. The experiment isolates the reader's bound. It does not prove complete CLI behavior. No provider was invoked.
+
+#### Local reuse and delivery
+
+The installed wheel with OCR 1.14.15 and 1.14.16 on Darwin arm64 exercised both CLI entry points against real temporary Git repositories and a loopback model. Each accepted 400 rows with 200 selected, made zero model requests on repeat, sent only one edited file after changes to one selected and one excluded file, then completed 512 selected files. The 1.14.16 file record occupied 146,306 bytes. Both external Rules spellings, empty selection and 513 rows with and without exclusions stopped before model requests and preserved the prior record. A repeat with 512 unchanged files made no model requests. These measurements do not establish production costs.
+
+The Linux loopback case also passed with emulated amd64 OCR. Native checks for history, continuation, federation, launch and gitlinks passed 291 cases. Fourteen local boundary cases including parsing and signed persistence used 1.35 user CPU seconds and 153,354,240 peak resident bytes for the whole pytest process on this host. These figures include interpreter and fixture overhead. Both adjacent cores retained the complete four-file partition after invalid grouping and HTTP rejection. The peer does not model production costs.
+
+Private state sizing, mutation, interrupted writes, localized decisions, documentation, routing, CLI and qualification checks passed in focused tests. The isolated route and gate suite passed 23 tests, including edits during pytest, edits during reporting and normal generated artifacts. The first aggregate coverage measurement spanned source edits and missed 88%. Recheck on stable sources before handoff.
+
+#### OCR 1.14.16 candidate
+
+2026-12-20 — Discovery found one new stable release. The local matrix for 1.14.15 → 1.14.16 returned `compatible` and `human-review-required`. The working tree stages 1.14.16 as the recommendation for review. The released GitLab example retains 1.14.15. No remote workflow or publication ran.
+
+- Verified official checksums. The first emulated Linux attempt stopped with an OS error. The full retry passed with native arm64 Python and Git in Linux Docker, the same emulated amd64 OCR and unchanged timeouts. Darwin arm64 used a temporary verified launch entry. Both produced identical results for nine checks and eight native handoffs. This is local evidence only.
+- Controlled peers verified plan isolation on Anthropic, OpenAI and OpenAI Responses. Changed-head review reused 15 of 17 files and requested two. Same-head continuation reused three and requested 14. A Rules change required the full range. These counts describe the fixtures only.
+- [Grouping change](https://github.com/alibaba/open-code-review/pull/2316) — OCR now uses diff evidence and file relationships. The standard matrix omits the separate four-file semantic grouping probe. With the existing peer that probe passed on 1.14.15 and failed on 1.14.16. It saw no recognized grouping request and four separate reviews. A temporary peer handling `submit_review_groups` restored one verified four-file inventory and one accepted group with three main requests and one filter request. The small-change controls still passed without a grouping request.
+- [GitLab change](https://github.com/alibaba/open-code-review/pull/2299) — Upstream corrected `old_line` for unchanged multiline range endpoints in its example. Toolkit posts single-line positions and already maps unchanged draft coordinates. The two posting and draft suites passed 129 tests. Retain the unchanged-line control and require endpoint tests before introducing multiline positions.
+- The unregistered candidate correctly lacked read-miss classification on both platforms. Enabling only the exact candidate capability in disposable copies passed the live read-miss case on both. Seven additional Darwin cases initially failed without full candidate registration. All 13 selected launch, linked and workspace cases passed with a trial inventory. Two version-gated Tera and Analysis background controls also passed after extending their test scope there. These trials do not grant runtime support.
+
+Installed qualification on the draft registry passed 107 Darwin checks and 26 Linux checks (amd64 OCR under emulation). These included installed local Analysis and GitLab handoffs with synthetic peers. No paid model or live forge writes were used.
+
+**Local changes and remaining checks**
+
+1. WQ-11 adds both protocols to the controlled peer and a supplemental native test. It checks inventory, bounded hint rows, accepted grouping and local small changes. Preserve historical readers. The live test distinguishes successful grouping from fallback. The original matrix by itself cannot establish that distinction.
+2. Both full probes passed again with the updated peer. The installed Darwin executable matched the release digest. Local ChatGPT preflight with the draft registry accepted it without a model request. The override used for one candidate handoff at a time masks other capabilities. Run combined package checks with the normal registry. Keep separate file-read evidence, an unregistered negative control and the expanded Tera and background cases.
+3. WQ-08 compares the final manifest with the proposed groups after prompt and size limits. Exercise invalid provider output and outage fallback. Check exact coverage, group dependencies, continuation and subsequent model inputs across related and independent edits. Measure requests and usage, including grouping and partial-budget outcomes. Verify that native `plan_omitted` concerns generated guidance and cannot be reported as a missing operator `--analysis --plan` or proof of a skipped file. Recheck mixed inventory and external Rules on both versions.
+
+#### GitLab publication
+
+The HTTP peer received 50 individual draft positions with the old default. The identical 101-finding case now delivers 100 verified inline discussions, a separate omission notice and a summary reporting one omission. Both discussions and notes reached page two. Direct mode covered 99, 100 and 101 findings plus explicit 50 and zero. The configuration contract covers malformed, negative, 101, 200 and 201 inputs. No live GitLab writes were made.
 
 ### Risks And Recovery
 
@@ -145,11 +208,12 @@ For each known failure name the stage and safe reason, observed count, bound and
 
 ### Resume Point
 
-WQ-02 — After plan review, add synthetic boundary tests for full preview, fresh-process readback and external Rules. Trace each predictable failure through the last pre-dispatch decision before changing any cap. No live provider is required.
+WQ-08 — Check the isolated quality result against the local inputs, finish reviewing and recording the local layers, then reconcile the plan. The main validation has exited and the routing and gate changes are present locally. Hold pushes and release.
 
 ### Plan Fidelity Check
 
 - [x] Both reported failures, the additional reader constraint, cost protection and documentation audit have owners and observable checks.
+- [x] Local candidate results, trial-only checks and outstanding adoption work are recorded separately.
 - [x] Goals, constraints, rejected shortcuts, staged changes, safety controls and recovery are mapped to the queue.
 - [x] The first unfinished step is independent of private data, approval for paid work and stable publication.
 
@@ -167,7 +231,7 @@ Pending outside the closed repository plan. Follow the [release sequence](docs/r
 
 ### Handoff Notes
 
-Keep the PR in draft. The product behavior and limits described as proposed remain unimplemented. Use synthetic data for all public evidence.
+Keep the PR in draft. Pre-dispatch checks and history changes are local. Keep BL-020 and BL-016 as design decisions only. Keep the posting default, qualification repairs and version changes in separate logical layers. Use synthetic data for all public evidence.
 
 ## Recently Completed
 

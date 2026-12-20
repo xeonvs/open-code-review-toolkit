@@ -192,6 +192,13 @@ exchanges, including exact tool-call identities for context-read evidence.
 Tests patch the actual owning modules rather than a compatibility re-export.
 These tools and their controlled peer are excluded from installed distributions.
 
+For grouping changes, run `tests/test_ocr_qualification_selection.py -k grouping`
+with `OCR_GITLINK_QUALIFY_BINARY` set to each adjacent verified executable.
+Check the indexed inventory and accepted partition against the actual requests.
+Exercise both the tool-free response and `submit_review_groups`. A successful
+review can hide a rejected grouping response followed by local fallback.
+Keep this supplemental control separate from the schema 5 evidence fields.
+
 During release intake, follow the tag-to-tag integration review in [the compatibility policy](compatibility.md). Trace changes in upstream wrappers to the toolkit consumer even when the native asset passes its probes.
 
 For every adjacent OCR tag pair inspect the producer and consumers of preview
@@ -243,8 +250,18 @@ Set `OCR_READ_MISS_QUALIFY_BINARY` to the same path for
 `tests/test_native_read_misses.py`. Check the emitted details before relying on
 the receipt classification. A skipped case leaves the boundary unverified.
 Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py tests/test_native_read_misses.py`.
+Identify the OS and architecture of both the interpreter and the executable
+before a native probe. The fixture normally selects the interpreter platform.
+For a cross-architecture probe use the exact verified asset receipt and report
+emulation. Do not treat either a platform mismatch or a missing candidate
+handoff as an OCR behavior failure. Repeat combined handoffs against the
+packaged registry on the intended platform before promotion.
+
 For a new candidate use the qualification workflow, which binds
 `OCR_QUALIFY_CANDIDATE` to the verified asset.
+This override isolates individual handoffs. Unset it for combined installed
+tests after staging the reviewed registry. Otherwise the incremental-only
+fixture can hide plan support that the full package must supply.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
 protocols, unchanged primary review, isolated plan claims and the reported
 comparison. Treat a skipped case or changed tool schema as a qualification
