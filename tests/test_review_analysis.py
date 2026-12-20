@@ -1332,6 +1332,25 @@ def test_failed_analysis_keeps_only_verified_stop_reason(stop, errors, reason):
 
 
 @pytest.mark.parametrize(
+    ("flag", "reason"), [(False, "provider_request"), (True, "plan_transport"), (None, None)]
+)
+def test_analysis_relay_error_attribution(flag, reason):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status="not_submitted",
+        stop_reason="none",
+        errors=["analysis provider returned HTTP 400"],
+    )
+    value = review_analysis.admit_analysis(
+        payload, requested=True, forbidden=(), local_budget=1, relay_failure=flag
+    )
+    assert value and value.get("stop_reason") == reason
+    assert value["diagnostics"]["errors"] == [reason or "unknown"]
+
+
+@pytest.mark.parametrize(
     ("budget", "usage", "reached"),
     [
         (5, {"total_tokens": 6}, True),

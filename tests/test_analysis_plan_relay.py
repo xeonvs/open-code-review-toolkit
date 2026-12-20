@@ -39,6 +39,7 @@ def _relay(url, **extra):
                 "Authorization": "Bearer " + settings["auth_token"],
                 "Content-Type": "application/json",
             },
+            relay,
         )
     assert not relay.delivered
     assert not any(t.name == "ocr-plan" for t in threading.enumerate())
@@ -125,7 +126,7 @@ def test_scoped_https_transport(tmp_path, monkeypatch, mode, capsys):
             root + "/v1",
             OCR_LLM_EXTRA_HEADERS='{"X-Project":"synthetic-peer"}',
             OCR_LLM_AUTH_HEADER="X-Credential",
-        ) as (url, headers),
+        ) as (url, headers, relay),
     ):
         for _ in range(2 if mode == "cookie" else 1):
             status, payload = _send(url, headers)
@@ -133,6 +134,18 @@ def test_scoped_https_transport(tmp_path, monkeypatch, mode, capsys):
             assert b"never echo" not in payload
             if status == 200:
                 assert payload == b'{"ok":true}'
+    expected = {
+        "calls": ("request_limit", None),
+        "total": ("request_limit", None),
+        "closed": ("transport_failed", None),
+        "redirect": ("response_rejected", 307),
+        "error": ("provider_error", 429),
+        "cookie": ("received", 200),
+        "normal": ("received", 200),
+    }.get(mode, ("response_rejected", 200))
+    assert list(relay.exchanges) == [plan_relay.Exchange("primary", *expected)] * (
+        2 if mode == "cookie" else 1
+    )
     assert len(seen) == (0 if mode in {"calls", "total"} else 2 if mode == "cookie" else 1)
     assert all(
         row
@@ -150,6 +163,38 @@ def test_scoped_https_transport(tmp_path, monkeypatch, mode, capsys):
     assert "synthetic-key" not in logs.err + logs.out and "never echo" not in logs.err + logs.out
 
 
+def test_relay_keeps_bounded_closed_observations_and_ambiguous_origin(tmp_path, monkeypatch):
+    received = []
+
+    def serve(self):
+        received.append(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_error(400, "synthetic-private-upstream-detail")
+
+    monkeypatch.setattr(_GitLabHandler, "do_POST", serve, raising=False)
+    with (
+        _https_gitlab(tmp_path) as api,
+        plan_relay.plan_relay(
+            _provider(api + "/v1"), PLAN, version="1.14.16", auth_mode="api-key"
+        ) as relay,
+    ):
+        settings = relay.native_settings()
+        url = urlsplit(settings["url"])
+        headers = {
+            "Authorization": "Bearer " + settings["auth_token"],
+            "Content-Type": "application/json",
+        }
+        assert relay.rejected_locally is None
+        assert _send(url, headers)[0] == 400
+        assert relay.rejected_locally is False
+        assert relay.exchanges[-1] == plan_relay.Exchange("primary", "provider_error", 400)
+        for _ in range(33):
+            assert _send(url, headers, b'{"model":"wrong"}')[0] == 400
+    assert received == [BODY]
+    assert relay.closed and relay.rejected_locally is None and relay.omitted == 2
+    assert len(relay.exchanges) == 32
+    assert all(event == plan_relay.Exchange() for event in relay.exchanges)
+
+
 def test_private_listener_refuses_foreign_and_malformed_requests(tmp_path, monkeypatch):
     seen = []
 
@@ -158,7 +203,7 @@ def test_private_listener_refuses_foreign_and_malformed_requests(tmp_path, monke
         self.send_error(400)
 
     monkeypatch.setattr(_GitLabHandler, "do_POST", unexpected, raising=False)
-    with _https_gitlab(tmp_path) as api, _relay(api) as (root, headers):
+    with _https_gitlab(tmp_path) as api, _relay(api) as (root, headers, relay):
         assert _send(root, headers, target="/other")[0] == 400
         assert _send(root, {**headers, "Authorization": "Bearer unrelated"})[0] == 400
         assert _send(root, {**headers, "Host": "example.invalid"})[0] == 400
@@ -172,6 +217,7 @@ def test_private_listener_refuses_foreign_and_malformed_requests(tmp_path, monke
                 client.sendall(b"POST /v1/chat/completions HTTP/1.1\r\n" + line + b"\r\n\r\n")
                 assert client.recv(128).startswith(b"HTTP/1.1 400")
         assert not seen
+        assert list(relay.exchanges) == [plan_relay.Exchange()]
 
 
 @pytest.mark.parametrize("case", ["interrupt", "model", "provider", "providers", "missing"])
@@ -208,7 +254,7 @@ def test_private_config_binding_and_interrupt(tmp_path, monkeypatch, case):
 
 def test_listener_closes_pending_connections_and_caps_concurrency(monkeypatch):
     monkeypatch.setattr(plan_relay, "_CONNECTIONS", 1)
-    with _relay("https://provider.example.invalid") as (root, _):
+    with _relay("https://provider.example.invalid") as (root, _, _relay_instance):
         client = socket.create_connection((root.hostname, root.port), timeout=3)
         client.sendall(b"POST ")
         with socket.create_connection((root.hostname, root.port), timeout=3) as other:

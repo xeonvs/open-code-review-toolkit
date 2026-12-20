@@ -336,6 +336,13 @@ These limits do not replace the operator's token budget. The native client
 owns provider retries. Session exit cancels outstanding exchanges and
 restores the original isolated settings.
 
+The private debug journal retains at most 32 completed, authenticated relay
+exchanges in completion order and counts older omissions. Each entry contains
+only the route, outcome and observed upstream status when available. Request
+and response content, headers, addresses, tool definitions and credentials
+stay out of this record. Rejected framing and unauthenticated traffic do not
+create entries. No extra relay runs for diagnostics.
+
 If publication DLP removes a finding or warning, the filtered handoff omits
 the native manifest. After validating that manifest, the toolkit carries a
 path-free proof of selected work or of the full partition. `post` checks the

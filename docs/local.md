@@ -739,7 +739,7 @@ diagnostics to a different directory.
 | `diagram.json` | Run collector state and private submitted candidate before cleanup | 20,000 |
 | `mcp-tools.json` | Toolkit diagram tool definition and schema hash; not provider wire capture | 16,384 |
 | `native-trace.jsonl` | Projected native task messages, model text/tool calls, tool responses and completion checkpoints | 20,000,000 |
-| `journal.json` | Actual phase observations and value-free DLP decisions | 1,000,000 |
+| `journal.json` | Stage checkpoints, separate Review and Analysis outcomes, plan transport observations and value-free DLP decisions | 1,000,000 |
 
 An early evidence-budget refusal records its closed reason, unit and actual/limit
 in the evidence phase. Missing, unavailable and truncated captures are explicit;
@@ -782,6 +782,53 @@ Ordinary native session files and the isolated authentication link are still
 removed after capture. Keep only the requested private bundle until diagnosis
 finishes; never use its raw records as posting or approval input.
 
+### Reproduce a failed Analysis
+
+For a planned local run, put `--debug-dir "$debug_dir"` before the native
+`--` separator. Use a fresh private destination. Start with the existing
+journal before considering another paid run. With `jq` installed, inspect it locally.
+
+```sh
+jq '{complete, active_stage, elapsed_ms, checkpoint_failures, case, transitions}' "$debug_dir/journal.json"
+```
+
+1. Check the last saved stage. The toolkit replaces the journal at entry to
+   evidence collection, native execution, result validation and reporting.
+   Times are milliseconds since debug setup. A killed process may leave an older
+   checkpoint. Later successful writes count failed checkpoints. `complete`
+   means the journal was finalized. A failed operation can have a complete journal.
+2. Read `case.review` and `case.analysis` separately. A completed file count
+   does not establish that Analysis submitted a report. Look for
+   `submission_status`, `native_stop`, `errors`, `report_state` and budget use.
+   A missing observation is unknown. A reached budget can coexist with a failed
+   final submission. A refusal before dispatch can record `case.reuse_refusal`.
+3. With `--plan`, inspect `case.plan_transport.exchanges` after the relay closes.
+   A submission with `request_limit` stopped locally. A `provider_error` with
+   `upstream_status: 400` reached the upstream HTTP endpoint. A
+   `transport_failed` entry alone cannot establish whether the endpoint received
+   the request. Mixed or missing evidence can leave the origin unknown.
+   `delivered` means at least one qualified Analysis request received a nonempty
+   successful response. It says nothing about acceptance of the final report.
+   Only the last 32 completed exchanges survive, in completion order.
+   Check `omitted` before drawing conclusions about missing requests.
+
+To reproduce the two refusal paths and the successful soft-limit submission
+from a [development checkout](development.md#local-validation), use a verified
+OCR executable. These tests run native OCR with synthetic Git repositories and
+local HTTP peers. They use no real provider credentials or billable requests.
+
+```sh
+OCR_GITLINK_QUALIFY_BINARY="$(command -v ocr)" uv run --frozen pytest -q -rs \
+  tests/test_analysis_plan_wire.py \
+  -k 'direct-no-submission or direct-local-rejection or native_plan_only_reaches_analysis'
+```
+
+Expect five passes and no skips. Compare the [expected traffic](engineering/test_evidence_matrix.md)
+with the failing run. This checks a mechanism, without replaying private prompts
+or proving the cause of an earlier incident. Keep the bundle private.
+
+### Read capture and DLP metadata
+
 The journal records passed, failed, degraded and not-run checks at their execution
 owners. Passing a collection phase does not imply complete repository coverage;
 coverage remains a separate review fact. DLP entries describe real detection,
@@ -796,8 +843,7 @@ retained bytes, never an implied complete source. A truncated Markdown/JSON copy
 may end inside a UTF-8 character or JSON value; use the normal artifact for the
 complete admitted output.
 
-`complete: true` means the journal's observation lifecycle finished, not that the
-review succeeded. Initial snapshots have `complete: false`. An unsafe initial
+Initial snapshots have `complete: false`. An unsafe initial
 directory fails before review. Later diagnostic write failures do not replace the
 review outcome or suppress cleanup: unavailable captures are marked in the journal,
 and a journal write failure emits a bounded stderr warning. An earlier incomplete

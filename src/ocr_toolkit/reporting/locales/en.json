@@ -135,6 +135,7 @@
   "stop_provider_access": "the provider denied access",
   "stop_provider_limit": "the provider reported a request limit",
   "stop_provider_request": "the provider rejected the request",
+  "stop_plan_transport": "the local plan relay encountered an error. Provider rejection is unconfirmed",
   "stop_provider_server": "the provider returned a server error",
   "stop_submission": "{reason} · {submission}",
   "submission_rejected": "OCR rejected the submitted report",

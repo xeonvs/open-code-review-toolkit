@@ -42,7 +42,7 @@ _ERROR_STOPS = {
 }
 _GENERIC_ERRORS = {"analysis failed", "analysis failed; inspect the local session for diagnostics"}
 _PROVIDER_STOPS = {"provider_access", "provider_limit", "provider_request", "provider_server"}
-_KNOWN_STOPS = _LOOP_STOPS | set(_ERROR_STOPS.values()) | _PROVIDER_STOPS
+_KNOWN_STOPS = _LOOP_STOPS | set(_ERROR_STOPS.values()) | _PROVIDER_STOPS | {"plan_transport"}
 _SUBMISSION_STATES = ("not_submitted", "rejected")
 MAX_REPORT_OMISSIONS = 128
 CheckState = Literal["not_run", "admitted", "filtered", "incomplete"]
@@ -195,11 +195,13 @@ def has_native_analysis_fields(payload: Mapping[str, object]) -> bool:
     )
 
 
-def _error_code(error: object) -> str | None:
+def _error_code(error: object, *, relay_failure: bool | None = False) -> str | None:
     if not isinstance(error, str):
         return None
     if match := re.fullmatch(r"analysis provider returned HTTP ([45][0-9]{2})", error):
         code = int(match[1])
+        if code == 400 and relay_failure is not False:
+            return "plan_transport" if relay_failure else None
         if code in (401, 403):
             return "provider_access"
         if code == 429:
@@ -208,7 +210,7 @@ def _error_code(error: object) -> str | None:
     return _ERROR_STOPS.get(error)
 
 
-def _execution_stop(meta: dict[str, object]) -> str | None:
+def _execution_stop(meta: dict[str, object], *, relay_failure: bool | None = False) -> str | None:
     """OCR v2 reports deadlines and cancellation separately from loop stops."""
     stop = meta.get("stop_reason", "none")
     errors = meta.get("errors", [])
@@ -220,13 +222,15 @@ def _execution_stop(meta: dict[str, object]) -> str | None:
         return stop if stop in _LOOP_STOPS else None
     if len(errors) != 1 or not isinstance(errors[0], str):
         return None
-    reason = _error_code(errors[0])
+    reason = _error_code(errors[0], relay_failure=relay_failure)
     if stop in ("none", "preparation") or (stop in _LOOP_STOPS and stop == reason):
         return reason
     return None
 
 
-def _local_diagnostics(meta: dict[str, object], usage: object, budget: int) -> dict[str, object]:
+def _local_diagnostics(
+    meta: dict[str, object], usage: object, budget: int, *, relay_failure: bool | None
+) -> dict[str, object]:
     """Keep independent observations even when no single cause is established."""
     stop = meta.get("stop_reason")
     known = isinstance(stop, str) and stop in _LOOP_STOPS | {"none", "preparation"}
@@ -237,12 +241,49 @@ def _local_diagnostics(meta: dict[str, object], usage: object, budget: int) -> d
         facts["errors"] = [
             "generic"
             if isinstance(e, str) and e in _GENERIC_ERRORS
-            else _error_code(e) or "unknown"
+            else _error_code(e, relay_failure=relay_failure) or "unknown"
             for e in errors
         ]
     total = usage.get("total_tokens") if isinstance(usage, dict) else None
     if type(total) is int and budget > 0:
         facts["budget_reached"] = total >= budget
+    return facts
+
+
+def diagnostic_outcome(value: object) -> dict[str, object]:
+    """Rebuild only fixed facts for the debug journal, excluding even admitted prose."""
+    facts: dict[str, object] = {"status": "unavailable"}
+    if not isinstance(value, dict):
+        return facts
+    for key, allowed in (
+        ("status", ("completed", "partial", "failed", "skipped")),
+        ("submission_status", _SUBMISSION_STATES),
+        ("stop_reason", tuple(_KNOWN_STOPS)),
+        ("report_state", ("filtered", "unavailable")),
+    ):
+        if value.get(key) in allowed:
+            facts[key] = value[key]
+    plan = value.get("plan")
+    if isinstance(plan, dict) and plan.get("comparison") in ("reported", "unavailable"):
+        facts["comparison"] = plan["comparison"]
+    usage = value.get("usage")
+    if isinstance(usage, dict):
+        total = usage.get("total_tokens")
+        if type(total) is int and 0 <= total < 2**63:
+            facts["total_tokens"] = total
+    diag = value.get("diagnostics")
+    if isinstance(diag, dict):
+        stop = diag.get("native_stop")
+        if isinstance(stop, str) and stop in _LOOP_STOPS | {"none", "preparation", "unknown"}:
+            facts["native_stop"] = stop
+        errors = diag.get("errors")
+        if isinstance(errors, list) and len(errors) <= 2:
+            facts["errors"] = [
+                e if isinstance(e, str) and e in _KNOWN_STOPS | {"generic"} else "unknown"
+                for e in errors
+            ]
+        if isinstance(diag.get("budget_reached"), bool):
+            facts["budget_reached"] = diag["budget_reached"]
     return facts
 
 
@@ -253,6 +294,7 @@ def admit_analysis(
     forbidden: tuple[str | ForbiddenValue, ...],
     checks: AnalysisChecks | None = None,
     local_budget: int | None = None,
+    relay_failure: bool | None = False,
 ) -> dict[str, object] | None:
     """Consume native data before generic metadata, publication or reporting reads it."""
 
@@ -286,7 +328,9 @@ def admit_analysis(
     if type(accepted) is not bool or (status == "completed" and not accepted):
         return {"status": "unavailable"}
     result: dict[str, object] = {"status": status}
-    if status in ("partial", "failed") and (stop := _execution_stop(meta)):
+    if status in ("partial", "failed") and (
+        stop := _execution_stop(meta, relay_failure=relay_failure)
+    ):
         result["stop_reason"] = stop
     if status == "failed" and not accepted and meta.get("submission_status") in _SUBMISSION_STATES:
         result["submission_status"] = meta["submission_status"]
@@ -320,7 +364,9 @@ def admit_analysis(
         ):
             result["usage"] = counts
     if status == "failed" and local_budget is not None:
-        result["diagnostics"] = _local_diagnostics(meta, result.get("usage"), local_budget)
+        result["diagnostics"] = _local_diagnostics(
+            meta, result.get("usage"), local_budget, relay_failure=relay_failure
+        )
     if status in {"completed", "partial"}:
         if not isinstance(markdown, str) or not markdown:
             result["report_state"] = "unavailable"

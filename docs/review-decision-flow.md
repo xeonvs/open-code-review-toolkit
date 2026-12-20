@@ -3,7 +3,8 @@
 With `--debug-dir` on either local command, a private observer records these
 checks without changing execution or admission. Ordinary commit and range
 reviews can capture raw output before finalization. Workspace and Analysis
-omit raw output. The journal records cleanup
+omit raw output. The [journal](local.md#reproduce-a-failed-analysis) saves stage
+checkpoints, separates Review from Analysis, and records cleanup
 and successful or failed report delivery. See [local debug bundles](local.md#private-debug-bundle)
 for bounds, missing artifacts and incomplete journal semantics. The actual
 bootstrap, private diagram collector and run-bound native task/tool projection
@@ -215,7 +216,7 @@ flowchart TD
     label_reserve -- Yes --> claim{Unique bot draft reserved<br/>and read back for current event?}
     claim -- Yes --> review
     claim -- No --> preflight_error
-    plan_transport -. Only matching Analysis tool declarations .-> plan_claims[Append untrusted claims to Analysis user input]
+    plan_transport -. Full declaration or exact submission tool after a successful nonempty Analysis response .-> plan_claims[Append untrusted claims to Analysis user input]
     plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]

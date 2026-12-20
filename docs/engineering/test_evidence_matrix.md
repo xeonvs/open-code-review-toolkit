@@ -23,12 +23,28 @@ stable-input decision. These controls do not establish coverage percentages.
 | Native delivery | The Ubuntu 3.14 step selects the qualified read-miss probe, installed local Analysis and native GitLab cases. Ubuntu 3.12 owns the general installed suite. | Local peers exercise the protocol. Live provider and forge behavior require separate evidence. Draft or reused jobs may skip execution. Check the source run and SHA. |
 | Local Analysis without a plan | In [runner checks](../../tests/test_review_analysis.py), compare the original transport batch with the offline child on identical refs. Verify preview, evidence startup and execution. Run [test_installed_local_sources_and_analysis](../../tests/test_installed_policy_e2e.py) on Linux with explicit and automatic selection. | Verify actual requests against committed content. The macOS plan relay alone cannot exercise the direct Linux HTTPS path. Mixed and source-affecting Git overrides must still stop Analysis. |
 
-The `direct-no-submission` case in [the native plan test](../../tests/test_analysis_plan_wire.py)
-forces an HTTP refusal during final submission after a soft budget stop.
-It checks complete Review coverage, missing Analysis, local observations and
-absence of provider prose in delivered files. [Admission tests](../../tests/test_review_analysis.py)
-cover malformed or conflicting evidence, unlimited budgets and both languages.
-This reproduces one possible sequence without attributing a historical failure to it.
+The [native plan controls](../../tests/test_analysis_plan_wire.py) compare
+ordinary and soft-limit rounds with and without a plan on three protocols.
+The restricted round must carry exactly the previously observed submission tool.
+Two range cases then exercise the same HTTP 400 visible to OCR. Both let the
+peer observe two Review requests before the last Analysis round.
+
+| Case | Analysis tools seen at the HTTPS peer per request | Journal and delivery |
+| --- | --- | --- |
+| `direct-local-rejection` | Six, then no further request | The relay hits a lowered call limit. The submission has no upstream status. Local diagnostics show `plan_transport`. |
+| `direct-no-submission` | Six, then one | The peer returns 400 for submission. Diagnostics show `provider_request`. |
+
+Both require complete Review, missing Analysis, a live checkpoint during
+execution and no provider prose in output. The [bounded relay controls](../../tests/test_analysis_plan_relay.py)
+also compare actual peer traffic for redirects, incomplete responses, transport
+loss and request limits. [Reproduction steps](../local.md#reproduce-a-failed-analysis)
+use synthetic data. They cannot establish the cause of an earlier unobserved run.
+
+Run [retry checks](../../tests/test_provider_spending_native.py) on the recommended
+OCR with `OCR_GITLINK_QUALIFY_BINARY`. Compare the peer's request count to the
+native retry report for transient, terminal and ambiguous HTTP 429 responses.
+Run [endpoint checks](../../tests/test_provider_native.py) on Linux with the same
+version. The retry fixture's local HTTP endpoint does not test TLS routing.
 
 ## Evidence server startup
 

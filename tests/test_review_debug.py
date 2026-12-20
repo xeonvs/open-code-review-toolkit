@@ -12,6 +12,59 @@ from ocr_toolkit.ocr_result import PUBLIC_REVIEW_TOOL_CALL_NAMES
 from ocr_toolkit.review_debug import DebugBundle
 
 
+def test_interrupted_journal_preserves_previous_checkpoint_and_recovers(tmp_path, monkeypatch):
+    bundle = DebugBundle(tmp_path / "debug", other_outputs=())
+    journal = bundle.directory / "journal.json"
+    try:
+        bundle.phase("identity", "passed")
+        bundle.checkpoint("evidence")
+        previous = journal.read_bytes()
+        assert json.loads(previous)["active_stage"] == "evidence"
+        with monkeypatch.context() as patch:
+            patch.setattr(review_debug, "MAX_DEBUG_JOURNAL_BYTES", 1)
+            bundle.checkpoint("subprocess")
+            assert journal.read_bytes() == previous
+        bundle.phase("subprocess", "failed", facts={"exit_code": 1})
+        bundle.checkpoint("reporting")
+    finally:
+        bundle.close()
+    document = json.loads(journal.read_bytes())
+    assert not document["complete"] and document["active_stage"] == "reporting"
+    assert document["checkpoint_failures"] == 1
+    first, last = document["transitions"]
+    assert first["elapsed_ms"] <= last["elapsed_ms"] <= document["elapsed_ms"]
+
+
+def test_debug_case_never_copies_unrecognized_analysis_fields(tmp_path):
+    bundle = DebugBundle(tmp_path / "debug", other_outputs=())
+    try:
+        bundle.analysis_outcome(
+            {
+                "status": "failed",
+                "stop_reason": "private-value",
+                "submission_status": ["private-value"],
+                "markdown": "private-value",
+                "plan": {"comparison": "unavailable", "sha256": "private-value"},
+                "usage": {"total_tokens": True},
+                "diagnostics": {
+                    "native_stop": "private-value",
+                    "errors": ["private-value", "timeout"],
+                    "budget_reached": 1,
+                },
+            }
+        )
+        bundle.flush()
+        saved = (bundle.directory / "journal.json").read_text()
+        assert "private-value" not in saved
+        assert json.loads(saved)["case"]["analysis"] == {
+            "status": "failed",
+            "comparison": "unavailable",
+            "errors": ["unknown", "timeout"],
+        }
+    finally:
+        bundle.close()
+
+
 def test_fresh_private_bundle_and_explicit_not_run(tmp_path: Path) -> None:
     bundle = DebugBundle(tmp_path / "debug", other_outputs=())
     try:

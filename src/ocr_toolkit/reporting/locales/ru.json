@@ -135,6 +135,7 @@
   "stop_provider_access": "Провайдер отказал в доступе",
   "stop_provider_limit": "Провайдер сообщил об ограничении запросов",
   "stop_provider_request": "Провайдер отклонил запрос",
+  "stop_plan_transport": "Ошибка при передаче плана через Toolkit. Отказ провайдера не подтверждён",
   "stop_provider_server": "Провайдер вернул ошибку сервера",
   "stop_submission": "{reason} · {submission}",
   "submission_rejected": "OCR отклонил отправленный отчёт",

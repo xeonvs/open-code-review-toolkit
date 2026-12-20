@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
 from io import BufferedWriter
 from pathlib import Path
@@ -488,6 +488,7 @@ class ReviewRunState:
     plan: AnalysisPlan | None = None
     plan_version: str = ""
     plan_delivered: bool = False
+    plan_relay_failure: bool | None = False
     plan_projection: GitlinkProjection | None = None
     plan_selection: ReviewSelection | None = None
     advice: analysis_advice.Decision | None = None
@@ -525,6 +526,8 @@ class ReviewRunState:
         """Enter a real execution phase and notify the optional progress observer."""
 
         self.stage = stage
+        if self.debug is not None:
+            self.debug.checkpoint(stage)
         if self.progress is not None:
             self.progress.phase(stage, native=native)
 
@@ -540,6 +543,19 @@ class ReviewRunState:
         """Accept only the finalizer's result after its atomic safe replacement."""
 
         self.report = report
+        if self.debug is not None:
+            outcome = report.outcome
+            review: dict[str, object] = {"status": outcome.status}
+            if outcome.manifest_present:
+                review.update(
+                    selected=outcome.selected_count,
+                    completed=outcome.completed_count,
+                    reused=outcome.reused_count,
+                    failed=outcome.failed_count,
+                    excluded=outcome.excluded_count,
+                    waived=outcome.waived_count,
+                )
+            self.debug.case["review"] = review
 
 
 @dataclass(frozen=True, slots=True)
@@ -2073,6 +2089,7 @@ def _finalize_ocr_result(
                 requested=analysis_requested,
                 forbidden=forbidden,
                 checks=checks,
+                relay_failure=state is not None and state.plan_relay_failure,
                 local_budget=(
                     state.analysis.budget
                     if state is not None and identity.target_protection == "local"
@@ -2835,6 +2852,7 @@ def _plan_execution(state: ReviewRunState | None, child_options: dict[str, Any])
     if state is None or state.plan is None:
         yield
         return
+    relay = None
     try:
         provider = provider_config_from_environment()
         original = read_ocr_config()
@@ -2863,11 +2881,20 @@ def _plan_execution(state: ReviewRunState | None, child_options: dict[str, Any])
             write_ocr_config({**original, "llm": {**original["llm"], **settings}})
             try:
                 yield
-                state.plan_delivered = relay.delivered
             finally:
                 write_ocr_config(original)
+        state.plan_delivered = relay.delivered
+        state.plan_relay_failure = relay.rejected_locally
     except (OCRConfigError, ProviderConfigError, ValueError) as exc:
         raise ReviewRunnerError("Could not use the isolated Analysis plan transport") from exc
+    finally:
+        if state.debug is not None and relay is not None and relay.closed:
+            state.debug.case["plan_transport"] = {
+                "protocol": relay.protocol,
+                "delivered": relay.delivered,
+                "exchanges": [asdict(event) for event in relay.exchanges],
+                "omitted": relay.omitted,
+            }
 
 
 def _run_background_qualified_review(
@@ -4305,6 +4332,8 @@ def run_evidence_review(
         analysis_output = None
         if state.analysis.enabled and state.result_admitted and admitted is not None:
             analysis_output = json.loads(admitted).get(review_analysis.PRIVATE_RESULT_KEY)
+        if state.analysis.enabled and state.debug is not None:
+            state.debug.analysis_outcome(analysis_output)
         if workspace is not None:
             try:
                 # Keep native traces inside the lease. Only a bounded, redacted
@@ -4338,6 +4367,8 @@ def run_evidence_review(
                 )
             )
             assert report is not None
+            if state.debug is not None and state.report is None:
+                state.debug.case["review"] = {"status": report.outcome.status}
             if workspace is not None:
                 report = replace(report, workspace_base=workspace.base)
             state.enter("reporting")
@@ -4428,6 +4459,10 @@ def run_evidence_review(
             else None
         )
         state.observe(state.stage, "failed", facts=facts)
+        if state.debug is not None:
+            state.debug.case.setdefault("review", {"status": "failed"})
+            if isinstance(exc, ReuseRefused):
+                state.debug.case["reuse_refusal"] = asdict(exc.decision)
         if local and state.stage != "reporting":
             failure = failed_report(
                 "preview" if isinstance(exc, ReuseRefused) else state.stage,
@@ -4595,6 +4630,16 @@ def _run_evidence_review(
     native_version: str | None = None
     try:
         chatgpt = local_chatgpt.auth_mode(os.environ, local=state.local) == "chatgpt"
+        if state.debug is not None:
+            state.debug.case.update(
+                auth="chatgpt" if chatgpt else "api-key",
+                workspace=state.workspace is not None,
+                reuse=state.reuse,
+                analysis_requested=state.analysis.enabled,
+                plan_requested=state.plan is not None,
+            )
+            if state.analysis.enabled:
+                state.debug.case["analysis_budget"] = state.analysis.budget
         if chatgpt:
             local_chatgpt.provider_entry(os.environ)
         if (
@@ -4880,6 +4925,8 @@ def _run_evidence_review(
                     )
                 except preflight.PreflightError as exc:
                     raise ReviewRunnerError(str(exc)) from exc
+            if state.debug is not None and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", native_version):
+                state.debug.case["ocr"] = native_version
             diagram_execution = DiagramExecution.prepare(
                 state.diagram_mode,
                 local=state.local,
