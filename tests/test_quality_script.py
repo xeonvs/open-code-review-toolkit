@@ -46,7 +46,7 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     assert "--cov-fail-under=88" in script
     assert (
         "uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88"
-        in workflow
+        in script
     )
     assert (
         "for audit_module in arguments cli corpus scanner state limits worker_process report proof; do"
@@ -58,7 +58,7 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     )
     for command in coverage_commands:
         assert command in script
-        assert workflow.count(f"uv run --no-sync {command}") == 1
+        assert script.count(command) == 1
     for modules in (
         "audit_module in arguments cli corpus scanner state limits worker_process report proof",
         "source_module in local_arguments native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings",
@@ -74,7 +74,6 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
             return line.removeprefix(prefix).removesuffix("; do").split()
 
         local = declared_modules(script)
-        assert local == declared_modules(workflow)
         assert set(required) <= set(local)
         if variable == "source_module":
             assert {"context/dlp/contact_labels", "evidence/collectors/admission"} <= set(local)
@@ -113,10 +112,12 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
         "${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && "
         "(matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}"
     )
+    for kind in ("READ_MISS", "GITLINK", "FEDERATION"):
+        environment[f"OCR_{kind}_QUALIFY_BINARY"] = str(fake_uv)
     hosted = subprocess.run(
         ["sh", "-eu", "-c", coverage_steps[0]["run"]],
         cwd=PROJECT_ROOT,
-        env={**environment, "OCR_READ_MISS_QUALIFY_BINARY": str(fake_uv)},
+        env=environment,
         capture_output=True,
         text=True,
         check=True,
@@ -134,7 +135,12 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
         )
 
     local_policy = coverage_policy(local_commands, "run --no-sync sh -c ")
-    hosted_policy = coverage_policy(hosted.stdout, "run --no-sync ")
+    hosted_policy = coverage_policy(hosted.stdout, "run --no-sync sh -c ")
+    assert len(hosted_policy) >= 55  # Five grouped checks and 50 individual floors in v0.18.4.
+    assert (
+        "run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88"
+        in hosted.stdout
+    )
     assert local_policy and local_policy == hosted_policy
     assert all(count == 1 for count in local_policy.values())
     assert all("$" not in " ".join(command) for command in local_policy)
@@ -150,6 +156,26 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
                 f"--include=src/ocr_toolkit/{prefix}{module}.py",
                 "--fail-under=90",
             ) in local_policy
+
+
+@pytest.mark.parametrize("stage", ["mismatch", "pytest -q", "pytest --ignore", "coverage report"])
+def test_hosted_coverage_stops_on_missing_evidence_or_failed_command(tmp_path, stage):
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text('#!/bin/sh\necho "$*"\ncase "$*" in *"$STAGE"*) exit 7 ;; esac\n')
+    fake_uv.chmod(0o700)
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", STAGE=stage)
+    for kind in ("READ_MISS", "GITLINK", "FEDERATION"):
+        env[f"OCR_{kind}_QUALIFY_BINARY"] = str(fake_uv)
+    if stage == "mismatch":
+        env["OCR_FEDERATION_QUALIFY_BINARY"] = ""
+    result = subprocess.run(
+        [SCRIPT, "hosted-coverage"], env=env, capture_output=True, text=True, timeout=10
+    )
+    if stage == "mismatch":
+        assert result.returncode != 0 and not result.stdout
+    else:
+        assert result.returncode == 7
+        assert stage in result.stdout.splitlines()[-1]
 
 
 def test_ci_quality_job_does_not_duplicate_the_package_gate() -> None:

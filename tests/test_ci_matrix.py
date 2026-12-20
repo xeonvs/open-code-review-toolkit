@@ -1,10 +1,14 @@
 """Protected PR routing against real Git trees and synthetic Actions metadata."""
 
 import importlib.util
+import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 SPEC = importlib.util.spec_from_file_location(
     "ci_matrix", Path(__file__).resolve().parents[1] / "scripts/ci_matrix.py"
@@ -41,6 +45,7 @@ def pr(base, head, branch, target):
 @pytest.fixture
 def cycle(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     git("init", "-q")
     git("config", "user.email", "test@example.invalid")
     git("config", "user.name", "test")
@@ -50,18 +55,22 @@ def cycle(tmp_path, monkeypatch):
         + '"\n'
     )
     base = commit({".release-version": "1.2.2\n", ci.EXAMPLE: pins})
-    feature = commit({"product": "changed"})
+    feature = commit({"product": "changed", "scripts/quality.sh": "new native test"})
     integrated = commit({})
     promoted = commit({})
     release = commit({".release-version": "1.2.3\n", ci.EXAMPLE: pins.replace("1.2.2", "1.2.3")})
     digest = "f" * 64
-    marker = f"Matrix 10 {ci.tree(feature)} {digest}"
+    marker = f"Matrix v2 10 {ci.tree(feature)} {digest}."
     jobs = [
         {
             "name": f"test-ubuntu-latest-py{v}",
             "conclusion": "success",
             "steps": [
-                {"name": marker, "conclusion": "success"},
+                {"name": marker + (digest if v == "3.14" else "none"), "conclusion": "success"},
+                {
+                    "name": "Install qualified OCR for native coverage",
+                    "conclusion": "success" if v == "3.14" else "skipped",
+                },
                 {
                     "name": "Test with boundary coverage gates" if v == "3.14" else "Test",
                     "conclusion": "success",
@@ -121,7 +130,11 @@ def test_full_source_is_reused_through_squashes(cycle, release):
     assert result == {
         "mode": "release" if release else "promotion",
         "run": 123,
-        "proofs": dict.fromkeys(ci.VERSIONS, "f" * 64),
+        "proofs": {
+            f"ubuntu-{v}": "f" * 64 + "." + ("f" * 64 if v == "3.14" else "none")
+            for v in ci.VERSIONS
+        },
+        "attempt": 2,
     }
 
 
@@ -154,10 +167,10 @@ def test_uncertain_evidence_runs_full_matrix(cycle, case):
     elif case in {"failed", "pending"}:
         run["conclusion"] = "failure" if case == "failed" else None
     elif case == "skipped":
-        jobs[0]["steps"][1]["conclusion"] = "skipped"
+        jobs[0]["steps"][-1]["conclusion"] = "skipped"
     elif case in {"wrong-tree", "wrong-pr"}:
         jobs[0]["steps"][0]["name"] = jobs[0]["steps"][0]["name"].replace(
-            "Matrix 10 ", "Matrix 99 " if case == "wrong-pr" else "Matrix 10 f"
+            "Matrix v2 10 ", "Matrix v2 99 " if case == "wrong-pr" else "Matrix v2 10 f"
         )
     elif case == "partial":
         jobs.pop()
@@ -186,4 +199,175 @@ def test_other_workflow_revision_cannot_supply_proof(cycle, monkeypatch):
 def test_different_pr_on_same_head_cannot_supply_proof(cycle):
     promotion, _, _, run = cycle
     run["display_title"] = run["display_title"].replace("pull/10/", "pull/99/")
+    assert not ci.lookup({"pull_request": promotion}, REPO, promotion["head"]["sha"])
+
+
+@pytest.mark.parametrize(
+    "case", ["duplicate", "legacy", "asset", "skipped-install", "reused", "failed"]
+)
+def test_linux_requires_unique_full_execution(cycle, case):
+    source, _, jobs, _ = cycle
+    job = jobs[2]
+    marker, install, test = job["steps"]
+    if case == "duplicate":
+        jobs.append(job.copy())
+    elif case == "legacy":
+        marker["name"] = marker["name"].replace("v2 ", "")
+    elif case == "asset":
+        marker["name"] = marker["name"].split(".")[0] + ".none"
+    elif case == "skipped-install":
+        install["conclusion"] = "skipped"
+    elif case == "reused":
+        test["conclusion"] = marker["conclusion"] = "skipped"
+    else:
+        job["conclusion"] = "failure"
+    assert not ci.job_proofs(jobs, ci.tree(source["head"]["sha"]), 10)
+
+
+@pytest.mark.parametrize("launch", ["success", "skipped", "failure"])
+def test_mac_proof_needs_its_own_launch_check(cycle, launch):
+    source, _, jobs, _ = cycle
+    marker, install, _ = jobs[2]["steps"]
+    jobs.append(
+        {
+            "name": "test-macos-latest-py3.14",
+            "conclusion": "success",
+            "steps": [
+                marker,
+                install,
+                {"name": "Test", "conclusion": "success"},
+                {"name": "Verify the installed macOS launch requirement", "conclusion": launch},
+            ],
+        }
+    )
+    proofs = ci.job_proofs(jobs, ci.tree(source["head"]["sha"]), 10)
+    assert ("macos-3.14" in proofs) == (launch == "success")
+    assert "macos-3.12" not in proofs
+    assert "ubuntu-3.14" in proofs
+
+
+def runner(monkeypatch, version, platform="Linux"):
+    for name, value in {
+        "RUNNER_OS": platform,
+        "RUNNER_ARCH": "X64",
+        "ImageVersion": "20261214",
+        "ImageOS": "test-image",
+        "UV_PYTHON": version,
+        "VERIFIED_OCR": "1.14.15:" + "a" * 64 + ":1024" if version == "3.14" else "",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.mark.parametrize("version", ci.VERSIONS)
+def test_base_manifest_only_invalidates_the_selected_asset(monkeypatch, version):
+    runner(monkeypatch, version)
+    monkeypatch.setattr(
+        ci.sys, "version_info", type("Python", (), {"major": 3, "minor": int(version[2:])})
+    )
+    monkeypatch.setattr(ci.subprocess, "check_output", lambda *a, **k: "uv 0.13.10")
+    monkeypatch.setenv("PR_BASE", "a" * 40)
+    key, digest = ci.identity()
+    evidence = {"proofs": {key: digest}}
+    monkeypatch.setenv("PR_BASE", "b" * 40)
+    assert ci.decide(*ci.identity(), evidence)[0]
+    if version == "3.14":
+        for pin in (
+            "1.14.16:" + "a" * 64 + ":1024",
+            "1.14.15:" + "b" * 64 + ":1024",
+            "1.14.15:" + "a" * 64 + ":1025",
+        ):
+            monkeypatch.setenv("VERIFIED_OCR", pin)
+            assert ci.decide(*ci.identity(), evidence) == (False, "verified OCR asset changed")
+        monkeypatch.setenv("VERIFIED_OCR", "")
+        with pytest.raises(ValueError):
+            ci.identity()
+    runner(monkeypatch, version)
+    monkeypatch.setenv("ImageVersion", "updated")
+    assert not ci.decide(*ci.identity(), evidence)[0]
+    monkeypatch.delenv("RUNNER_ARCH")
+    with pytest.raises(KeyError):
+        ci.identity()
+
+
+@pytest.mark.parametrize(
+    "case", ["match", "changed", "missing", "no-image", "conflict", "empty-attempt"]
+)
+def test_workflow_step_emits_reuse_only_on_verified_match(tmp_path, monkeypatch, case):
+    """Run the actual shell block including its output and Actions summary."""
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    job = workflow["jobs"]["test-python312" if version == "3.12" else "test-matrix"]
+    step = next(s for s in job["steps"] if s.get("id") == "identity")
+    runner(monkeypatch, version)
+    key, digest = ci.identity()
+    summary = tmp_path / "summary"
+    output = tmp_path / "output"
+    evidence = {"mode": "release", "proofs": {key: digest}, "run": 123, "attempt": 2}
+    env = dict(
+        os.environ,
+        GITHUB_STEP_SUMMARY=str(summary),
+        GITHUB_OUTPUT=str(output),
+        GITHUB_REPOSITORY=REPO,
+        EXPECTED=digest,
+        MATRIX_EVIDENCE=json.dumps(evidence),
+    )
+    # Pin uv to the executing interpreter through the virtual environment.
+    env["UV_PROJECT_ENVIRONMENT"] = sys.prefix
+    if case == "changed":
+        env["RUNNER_ARCH"] = "ARM64"
+    elif case == "missing":
+        env.update(EXPECTED="", MATRIX_EVIDENCE="")
+    elif case == "no-image":
+        del env["ImageOS"]
+    elif case == "conflict":
+        env["MATRIX_EVIDENCE"] = "{}"
+    elif case == "empty-attempt":
+        env["MATRIX_EVIDENCE"] = json.dumps(dict(evidence, attempt=0))
+    subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", step["run"]], cwd=root, env=env, timeout=30, check=True
+    )
+    outputs = output.read_text().splitlines() if output.exists() else []
+    assert ("reuse=true" in outputs) == (case == "match")
+    assert ("· Reuse" in summary.read_text()) == (case == "match")
+    if case == "match":
+        assert "actions/runs/123/attempts/2" in summary.read_text()
+        assert "digest=" + digest in outputs
+    if case in {"no-image", "conflict", "empty-attempt"}:
+        assert not outputs
+
+
+def test_changed_policy_requires_full_promotion(cycle, monkeypatch, tmp_path):
+    promotion = cycle[0]
+    monkeypatch.setattr(ci, "POLICY", (*ci.POLICY, "scripts/quality.sh"))
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    assert not ci.lookup({"pull_request": promotion}, REPO, promotion["head"]["sha"])
+    assert "policy changed" in summary.read_text()
+
+
+@pytest.mark.parametrize("case", ["attempt", "parents", "event", "repository", "workflow"])
+def test_full_job_names_alone_never_authorize_reuse(cycle, case, monkeypatch):
+    promotion, _, _, run = cycle
+    if case == "attempt":
+        run["run_attempt"] += 1
+        # The new attempt has no job data. The previous attempt must stay unused.
+        original = ci.api
+        monkeypatch.setattr(
+            ci,
+            "api",
+            lambda repo, endpoint: (
+                {"jobs": [], "total_count": 0}
+                if "/attempts/3/" in endpoint
+                else original(repo, endpoint)
+            ),
+        )
+    elif case == "parents":
+        ci.api(REPO, "git/commits/" + promotion["head"]["sha"])["parents"].reverse()
+    elif case == "event":
+        run["event"] = "workflow_dispatch"
+    elif case == "repository":
+        run["head_repository"]["full_name"] = "fork/toolkit"
+    else:
+        run["path"] = "another.yml"
     assert not ci.lookup({"pull_request": promotion}, REPO, promotion["head"]["sha"])

@@ -115,18 +115,20 @@ jobs:
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked --python 3.12
       - id: identity
-        name: Identify Linux test inputs
-        if: github.event_name == 'pull_request' && runner.os == 'Linux' && needs.classify.outputs.docs_only != 'true'
+        name: Verify source test inputs
+        if: github.event_name == 'pull_request' && needs.classify.outputs.docs_only != 'true'
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs['3.12'] }}
+          MATRIX_EVIDENCE: ${{ needs.classify.outputs.matrix_evidence }}
+          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs['ubuntu-3.12'] }}
         run: |
-          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}\.([0-9a-f]{64}|none)$ ]]; then
             echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
             if [[ "$digest" == "$EXPECTED" ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
+          else
+            echo 'Run full tests. Input verification unavailable.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Matrix ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
+      - name: Matrix v2 ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
         if: steps.identity.outputs.digest != '' && steps.identity.outputs.reuse != 'true'
         run: echo "Full matrix inputs recorded."
       - name: Test
@@ -236,6 +238,7 @@ jobs:
             exit 1
           fi
           chmod 0500 "${binary}"
+          printf 'pin=%s:%s:%s\n' "$version" "$digest" "$size" >> "$GITHUB_OUTPUT"
           printf 'binary=%s\n' "${binary}" >> "${GITHUB_OUTPUT}"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: needs.classify.outputs.docs_only != 'true'
@@ -259,18 +262,21 @@ jobs:
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked --python "${{ matrix.python }}"
       - id: identity
-        name: Identify Linux test inputs
-        if: github.event_name == 'pull_request' && runner.os == 'Linux' && needs.classify.outputs.docs_only != 'true'
+        name: Verify source test inputs
+        if: github.event_name == 'pull_request' && needs.classify.outputs.docs_only != 'true'
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs[matrix.python] }}
+          MATRIX_EVIDENCE: ${{ needs.classify.outputs.matrix_evidence }}
+          VERIFIED_OCR: ${{ steps.native-ocr.outputs.pin }}
+          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs[format('{0}-{1}', runner.os == 'Linux' && 'ubuntu' || 'macos', matrix.python)] }}
         run: |
-          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}\.([0-9a-f]{64}|none)$ ]]; then
             echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
             if [[ "$digest" == "$EXPECTED" ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
+          else
+            echo 'Run full tests. Input verification unavailable.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Matrix ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
+      - name: Matrix v2 ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
         if: steps.identity.outputs.digest != '' && steps.identity.outputs.reuse != 'true'
         run: echo "Full matrix inputs recorded."
       - name: Test
@@ -299,30 +305,7 @@ jobs:
           OCR_GITLINK_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
           OCR_READ_MISS_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
         run: |
-          test -x "$OCR_READ_MISS_QUALIFY_BINARY"
-          OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest -q -rs \
-            tests/test_installed_policy_e2e.py::test_installed_reuse_capacity \
-            tests/test_installed_policy_e2e.py::test_installed_filtered_history \
-            tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis \
-            tests/test_installed_policy_e2e.py::test_installed_native_binary_gitlab
-          uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88
-          uv run --no-sync coverage report --include=src/ocr_toolkit/ocr_result.py,src/ocr_toolkit/preflight.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/posting/workflow.py,src/ocr_toolkit/posting/gitlab.py,src/ocr_toolkit/posting/snapshot.py,src/ocr_toolkit/posting/gitlab_approval.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/review_runner.py,src/ocr_toolkit/context/broker.py,src/ocr_toolkit/context/store.py,src/ocr_toolkit/context/dlp/admission.py,src/ocr_toolkit/posting/approval.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/mcp_config.py,src/ocr_toolkit/providers/gitlab.py,src/ocr_toolkit/providers/gitlab_context.py,src/ocr_toolkit/providers/gitlab_discussions.py,src/ocr_toolkit/providers/gitlab_remediation.py,src/ocr_toolkit/context/policy.py,src/ocr_toolkit/result_contract.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/result_contract.py --fail-under=90
-          for coverage_module in providers/gitlab_ci evidence/policy/schema common/filesystem reporting/usage; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/$coverage_module.py --fail-under=85
-          done
-          for budget_module in budgets store/serialization store/target container_paths ecosystems/dotnet/limits ecosystems/dotnet/xml ecosystems/dotnet/json ecosystems/dotnet/linking frameworks/providers/dotnet; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/evidence/$budget_module.py --fail-under=90
-          done
-          for audit_module in arguments cli corpus scanner state limits worker_process report proof; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/dlp_audit/$audit_module.py --fail-under=90
-          done
-          for source_module in local_arguments native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/contact_labels context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/collectors/admission evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/$source_module.py --fail-under=90
-          done
+          scripts/quality.sh hosted-coverage
 
   quality:
     name: >-

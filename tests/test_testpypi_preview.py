@@ -365,7 +365,11 @@ def test_ci_matrix_covers_supported_python_minors_and_os_boundaries() -> None:
     assert jobs["test-python312"]["name"].endswith("|| 'test-ubuntu-latest-py3.12' }}")
     assert job["name"].endswith("|| format('test-{0}-py{1}', matrix.os, matrix.python) }}")
     assert job["needs"] == "classify"
-    assert workflow.count("--ignore=tests/test_installed_policy_e2e.py") == 2
+    assert workflow.count("--ignore=tests/test_installed_policy_e2e.py") == 1
+    assert "scripts/quality.sh hosted-coverage" in workflow
+    assert (PROJECT_ROOT / "scripts/quality.sh").read_text().count(
+        "--ignore=tests/test_installed_policy_e2e.py"
+    ) == 1
     assert "run: uv run --no-sync pytest -q\n" in workflow
     assert 'UV_PYTHON: "3.12"' in workflow
     assert "UV_PYTHON: ${{ matrix.python }}" in workflow
