@@ -461,7 +461,12 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
     assert (result.returncode == 0) is valid_download, result.stderr
     assert output.exists() is valid_download
     if valid_download:
-        binary = Path(output.read_text().strip().removeprefix("binary="))
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        assert (
+            values["pin"]
+            == f"{selected_version}:{hashlib.sha256(payload.encode()).hexdigest()}:{len(payload)}"
+        )
+        binary = Path(values["binary"])
         assert binary.is_relative_to(runner_temp) and binary.read_text() == payload
         assert binary.stat().st_mode & 0o777 == 0o500
     else:

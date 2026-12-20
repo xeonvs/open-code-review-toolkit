@@ -1,4 +1,4 @@
-"""Find prior full Linux test results for a protected promotion or release PR."""
+"""Verify full source test results for a protected promotion or release PR."""
 
 from __future__ import annotations
 
@@ -149,20 +149,42 @@ def source_execution(repo: str, review: dict, run: dict, expected_tree: str) -> 
 
 
 def job_proofs(jobs: list, source_tree: str, number: int) -> dict[str, str]:
+    """Require the full Linux matrix. Advisory evidence qualifies only its own job."""
     proofs = {}
-    for version in VERSIONS:
-        (job,) = [j for j in jobs if j["name"] == f"test-ubuntu-latest-py{version}"]
-        if job["conclusion"] != "success":
-            return {}
-        steps = [s["name"] for s in job["steps"] if s["conclusion"] == "success"]
-        expected = "Test with boundary coverage gates" if version == "3.14" else "Test"
-        markers = [
-            s for s in steps if re.fullmatch(f"Matrix {number} {source_tree} [0-9a-f]{{64}}", s)
-        ]
-        if expected not in steps or len(markers) != 1:
-            return {}
-        proofs[version] = markers[0].split()[-1]
-    return proofs
+    for platform, versions in (("ubuntu", VERSIONS), ("macos", ("3.12", "3.14"))):
+        for version in versions:
+            name = f"test-{platform}-latest-py{version}"
+            matches = [j for j in jobs if j["name"] == name]
+            if len(matches) != 1 or matches[0]["conclusion"] != "success":
+                continue
+            steps = [s["name"] for s in matches[0]["steps"] if s["conclusion"] == "success"]
+            expected = ["Test"]
+            if version == "3.14":
+                if platform == "ubuntu":
+                    expected = ["Test with boundary coverage gates"]
+                else:
+                    expected.append("Verify the installed macOS launch requirement")
+                expected.append("Install qualified OCR for native coverage")
+            markers = [s for s in steps if s.startswith("Matrix ")]
+            if len(markers) != 1 or any(steps.count(step) != 1 for step in expected):
+                continue
+            asset = "[0-9a-f]{64}" if version == "3.14" else "none"
+            if re.fullmatch(
+                rf"Matrix v2 {number} {source_tree} [0-9a-f]{{64}}\.{asset}", markers[0]
+            ):
+                proofs[f"{platform}-{version}"] = markers[0].split()[-1]
+    return proofs if all(f"ubuntu-{v}" in proofs for v in VERSIONS) else {}
+
+
+def summarize(message: str) -> None:
+    if destination := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(destination).open("a", encoding="utf-8") as summary:
+            print(message, file=summary)
+
+
+def decline(reason: str) -> dict:
+    summarize(f"**Full source tests** — {reason}.")
+    return {}
 
 
 def lookup(event: dict, repo: str, checkout: str) -> dict:
@@ -172,11 +194,11 @@ def lookup(event: dict, repo: str, checkout: str) -> dict:
         or pr["base"]["ref"] != "main"
         or any(pr[side]["repo"]["full_name"] != repo for side in ("base", "head"))
     ):
-        return {}
+        return decline("ineligible pull request")
     base, head = (pr[side]["sha"] for side in ("base", "head"))
     base_tree, head_tree = tree(base), tree(head)
     if tree(checkout) != head_tree or git("merge-base", base, head).decode().strip() != base:
-        return {}
+        return decline("checkout tree or ancestry changed")
     branch = pr["head"]["ref"]
     mode = "promotion"
     if branch == "dev":
@@ -188,11 +210,11 @@ def lookup(event: dict, repo: str, checkout: str) -> dict:
             or pr["title"] != f"Release v{match[1]}"
             or not release_delta(base, head, match[1])
         ):
-            return {}
+            return decline("outside the release preparation allowlist")
         promotion = merged_pr(repo, base, "main")
         integrated = promotion["head"]["sha"]
         if promotion["head"]["ref"] != "dev" or tree(integrated) != base_tree:
-            return {}
+            return decline("unverified dev promotion")
         mode, source_tree = "release", base_tree
     review = merged_pr(repo, integrated, "dev")
     source = review["head"]["sha"]
@@ -200,9 +222,9 @@ def lookup(event: dict, repo: str, checkout: str) -> dict:
         not SHA.fullmatch(source)
         or api(repo, f"git/commits/{source}")["tree"]["sha"] != source_tree
     ):
-        return {}
+        return decline("original source tree differs")
     if git("diff", "--name-only", base, integrated, "--", *POLICY):
-        return {}
+        return decline("protected CI policy changed")
     result = api(
         repo, f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={source}&per_page=1"
     )
@@ -216,34 +238,95 @@ def lookup(event: dict, repo: str, checkout: str) -> dict:
         or run["event"] != "pull_request"
         or not source_execution(repo, review, run, source_tree)
     ):
-        return {}
+        return decline("latest source run incomplete, failed or mismatched")
     run_id, attempt = int(run["id"]), int(run["run_attempt"])
     response = api(repo, f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
     if len(response["jobs"]) != response["total_count"]:
-        return {}
+        return decline("incomplete job inventory")
     proofs = job_proofs(response["jobs"], source_tree, int(review["number"]))
-    return {"mode": mode, "proofs": proofs, "run": run_id} if proofs else {}
+    if not proofs:
+        return decline("missing full test or coverage evidence in this attempt")
+    return {"mode": mode, "proofs": proofs, "run": run_id, "attempt": attempt}
 
 
-def identity() -> str:
+def identity() -> tuple[str, str]:
+    """Fingerprint the actual runner and only the binary installed by this job."""
     fields = [os.environ[key] for key in ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")]
-    if not all(fields):
+    platform = {"Linux": "ubuntu", "macOS": "macos"}[os.environ["RUNNER_OS"]]
+    version = os.environ["UV_PYTHON"]
+    if not all(fields) or version != f"{sys.version_info.major}.{sys.version_info.minor}":
         raise ValueError("unknown hosted runner")
-    base = os.environ["PR_BASE"]
-    if not SHA.fullmatch(base):
-        raise ValueError("unknown base")
-    fields.extend(
-        [
-            sys.version,
-            subprocess.check_output(["uv", "--version"], text=True).strip(),
-            git("rev-parse", base + ":compatibility/ocr-support.json").decode().strip(),
-        ]
-    )
-    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+    uv = subprocess.check_output(["uv", "--version"], text=True, timeout=10).strip()
+    if not uv.startswith("uv "):
+        raise ValueError("unknown uv version")
+    fields.extend([sys.version, uv])
+    environment = hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+    pin = os.environ.get("VERIFIED_OCR", "")
+    if version == "3.14":
+        if not re.fullmatch(rf"{VERSION}:[0-9a-f]{{64}}:[1-9][0-9]*", pin):
+            raise ValueError("missing verified OCR pin")
+        asset = hashlib.sha256(pin.encode()).hexdigest()
+    elif pin:
+        raise ValueError("unexpected OCR pin")
+    else:
+        asset = "none"
+    return f"{platform}-{version}", f"{environment}.{asset}"
 
+
+def decide(key: str, fingerprint: str, evidence: dict) -> tuple[bool, str]:
+    if not evidence:
+        return False, "no eligible source matrix"
+    previous = evidence["proofs"].get(key)
+    if not previous:
+        return False, "no full result for this runner"
+    if previous.split(".")[0] != fingerprint.split(".")[0]:
+        return False, "runner image, architecture, Python or uv changed"
+    if previous != fingerprint:
+        return False, "verified OCR asset changed"
+    return True, "source tree and test inputs verified"
+
+
+def report_job() -> None:
+    key, digest = identity()
+    evidence = json.loads(os.environ.get("MATRIX_EVIDENCE") or "{}")
+    if evidence and (
+        evidence["mode"] not in {"promotion", "release"}
+        or int(evidence["run"]) <= 0
+        or int(evidence["attempt"]) <= 0
+    ):
+        raise ValueError("invalid proof source")
+    if os.environ.get("EXPECTED", "") != evidence.get("proofs", {}).get(key, ""):
+        raise ValueError("inconsistent workflow binding")
+    reuse, reason = decide(key, digest, evidence)
+    source = ""
+    if evidence:
+        run, attempt = int(evidence["run"]), int(evidence["attempt"])
+        repo = os.environ["GITHUB_REPOSITORY"]
+        source = f" · [run {run}, attempt {attempt}](https://github.com/{repo}/actions/runs/{run}/attempts/{attempt})"
+    label = "Reuse" if reuse else "Run"
+    if reuse and key == "ubuntu-3.12" and evidence["mode"] == "release":
+        reason += ". Run release contracts"
+    if reuse and key == "macos-3.14":
+        reason += ". Run the macOS launch checks"
+    summarize(f"**{key} · {label}** — {reason}{source}")
+    print(digest)
+
+
+ERRORS = (
+    OSError,
+    ValueError,
+    TypeError,
+    IndexError,
+    KeyError,
+    AttributeError,
+    subprocess.SubprocessError,
+)
 
 if __name__ == "__main__" and sys.argv[1:] == ["identity"]:
-    print(identity())
+    try:
+        report_job()
+    except ERRORS:
+        summarize("**Run** — unable to verify test inputs.")
 elif __name__ == "__main__":
     try:
         decision = lookup(
@@ -251,7 +334,6 @@ elif __name__ == "__main__":
             os.environ["GITHUB_REPOSITORY"],
             os.environ["GITHUB_SHA"],
         )
-    except (OSError, ValueError, TypeError, IndexError, KeyError, subprocess.SubprocessError):
-        decision = {}
-        print("Prior full matrix could not be verified.", file=sys.stderr)
+    except ERRORS:
+        decision = decline("prior full matrix could not be verified")
     print(json.dumps(decision, separators=(",", ":")))

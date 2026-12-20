@@ -27,7 +27,7 @@ Track [#459](https://github.com/xeonvs/open-code-review-toolkit/issues/459), ope
 | Requirement | Outcome | Source | Work queue | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
 | REQ-001 | Public plan and baseline | Owner | WQ-01 | Issue and draft linked, measured costs separated | done |
-| REQ-002 | Reuse only equivalent work | #459 | WQ-02, WQ-03 | Current full proof and matching environment per job | in_progress |
+| REQ-002 | Reuse only equivalent work | #459 | WQ-02, WQ-03 | Current full proof and matching environment per job | done |
 | REQ-003 | Preserve coverage and native tests | #459 | WQ-02, WQ-04 | Same tests and thresholds, changed OCR rechecked | in_progress |
 | REQ-004 | Explain and validate decisions | #459 | WQ-03, WQ-04 | Positive and negative controls and Actions summaries | pending |
 | REQ-005 | Internal delivery | Owner | WQ-05 | Protected checks, internal range, no publication | pending |
@@ -57,7 +57,7 @@ Both branches started at 3c4c8cb. CI start to last required success took 16m16s,
 
 - [x] WQ-01 — REQ-001. Verified [draft #460](https://github.com/xeonvs/open-code-review-toolkit/pull/460) against dev with #459 and no milestone. `done`
 - [x] WQ-02 — REQ-002, REQ-003. Separate stable workflow decisions from evolving native case selection and coverage inventories. Compare the existing suite, fixtures, installed checks and local thresholds. `done`
-- [ ] WQ-03 — REQ-002, REQ-004. Bind native identity to the selected verified platform asset. Keep the remaining environment and tree checks. Add explicit decisions and source links. `pending`
+- [x] WQ-03 — REQ-002, REQ-004. Bind native identity to the selected verified platform asset. Keep the remaining environment and tree checks. Add explicit decisions and source links. `done`
 - [ ] WQ-04 — REQ-003, REQ-004. Compare proposed decisions against full executions and replay protected promotions and release deltas. Preserve full execution for unproven combinations. Update the two guides. `pending`
 - [ ] WQ-05 — REQ-005. Review the aggregate diff, qualify the internal range and complete repository closure. Deliver and verify the external state under Post-Close Delivery. `pending`
 
@@ -78,13 +78,15 @@ Both branches started at 3c4c8cb. CI start to last required success took 16m16s,
 
 The existing lookup returned no evidence for #457 and selected run 50638078900 for #458. The first slice passed 127 tests covering the shared 55 boundary reports, native scenario routing, failure propagation and the two distinct publication and PR classifiers.
 
+The combined CI slice passed 168 tests and actionlint. Promotion and release fixtures exercise the exact source marker, per-runner identity, latest attempt and actual job shell. The new policy takes effect after the protected bootstrap promotion.
+
 ### Risks And Recovery
 
 Keep the old full execution path on uncertain evidence. A policy change can require a full bootstrap promotion. If a comparison disagrees, stop enabling that optimization, retain full tests and investigate. Revert via a protected PR if necessary. Stop promotion on branch drift or unexpected publication eligibility.
 
 ### Resume Point
 
-WQ-03 — Scope the matrix fingerprints and explain each lookup decision.
+WQ-04 — Update the guides, verify release routing and compare the rollout with full hosted runs.
 
 ### Plan Fidelity Check
 

@@ -115,18 +115,20 @@ jobs:
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked --python 3.12
       - id: identity
-        name: Identify Linux test inputs
-        if: github.event_name == 'pull_request' && runner.os == 'Linux' && needs.classify.outputs.docs_only != 'true'
+        name: Verify source test inputs
+        if: github.event_name == 'pull_request' && needs.classify.outputs.docs_only != 'true'
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs['3.12'] }}
+          MATRIX_EVIDENCE: ${{ needs.classify.outputs.matrix_evidence }}
+          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs['ubuntu-3.12'] }}
         run: |
-          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}\.([0-9a-f]{64}|none)$ ]]; then
             echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
             if [[ "$digest" == "$EXPECTED" ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
+          else
+            echo 'Run full tests. Input verification unavailable.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Matrix ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
+      - name: Matrix v2 ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
         if: steps.identity.outputs.digest != '' && steps.identity.outputs.reuse != 'true'
         run: echo "Full matrix inputs recorded."
       - name: Test
@@ -236,6 +238,7 @@ jobs:
             exit 1
           fi
           chmod 0500 "${binary}"
+          printf 'pin=%s:%s:%s\n' "$version" "$digest" "$size" >> "$GITHUB_OUTPUT"
           printf 'binary=%s\n' "${binary}" >> "${GITHUB_OUTPUT}"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: needs.classify.outputs.docs_only != 'true'
@@ -259,18 +262,21 @@ jobs:
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked --python "${{ matrix.python }}"
       - id: identity
-        name: Identify Linux test inputs
-        if: github.event_name == 'pull_request' && runner.os == 'Linux' && needs.classify.outputs.docs_only != 'true'
+        name: Verify source test inputs
+        if: github.event_name == 'pull_request' && needs.classify.outputs.docs_only != 'true'
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs[matrix.python] }}
+          MATRIX_EVIDENCE: ${{ needs.classify.outputs.matrix_evidence }}
+          VERIFIED_OCR: ${{ steps.native-ocr.outputs.pin }}
+          EXPECTED: ${{ fromJSON(needs.classify.outputs.matrix_evidence || '{}').proofs[format('{0}-{1}', runner.os == 'Linux' && 'ubuntu' || 'macos', matrix.python)] }}
         run: |
-          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+          if digest=$(uv run --no-sync python -I scripts/ci_matrix.py identity) && [[ "$digest" =~ ^[0-9a-f]{64}\.([0-9a-f]{64}|none)$ ]]; then
             echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
             if [[ "$digest" == "$EXPECTED" ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
+          else
+            echo 'Run full tests. Input verification unavailable.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Matrix ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
+      - name: Matrix v2 ${{ github.event.pull_request.number }} ${{ steps.identity.outputs.tree }} ${{ steps.identity.outputs.digest }}
         if: steps.identity.outputs.digest != '' && steps.identity.outputs.reuse != 'true'
         run: echo "Full matrix inputs recorded."
       - name: Test
