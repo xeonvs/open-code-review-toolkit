@@ -34,6 +34,11 @@ still run the review without these updates.
 
 ## Measure GitLab posting
 
+By default, draft and direct posting each allow 100 individual findings per
+review. Set `OCR_MAX_POST_COMMENTS=50` to retain the previous limit. Increasing
+this setting can add GitLab requests and publication time. It does not change
+the OCR token budget. See [posting limits](operations.md#what-one-review-run-publishes).
+
 `ocr-ci post` emits one `OCR posting timing:` line at the end of the command,
 including when publication fails. It appears even when `OCR_REVIEW_PROGRESS`
 is `false`. A full or unsupported stderr pipe may drop this optional line.

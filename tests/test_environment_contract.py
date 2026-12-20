@@ -56,7 +56,7 @@ RUNTIME_DEFAULTS = {
     "OCR_POST_EMOJI": "true",
     "OCR_POST_BADGES": "text",
     "OCR_AUTO_APPROVE": "true",
-    "OCR_MAX_POST_COMMENTS": "50",
+    "OCR_MAX_POST_COMMENTS": "100",
     "OCR_MAX_RESULT_BYTES": "2000000",
     "OCR_EXIT_CODE": "0",
 }
@@ -300,7 +300,7 @@ def test_runtime_defaults_match_the_documented_contract(monkeypatch: pytest.Monk
         assert settings.post_emoji() is True
         assert settings.post_badges() == "text"
         assert settings.auto_approve().enabled is True
-        assert settings.max_post_comments() == 50
+        assert settings.max_post_comments() == 100
         assert max_result_bytes() == 2_000_000
         assert settings.ocr_exit_code() == 0
     finally:
@@ -311,6 +311,22 @@ def test_runtime_defaults_match_the_documented_contract(monkeypatch: pytest.Monk
             settings.auto_approve,
         ):
             cached_setting.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("0", 0), ("50", 50), ("101", 101), ("200", 200), ("201", 200), ("-1", 100), ("bad", 100)],
+)
+def test_post_comment_overrides(monkeypatch, capsys, raw, expected):
+    monkeypatch.setenv("OCR_MAX_POST_COMMENTS", raw)
+    assert settings.max_post_comments() == expected
+    warning = capsys.readouterr().err
+    if raw in {"-1", "bad"}:
+        assert "using default 100" in warning
+    elif raw == "201":
+        assert "exceeds hard limit 200" in warning
+    else:
+        assert not warning
 
 
 def test_removed_and_redaction_only_names_do_not_reenter_public_configuration() -> None:

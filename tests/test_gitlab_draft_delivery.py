@@ -5,7 +5,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import count as sequence
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -32,6 +32,7 @@ from tests.test_posting_v11_flow import _result
         "fallback_missing",
         "summary_missing",
         "paginated",
+        "default_limit",
         "outside",
         "empty",
         "restricted",
@@ -78,6 +79,7 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, scenario, set_pos
         "type": None,
     }
     drafts, visible, positions = {91: reservation.copy()}, [prior.copy()], []
+    pages = set()
     cleanup = []
     draft_ids = sequence(100)
     set_post_mode("draft")
@@ -102,6 +104,14 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, scenario, set_pos
             self.end_headers()
             self.wfile.write(json.dumps(obj).encode())
 
+        def page(self, items):
+            query = parse_qs(urlsplit(self.path).query)
+            size = int(query["per_page"][0])
+            number = int(query["page"][0])
+            pages.add((urlsplit(self.path).path.rsplit("/", 1)[-1], number))
+            end = number * size
+            return self.respond(items[end - size : end])
+
         def do_GET(self):
             endpoint = urlsplit(self.path).path
             if endpoint.endswith("/versions"):
@@ -125,11 +135,11 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, scenario, set_pos
                     return self.respond({"unexpected": "page"})
                 if failure == "duplicate":
                     threads += threads[:1]
-                return self.respond(threads)
+                return self.page(threads)
             if endpoint.endswith("/draft_notes"):
-                return self.respond(list(drafts.values()))
+                return self.page(list(drafts.values()))
             if endpoint.endswith("/notes"):
-                return self.respond(visible)
+                return self.page(visible)
             return self.respond({}, 404)
 
         def do_POST(self):
@@ -185,6 +195,12 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, scenario, set_pos
                 (20, "past EOF"),
             )
         ]
+        if scenario == "default_limit":
+            monkeypatch.delenv("OCR_MAX_POST_COMMENTS", raising=False)
+            comments = [
+                {"path": "module.py", "line": 2, "content": f"Check item {i}."}
+                for i in range(1, 102)
+            ]
         if listing:
             paths = extra[:3] if listing == "restricted" else [*extra, extra[0], "unchanged.py"]
             comments = [
@@ -232,6 +248,19 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, scenario, set_pos
     assert drafts.get(91) == reservation
     assert visible.pop(0) == prior
     assert all("open-code-review-analysis-attempt" not in note["body"] for note in visible)
+    if scenario == "default_limit":
+        assert status == 0 and cleanup and drafts == {91: reservation}
+        assert {("discussions", 2), ("notes", 2)} <= pages
+        assert len(positions) == 100
+        inline = [note["body"] for note in visible if note["type"] == "DiffNote"]
+        assert len(inline) == 100
+        assert all(f"Check item {i}." in body for i, body in enumerate(inline, 1))
+        omitted, summary = [note["body"] for note in visible if note["type"] is None]
+        assert "Check item 101." not in omitted
+        metrics = parse_publication(summary)
+        assert metrics["posting"]["inline"] == 100
+        assert metrics["posting"]["omitted"] == 1
+        return
     if listing:
         assert status == 0 and cleanup and not positions and versions_read == [5]
         fallback, *omissions, summary = [note["body"] for note in visible]

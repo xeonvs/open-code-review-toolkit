@@ -143,9 +143,14 @@ comments separately from severity totals and limit omissions. Any such
 discard blocks automatic approval and preserves previous findings, including
 on a rerun that returns only placeholders.
 
-`OCR_MAX_POST_COMMENTS` limits individually published findings. The default
-is 50 and the hard limit is 200. The summary counts omissions and a
-separate note shows the number ready to publish, the limit and the excess.
+`OCR_MAX_POST_COMMENTS` defaults to 100 individual findings per GitLab
+review in both draft and direct mode. Set it to `50` to keep the previous
+limit or `0` to omit all individual findings. Values above 200 are capped
+at 200. Negative or malformed values produce a warning and use the default.
+The summary and the separate omission notice do not consume finding slots.
+For 101 eligible findings at the default, the first 100 proceed to delivery
+and the summary records one omission. The notice reports the eligible
+count, limit and excess. Omissions block automatic approval.
 
 Publication reporting keeps three stages separate: OCR manifest coverage,
 publication-DLP projection, and GitLab posting outcomes. A complete OCR run stays
