@@ -168,8 +168,8 @@ The kernel checks the signed code-directory identity at each launch from the
 installed path, including a retry after native resume refusal. This binds the
 executable across a concurrent replacement between verification and launch.
 An isolated toolkit subprocess holds the native process group until cleanup finishes. It sends the requested environment through a private socket, enforces the image requirement at the installed path, and retires surviving group members when the launcher exits.
-A registered image without the requested recovery handoff receives a protected
-full review. An unsupported asset or OS cannot enter protected macOS recovery. Linux
+A registered image without the file-history handoff cannot start an explicit
+`--reuse` review. See [cost and safety checks](review-limits.md). An unsupported asset or OS cannot enter protected macOS recovery. Linux
 recovery uses the same private verified copy for preview and model work.
 
 HTTP controls belong to each client. Preflight, snapshot, discussion and CI
@@ -277,7 +277,11 @@ the same producer trust as the other private selection proofs below. A v6
 no-model status contains only closed counts or a
 closed unqualified reason, with the authenticated MR identity.
 With Behavior/Impact Analysis enabled, the private JSON can contain admitted
-report Markdown, status, declared completeness and bounded token counts. Treat
+report Markdown, status, declared completeness and bounded token counts.
+For failed local Analysis the toolkit retains only recognized stop codes,
+up to two closed error categories and a budget comparison when available.
+Unrecognized strings are discarded. These local diagnostics stay out of
+the GitLab handoff. Treat
 that artifact as private repository material. Only an explicit `post --include-analysis` can publish admitted report text in the MR. The posting path verifies the HMAC over the report and validated review identity with the current GitLab job token and rechecks DLP before rendering. The standard job uploads no Analysis artifact. Native session paths, raw
 observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.
@@ -322,12 +326,22 @@ from error responses. It never switches native ChatGPT
 login to an API key.
 
 Review and Analysis share one listener and its limits for the whole run.
+Only a successful nonempty response to a qualified Analysis request enables
+the restricted final round. The sole tool must match the complete submission
+definition in that run's verified set. The same model and plan checks apply.
 It permits eight active exchanges, 4,096 forwarded requests,
 16 MB per request, 8 MB per response and 512 MB in aggregate. It allows
 ten seconds to receive a request and 300 seconds for an upstream exchange.
 These limits do not replace the operator's token budget. The native client
 owns provider retries. Session exit cancels outstanding exchanges and
 restores the original isolated settings.
+
+The private debug journal retains at most 32 completed, authenticated relay
+exchanges in completion order and counts older omissions. Each entry contains
+only the route, outcome and observed upstream status when available. Request
+and response content, headers, addresses, tool definitions and credentials
+stay out of this record. Rejected framing and unauthenticated traffic do not
+create entries. No extra relay runs for diagnostics.
 
 If publication DLP removes a finding or warning, the filtered handoff omits
 the native manifest. After validating that manifest, the toolkit carries a

@@ -27,6 +27,7 @@ ANALYSIS_REASONS = frozenset(
         "provider_access",
         "provider_limit",
         "provider_request",
+        "plan_transport",
         "provider_server",
         "git_view",
     }

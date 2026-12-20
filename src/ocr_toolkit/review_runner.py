@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
 from io import BufferedWriter
 from pathlib import Path
@@ -276,6 +276,7 @@ from ocr_toolkit.reporting.model import (
     failed_report,
     report_from_result,
 )
+from ocr_toolkit.reporting.reuse_decision import ReuseRefused
 from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_projection
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
 from ocr_toolkit.result_diagnostics import (
@@ -289,6 +290,7 @@ from ocr_toolkit.result_usage import normalize_token_usage, token_usage_mapping
 from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
+from ocr_toolkit.review_limits import MAX_PREVIEW_BYTES
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_progress import NativeProgress, ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
@@ -486,6 +488,7 @@ class ReviewRunState:
     plan: AnalysisPlan | None = None
     plan_version: str = ""
     plan_delivered: bool = False
+    plan_relay_failure: bool | None = False
     plan_projection: GitlinkProjection | None = None
     plan_selection: ReviewSelection | None = None
     advice: analysis_advice.Decision | None = None
@@ -523,6 +526,8 @@ class ReviewRunState:
         """Enter a real execution phase and notify the optional progress observer."""
 
         self.stage = stage
+        if self.debug is not None:
+            self.debug.checkpoint(stage)
         if self.progress is not None:
             self.progress.phase(stage, native=native)
 
@@ -538,6 +543,19 @@ class ReviewRunState:
         """Accept only the finalizer's result after its atomic safe replacement."""
 
         self.report = report
+        if self.debug is not None:
+            outcome = report.outcome
+            review: dict[str, object] = {"status": outcome.status}
+            if outcome.manifest_present:
+                review.update(
+                    selected=outcome.selected_count,
+                    completed=outcome.completed_count,
+                    reused=outcome.reused_count,
+                    failed=outcome.failed_count,
+                    excluded=outcome.excluded_count,
+                    waived=outcome.waived_count,
+                )
+            self.debug.case["review"] = review
 
 
 @dataclass(frozen=True, slots=True)
@@ -2067,7 +2085,16 @@ def _finalize_ocr_result(
                 checks = review_analysis.AnalysisChecks()
                 state.debug.analysis_checks = checks
             analysis_result = review_analysis.admit_analysis(
-                payload, requested=analysis_requested, forbidden=forbidden, checks=checks
+                payload,
+                requested=analysis_requested,
+                forbidden=forbidden,
+                checks=checks,
+                relay_failure=state is not None and state.plan_relay_failure,
+                local_budget=(
+                    state.analysis.budget
+                    if state is not None and identity.target_protection == "local"
+                    else None
+                ),
             )
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
@@ -2582,6 +2609,12 @@ def _reject_owned_review_options(args: list[str]) -> None:
         )
 
 
+class _ArtifactTooLarge(ReviewRunnerError):
+    def __init__(self, label: str, actual: int, limit: int) -> None:
+        self.label, self.actual, self.limit = label, actual, limit
+        super().__init__(f"OCR {label} exceeds its byte limit")
+
+
 def _read_bounded_artifact(path: Path, *, limit: int, label: str) -> bytes:
     """Read one process artifact through a fixed regular-file byte boundary."""
 
@@ -2590,8 +2623,10 @@ def _read_bounded_artifact(path: Path, *, limit: int, label: str) -> bytes:
     try:
         descriptor = os.open(path, flags)
         metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 or metadata.st_size > limit:
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
             raise ReviewRunnerError(f"OCR {label} is unsafe")
+        if metadata.st_size > limit:
+            raise _ArtifactTooLarge(label, metadata.st_size, limit)
         chunks: list[bytes] = []
         remaining = limit + 1
         while remaining:
@@ -2722,7 +2757,7 @@ def _qualify_review_background(
         except OSError as exc:
             raise ReviewRunnerError(f"could not execute OCR background preview: {exc}") from exc
         stdout = _read_bounded_artifact(
-            stdout_path, limit=2_000_000, label="background preview stdout"
+            stdout_path, limit=MAX_PREVIEW_BYTES, label="background preview stdout"
         )
         stderr = _read_bounded_artifact(
             stderr_path, limit=BACKGROUND_PREVIEW_STDERR_BYTES, label="background preview stderr"
@@ -2817,6 +2852,7 @@ def _plan_execution(state: ReviewRunState | None, child_options: dict[str, Any])
     if state is None or state.plan is None:
         yield
         return
+    relay = None
     try:
         provider = provider_config_from_environment()
         original = read_ocr_config()
@@ -2845,11 +2881,20 @@ def _plan_execution(state: ReviewRunState | None, child_options: dict[str, Any])
             write_ocr_config({**original, "llm": {**original["llm"], **settings}})
             try:
                 yield
-                state.plan_delivered = relay.delivered
             finally:
                 write_ocr_config(original)
+        state.plan_delivered = relay.delivered
+        state.plan_relay_failure = relay.rejected_locally
     except (OCRConfigError, ProviderConfigError, ValueError) as exc:
         raise ReviewRunnerError("Could not use the isolated Analysis plan transport") from exc
+    finally:
+        if state.debug is not None and relay is not None and relay.closed:
+            state.debug.case["plan_transport"] = {
+                "protocol": relay.protocol,
+                "delivered": relay.delivered,
+                "exchanges": [asdict(event) for event in relay.exchanges],
+                "omitted": relay.omitted,
+            }
 
 
 def _run_background_qualified_review(
@@ -2978,6 +3023,10 @@ def _run_background_qualified_review(
             qualification, ocr_binary = _bind_gitignore_preview_executable(
                 qualification, production_args, ocr_binary, session_home, projection, state
             )
+    except _ArtifactTooLarge as exc:
+        if state is not None and state.reuse and exc.label == "background preview stdout":
+            raise ReuseRefused("bytes", exc.actual, exc.limit) from exc
+        raise
     except BackgroundQualificationRejected as exc:
         if state is not None:
             state.observe("preview", "failed")
@@ -4283,6 +4332,8 @@ def run_evidence_review(
         analysis_output = None
         if state.analysis.enabled and state.result_admitted and admitted is not None:
             analysis_output = json.loads(admitted).get(review_analysis.PRIVATE_RESULT_KEY)
+        if state.analysis.enabled and state.debug is not None:
+            state.debug.analysis_outcome(analysis_output)
         if workspace is not None:
             try:
                 # Keep native traces inside the lease. Only a bounded, redacted
@@ -4316,6 +4367,8 @@ def run_evidence_review(
                 )
             )
             assert report is not None
+            if state.debug is not None and state.report is None:
+                state.debug.case["review"] = {"status": report.outcome.status}
             if workspace is not None:
                 report = replace(report, workspace_base=workspace.base)
             state.enter("reporting")
@@ -4406,13 +4459,19 @@ def run_evidence_review(
             else None
         )
         state.observe(state.stage, "failed", facts=facts)
+        if state.debug is not None:
+            state.debug.case.setdefault("review", {"status": "failed"})
+            if isinstance(exc, ReuseRefused):
+                state.debug.case["reuse_refusal"] = asdict(exc.decision)
         if local and state.stage != "reporting":
             failure = failed_report(
-                state.stage,
+                "preview" if isinstance(exc, ReuseRefused) else state.stage,
                 reviewed_sha=state.reviewed_sha,
                 linked_isolation=state.linked_isolation,
                 gitlink_unqualified=state.gitlink_unqualified,
             )
+            if isinstance(exc, ReuseRefused):
+                failure = replace(failure, reuse_refusal=exc.decision)
             if workspace is not None:
                 failure = replace(failure, workspace_base=workspace.base)
                 if report_destination is not None:
@@ -4571,6 +4630,16 @@ def _run_evidence_review(
     native_version: str | None = None
     try:
         chatgpt = local_chatgpt.auth_mode(os.environ, local=state.local) == "chatgpt"
+        if state.debug is not None:
+            state.debug.case.update(
+                auth="chatgpt" if chatgpt else "api-key",
+                workspace=state.workspace is not None,
+                reuse=state.reuse,
+                analysis_requested=state.analysis.enabled,
+                plan_requested=state.plan is not None,
+            )
+            if state.analysis.enabled:
+                state.debug.case["analysis_budget"] = state.analysis.budget
         if chatgpt:
             local_chatgpt.provider_entry(os.environ)
         if (
@@ -4856,6 +4925,8 @@ def _run_evidence_review(
                     )
                 except preflight.PreflightError as exc:
                     raise ReviewRunnerError(str(exc)) from exc
+            if state.debug is not None and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", native_version):
+                state.debug.case["ocr"] = native_version
             diagram_execution = DiagramExecution.prepare(
                 state.diagram_mode,
                 local=state.local,
@@ -5006,6 +5077,15 @@ def _run_evidence_review(
                     reuse_binary, native_version, "local_review_incremental"
                 )
             )
+        if state.reuse and not gitlink_detected:
+            if not dlp_enabled:
+                raise ReuseRefused("dlp")
+            if servers:
+                raise ReuseRefused("federation")
+            if projection is not None and projection.gitlink_diff:
+                raise ReuseRefused("gitlink")
+            if reuse_binary is None or file_asset is None:
+                raise ReuseRefused("executable")
         continuation_qualified = (
             state.reuse
             and not state.analysis.enabled
@@ -5049,7 +5129,9 @@ def _run_evidence_review(
         elif state.incremental:
             try:
                 auth_scope = local_continuation.operator_auth_scope(native_store)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                if state.reuse:
+                    raise ReuseRefused("settings") from exc
                 print(
                     "OCR incremental review could not bind the native registration. "
                     "Starting a full review.",
@@ -5106,6 +5188,8 @@ def _run_evidence_review(
                 )
         if state.reuse and state.incremental_session is None:
             state.continuation = None
+            if not gitlink_detected:
+                raise ReuseRefused("settings")
         if state.continuation is not None or state.incremental_session is not None:
             assert reuse_binary is not None
             ocr_binary = reuse_binary

@@ -3,7 +3,8 @@
 With `--debug-dir` on either local command, a private observer records these
 checks without changing execution or admission. Ordinary commit and range
 reviews can capture raw output before finalization. Workspace and Analysis
-omit raw output. The journal records cleanup
+omit raw output. The [journal](local.md#reproduce-a-failed-analysis) saves stage
+checkpoints, separates Review from Analysis, and records cleanup
 and successful or failed report delivery. See [local debug bundles](local.md#private-debug-bundle)
 for bounds, missing artifacts and incomplete journal semantics. The actual
 bootstrap, private diagram collector and run-bound native task/tool projection
@@ -177,17 +178,16 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> federated_incremental{Local reuse requested with governed external MCP?}
-    federated_incremental -- Yes --> incremental_federation_fallback[Use full native selection and record the reason]
-    incremental_federation_fallback --> analysis_view
-    federated_incremental -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
+    selected -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
+    reuse_check -- Yes --> reuse_stop[Exit 2 before model dispatch with a localized reason]
+    reuse_check -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
     continuation -- Yes --> handshake
     continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
     incremental_preview -- Confirmed --> handshake
     incremental_preview -- Execution or artifact failure --> preview_error
-    incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> incremental_federation_free[Keep full native selection]
-    incremental_federation_free --> handshake
+    incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> reuse_full[Keep full native selection]
+    reuse_full --> handshake
     incremental -- No --> workspace_view{Workspace Analysis?}
     workspace_view -- Yes --> locked_view[Recheck the captured range and base rules<br/>in the locked workspace repository]
     locked_view --> same_preview
@@ -216,7 +216,7 @@ flowchart TD
     label_reserve -- Yes --> claim{Unique bot draft reserved<br/>and read back for current event?}
     claim -- Yes --> review
     claim -- No --> preflight_error
-    plan_transport -. Only matching Analysis tool declarations .-> plan_claims[Append untrusted claims to Analysis user input]
+    plan_transport -. Full declaration or exact submission tool after a successful nonempty Analysis response .-> plan_claims[Append untrusted claims to Analysis user input]
     plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
@@ -238,7 +238,7 @@ flowchart TD
     successful_run -- Yes --> finalize[Enter result finalization]
     finalize --> analysis_admit{Native Analysis fields match request and main status?}
     analysis_admit -- No --> integrity_error
-    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>Always run Analysis DLP independently of primary DLP<br/>Discard raw Analysis diagnostics]
+    analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>For local failures retain closed signals and compare admitted usage to budget<br/>Always run Analysis DLP independently of primary DLP<br/>Discard raw Analysis diagnostics]
     analysis_signals --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
     core -- No --> rejection_diag[Emit closed result shape and execution facts;<br/>missing contract vs zero evidence;<br/>independent summary counts when available]
     rejection_diag --> integrity_error
@@ -301,11 +301,16 @@ flowchart TD
     class success,local_result,terminal_note success;
     class warning warning;
     class local,local_history,analysis_plan_check auxiliary;
-    class preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
+    class reuse_stop,preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
-    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,incremental_federation_fallback,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
-    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,federated_incremental,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
+    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
+    class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,reuse_check,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
+
+For [local reuse](review-limits.md), recheck Rules and checkout, bound
+the prospective record and mark assigned work unfinished before dispatch.
+Failure here also stops model work. Report the actual split before launch.
+Only a successful write after delivery confirms new history.
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or
 gitlink-specific v6, or hard-evidence-budget v7, with a closed stage and

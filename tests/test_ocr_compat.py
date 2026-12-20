@@ -1960,6 +1960,72 @@ def test_reasoning_gateway_records_capture_overflow() -> None:
         assert module.peer._StubHandler.reasoning_overflow is True
 
 
+@pytest.mark.parametrize("with_hints", [False, True])
+def test_grouping_tool_accepts_only_the_inventory_as_files(with_hints):
+    module = load_script()
+    prompt = "## Changed files\n\n[0] MODIFIED   a.py (+1/-1)\n[1] ADDED   b.py (+3/-0)\n"
+    if with_hints:
+        prompt += "\n## Change evidence\n\n- [0] references [1]\n- [1] adds a helper"
+    prompt += "\n\nSubmit all groups using `submit_review_groups`.\n"
+    payload = {
+        "messages": [{"role": "user", "content": prompt}],
+        "tools": [{"type": "function", "function": {"name": "submit_review_groups"}}],
+    }
+    with module.peer._stub_gateway(grouping_mode="combined") as gateway:
+        request = urllib.request.Request(
+            f"{gateway}/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(
+            request, timeout=module.settings.HTTP_TIMEOUT_SECONDS
+        ) as response:
+            choice = json.loads(response.read())["choices"][0]
+        assert module.peer._StubHandler.request_stages == ["grouping"]
+        [entries] = module.peer._StubHandler.grouping_inventories
+        assert [entry.path for entry in entries] == ["a.py", "b.py"]
+    assert choice["finish_reason"] == "tool_calls"
+    [call] = choice["message"]["tool_calls"]
+    assert call["function"]["name"] == "submit_review_groups"
+    assert json.loads(call["function"]["arguments"]) == {
+        "groups": [{"label": "compatibility-group", "files": [0, 1]}]
+    }
+
+
+@pytest.mark.parametrize(
+    "problem", ["duplicate", "suffix", "ambiguous", "excess", "index", "mixed"]
+)
+def test_grouping_tool_rejects_malformed_input(problem):
+    module = load_script()
+    prompt = "## Changed files\n\n[0] MODIFIED   a.py (+1/-1)\n"
+    if problem == "ambiguous":
+        prompt += "\n## Change evidence\n\n[1] ADDED   b.py (+1/-0)"
+    if problem == "excess":
+        prompt += "\n## Change evidence\n\n" + "\n".join(["- fact"] * 25)
+    if problem == "index":
+        prompt = prompt.replace("[0]", "[2]")
+    if problem != "suffix":
+        prompt += "\n\nSubmit all groups using `submit_review_groups`."
+    payload = {
+        "messages": [{"role": "user", "content": prompt}] * (2 if problem == "duplicate" else 1),
+        "tools": [{"type": "function", "function": {"name": "submit_review_groups"}}],
+    }
+    if problem == "mixed":
+        payload["tools"].append({"type": "function", "function": {"name": "task_done"}})
+    with module.peer._stub_gateway() as gateway:
+        request = urllib.request.Request(
+            f"{gateway}/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=module.settings.HTTP_TIMEOUT_SECONDS)
+        error.value.close()
+        assert error.value.code == 400
+        assert module.peer._StubHandler.request_stages == []
+        assert module.peer._StubHandler.grouping_inventories == []
+
+
 def test_grouping_inventory_strictly_parses_current_shape() -> None:
     """Live qualification accepts indexed data and rejects both older wire grammars."""
 

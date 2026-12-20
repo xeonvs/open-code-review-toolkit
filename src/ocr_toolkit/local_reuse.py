@@ -17,7 +17,6 @@ from ocr_toolkit.evidence.gitlink_projection import (
 )
 from ocr_toolkit.evidence.repository import GitRepositoryReader
 from ocr_toolkit.local_incremental_state import (
-    MAX_FILES,
     RUN_ID,
     SHA_1,
     SHA_256,
@@ -26,9 +25,14 @@ from ocr_toolkit.local_incremental_state import (
     read_reuse_record,
     write_reuse_record,
 )
+from ocr_toolkit.reporting.reuse_decision import ReuseRefused
+from ocr_toolkit.review_limits import (
+    EXCLUSION_ARGUMENT_BYTES,
+    MAX_FILES,
+    MAX_PREVIEW_ROWS,
+    MAX_STATE_BYTES,
+)
 from ocr_toolkit.review_range import ReviewRange
-
-EXCLUSION_ARGUMENT_BYTES = 32_000
 
 
 class PreviewRow(Protocol):
@@ -99,7 +103,7 @@ class LocalReuse:
                 not isinstance(files, dict)
                 or len(files) > MAX_FILES
                 or not isinstance(counts, dict)
-                or len(counts) > MAX_FILES
+                or len(counts) > MAX_PREVIEW_ROWS
                 or not SHA_256.fullmatch(record["shape"])
                 or any(
                     not SHA_256.fullmatch(k) or not SHA_256.fullmatch(v) for k, v in counts.items()
@@ -213,22 +217,32 @@ class LocalReuse:
 
     def begin(self, excluded: set[str], *, resuming: bool = False) -> None:
         """Mark assigned work unfinished before dispatch, including on abrupt interruption."""
+        # All authenticated identities and origins have fixed encoded lengths.
+        # Size a complete result before replacing even one prior completion.
+        all_files = dict.fromkeys(self.keys.values(), ("0" * 40, "0" * 36))
+        record = self._record(all_files, "0" * 64)
+        size = len(canonical_json({"record": record, "mac": "0" * 64}))
+        if size > MAX_STATE_BYTES:
+            raise ReuseRefused("state_bytes", size, MAX_STATE_BYTES)
         self.retained = {path: self.matching[path] for path in excluded}
         self.persist({}, checkpoint_digest=self.checkpoint_digest if resuming else "")
 
     def persist(self, fresh: Mapping[str, tuple[str, str]], *, checkpoint_digest: str = "") -> None:
         """Persist only confirmed completions, retaining unreviewed files' original runs."""
         files = {self.keys[path]: origin for path, origin in (self.retained | dict(fresh)).items()}
-        write_reuse_record(
-            self.path,
-            self.key,
-            {
-                "schema": "ocr.local-reuse/v1",
-                "scope": self.scope,
-                "files": files,
-                "shape": self.shape or _digest([]),
-                **({"preview": self.preview} if self.preview else {}),
-                "counts": self.counts,
-                "checkpoint_digest": checkpoint_digest,
-            },
-        )
+        write_reuse_record(self.path, self.key, self._record(files, checkpoint_digest))
+
+    def _record(
+        self, files: dict[str, tuple[str, str]], checkpoint_digest: str
+    ) -> dict[str, object]:
+        if len(files) > MAX_FILES or len(self.counts) > MAX_PREVIEW_ROWS:
+            raise IncrementalError("file history exceeds the readback limits")
+        return {
+            "schema": "ocr.local-reuse/v1",
+            "scope": self.scope,
+            "files": files,
+            "shape": self.shape or _digest([]),
+            **({"preview": self.preview} if self.preview else {}),
+            "counts": self.counts,
+            "checkpoint_digest": checkpoint_digest,
+        }

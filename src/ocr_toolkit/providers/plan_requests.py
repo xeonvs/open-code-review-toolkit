@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from ocr_toolkit.analysis_plan import AnalysisPlan
 from ocr_toolkit.native_capabilities import supports_native_capability
@@ -90,9 +91,25 @@ def _append_claims(request: dict[str, Any], protocol: str, claims: str) -> None:
         raise ValueError(_UNSUPPORTED)
 
 
+@dataclass(frozen=True)
+class AnalysisRoute:
+    stage: Literal["analysis", "submission"]
+    submission_digest: str
+
+
+def _digest(tools: list[Any]) -> str:
+    canonical = json.dumps(sorted(tools, key=_tool_name), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def project_request(
-    raw: bytes, *, protocol: str, model: str, plan: AnalysisPlan
-) -> tuple[bytes, bool]:
+    raw: bytes,
+    *,
+    protocol: str,
+    model: str,
+    plan: AnalysisPlan,
+    submission_digest: str | None = None,
+) -> tuple[bytes, AnalysisRoute | None]:
     """Pass all primary bytes untouched. Modify only a qualified Analysis user message."""
     if len(raw) > _MAX_REQUEST or protocol not in _DECLARATIONS:
         raise ValueError(_UNSUPPORTED)
@@ -105,10 +122,16 @@ def project_request(
     tools = request.get("tools", [])
     if not isinstance(tools, list) or len(tools) > 256:
         raise ValueError(_UNSUPPORTED)
-    if not any(_tool_name(tool) == "submit_analysis" for tool in tools):
-        return raw, False
-    canonical = json.dumps(sorted(tools, key=_tool_name), sort_keys=True, separators=(",", ":"))
-    if hashlib.sha256(canonical.encode()).hexdigest() != _DECLARATIONS[protocol]:
+    submit = [tool for tool in tools if _tool_name(tool) == "submit_analysis"]
+    if not submit:
+        return raw, None
+    digest = _digest(tools)
+    if digest == _DECLARATIONS[protocol]:
+        route = AnalysisRoute("analysis", _digest(submit))
+    elif len(tools) == 1 and digest == submission_digest:
+        # OCR's final round restricts the already qualified task to submission.
+        route = AnalysisRoute("submission", digest)
+    else:
         raise ValueError(_UNSUPPORTED)
     _append_claims(request, protocol, plan.claims())
     updated = json.dumps(
@@ -116,4 +139,4 @@ def project_request(
     ).encode()
     if len(updated) > _MAX_REQUEST:
         raise ValueError(_UNSUPPORTED)
-    return updated, True
+    return updated, route

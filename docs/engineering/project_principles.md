@@ -99,6 +99,14 @@ A test double may replace an external collaborator only beyond the production bo
 
 Each integration claim maps to a test that enters through the production caller, crosses the real boundary implementation, and observes the real serialized, filesystem, process, protocol, or transport result. Negative and hostile cases must reach the intended rejection or degradation branch through that same production path; configuring a mock to return the expected rejection proves only wiring. When the true external service is unsuitable for deterministic tests, use a controlled local peer at the far side of the boundary, such as a real Git repository, local HTTP server, child process, stdio protocol peer, or installed artifact, and retain at least one end-to-end qualification against the actual external component where the public contract depends on it.
 
+When two layers can produce the same error, pair the cases. For a remote
+failure, assert that the peer received the intended operation and returned
+the controlled response. For a local refusal, prove that the same operation
+never arrived. Check earlier successful operations and the final delivered
+result in both cases. In review, name the assertion that would fail if an
+earlier layer intercepted the operation. Status, message and coverage alone
+cannot identify the source. See the [Analysis controls](test_evidence_matrix.md).
+
 Executable integration claims additionally require clean built artifacts, restricted environments, hostile working-directory shadow packages, private permissions, and the real protocol client where practical. Unit mocks establish local behavior but not installation, import, process, transport, persistence, or protocol correctness.
 
 <!-- ew:invariant id="boundary.public-source-disclosure" -->
@@ -138,13 +146,16 @@ For a long-running command, use the completion-driven, bounded-output contract i
 
 On entry or recovery, use the repository map and the affected indexes to
 identify the canonical owner, examples and dependent readers. Update them
-together and check links from the affected entry points. For a structural
-rewrite, verify the approved source revision and preserve incoming links
+together and check links from the affected entry points. On a resumed task, resolve both the operation and changed paths again.
+A general validation route cannot establish a domain's test coverage.
+Follow every affected consumer of a shared producer and reuse checks only
+when their inputs still match. For a structural rewrite, verify the approved source revision and preserve incoming links
 and executable examples. An installed workflow update does not establish
 repository adoption. The workflow state records the last managed migration.
 
 - `README.md` owns the concise public introduction and quick start.
 - `CODE_OF_CONDUCT.md` owns community behavior, scope, confidential reporting, and enforcement; `CONTRIBUTING.md` owns the contribution workflow.
+- `docs/review-limits.md` indexes review budgets, model-free selection checks, refusal codes and their operational consequences.
 - `docs/configuration.md` owns the environment and generated-configuration contract.
 - `docs/operations.md` owns the public review state machine; `docs/gitlab.md` owns GitLab setup and operator procedure.
 - `docs/security.md` owns runtime trust guarantees; `SECURITY.md` owns vulnerability reporting.

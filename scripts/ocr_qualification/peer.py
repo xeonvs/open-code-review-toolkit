@@ -52,10 +52,10 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
         ]
 
     @classmethod
-    def _grouping_files(cls, messages: list[Any]) -> list[int]:
+    def _grouping_files(cls, messages: list[Any], *, tool: bool) -> list[int]:
         """Extract one version-bound grouping inventory and retain structural evidence."""
 
-        entries = parse_grouping_inventory(messages)
+        entries = parse_grouping_inventory(messages, tool=tool)
         cls.grouping_inventories.append(entries)
         return [entry.index for entry in entries]
 
@@ -150,9 +150,14 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
                 if isinstance(function, dict) and isinstance(function.get("name"), str):
                     tool_names.add(function["name"])
         message: dict[str, Any]
-        if not tool_names and type(self)._is_grouping_request(messages):
-            indices = type(self)._grouping_files(messages)
-            if not indices:
+        grouping_tool = settings.GROUPING_TOOL in tool_names
+        if grouping_tool or (not tool_names and type(self)._is_grouping_request(messages)):
+            if grouping_tool and len(tools) != 1:
+                self.send_error(400)
+                return
+            try:
+                indices = type(self)._grouping_files(messages, tool=grouping_tool)
+            except core.CompatibilityError:
                 self.send_error(400)
                 return
             groups = (
@@ -160,8 +165,20 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
                 if type(self).grouping_mode == "combined"
                 else [{"label": str(index), "files": [index]} for index in indices]
             )
-            message = {"role": "assistant", "content": json.dumps(groups)}
-            finish_reason = "stop"
+            if grouping_tool:
+                function = {
+                    "name": settings.GROUPING_TOOL,
+                    "arguments": json.dumps({"groups": groups}),
+                }
+                message = {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{"id": "call-groups", "type": "function", "function": function}],
+                }
+                finish_reason = "tool_calls"
+            else:
+                message = {"role": "assistant", "content": json.dumps(groups)}
+                finish_reason = "stop"
             stage = "grouping"
         elif not tool_names:
             message = {
@@ -456,8 +473,33 @@ def context_read_observations(
     return observed
 
 
-def parse_grouping_inventory(messages: list[Any]) -> list[core.GroupingInventoryEntry]:
-    """Parse the current indexed, status-first inventory without legacy fallbacks."""
+def _tool_inventory(messages: list[Any]) -> str:
+    """Keep the exact file list separate from optional change evidence."""
+    users = [m for m in messages if isinstance(m, dict) and m.get("role") == "user"]
+    if len(users) != 1 or not isinstance(text := users[0].get("content"), str):
+        core._fail("expected one grouping user prompt")
+    text = text.removesuffix("\n")
+    if not text.startswith(settings.GROUPING_TOOL_PREFIX) or not text.endswith(
+        settings.GROUPING_TOOL_SUFFIX
+    ):
+        core._fail("unexpected grouping tool prompt")
+    block = text.removeprefix(settings.GROUPING_TOOL_PREFIX).removesuffix(
+        settings.GROUPING_TOOL_SUFFIX
+    )
+    inventory, header, evidence = block.partition(settings.GROUPING_EVIDENCE_HEADER)
+    if header:
+        rows = evidence.splitlines()
+        if not 1 <= len(rows) <= settings.MAX_GROUPING_EVIDENCE_ROWS or any(
+            not row.startswith("- ") or not row[2:].strip() for row in rows
+        ):
+            core._fail("invalid grouping evidence rows")
+    return inventory.removesuffix("\n")
+
+
+def parse_grouping_inventory(
+    messages: list[Any], *, tool: bool = False
+) -> list[core.GroupingInventoryEntry]:
+    """Parse the same strict indexed inventory in either grouping protocol."""
 
     pattern = re.compile(
         r"\[(?P<index>0|[1-9][0-9]{0,2})\] "
@@ -466,7 +508,7 @@ def parse_grouping_inventory(messages: list[Any]) -> list[core.GroupingInventory
         r"\(\+(?P<insertions>0|[1-9][0-9]{0,9})/-(?P<deletions>0|[1-9][0-9]{0,9})\)"
     )
 
-    blocks: list[str] = []
+    blocks = [_tool_inventory(messages)] if tool else []
     for content in _StubHandler._message_contents(messages):
         if (
             not content.startswith(settings.GROUPING_PROMPT_PREFIX)

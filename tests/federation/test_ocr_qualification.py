@@ -36,7 +36,7 @@ from tests.federation.test_gateway import tool_policy
 from tests.test_ocr_compat import load_script
 
 
-def test_local_incremental_uses_normal_federation_and_reports_fallback(
+def test_local_reuse_refuses_federation_before_second_model_call(
     tmp_path: Path, qualified_native_ocr, monkeypatch, capsys
 ) -> None:
     """Observe the ordinary and incremental CLI artifacts across the real relay and gateway."""
@@ -139,6 +139,12 @@ def test_local_incremental_uses_normal_federation_and_reports_fallback(
                 ]
             )
             captured = capsys.readouterr()
+            if switches:
+                assert code == 2
+                for text in (captured.out, captured.err, report.read_text()):
+                    assert "reuse_federation" in text and "--reuse" in text
+                    assert external_text not in text
+                return None
             assert code == 0, (captured.err, stderr.read_text(), captured.out)
             assert report.stat().st_mode & 0o077 == result.stat().st_mode & 0o077 == 0
             markdown = report.read_text()
@@ -151,22 +157,14 @@ def test_local_incremental_uses_normal_federation_and_reports_fallback(
             assert external_text not in markdown and external_text not in result_text
             return native, markdown, federation, captured.err
 
-        ordinary, ordinary_report, ordinary_federation, _ = run("ordinary")
-        requested, requested_report, requested_federation, diagnostics = run("requested", "--reuse")
+        ordinary, ordinary_report, _, _ = run("ordinary")
+        before = compat.peer._StubHandler.request_count
+        run("requested", "--reuse")
+        assert compat.peer._StubHandler.request_count == before
 
-    assert answered == [tool, tool]
-    assert requested_federation == ordinary_federation
-    assert requested["tool_calls"] == ordinary["tool_calls"]
-    assert requested["manifest"]["input"] == ordinary["manifest"]["input"]
-    assert requested["manifest"]["coverage"] == ordinary["manifest"]["coverage"]
+    assert answered == [tool]
     assert "toolkit_incremental" not in ordinary
     assert "### Incremental review" not in ordinary_report
-    reason = "Incremental reuse is unavailable while governed external MCP tools are configured."
-    assert requested["toolkit_incremental"]["full_reason"] == reason
-    assert requested["toolkit_incremental"]["reused_count"] == 0
-    assert "status" not in requested["toolkit_incremental"]
-    assert f"Full review selected. {reason}" in requested_report
-    assert f"{reason} Starting a full review." in diagnostics
     assert not (home / ".ocr-toolkit-state" / "incremental").exists()
 
 

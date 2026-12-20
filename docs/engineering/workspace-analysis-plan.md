@@ -111,8 +111,10 @@ later candidate must demonstrate the `analysis_plan` handoff with the
 paired wire controls and the Workspace CLI before promotion. A temporary
 loopback listener checks a per-run bearer secret, host, path, request framing
 and model. A canonical digest covers all six Analysis tool declarations
-for each protocol. A request advertising `submit_analysis` with a different
-schema fails closed. Primary bodies pass through byte for byte. Only the
+for each protocol. After a successful nonempty response on that route, the
+same listener can accept the exact `submit_analysis` declaration from that
+set as the sole tool for a final submission. No new listener inherits this
+permission. A different schema or extra tool fails closed. Primary bodies pass through byte for byte. Only the
 qualified user message gets the untrusted claims. The operator endpoint
 and credentials stay outside the listener's native configuration.
 No setup service, additional CI variable or classifier call is required.

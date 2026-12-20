@@ -8,9 +8,11 @@ import re
 import secrets
 import ssl
 import threading
+from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any
 
@@ -62,6 +64,15 @@ def _retry_headers(headers: httpx2.Headers) -> bytes:
     return "".join(field + "\r\n" for field in fields).encode("ascii")
 
 
+@dataclass(slots=True)
+class Exchange:
+    """Closed observations, in completion order. No request or response content."""
+
+    route: str = "unclassified"
+    outcome: str = "request_rejected"
+    upstream_status: int | None = None
+
+
 class PlanRelay:
     """Expose only per-run loopback credentials to the native API client."""
 
@@ -92,6 +103,19 @@ class PlanRelay:
         self._stop = asyncio.Event()
         self._failed = False
         self.delivered = False
+        self._submission_digest: str | None = None
+        self.exchanges: deque[Exchange] = deque(maxlen=32)
+        self.omitted = 0
+        self.local_failure = False
+        self.provider_bad_request = False
+        self.closed = False
+
+    @property
+    def rejected_locally(self) -> bool | None:
+        """Attribute native HTTP 400 only with one observed source across this run."""
+        if self.local_failure == self.provider_bad_request:
+            return None
+        return self.local_failure
 
     def native_settings(self) -> dict[str, Any]:
         """Override only the private runtime configuration after provider validation."""
@@ -131,15 +155,22 @@ class PlanRelay:
         return int(length)
 
     async def _forward(
-        self, raw: bytes, transport: httpx2.AsyncHTTPTransport
+        self, raw: bytes, transport: httpx2.AsyncHTTPTransport, exchange: Exchange
     ) -> tuple[int, bytes, bytes]:
-        body, analysis = project_request(
-            raw, protocol=self.protocol, model=self.model, plan=self.plan
+        body, route = project_request(
+            raw,
+            protocol=self.protocol,
+            model=self.model,
+            plan=self.plan,
+            submission_digest=self._submission_digest,
         )
+        exchange.route = route.stage if route else "primary"
+        exchange.outcome = "request_limit"
         self._calls += 1
         self._bytes += len(body)
         if self._calls > _MAX_CALLS or self._bytes > _MAX_TOTAL:
             raise ValueError
+        exchange.outcome = "transport_failed"
         headers = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
         if self.protocol == "anthropic":
             headers["Anthropic-Version"] = "2023-06-01"
@@ -147,8 +178,13 @@ class PlanRelay:
         request = httpx2.Request("POST", self.endpoint, headers=headers, content=body)
         response = await transport.handle_async_request(request)
         try:
+            exchange.outcome = "response_rejected"
+            exchange.upstream_status = response.status_code
             # Never follow redirections, adopt cookies or echo remote diagnostics.
             if 400 <= response.status_code <= 599:
+                exchange.outcome = "provider_error"
+                if response.status_code == 400:
+                    self.provider_bad_request = True
                 return (
                     response.status_code,
                     b'{"error":{"message":"Provider rejected request"}}',
@@ -165,8 +201,10 @@ class PlanRelay:
                 if len(result) + len(chunk) > _MAX_RESPONSE or self._bytes > _MAX_TOTAL:
                     raise ValueError
                 result.extend(chunk)
-            if analysis and result:
+            if route is not None and result:
+                self._submission_digest = route.submission_digest
                 self.delivered = True
+            exchange.outcome = "received" if result else "empty"
             return 200, bytes(result), b""
         finally:
             await response.aclose()
@@ -177,18 +215,26 @@ class PlanRelay:
         writer: asyncio.StreamWriter,
         transport: httpx2.AsyncHTTPTransport,
     ) -> None:
+        exchange = None
         try:
             try:
                 async with asyncio.timeout(10):
                     head = await reader.readuntil(b"\r\n\r\n")
                     raw = await reader.readexactly(self._admit(head))
+                exchange = Exchange()
                 async with asyncio.timeout(300):
-                    status, payload, retry = await self._forward(raw, transport)
+                    status, payload, retry = await self._forward(raw, transport, exchange)
             except Exception:
                 # The native client owns retry decisions. A local rejection
                 # is terminal. Do not log request data or arbitrary exceptions.
                 retry = b""
                 status, payload = 400, b'{"error":{"message":"Plan request rejected"}}'
+                if exchange is not None:
+                    self.local_failure = True
+            if exchange is not None:
+                if len(self.exchanges) == self.exchanges.maxlen:
+                    self.omitted += 1
+                self.exchanges.append(exchange)
             writer.write(
                 f"HTTP/1.1 {status} Response\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {len(payload)}\r\n".encode()
                 + retry
@@ -261,3 +307,4 @@ def plan_relay(
         thread.join(timeout=5)
         if thread.is_alive() or relay._failed:
             raise ValueError(_UNAVAILABLE)
+        relay.closed = True

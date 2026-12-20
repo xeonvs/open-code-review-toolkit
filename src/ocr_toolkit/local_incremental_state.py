@@ -17,22 +17,27 @@ from typing import Any
 from ocr_toolkit.common.filesystem import fsync_directory, open_private_parent_directory
 from ocr_toolkit.evidence.repository import normalize_repo_path
 from ocr_toolkit.reporting.incremental import BASELINE_REASONS, BaselineGroups
+from ocr_toolkit.review_limits import (
+    MAX_FILES,
+    MAX_FINDING_TEXT,
+    MAX_FINDINGS,
+    MAX_GROUP_MEMBERS,
+    MAX_GROUP_REPLAYS,
+    MAX_PREVIEW_PATH_CHARS,
+    MAX_REPLAY_ARGUMENT_BYTES,
+    MAX_REPLAY_PATHS,
+    MAX_STATE_BYTES,
+)
 from ocr_toolkit.review_range import ReviewRange
 
 CACHE_NAME = "incremental.json"
 STATE_DIRECTORY = Path(".ocr-toolkit-state/incremental")
 _KEY_NAME = ".identity-key"
 _KEY_BYTES = 32
-MAX_FILES = 256
-MAX_STATE_BYTES = 2_000_000
-MAX_FINDINGS = 512
-MAX_FINDING_TEXT = 24_000
 STATE_SCHEMA = "ocr.local-incremental-state/v3"
 _CHECKPOINT_SCHEMA = "ocr.local-incremental-checkpoint/v1"
 PREVIOUS_STATE_SCHEMA = "ocr.local-incremental-state/v2"
 _ORIGINAL_STATE_SCHEMA = "ocr.local-incremental-state/v1"
-MAX_GROUP_REPLAYS = 32
-MAX_REPLAY_ARGUMENT_BYTES = 2_048
 REPLAY_TOOLS = frozenset(
     {
         "code_search",
@@ -65,7 +70,7 @@ _EVIDENCE_REPLAY_FIELDS = {
     },
     "ocr_toolkit_evidence_coverage": {"kind", "ref", "component", "path"},
 }
-PATH_RE = re.compile(r"[A-Za-z0-9._/-]{1,512}\Z")
+PATH_RE = re.compile(rf"[A-Za-z0-9._/-]{{1,{MAX_PREVIEW_PATH_CHARS}}}\Z")
 SHA_1 = re.compile(r"[a-f0-9]{40}\Z")
 SHA_256 = re.compile(r"[a-f0-9]{64}\Z")
 RUN_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z")
@@ -212,7 +217,7 @@ def validated_replay_arguments(tool: str, raw: bytes) -> dict[str, Any]:
         valid = (
             args.keys() == {"path_array"}
             and isinstance(paths, list)
-            and 1 <= len(paths) <= MAX_FILES
+            and 1 <= len(paths) <= MAX_REPLAY_PATHS
             and all(literal_path(path) for path in paths)
         )
     elif tool in {"code_search", "file_find"}:
@@ -440,7 +445,7 @@ def _dependency_scope(value: object, path: str, *, replays: bool) -> DependencyS
         or value.keys()
         != ({"members", "head_paths", "replays"} if replays else {"members", "head_paths"})
         or not isinstance(members := value["members"], list)
-        or not 1 <= len(members) <= MAX_FILES
+        or not 1 <= len(members) <= MAX_GROUP_MEMBERS
         or any(not literal_path(member) for member in members)
         or sorted(set(members)) != members
         or path not in members

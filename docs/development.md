@@ -2,6 +2,10 @@
 
 Install [uv](https://docs.astral.sh/uv/) and validate the committed manifest/lockfile before using its environment. CI uses `uv sync --locked`; subsequent commands use `uv run --no-sync` to prevent implicit resolution. Dependabot uses the uv ecosystem as the sole Python update owner. The runtime PyJWT and OpenTelemetry API lower bounds protect resolver-based consumer installs as well as the release lock.
 
+Before starting checks or editing during a run, read [local validation](#local-validation).
+For model-backed reviews, start with [review preparation](local.md#review-preparation)
+and the [cost checklist](review-limits.md).
+
 For local setup and checks:
 
 ```console
@@ -192,6 +196,13 @@ exchanges, including exact tool-call identities for context-read evidence.
 Tests patch the actual owning modules rather than a compatibility re-export.
 These tools and their controlled peer are excluded from installed distributions.
 
+For grouping changes, run `tests/test_ocr_qualification_selection.py -k grouping`
+with `OCR_GITLINK_QUALIFY_BINARY` set to each adjacent verified executable.
+Check the indexed inventory and accepted partition against the actual requests.
+Exercise both the tool-free response and `submit_review_groups`. A successful
+review can hide a rejected grouping response followed by local fallback.
+Keep this supplemental control separate from the schema 5 evidence fields.
+
 During release intake, follow the tag-to-tag integration review in [the compatibility policy](compatibility.md). Trace changes in upstream wrappers to the toolkit consumer even when the native asset passes its probes.
 
 For every adjacent OCR tag pair inspect the producer and consumers of preview
@@ -243,8 +254,33 @@ Set `OCR_READ_MISS_QUALIFY_BINARY` to the same path for
 `tests/test_native_read_misses.py`. Check the emitted details before relying on
 the receipt classification. A skipped case leaves the boundary unverified.
 Run `uv run --frozen pytest -q -rs tests/test_analysis_plan_wire.py tests/test_analysis_scenarios.py tests/test_native_read_misses.py`.
+When changing local selection, refusals or Analysis outcomes, also check
+the range cases in `test_analysis_plan_wire.py` with the qualified binary.
+The same case can combine a plan, linked checkout, submodule change and
+explicit reuse. Compare provider request counts and delivered results with
+and without reuse. A default suite that skips the native cases cannot
+establish those outcomes. Exercise normal and submission-only rounds for
+all three protocols. Prove that the intended request actually reached the
+test peer before attributing a response to it. A local rejection can give
+OCR the same HTTP status. For a failed final submission, check the loop
+stop, provider response class and usage independently. Keep raw text private.
+The plan probe requires six distinct completed cases. They cover three paired
+protocols, a workspace command and both [refusal origins](local.md#reproduce-a-failed-analysis).
+Inspect the far-side assertions in the [evidence matrix](engineering/test_evidence_matrix.md)
+when reviewing a new failure test. Earlier receipts retain their original scope.
+
+Identify the OS and architecture of both the interpreter and the executable
+before a native probe. The fixture normally selects the interpreter platform.
+For a cross-architecture probe use the exact verified asset receipt and report
+emulation. Do not treat either a platform mismatch or a missing candidate
+handoff as an OCR behavior failure. Repeat combined handoffs against the
+packaged registry on the intended platform before promotion.
+
 For a new candidate use the qualification workflow, which binds
 `OCR_QUALIFY_CANDIDATE` to the verified asset.
+This override isolates individual handoffs. Unset it for combined installed
+tests after staging the reviewed registry. Otherwise the incremental-only
+fixture can hide plan support that the full package must supply.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
 protocols, unchanged primary review, isolated plan claims and the reported
 comparison. Treat a skipped case or changed tool schema as a qualification
@@ -373,6 +409,15 @@ Before a logical commit, update the plan and directly affected status-bearing do
 
 Historical wording is evidence, not a specification. Rebuild a capability matrix from current code, tests, and published behavior before retaining backlog work or dependency edges. Keep implementation, safety, and rollout dependencies distinct so conditional future work does not block an independently safe capability.
 
+For a backlog proposal, first show the operator problem, the current way to
+perform the task and the outcome that remains unavailable. Check the activation
+condition and cheaper existing controls. Separate a request to assess an idea
+from permission to ship it, remove it or [change the release line](release.md#choose-a-release-branch-and-milestone).
+For an efficiency claim, identify the mechanism and baseline. Compare equivalent
+scope, completion, missed findings, false positives and retries. Distinguish
+measured usage, price estimates and unknown cost. Model aliases and a smaller
+selection alone provide no evidence of improved value.
+
 The resume point names only remaining work and the first safe action. Keep
 completed evidence separate. Before committing, compare both with the current
 queue and actual checks so recovery cannot instruct another agent to repeat a
@@ -381,6 +426,17 @@ completed scan, implementation step or publication action.
 When a failure recurs, classify its cause before changing guidance: add or repair the canonical requirement when it is missing or conflicting, correct startup selection when it was not loaded, and otherwise add or repair the concrete subsystem control. Add a pitfalls entry only for a distinct reusable incident class with historical evidence; the catalogue itself does not own the correction.
 
 ## Task coordination and recovery
+
+Use `python3 scripts/instruction_routes.py PATH_OR_ACTIVITY ...` with
+repository-relative paths or activity names from [the router](../AGENTS.md).
+It reads route metadata and lists owners and guards without running commands.
+A named test also selects the routes that require it. Supply the production
+paths too, especially for new tests. The output cannot infer runtime callers
+or replace a review of the affected branch. For example, changing a shared
+runner can affect preview, delivery and the next invocation. Start with the
+[decision flow](review-decision-flow.md) and follow each changed handoff.
+A generic-only match for a new runtime module is a missing route. Add the
+domain owner, a relevant test and a path example in the route tests.
 
 The root maintains current intent, accepted decisions, implementation/integration state, blockers and the next safe action. Delegate only independent bounded work with a self-contained packet and accessible evidence; keep tightly coupled changes with one owner. Workers return focused results and artifact references; only root updates shared plan/backlog state. After context loss, recover from the current plan, Git state and relevant durable artifacts rather than reconstructing transcripts or repeating side effects. Preserve full private logs only when needed for diagnosis or durable validation; transient waiter output is not a substitute for required artifacts.
 
@@ -425,6 +481,19 @@ Use periodic polling only when no completion notification or persistent waiter e
 
 Keep the source and tests fixed from pytest startup through the last coverage
 report. A report produced against edited lines cannot qualify the change.
+Before launching a gate or resuming edits, identify its working directory,
+running session and measured inputs. Finish focused fixes first. If more work
+arrives during validation, use a separate checkout or wait. Keep new work out
+of the measured tree until the command exits. If inputs changed, identify
+which results are still valid before diagnosing a coverage regression.
+
+The local `check` and `coverage` gates compare a single in-memory fingerprint
+of source, tests, scripts, manifest and lockfile before pytest, after it and
+after the last report. Generated version metadata and tool caches are excluded.
+The check detects changes at these boundaries and cannot lock a checkout,
+prove the state of external services or cover a documentation-only change.
+[Wrapper tests](../tests/test_quality_script.py) exercise edits during both
+phases. Apply the same discipline to manual pytest and coverage commands.
 Check the commit and working tree at both ends. If they differ, identify
 the affected inputs and repeat the gate on a stable revision.
 
@@ -516,6 +585,14 @@ start/end events. Distinguish work completion, consumer-visible delivery and
 cleanup instead of assuming their intervals coincide. Exercise valid reorderings,
 delays and cancellation through controlled peers. Timeouts bound an inconclusive
 probe; elapsed time alone does not prove a semantic outcome or the absence of work.
+
+For a repeated defect, reduce related findings to their common cause before
+changing heuristics. For DLP, compare admitted benign cases and blocked
+sensitive neighbors at each affected sink, then inspect the next run. Keep
+unclassified observations separate from confirmed errors. For review history,
+exercise the [installed selection boundary](review-limits.md#before-the-first-model-request)
+and check actual model requests as well as state reload. Treat an unexpected
+full selection as a cost decision. Keep retries within the operator's scope.
 
 Before a full corpus replay or model-backed acceptance, qualify that contract
 with a compact set of structurally different cases, inverse sensitive-material
@@ -754,8 +831,15 @@ git show HEAD:docs/engineering/review-rules.json > "$review_dir/rules.json"
 chmod 600 "$review_dir/rules.json"
 ```
 
-Then pass `--rule "$review_dir/rules.json"` to that review. This is an explicit
-operator choice; `--debug-dir` only enables diagnostics and does not alter the
+Then pass `--rule "$review_dir/rules.json"` **without `--reuse`** for a
+deliberate full review. Even a byte-identical external copy stops explicit
+reuse before model work. For a reusable run, choose equivalent repository
+Rules present in BASE. An automatically discovered HEAD file is a different
+input. Check the [model-free preview and cost checklist](review-limits.md)
+with the intended Rules, base, head and exclusions. Record aggregate counts
+only. Never retry a refusal as paid work without the operator's intent.
+
+`--debug-dir` only enables diagnostics and does not alter the
 source of Rules. The same Rules can be selected for a forge review through its
 existing policy-authority contract. Do not copy the GitLab example's test
 exclusion into toolkit self-review.
