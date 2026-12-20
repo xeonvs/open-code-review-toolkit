@@ -1,3 +1,25 @@
+## 0.18.4 - 2026-12-20
+
+### 🚀 Features
+
+- Changed the default `OCR_MAX_POST_COMMENTS` from 50 to 100 individual findings per GitLab review in draft and direct mode. Set it to `50` to retain the previous limit. The maximum remains 200. ([#455](https://github.com/xeonvs/open-code-review-toolkit/issues/455))
+
+### 🐛 Bug Fixes
+
+- Local reviews explain when requested work cannot be delivered.
+
+  - `--reuse` now accepts up to 512 files including exclusions. When file history cannot be prepared, the command exits 2 before model work and explains why. For an intentional full review with an external Rules copy, keep `--rule` and omit `--reuse`. A cold start can still review the full selection.
+  - With `--analysis --plan`, OCR can now submit a partial report during its restricted final round after reaching a soft limit.
+  - Local `--debug-dir` saves progress during execution and separates Review coverage, Analysis submission and plan delivery. A local relay refusal no longer appears as a confirmed provider refusal.
+  - Failed Analysis now preserves safe stop and error codes in the private JSON under `toolkit_analysis.diagnostics`. The console and Markdown distinguish a missing report at the budget threshold from a confirmed budget stop.
+
+  ([#455](https://github.com/xeonvs/open-code-review-toolkit/issues/455))
+
+### 🛠 Maintenance
+
+- The recommended Open Code Review version moves from 1.14.15 to 1.14.16. Grouping now uses relationships between files and evidence from the diff, which can change model usage. The minimum stays at 1.14.12. ([#455](https://github.com/xeonvs/open-code-review-toolkit/issues/455))
+
+
 ## 0.18.3 - 2026-12-19
 
 ### 🚀 Features
