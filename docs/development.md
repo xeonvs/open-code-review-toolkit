@@ -264,6 +264,11 @@ all three protocols. Prove that the intended request actually reached the
 test peer before attributing a response to it. A local rejection can give
 OCR the same HTTP status. For a failed final submission, check the loop
 stop, provider response class and usage independently. Keep raw text private.
+The plan probe requires six distinct completed cases. They cover three paired
+protocols, a workspace command and both [refusal origins](local.md#reproduce-a-failed-analysis).
+Inspect the far-side assertions in the [evidence matrix](engineering/test_evidence_matrix.md)
+when reviewing a new failure test. Earlier receipts retain their original scope.
+
 Identify the OS and architecture of both the interpreter and the executable
 before a native probe. The fixture normally selects the interpreter platform.
 For a cross-architecture probe use the exact verified asset receipt and report

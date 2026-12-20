@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from ocr_toolkit import cli, provider_config, review_runner
+from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.review_range import ReviewRange
 from tests.test_ocr_compat import load_script
 
@@ -42,7 +43,7 @@ def test_native_http_429_retry_ownership(
     has_reset,
 ):
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.6", "1.14.9", "1.14.10"}:
+    if version not in {"1.14.6", "1.14.9", "1.14.10", "1.14.15", RECOMMENDED_OCR_VERSION}:
         pytest.skip("request counts characterize the qualified OCR SDKs with measured retry counts")
     compat = load_script()
     home = tmp_path / "home"

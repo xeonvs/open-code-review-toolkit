@@ -99,6 +99,14 @@ A test double may replace an external collaborator only beyond the production bo
 
 Each integration claim maps to a test that enters through the production caller, crosses the real boundary implementation, and observes the real serialized, filesystem, process, protocol, or transport result. Negative and hostile cases must reach the intended rejection or degradation branch through that same production path; configuring a mock to return the expected rejection proves only wiring. When the true external service is unsuitable for deterministic tests, use a controlled local peer at the far side of the boundary, such as a real Git repository, local HTTP server, child process, stdio protocol peer, or installed artifact, and retain at least one end-to-end qualification against the actual external component where the public contract depends on it.
 
+When two layers can produce the same error, pair the cases. For a remote
+failure, assert that the peer received the intended operation and returned
+the controlled response. For a local refusal, prove that the same operation
+never arrived. Check earlier successful operations and the final delivered
+result in both cases. In review, name the assertion that would fail if an
+earlier layer intercepted the operation. Status, message and coverage alone
+cannot identify the source. See the [Analysis controls](test_evidence_matrix.md).
+
 Executable integration claims additionally require clean built artifacts, restricted environments, hostile working-directory shadow packages, private permissions, and the real protocol client where practical. Unit mocks establish local behavior but not installation, import, process, transport, persistence, or protocol correctness.
 
 <!-- ew:invariant id="boundary.public-source-disclosure" -->
