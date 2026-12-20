@@ -78,5 +78,10 @@
     "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUqmN/Cx0BlhwjHGlZmIMwcXM+XW4wCQwEdmVycwIBAQ==",
     "size": 61046194,
     "version": "1.14.8"
+  },
+  "d105426f2b3eac3246208f4002e14a827ba959ec10c7946e2cd284a93bbeb057": {
+    "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUMUEM3cDjHdug6TMz1LB89VvYKscwCQwEdmVycwIBAQ==",
+    "version": "1.14.16",
+    "size": 61281698
   }
 }

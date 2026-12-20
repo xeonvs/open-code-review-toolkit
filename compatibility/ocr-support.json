@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.15",
-  "recommended_version": "1.14.15",
+  "monitoring_floor": "1.14.16",
+  "recommended_version": "1.14.16",
   "releases": [
     {
       "assets": [
@@ -920,6 +920,71 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.15",
       "status": "tested",
       "version": "1.14.15"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "eaf200f13ef9c0679e288dad8e85d4e961787015910e316105ba4c464d84dfcb",
+          "size": 64592128
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "d105426f2b3eac3246208f4002e14a827ba959ec10c7946e2cd284a93bbeb057",
+          "size": 61281698
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "e8c1fede917a8eda784f8ab775398435dfa2123e99d667e3eb89e34d74b9a9df",
+          "size": 62734498
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "4b47e1d32125e572c98860c678c45797de50a42b362420a215dc54f0ee135515",
+          "size": 59048098
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "c9e262037acd0fde503990d632c6ece0e982b2f46663dd1d4ff4b28943a33948",
+          "size": 64303616
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "dac0075f5277b2cd8b59f88ca423706e1249c701baee362c99907770d4129857",
+          "size": 59828224
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "f05b8e497b4dcc9f24337ba983c7626d87883d7a03a86bbd9da7cb1599ce2feb",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.16.json",
+      "evidence_sha256": "77e23d133719665871258ebd330c65107d30e76d3f461d792ef90a66b66216f4",
+      "file_read_misses_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.16-file-read-misses.json",
+        "evidence_sha256": "fd31ad1c7f138af4a8dc01122c65061f4a80b925e08ee957fed26b10aefccdb9"
+      },
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.16-gitignore-preview.json",
+        "evidence_sha256": "f0987c5d599f7df7922f3de5344988f0b84cd9057bef86a2887ec68b36d83bf4"
+      },
+      "human_conclusion": "Draft compatibility assessment for maintainer review. The verified executables preserve preview selection, plan isolation, continuation and incremental review. Diff-aware grouping can change review partitions and model usage. The controlled peer now supports submit_review_groups. The GitLab multiline endpoint change affects the upstream example only. Keep the existing minimum and defer the GitLab example pins to release preparation.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.14.16-local-review.json",
+        "evidence_sha256": "c95439764764871e59e56b40b8547ed9460300e654fdd55b3ec2c44f2b1dfc59"
+      },
+      "published_at": "2026-12-19T14:35:24Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.16",
+      "status": "tested",
+      "version": "1.14.16"
     }
   ],
   "runtime_support": {
