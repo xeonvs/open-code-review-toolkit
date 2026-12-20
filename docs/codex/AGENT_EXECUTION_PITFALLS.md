@@ -207,3 +207,39 @@ This is a diagnostic catalogue of recurring incident classes. Current requiremen
 - Evidence: The final Review of #428 exposed gaps between normalization, publication, cleanup and telemetry. The route checks now exercise producer selection, including demo, runtime and maintenance paths.
 - Status: guarded
 - Retirement: Retire when these handoffs no longer exist or the regression suite fully captures their replacements.
+
+### INC-018 Coverage was calculated against different source lines
+
+- Symptom: Tests passed but coverage mapped execution to files edited after collection, producing an unusable aggregate.
+- Cause: unguarded_rule
+- Invariant: development.boundary-validation
+- Owner: docs/development.md#local-validation
+- Route: quality-gates
+- Guard: test:tests/test_quality_script.py
+- Evidence: The first 0.18.4 local gate spanned edits to Review and history. The wrapper regression injects source changes during pytest and test changes during reporting. It distinguishes generated metadata from measured inputs.
+- Status: guarded
+- Retirement: Retire when the gate always runs against immutable inputs or the covered lifecycle is replaced.
+
+### INC-019 A valid route table omitted active producers
+
+- Symptom: Changing authentication or trace readers reached only generic checks. Selecting a regression test did not lead back to its owner's integration contract.
+- Cause: unreachable_rule
+- Invariant: workflow.documentation-ownership
+- Owner: docs/engineering/project_principles.md#documentation-ownership
+- Route: workflow-instructions
+- Guard: test:tests/test_instruction_routes.py
+- Evidence: The 0.18.4 route audit found 61 ordinary modules without a domain trigger. The route tests now exercise actual file matching, specific consumer checks, reverse test lookup and section resolution.
+- Status: guarded
+- Retirement: Retire when navigation no longer depends on the route inventory or equivalent coverage is intrinsic to the replacement.
+
+### INC-020 An earlier rejection satisfied a provider failure test
+
+- Symptom: A green HTTP 400 test attributed an unsent Analysis submission to the provider.
+- Cause: unguarded_rule
+- Invariant: boundary.integration-proof
+- Owner: docs/engineering/project_principles.md#test-doubles-and-integration-proof
+- Route: analysis-execution
+- Guard: test:tests/test_analysis_plan_wire.py
+- Evidence: The original test accepted an earlier request as proof of the final one. The paired range controls count both tasks at the peer and compare the final request, journal, JSON and Markdown. The qualification selector requires both outcomes.
+- Status: guarded
+- Retirement: Retire when the shared relay is removed or the transport independently verifies every attributed submission.

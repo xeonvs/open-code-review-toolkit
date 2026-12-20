@@ -8,18 +8,20 @@ import os
 import re
 import secrets
 import stat
+import time
 from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal, get_args
 
+from ocr_toolkit import __version__
 from ocr_toolkit.common.filesystem import (
     fsync_directory,
     open_private_parent_directory,
     same_file_identity,
 )
 from ocr_toolkit.reporting.model import FailureStage
-from ocr_toolkit.review_analysis import AnalysisChecks
+from ocr_toolkit.review_analysis import AnalysisChecks, diagnostic_outcome
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_trace import MAX_TRACE_BYTES, NativeTraceSource
 
@@ -169,6 +171,27 @@ class DebugBundle:
         self.omitted_decisions = 0
         self.analysis_checks: AnalysisChecks | None = None
         self._native_source: NativeTraceSource | None = None
+        self.started = time.monotonic()
+        self.active_stage: FailureStage | None = None
+        self.checkpoint_failures = 0
+        self.case: dict[str, object] = {
+            "toolkit": __version__
+            if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", __version__)
+            else "development"
+        }
+
+    def checkpoint(self, stage: FailureStage) -> None:
+        """Bound writes to phase boundaries. Never block a review on a later write error."""
+        self.active_stage = stage
+        if stage not in ("evidence", "subprocess", "result-validation", "reporting"):
+            return
+        try:
+            self.flush()
+        except (OSError, ValueError):
+            self.checkpoint_failures += 1
+
+    def analysis_outcome(self, value: object) -> None:
+        self.case["analysis"] = diagnostic_outcome(value)
 
     def bind_native_session(self, home: Path, repository: Path, review_range: ReviewRange) -> None:
         """Pin this isolated session before execution, without exposing auth/config files."""
@@ -304,7 +327,9 @@ class DebugBundle:
             entry["facts"] = facts.copy()
         self.phases[stage] = entry
         if len(self.transitions) < MAX_DEBUG_TRANSITIONS:
-            self.transitions.append({"stage": stage, "status": status})
+            self.transitions.append(
+                {"stage": stage, "status": status, "elapsed_ms": self._elapsed_ms()}
+            )
         else:
             self.omitted_transitions += 1
 
@@ -402,12 +427,19 @@ class DebugBundle:
             if descriptor >= 0:
                 os.close(descriptor)
 
+    def _elapsed_ms(self) -> int:
+        return int((time.monotonic() - self.started) * 1000)
+
     def flush(self, *, complete: bool = False) -> None:
         """Atomically persist one bounded journal; raw content is never embedded."""
 
         document = {
             "schema_version": DEBUG_SCHEMA,
             "complete": complete,
+            "case": self.case,
+            "active_stage": None if complete else self.active_stage,
+            "elapsed_ms": self._elapsed_ms(),
+            "checkpoint_failures": self.checkpoint_failures,
             "phases": self.phases,
             "artifacts": self.artifacts,
             "transitions": self.transitions,

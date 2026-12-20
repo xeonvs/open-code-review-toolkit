@@ -97,7 +97,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
             command.add_argument(
                 "--reuse",
                 action="store_true",
-                help="Reuse eligible reviewed files and resume unfinished work.",
+                help="Reuse eligible reviewed files and resume unfinished work. Stop before model work if file history cannot be prepared.",
             )
         add_analysis_arguments(command, reuse=name != "workspace")
         advanced = command.add_argument_group("Advanced output and diagnostics")

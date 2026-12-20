@@ -215,15 +215,98 @@ def test_mixed_preview_partition(tmp_path, qualified_native_ocr):
     )
 
 
+def test_native_grouping_accepts_the_controlled_partition(tmp_path, qualified_native_ocr):
+    """Local fallback must not masquerade as an accepted model response."""
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    if version not in {"1.14.15", "1.14.16"}:
+        pytest.skip("This control compares the two adjacent grouping protocols")
+    module = load_script()
+    result = module.selection._semantic_grouping_probe(Path(binary), tmp_path)
+    assert result["grouping_requests"] == 1 and result["files"] == 4
+    local = module.selection._small_change_grouping_probe(Path(binary), tmp_path)
+    assert local["grouping_requests"] == 0
+
+
 def test_tera_selection_on_reviewed_patches(tmp_path, qualified_native_ocr):
     """Distinguish a real Tera page from its fixture without changing frozen evidence."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.12", "1.14.13", "1.14.14", "1.14.15"}:
+    if version not in {"1.14.12", "1.14.13", "1.14.14", "1.14.15", "1.14.16"}:
         pytest.skip("New selections need adjacent release review")
     observed = load_script().selection._language_rule_probe(Path(binary), tmp_path)
     assert {"views/page.html.tera", "test/fixtures/page.html.tera"} <= set(
         observed["fixture_paths"]
     )
     assert "src/core.clj" in observed["selected"]
-    assert ("views/page.html.tera" in observed["selected"]) == (version in {"1.14.14", "1.14.15"})
+    assert ("views/page.html.tera" in observed["selected"]) == (
+        version in {"1.14.14", "1.14.15", "1.14.16"}
+    )
     assert "test/fixtures/page.html.tera" not in observed["selected"]
+
+
+@pytest.mark.parametrize("failure", ["invalid", "rejected"])
+def test_grouping_failure_preserves_native_coverage(
+    tmp_path, monkeypatch, qualified_native_ocr, failure
+):
+    """The provider's suggested partition cannot replace terminal coverage proof."""
+    import json
+
+    from tests.test_local_incremental import _edit
+
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    if version not in {"1.14.15", "1.14.16"}:
+        pytest.skip("This control compares the two adjacent grouping protocols")
+    module = load_script()
+    env = module.execution._isolated_probe_environment(tmp_path / "home")
+    changed = {f"m{index}.py": "x = 2\n" for index in range(3)}
+    root, base, _ = module.execution._synthetic_repo(
+        tmp_path, env, context_files=dict.fromkeys(changed, "x = 1\n")
+    )
+    head = _edit(root, env, changed)
+    handler = module.peer._StubHandler
+    original = handler._grouping_files
+    observed = []
+
+    def damaged(cls, messages, *, tool):
+        indices = original(messages, tool=tool)
+        observed.append(indices)
+        if failure == "rejected":
+            raise module.core.CompatibilityError("synthetic grouping refusal")
+        return [indices[0], indices[0]]
+
+    monkeypatch.setattr(handler, "_grouping_files", classmethod(damaged))
+    with module.peer._stub_gateway(grouping_mode="combined") as url:
+        env.update(
+            OCR_LLM_URL=url,
+            OCR_LLM_TOKEN="synthetic-token",
+            OCR_LLM_MODEL="synthetic-model",
+            OCR_LLM_PROTOCOL="openai",
+            OCR_TELEMETRY_ENABLED="false",
+        )
+        result = json.loads(
+            module.execution._run(
+                [
+                    binary,
+                    "review",
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                    "--format",
+                    "json",
+                    "--audience",
+                    "agent",
+                    "--concurrency",
+                    "1",
+                ],
+                cwd=root,
+                env=env,
+            )
+        )
+    assert observed and all(len(indices) == 4 for indices in observed)
+    expected = {*changed, "example.py"}
+    module.contracts._validate_file_groups(result["groups"], expected)
+    coverage = result["manifest"]["coverage"]
+    assert result["status"] == "complete"
+    assert {item["path"] for item in coverage["selected"]} == expected
+    assert {item["path"] for item in coverage["completed"]} == expected
+    assert not coverage["failed"] and not coverage["waived"]

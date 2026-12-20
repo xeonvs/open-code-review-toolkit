@@ -25,8 +25,6 @@ from ocr_toolkit.evidence.text_contracts import (
 )
 from ocr_toolkit.local_incremental_replay import ReplayVerifier, observed_replay
 from ocr_toolkit.local_incremental_state import (
-    MAX_FILES,
-    MAX_GROUP_REPLAYS,
     REPLAY_TOOLS,
     RUN_ID,
     SHA_256,
@@ -39,6 +37,7 @@ from ocr_toolkit.local_incremental_state import (
     unique_json,
 )
 from ocr_toolkit.reporting.incremental import BaselineGroups
+from ocr_toolkit.review_limits import MAX_FILES, MAX_GROUP_MEMBERS, MAX_GROUP_REPLAYS
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_trace import (
     NativeTraceObservationLimit,
@@ -266,7 +265,7 @@ def _groups(value: object, selected: set[str]) -> dict[str, tuple[str, ...]]:
         files = group.get("files") if isinstance(group, dict) else None
         if (
             not isinstance(files, list)
-            or not 1 <= len(files) <= len(selected)
+            or not 1 <= len(files) <= min(MAX_GROUP_MEMBERS, len(selected))
             or any(
                 not isinstance(path, str)
                 or not literal_path(path)
@@ -414,8 +413,8 @@ class NativeDependencies:
             return
         group = self.groups.get(key)
         if group is None:
-            parts = key.split(",", MAX_FILES)
-            if len(parts) > MAX_FILES:
+            parts = key.split(",", MAX_GROUP_MEMBERS)
+            if len(parts) > min(MAX_GROUP_MEMBERS, MAX_FILES):
                 raise NativeTraceObservationLimit("native group membership exceeds its bound")
             members = frozenset(parts)
             if (

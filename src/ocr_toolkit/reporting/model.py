@@ -14,6 +14,7 @@ from ocr_toolkit.reporting.dlp import admission_dlp_state, admitted_outcome_for_
 from ocr_toolkit.reporting.incremental import IncrementalReport
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
 from ocr_toolkit.reporting.result import CoverageDiagnostics, normalize_coverage_diagnostics
+from ocr_toolkit.reporting.reuse_decision import ReuseDecision
 from ocr_toolkit.reporting.usage import (
     format_tool_calls_summary,
     format_verified_mcp_usage,
@@ -77,6 +78,7 @@ class ReviewReport:
     repository_coverage: RepositoryCoverage | None = None
     gitlink_unqualified: bool = False
     linked_isolation: bool = False
+    reuse_refusal: ReuseDecision | None = None
     review_range: ReviewRange | None = None
     diagram: DiagramResult | None = None
     prepared_prose: bool = False

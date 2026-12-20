@@ -172,6 +172,12 @@ def test_fallback_with_one_identity_and_two_findings_stays_grouped():
             "failed",
             "provider_limit",
         ),
+        (
+            "failed",
+            {"stop_reason": "plan_transport", "submission_status": "not_submitted"},
+            "failed",
+            "plan_transport",
+        ),
         ("failed", {"stop_reason": "opaque-provider-message"}, "failed", None),
         ("skipped", {"reason": "git_view"}, "skipped", "git_view"),
         ("interrupted", {}, "interrupted", None),

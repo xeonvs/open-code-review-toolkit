@@ -116,7 +116,7 @@ _PAST_END = 'file "missing.py" has only 3 lines, requested range 8-9'
 @pytest.mark.parametrize(
     ("version", "tool", "arguments", "error"),
     [
-        ("1.14.16", "file_read", '{"file_path":"missing.py"}', _MISSING),
+        ("99.99.99", "file_read", '{"file_path":"missing.py"}', _MISSING),
         ("1.14.15", "file_read_diff", '{"file_path":"missing.py"}', _MISSING),
         ("1.14.15", "file_read", '{"file_path":"other.py"}', _MISSING),
         ("1.14.15", "file_read", '{"file_path":"missing.py","file_path":"missing.py"}', _MISSING),

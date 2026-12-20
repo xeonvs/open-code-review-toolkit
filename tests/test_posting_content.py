@@ -81,6 +81,44 @@ def test_meaningful_content_survives(text):
     assert not stub_content(text)
 
 
+@pytest.mark.parametrize(
+    ("total", "limit"), [(99, None), (100, None), (101, None), (51, 50), (1, 0)]
+)
+def test_direct_posting_limit_and_summary(monkeypatch, set_post_mode, total, limit):
+    set_post_mode("direct")
+    if limit is None:
+        monkeypatch.delenv("OCR_MAX_POST_COMMENTS", raising=False)
+    else:
+        monkeypatch.setenv("OCR_MAX_POST_COMMENTS", str(limit))
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
+    monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+    inline, notes = [], []
+
+    def discussion(**kwargs):
+        inline.append(kwargs["line"])
+        return gitlab.GitLabWriteResult("posted")
+
+    def note(_config, title, body, _transaction):
+        notes.append(gitlab.bounded_note_text(title, body))
+        return {"id": len(notes)}
+
+    monkeypatch.setattr(workflow, "post_review_discussion", discussion)
+    monkeypatch.setattr(workflow, "post_review_note_bounded", note)
+    monkeypatch.setattr(workflow, "finalize_review_approval", lambda *args, **kwargs: 0)
+    result = _result("clean")
+    result["comments"] = [
+        {"path": "module.py", "line": i, "content": f"Check item {i}."} for i in range(1, total + 1)
+    ]
+    assert workflow.post_results(gitlab_config(), result) == 0
+    expected = min(total, 100 if limit is None else limit)
+    assert inline == list(range(1, expected + 1))
+    assert len(notes) == 1 + (total > expected)
+    parsed = parse_publication(build_marked_note_body(notes[-1]))
+    assert parsed["posting"]["inline"] == expected
+    assert parsed["posting"]["omitted"] == total - expected
+
+
 @pytest.mark.parametrize("language", ["en", "ru", "de"])
 @pytest.mark.parametrize("valid", [0, 1, 2])
 def test_summaries_exclude_stubs_before_cap_and_block_approval(

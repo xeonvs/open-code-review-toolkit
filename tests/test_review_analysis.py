@@ -1332,6 +1332,108 @@ def test_failed_analysis_keeps_only_verified_stop_reason(stop, errors, reason):
 
 
 @pytest.mark.parametrize(
+    ("flag", "reason"), [(False, "provider_request"), (True, "plan_transport"), (None, None)]
+)
+def test_analysis_relay_error_attribution(flag, reason):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status="not_submitted",
+        stop_reason="none",
+        errors=["analysis provider returned HTTP 400"],
+    )
+    value = review_analysis.admit_analysis(
+        payload, requested=True, forbidden=(), local_budget=1, relay_failure=flag
+    )
+    assert value and value.get("stop_reason") == reason
+    assert value["diagnostics"]["errors"] == [reason or "unknown"]
+
+
+@pytest.mark.parametrize(
+    ("budget", "usage", "reached"),
+    [
+        (5, {"total_tokens": 6}, True),
+        (6, {"total_tokens": 6}, True),
+        (7, {"total_tokens": 6}, False),
+        (0, {"total_tokens": 6}, None),
+        (5, {"input_tokens": 6}, None),
+        (5, {"total_tokens": True}, None),
+        (5, {"total_tokens": 6, "input_tokens": 7}, None),
+    ],
+)
+def test_local_missing_submission_separates_spend_from_cause(budget, usage, reached, monkeypatch):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status="not_submitted",
+        declared_completion="unknown",
+        stop_reason=RAW_MARKER,
+        errors=[RAW_MARKER * 1000],
+        stage=RAW_MARKER,
+        rounds=RAW_MARKER,
+        usage=usage,
+    )
+    public = review_analysis.admit_analysis(dict(payload), requested=True, forbidden=())
+    local = review_analysis.admit_analysis(
+        payload, requested=True, forbidden=(), local_budget=budget
+    )
+    assert local and public and "diagnostics" not in public
+    assert "stop_reason" not in local and "markdown" not in local
+    assert local["diagnostics"] == {
+        "native_stop": "unknown",
+        "errors": ["unknown"],
+        **({"budget_reached": reached} if reached is not None else {}),
+    }
+    assert RAW_MARKER not in json.dumps(local)
+    assert render(public, "a" * 40, emoji=False) == render(local, "a" * 40, emoji=False)
+    for language, phrase in (("en", "Usage reached"), ("ru", "Расход достиг")):
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+        for text in (
+            review_analysis.describe(local),
+            review_analysis.markdown_section(local, budget=budget),
+        ):
+            assert (phrase in text) == (reached is True)
+            assert RAW_MARKER not in text
+
+
+@pytest.mark.parametrize(
+    ("stop", "errors", "expected"),
+    [
+        ("max_rounds", ["analysis timed out"], ["timeout"]),
+        (
+            "none",
+            ["analysis failed", "could not write analysis result"],
+            ["generic", "result_write"],
+        ),
+        ("preparation", [], []),
+        ("none", [None], ["unknown"]),
+        ("none", [RAW_MARKER] * 3, None),
+        ("none", RAW_MARKER, None),
+    ],
+)
+def test_local_execution_signals_are_bounded_and_do_not_override_stop(stop, errors, expected):
+    payload = _combined(RAW_MARKER)
+    payload["analysis_meta"].update(
+        execution_status="failed",
+        submission_accepted=False,
+        submission_status="rejected",
+        stop_reason=stop,
+        errors=errors,
+    )
+    value = review_analysis.admit_analysis(payload, requested=True, forbidden=(), local_budget=1)
+    assert value and "stop_reason" not in value
+    facts = value["diagnostics"]
+    assert facts["native_stop"] == stop and facts.get("errors") == expected
+    assert RAW_MARKER not in json.dumps(value)
+    text = review_analysis.describe(value)
+    assert "Usage reached" not in text and "OCR rejected" in text
+    if stop == "max_rounds":
+        assert "round limit reached" in text and "Analysis timed out" in text
+
+
+@pytest.mark.parametrize(
     ("error", "reason"),
     [
         ("analysis provider returned HTTP 401", "provider_access"),

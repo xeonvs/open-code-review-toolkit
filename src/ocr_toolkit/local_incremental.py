@@ -52,11 +52,6 @@ from ocr_toolkit.local_incremental_imports import (
 )
 from ocr_toolkit.local_incremental_replay import ReplayVerifier
 from ocr_toolkit.local_incremental_state import (
-    MAX_FILES,
-    MAX_FINDING_TEXT,
-    MAX_FINDINGS,
-    MAX_REPLAY_ARGUMENT_BYTES,
-    MAX_STATE_BYTES,
     RUN_ID,
     SHA_256,
     CachedFile,
@@ -76,7 +71,7 @@ from ocr_toolkit.local_incremental_state import (
     write_cache,
     write_checkpoint,
 )
-from ocr_toolkit.local_reuse import EXCLUSION_ARGUMENT_BYTES, LocalReuse, exclusion_patterns
+from ocr_toolkit.local_reuse import LocalReuse, exclusion_patterns
 from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
 from ocr_toolkit.native_capabilities import (
     qualified_local_review_assets,
@@ -94,12 +89,25 @@ from ocr_toolkit.reporting.incremental import (
     ReusedFile,
 )
 from ocr_toolkit.reporting.model import ReviewReport
+from ocr_toolkit.reporting.reuse_decision import Reason, ReuseRefused
 from ocr_toolkit.result_contract import parse_result_outcome
+from ocr_toolkit.review_limits import (
+    EXCLUSION_ARGUMENT_BYTES,
+    MAX_FILES,
+    MAX_FINDING_TEXT,
+    MAX_FINDINGS,
+    MAX_PREVIEW_BYTES,
+    MAX_PREVIEW_PATH_CHARS,
+    MAX_PREVIEW_ROWS,
+    MAX_REPLAY_ARGUMENT_BYTES,
+)
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
 from ocr_toolkit.review_trace import TraceObservation
 
 _MAX_DEPENDENCY_BYTES = 64_000
-_PATH_BUDGETS = TextBudgets(max_chars=512, max_bytes=2048, max_lines=1)
+_PATH_BUDGETS = TextBudgets(
+    max_chars=MAX_PREVIEW_PATH_CHARS, max_bytes=MAX_PREVIEW_PATH_CHARS * 4, max_lines=1
+)
 _REPLAY_BUDGETS = TextBudgets(MAX_REPLAY_ARGUMENT_BYTES, MAX_REPLAY_ARGUMENT_BYTES, 1)
 _FINDING_BUDGETS = TextBudgets(MAX_FINDING_TEXT, MAX_FINDING_TEXT * 4, 4000)
 _REGULAR = {"100644", "100755"}
@@ -175,9 +183,17 @@ class PreviewFile:
     reason: str
 
 
+class PreviewLimit(IncrementalError):
+    """A closed, path-free explanation for rejected preview input."""
+
+    def __init__(self, code: Reason, actual: int, limit: int) -> None:
+        self.code, self.actual, self.limit = code, actual, limit
+        super().__init__(code)
+
+
 def _preview(raw: bytes, *, extended_paths: bool = False) -> dict[str, PreviewFile]:
-    if len(raw) > MAX_STATE_BYTES:
-        raise IncrementalError("incremental preview is too large")
+    if len(raw) > MAX_PREVIEW_BYTES:
+        raise PreviewLimit("bytes", len(raw), MAX_PREVIEW_BYTES)
     parsed = unique_json(raw)
     keys = {
         "files",
@@ -190,19 +206,22 @@ def _preview(raw: bytes, *, extended_paths: bool = False) -> dict[str, PreviewFi
     if not isinstance(parsed, dict) or keys != parsed.keys():
         raise IncrementalError("incremental preview has unsupported shape")
     files = parsed["files"]
-    if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
+    if not isinstance(files, list):
         raise IncrementalError("incremental preview file count is unsupported")
+    if len(files) > MAX_PREVIEW_ROWS:
+        raise PreviewLimit("rows", len(files), MAX_PREVIEW_ROWS)
     result: dict[str, PreviewFile] = {}
     for file in files:
         if not isinstance(file, dict):
             raise IncrementalError("incremental preview file has unsupported shape")
         path, status = file.get("path"), file.get("status")
+        if isinstance(path, str) and len(path) > MAX_PREVIEW_PATH_CHARS:
+            raise PreviewLimit("path", len(path), MAX_PREVIEW_PATH_CHARS)
         selected, reason = file.get("will_review"), file.get("exclude_reason", "")
         ins, delete = file.get("insertions"), file.get("deletions")
         if (
             not isinstance(path, str)
             or not path
-            or len(path) > 512
             or normalize_repo_path(path) != path
             or (not extended_paths and not literal_path(path))
             or path in result
@@ -230,6 +249,8 @@ def _preview(raw: bytes, *, extended_paths: bool = False) -> dict[str, PreviewFi
     ):
         if type(parsed[name]) is not int or parsed[name] != expected:
             raise IncrementalError("incremental preview totals disagree")
+    if count > MAX_FILES:
+        raise PreviewLimit("selected", count, MAX_FILES)
     return result
 
 
@@ -848,15 +869,19 @@ class IncrementalSession:
         self.strict_selection = self.full is not None
         try:
             self.full = _preview(preview_stdout, extended_paths=True)
-            if any(not _path_admitted(path, self.matcher) for path in self.full):
-                raise IncrementalError("selection contains a path unavailable for private reuse")
+        except PreviewLimit as exc:
+            raise ReuseRefused(exc.code, exc.actual, exc.limit) from exc
+        except (ValueError, RecursionError) as exc:
+            raise ReuseRefused("preview") from exc
+        if not any(row.selected for row in self.full.values()):
+            raise ReuseRefused("empty")
+        if any(not _path_admitted(path, self.matcher) for path in self.full):
+            raise ReuseRefused("paths")
+        try:
             self.reuse.inspect(self.root, self.review_range, self.child_environment, self.full)
             self.reuse.preview = _preview_digest(self.full)
-        except (ValueError, OSError, TimeoutExpired, RecursionError):
-            self.full = None
-            self.proposed = None
-            self.reason = report_labels()["reuse_comparison"]
-            return None
+        except (ValueError, OSError, TimeoutExpired, RecursionError) as exc:
+            raise ReuseRefused("comparison") from exc
         if not self.allow_reuse:
             return None
         matches = self.reuse.matching
@@ -901,18 +926,42 @@ class IncrementalSession:
         """Invalidate assigned files before the native process can be interrupted."""
         if self.reuse is not None:
             try:
+                if tuple(map(_rule_layer, self.rule_paths)) != self.rules or (
+                    self.checkout_scope is not None
+                    and GitRepositoryReader(self.root, local_only=True).checkout_scope(
+                        self.review_range.head
+                    )
+                    != self.checkout_scope
+                ):
+                    raise ReuseRefused("inputs")
+            except (ValueError, OSError, TimeoutExpired, RecursionError) as exc:
+                raise ReuseRefused("inputs") from exc
+            retained = set(self.carried or {}) | self.skipped | self.resumed
+            try:
                 self.reuse.begin(
-                    set(self.carried or {}) | self.skipped | self.resumed,
+                    retained,
                     resuming=bool(self.resumed),
                 )
             except (OSError, ValueError) as exc:
-                if not self.reuse.known and not (self.carried or self.skipped or self.resumed):
-                    self.reuse = None
-                    self.reason = report_labels()["reuse_history"]
-                    return
-                raise IncrementalError(
-                    "Could not mark assigned local files unfinished before review."
-                ) from exc
+                raise ReuseRefused("storage") from exc
+            labels = report_labels()
+            print(
+                labels["reuse_dispatch"]
+                .format(
+                    total=len(self.reuse.counts),
+                    selected=len(self.reuse.keys),
+                    fresh=len(self.reuse.keys) - len(retained),
+                    carried=len(self.carried or {}),
+                    skipped=len(self.skipped),
+                    resumed=len(self.resumed),
+                    reason=self.reason
+                    if retained
+                    else labels["reuse_full"].format(reason=self.reason),
+                )
+                .rstrip(),
+                file=sys.stderr,
+                flush=True,
+            )
 
     def _select_proven(self, preview_stdout: bytes) -> list[str] | None:
         """Qualify immutable selected paths, then propose literal native exclusions."""
@@ -1046,7 +1095,7 @@ class IncrementalSession:
     def _exclude(self, prior: ReviewCache, candidates: set[str]) -> list[str] | None:
         args, excluded = _option(self.args, "--exclude")
         patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
-        if len(patterns) > EXCLUSION_ARGUMENT_BYTES:
+        if len(patterns.encode()) > EXCLUSION_ARGUMENT_BYTES:
             self.reason = report_labels()["reuse_exclusion_limit"]
             return None
         self.proposed = {path: prior.files[path] for path in sorted(candidates)}
@@ -1548,6 +1597,7 @@ class IncrementalSession:
         if self.pending is None and self.pending_checkpoint is None and self.reuse is None:
             return
         checkpoint_path = checkpoint_path_for(self.cache_path)
+        history_written = False
         try:
             if (
                 self.checkout_scope is not None
@@ -1565,6 +1615,7 @@ class IncrementalSession:
                     },
                     checkpoint_digest=checkpoint_digest,
                 )
+                history_written = True
                 print(
                     report_labels()["history_written"].format(path=ascii(str(self.reuse.path))),
                     file=sys.stderr,
@@ -1581,7 +1632,12 @@ class IncrementalSession:
             else:
                 write_cache(self.cache_path, self.pending, retire_checkpoint=True)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
-            print(report_labels()["history_write_failed"], file=sys.stderr)
+            print(
+                report_labels()[
+                    "history_baseline_failed" if history_written else "history_write_failed"
+                ],
+                file=sys.stderr,
+            )
         else:
             if self.pending is None:
                 assert self.pending_checkpoint is not None
@@ -1731,12 +1787,17 @@ def prepare(
     """Capture the locally reproducible review inputs before native preview."""
 
     if external_tools or not dlp_enabled or not supports_incremental_selection(native_version):
+        if track_files:
+            raise ReuseRefused(
+                "federation" if external_tools else "dlp" if not dlp_enabled else "executable"
+            )
         print(
             "OCR incremental review unavailable for these inputs; running a full review",
             file=sys.stderr,
         )
         return None
     reason = "active checkout identity"
+    refusal: Reason = "checkout"
     try:
         root = artifacts.root
         checkout_scope = GitRepositoryReader(root, local_only=True).checkout_scope(
@@ -1744,6 +1805,7 @@ def prepare(
         )
         child_environment = isolated_git_environment()
         reason = "inherited Git settings"
+        refusal = "git"
         for editor_setting in _EDITOR_SELECTION_SETTINGS:
             child_environment.pop(editor_setting, None)
         # Editor-selection variables only choose an interactive editor, which
@@ -1764,9 +1826,11 @@ def prepare(
             reason = f"inherited Git settings ({detail})"
             raise IncrementalError("incremental Git environment is unsupported")
         reason = "private baseline directory or identity key"
+        refusal = "storage"
         cache_path = cache_path_for(operator_home, root)
         signing_key = identity_key(cache_path)
         reason = "native configuration and rules"
+        refusal = "settings"
         raw_config = read_ocr_config()
         equivalent = True
         matching_bootstrap = True
@@ -1792,6 +1856,8 @@ def prepare(
         _, custom_rule = _option(args, "--rule")
         if custom_rule is not None:
             if custom_rule != str(artifacts.policy_rules):
+                if track_files:
+                    raise ReuseRefused("external_rule")
                 raise IncrementalError("incremental reuse requires immutable custom rules")
             rule_paths.append(artifacts.policy_rules)
         rules = tuple(map(_rule_layer, rule_paths))
@@ -1886,13 +1952,17 @@ def prepare(
             session.reason = report_labels()["reuse_analysis"]
         return session
     except CheckoutScopeError as exc:
+        if track_files:
+            raise ReuseRefused("checkout") from exc
         print(
             f"OCR incremental review: {exc} Running a full review without saving a baseline. "
             "Repeating this setup will run the full review again.",
             file=sys.stderr,
         )
         return None
-    except (ValueError, OSError, OCRConfigError, TimeoutExpired, RecursionError):
+    except (ValueError, OSError, OCRConfigError, TimeoutExpired, RecursionError) as exc:
+        if track_files:
+            raise ReuseRefused(refusal) from exc
         print(
             f"OCR incremental review could not qualify {reason}. Running a full review.",
             file=sys.stderr,

@@ -301,6 +301,7 @@ jobs:
         run: |
           test -x "$OCR_READ_MISS_QUALIFY_BINARY"
           OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest -q -rs \
+            tests/test_installed_policy_e2e.py::test_installed_reuse_capacity \
             tests/test_installed_policy_e2e.py::test_installed_filtered_history \
             tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis \
             tests/test_installed_policy_e2e.py::test_installed_native_binary_gitlab

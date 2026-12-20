@@ -60,6 +60,14 @@ The delivery sequence is:
 7. require CI readback of the immutable `release-receipt.json`, then close the tracked issues and milestone;
 8. independently read back the exact external state against the immutable receipt and issue comments, then [align dev with the published commit](#align-dev-after-publication) and close the delivery objective without another repository pull request.
 
+For a full release, confirm the target, upstream decision, current PR and
+[alignment scope](#align-dev-after-publication) at intake. Resolve outstanding
+decisions while independent validation runs. Reuse applicable checks on unchanged
+inputs. Prepare release notes and verify pins while protected checks run, then
+apply them to the verified promotion. Use the [source test reuse rules](#reuse-of-source-tests)
+and keep all required checks. A failed stage resumes from its last verified
+predecessor. Check existing runs and registry state before retrying publication.
+
 The release pull request fixes the final source tree for stable publication. An explicitly authorized protected workflow repair can advance `main` before a historical recovery. The release PR owns stable and next version markers, deterministic source epoch, tracked authorization metadata, generated Towncrier changelog, release notes, and reconciliation of the plan and status documents. Follow the checked [plan archive and external reconciliation](#external-reconciliation-and-plan-archiving) below. `.release-reconciled-version` is historical evidence for releases that used a post-publication repository closure PR; it does not advance for plans closed in the release PR. Current validation uses the archived plan, stable index and immutable external receipts instead. The release PR must not claim that registry files, provenance, tag, immutable Release, receipt, or installs already exist. The protected-main merge may run the normal TestPyPI development workflow described below; verify its workflow outcome, but do not treat that development build as another stable release or repeat stable artifact readback.
 
 List tracked release issues in a release PR as bare references or ordinary non-closing prose. Do not use GitHub closing-keyword forms such as `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, or `resolves` together with those issue references: merging such a PR can close the issues before the immutable receipt exists. The Release workflow is the sole closure owner, and acts only after its post-publication receipt readback.
@@ -156,9 +164,17 @@ A same-repository `Release vX.Y.Z` PR from the matching release branch can use t
 
 The release maintainer closes the development cycle after verifying the immutable receipt and annotated tag. A squash promotion retains the development tree under a new commit ID. Merging main back into dev can leave every earlier development commit visible in the next promotion.
 
+The repository owner has authorized routine alignment as part of each
+explicit request for a full stable release in this repository. Apply that
+decision without a second prompt unless the owner limits or revokes it.
+It covers only the exact leased update of `dev` below and, if needed, a
+temporary exception for `xeonvs` alone on the active dev ruleset. It grants
+no authority to start a release from a draft, a readiness check, a CI event
+or a maintenance task. Never rewrite `main`, tags or contributor branches.
+
 1. Fetch both remote branches and the release tag. Identify the **head SHA of the merged development promotion**, its squash on main, and the release merge named by the receipt. Confirm the promotion head and its squash have identical trees. Require the current dev tip to equal that promotion head and current main to equal the peeled tag and release merge. If both refs already equal the release merge, alignment is complete.
-2. Check open PRs based on dev and coordinate with their authors before moving the base. If dev has advanced, main has advanced beyond the tag, or the promoted tree differs, stop. Preserve the affected refs and reconcile outstanding work with its owners. Equal trees alone cannot establish that later commits are disposable.
-3. For an authorized alignment, record the old dev SHA and the merged promotion URL as the recovery point. Use the repository owner's explicit approval for the non-fast-forward update. If protection requires a temporary exception, snapshot the complete dev ruleset and grant only the named maintainer an audited bypass for that ruleset. Keep it active and arrange restoration on success, error or interruption. Use the observed old SHA as an explicit lease:
+2. Stop alignment if any open PR targets dev, either tip has moved, the promoted trees differ, publication is unverified or the exception cannot be scoped and restored. Preserve the refs, report the discrepancy and reconcile outstanding work with its owners. Equal trees alone cannot establish that later commits are disposable.
+3. Record the old dev SHA and the merged promotion URL as the recovery point. Snapshot the complete dev ruleset. Arrange restoration on success, error or interruption before granting any temporary exception. Keep enforcement active. Recheck both tips and open PRs immediately before the update. Use the observed old SHA as an explicit lease:
 
    ```sh
    git push --force-with-lease="refs/heads/dev:$PROMOTION_HEAD" origin "$RELEASE_MERGE:refs/heads/dev"

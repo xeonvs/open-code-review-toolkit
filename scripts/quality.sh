@@ -16,13 +16,23 @@ run_logged_command() {
   else
     quality_status=$?
     echo "quality check failed: $quality_command" >&2
-    tail -n 80 "$log_file" >&2
+    tail -n 80 "$log_file" | cut -c 1-240 >&2
     exit "$quality_status"
   fi
 }
 
+verify_coverage_inputs() {
+  current_inputs=$(uv run --no-sync python -I scripts/quality_inputs.py)
+  if [ -z "$current_inputs" ] || [ "$current_inputs" != "$coverage_inputs" ]; then
+    echo "Coverage inputs changed during validation. Repeat on stable sources." >&2
+    exit 1
+  fi
+}
+
 run_coverage_gate() {
+  coverage_inputs=$(uv run --no-sync python -I scripts/quality_inputs.py)
   run_logged_command "pytest -q --cov=ocr_toolkit --cov-report=term --cov-fail-under=88"
+  verify_coverage_inputs
   run_logged_command "coverage report --include=src/ocr_toolkit/ocr_result.py,src/ocr_toolkit/preflight.py --fail-under=85"
   run_logged_command "coverage report --include=src/ocr_toolkit/posting/workflow.py,src/ocr_toolkit/posting/gitlab.py,src/ocr_toolkit/posting/snapshot.py,src/ocr_toolkit/posting/gitlab_approval.py --fail-under=85"
   run_logged_command "coverage report --include=src/ocr_toolkit/review_runner.py,src/ocr_toolkit/context/broker.py,src/ocr_toolkit/context/store.py,src/ocr_toolkit/context/dlp/admission.py,src/ocr_toolkit/posting/approval.py --fail-under=85"
@@ -40,6 +50,7 @@ run_coverage_gate() {
   for source_module in local_arguments native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/contact_labels context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/collectors/admission evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings; do
     run_logged_command "coverage report --include=src/ocr_toolkit/$source_module.py --fail-under=90"
   done
+  verify_coverage_inputs
 }
 
 # An interrupted editable install can leave dist-info without RECORD. uv then
@@ -105,6 +116,6 @@ if "$@" >"$log_file" 2>&1; then
 else
   status=$?
   echo "$mode failed; last 80 lines follow" >&2
-  tail -n 80 "$log_file" >&2
+  tail -n 80 "$log_file" | cut -c 1-240 >&2
   exit "$status"
 fi

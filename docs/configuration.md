@@ -1,5 +1,7 @@
 # Environment configuration
 
+See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
+
 For [standalone local review](local.md), run `ocr-ci preflight --local`
 and choose `ocr-ci local workspace`, `ocr-ci local commit REV` or
 `ocr-ci local range BASE HEAD`.
@@ -71,7 +73,7 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 | `OCR_POST_EMOJI` | Operator / formatting | No | `true` | Boolean; controls toolkit-added emoji only. |
 | `OCR_POST_BADGES` | Operator / formatting | No | `text` | `text` or `shields`; invalid values fail back to private-safe `text`. |
 | `OCR_AUTO_APPROVE` | Operator / approval | No | `true` | Boolean; invalid values fail closed to disabled. Receipt and evidence gates remain authoritative. |
-| `OCR_MAX_POST_COMMENTS` | Operator / posting | No | `50` | Non-negative individual-comment limit, capped at `200`. |
+| `OCR_MAX_POST_COMMENTS` | Operator / posting | No | `100` | Individual findings per GitLab review in draft or direct mode. Set `0` for no individual findings. Maximum `200`. |
 | `OCR_MAX_RESULT_BYTES` | Operator / result loader | No | `2000000` | Positive result byte limit, capped at `20000000`. |
 | `OCR_EXIT_CODE` | Review job handoff / posting | No | `0` | `ocr-ci review` exit code passed to `ocr-ci post`; code `75` means this process did not claim the checkout's private handoff and `post` must not read its status or contact GitLab. |
 

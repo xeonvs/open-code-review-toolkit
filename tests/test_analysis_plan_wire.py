@@ -5,7 +5,7 @@ import re
 from contextlib import contextmanager, nullcontext
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from uuid import UUID
 
 import pytest
@@ -97,6 +97,13 @@ def _answer(protocol, name, args, index):
 @pytest.mark.parametrize("protocol", ["openai", "openai-responses", "anthropic"])
 def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, protocol, monkeypatch):
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY", handoff="analysis_plan")
+    for limited in (False, True):
+        directory = tmp_path / ("limited" if limited else "ordinary")
+        directory.mkdir()
+        _paired_plan_requests(directory, binary, version, protocol, monkeypatch, limited)
+
+
+def _paired_plan_requests(tmp_path, binary, version, protocol, monkeypatch, limited):
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
     repo, base, head = compat.execution._synthetic_repo(tmp_path, env)
@@ -218,6 +225,7 @@ def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, proto
                         "--to",
                         head,
                         "--analysis",
+                        *(["--analysis-max-tokens-budget", "1"] if limited else []),
                         "--no-filter",
                         "--format",
                         "json",
@@ -230,7 +238,16 @@ def test_native_plan_only_reaches_analysis(tmp_path, qualified_native_ocr, proto
                 assert not errors, errors
                 payload = json.loads(output)
                 admitted = review_analysis.admit_analysis(payload, requested=True, forbidden=())
-                assert admitted and admitted.get("status") == "completed", admitted
+                assert admitted and admitted["status"] == ("partial" if limited else "completed")
+                if limited:
+                    assert admitted["stop_reason"] == "token_budget"
+                    inventories = [r["tools"] for stage, r in seen if stage]
+                    assert len(inventories) == 2 and len(inventories[0]) == 6
+                    assert inventories[1] == [
+                        t
+                        for t in inventories[0]
+                        if t.get("function", t)["name"] == "submit_analysis"
+                    ]
                 if use_plan:
                     plan.bind(admitted, delivered=relay.delivered)
                     assert admitted["plan"] == {"sha256": plan.digest, "comparison": "reported"}
@@ -279,6 +296,8 @@ def test_native_plan_echo_stays_out_of_artifacts(
     "layout",
     [
         "direct",
+        "direct-no-submission",
+        "direct-local-rejection",
         "direct-reuse",
         "linked",
         "linked-reuse",
@@ -348,6 +367,16 @@ def test_native_plain_range_proves_shared_assignment(
     }.items():
         monkeypatch.setenv(key, value)
     seen = []
+    debug = tmp_path / "debug"
+    limited = layout in {"direct-no-submission", "direct-local-rejection"}
+    diagnose = limited or layout in {"direct", "linked-pointer-reuse"}
+    snapshots = []
+    primary_done = Event()
+    if layout == "direct-local-rejection":
+        from ocr_toolkit.providers import plan_relay as transport
+
+        # Two Review requests and one Analysis read fit. Submission does not.
+        monkeypatch.setattr(transport, "_MAX_CALLS", 3)
     if "pointer" in layout:
         monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
 
@@ -356,8 +385,18 @@ def test_native_plain_range_proves_shared_assignment(
         tools = {t["function"]["name"] for t in request["tools"]}
         analysis = "submit_analysis" in tools
         seen.append((analysis, request))
+        if diagnose:
+            snapshots.append(json.loads((debug / "journal.json").read_text()))
         called = [m for m in request["messages"] if m["role"] == "tool"]
+        if layout == "direct-no-submission" and analysis and called:
+            # The last chance to submit after the soft limit can itself fail.
+            self.send_error(400, "synthetic-private-grace-error")
+            return
         if analysis and not called:
+            if limited:
+                # Both tasks share the cap. Hold the read response until the
+                # peer has observed the second Review request, in either order.
+                assert primary_done.wait(timeout=10)
             name, args = "file_read", {"side": "new", "file_path": "README.md", "start_line": 1}
         elif analysis:
             assert TOKEN in json.dumps(called)
@@ -366,6 +405,7 @@ def test_native_plain_range_proves_shared_assignment(
             name, args = "ocr_toolkit_evidence", {"action": "summary"}
         else:
             name, args = "task_done", {}
+            primary_done.set()
         answer = json.dumps(_answer("openai", name, args, len(seen))).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -381,7 +421,9 @@ def test_native_plain_range_proves_shared_assignment(
                 "local",
                 *(["commit", head] if "commit" in layout else ["range", base, head]),
                 *(["--reuse"] if layout.endswith("-reuse") else []),
+                *(["--debug-dir", str(debug)] if diagnose else []),
                 "--analysis",
+                *(["--analysis-max-tokens-budget", "1"] if limited else []),
                 "--plan",
                 str(path),
                 "--",
@@ -389,9 +431,50 @@ def test_native_plain_range_proves_shared_assignment(
             ]
         )
     logs = capsys.readouterr()
+    if diagnose:
+        journal = json.loads((debug / "journal.json").read_text())
+        assert journal["complete"] and journal["active_stage"] is None
+        case = journal["case"]
+        assert case["ocr"] and case["analysis_requested"] and case["plan_requested"]
+        assert case["analysis_budget"] == (1 if limited else 100_000)
+        assert all(
+            item not in json.dumps(case)
+            for item in (
+                PLAN,
+                REPORT,
+                "synthetic-private-grace-error",
+                "README.md",
+                MODEL,
+                head,
+                base,
+            )
+        )
+        for name in ("raw-result.json", "raw-stderr.log", "safe-result.json", "native-trace.jsonl"):
+            assert not (debug / name).exists()
+        if layout == "linked-pointer-reuse":
+            assert case["reuse_refusal"]["code"] == "gitlink" and "plan_transport" not in case
+            assert case["review"] == {"status": "failed"}
+        else:
+            assert snapshots and len(snapshots) == len(seen)
+            for live in snapshots:
+                assert not live["complete"] and live["active_stage"] == "subprocess"
+                assert live["phases"]["preview"]["status"] == "passed"
+                assert live["transitions"] and "analysis" not in live["case"]
+            assert case["review"]["completed"] == case["review"]["selected"] == 2
+            assert case["analysis"]["status"] == ("failed" if limited else "completed")
+            assert case["plan_transport"]["delivered"] is True
+            assert case["plan_transport"]["omitted"] == 0
     if layout == "linked-pointer-only":
         assert status == 2 and not seen
         assert "no ordinary files selected" in logs.err
+        return
+    if layout == "linked-pointer-reuse":
+        assert status == 2 and not seen
+        (directory,) = (Path(env["HOME"]) / ".ocr-toolkit" / "reports").iterdir()
+        for output in (logs.err, logs.out, (directory / "review.md").read_text()):
+            assert "reuse_gitlink" in output and "--reuse" in output
+            assert PLAN not in output
+        assert not (repo / "schema" / ".git").exists()
         return
     if "refuse" in layout:
         assert status == 2 and not seen
@@ -422,6 +505,38 @@ def test_native_plain_range_proves_shared_assignment(
         "PLAN.md",
         "README.md",
     }
+    if limited:
+        local = layout == "direct-local-rejection"
+        assert len([r for stage, r in seen if not stage]) == 2
+        assert [len(r["tools"]) for stage, r in seen if stage] == ([6] if local else [6, 1])
+        exchanges = case["plan_transport"]["exchanges"]
+        assert [e for e in exchanges if e["outcome"] != "received"] == [
+            {
+                "route": "submission",
+                "outcome": "request_limit" if local else "provider_error",
+                "upstream_status": None if local else 400,
+            }
+        ]
+        analysis = result["toolkit_analysis"]
+        assert result["status"] == "complete" and analysis["status"] == "failed"
+        assert analysis["submission_status"] == "not_submitted"
+        assert analysis["plan"]["comparison"] == "unavailable"
+        assert "markdown" not in analysis and "stop_reason" not in analysis
+        assert analysis["usage"]["total_tokens"] > analysis["budget"] == 1
+        assert analysis["diagnostics"] == {
+            "native_stop": "token_budget",
+            "errors": ["plan_transport" if local else "provider_request"],
+            "budget_reached": True,
+        }
+        assert case["analysis"]["errors"] == analysis["diagnostics"]["errors"]
+        assert case["analysis"]["native_stop"] == "token_budget"
+        for text in (logs.out, (directory / "review.md").read_text()):
+            assert "Usage reached the Analysis budget" in text
+            assert ("the provider rejected the request" in text) is not local
+            assert ("the local plan relay" in text) is local
+        artifacts = json.dumps(result) + (directory / "review.md").read_text() + logs.out + logs.err
+        assert "synthetic-private-grace-error" not in artifacts and PLAN not in artifacts
+        return
     assert result["toolkit_analysis"]["markdown"] == REPORT
     assert REPORT in (directory / "review.md").read_text()
     assert PLAN not in json.dumps(result) and PLAN not in logs.out

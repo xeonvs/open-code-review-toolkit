@@ -123,7 +123,7 @@ def test_future_plan_qualification_requires_all_consumer_proofs(defect):
 
 
 @pytest.mark.parametrize("defect", ["missing", "duplicate", "skipped", None])
-def test_plan_probe_requires_the_exact_four_completed_cases(tmp_path, monkeypatch, defect):
+def test_plan_probe_requires_the_exact_six_completed_cases(tmp_path, monkeypatch, defect):
     module = load_script()
     binary = tmp_path / "ocr"
     binary.write_bytes(b"synthetic executable")
@@ -140,6 +140,8 @@ def test_plan_probe_requires_the_exact_four_completed_cases(tmp_path, monkeypatc
             "test_native_plan_only_reaches_analysis[openai-responses]",
             "test_native_plan_only_reaches_analysis[anthropic]",
             "test_plan_in_workspace_runner_preserves_primary_evidence",
+            "test_native_plain_range_proves_shared_assignment[direct-local-rejection]",
+            "test_native_plain_range_proves_shared_assignment[direct-no-submission]",
         }
         if defect == "duplicate":
             cases[0] = cases[1]

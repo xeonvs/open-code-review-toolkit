@@ -68,6 +68,9 @@ to GitLab.
 
 ## Optional Behavior/Impact Analysis
 
+[Choose a mode and check limits](review-limits.md) before committing a budget.
+Advice still runs Review. For a model-free estimate use native preview.
+
 To investigate how a change affects callers, add `--analysis` to a local review.
 The investigation uses the same immutable range and runs alongside the main review. It can make
 multiple model requests as it reads evidence. The same modes apply to
@@ -130,7 +133,9 @@ from the supplied plan (`plan_quote`) and an unfinished safety check
 
 Read the status before relying on the conclusions. For example, `partial,
 Analysis token budget reached` means OCR stopped the investigation at its
-soft limit. Check the actual usage before raising the limit. A status of
+soft limit. OCR can still request a final submission with only the report
+tool, including when you supplied a plan. Check the actual usage before
+raising the limit. A status of
 `completed, declared partial` means OCR finished and the model reported
 gaps in what it verified. Increasing the budget may leave those gaps unchanged.
 If Analysis fails, check whether the model submitted a report and whether
@@ -138,6 +143,23 @@ OCR rejected it. This can happen even when Review succeeded. For example,
 `failed, round limit reached · OCR rejected the submitted report` means
 increasing the token budget alone may not help. If the console says
 `stop reason unavailable`, usage alone cannot tell you why Analysis stopped.
+
+For a failed local Analysis, open `toolkit_analysis.diagnostics` in the
+private JSON. Older results may lack this object.
+
+| Field | How to interpret it |
+| --- | --- |
+| `native_stop` | OCR's loop or preparation signal. `none` means OCR indicated no loop stop. `unknown` means the signal was missing or unrecognized. |
+| `errors` | Up to two error categories. `generic` carries no specific cause. `unknown` replaces unrecognized text. Missing or malformed lists and lists longer than two are omitted. |
+| `budget_reached` | Whether validated Analysis usage reached or exceeded its positive soft limit. Omitted for unlimited Analysis or unavailable total usage. |
+
+For example, OCR can reach the token limit and then give the model one
+last chance to submit. If that request fails, you may see `token_budget`
+and `provider_request` together. Check the provider failure before spending
+more. With `not_submitted` there is no report to recover. A plan comparison
+can be unavailable even after a successful Review. Keep the Review result.
+These OCR versions provide no round number in the combined report.
+The diagnostic never includes native error text or the session trace.
 
 Use `--analysis --plan FILE` with API authentication and an
 [OCR release qualified for plan comparison](compatibility.md#analysis-plan-comparison).
@@ -310,9 +332,16 @@ fix rounds. The first run reviews the full selection. Saving file history
 requires enabled DLP and a recovery-qualified OCR executable. Look for
 `Private local file history` after delivery. On macOS, every invocation
 with `--reuse` requires a launch-recognized Apple Silicon executable, macOS 14.4+
-and the launch-verification dependencies. If that check stops execution,
-omit the flag to request an ordinary full review. A launch-recognized
-image without recovery qualification runs the full selection only after host launch enforcement passes. Failed or inconclusive enforcement stops before OCR receives the review.
+and the launch-verification dependencies. Failed or inconclusive enforcement
+stops before OCR receives the review. For explicit reuse the executable must
+also be qualified for file history.
+
+Check the [preview and refusal guide](review-limits.md#before-the-first-model-request).
+The limit is **512 rows including excluded files**. If history cannot be
+prepared, the command exits 2 before model requests. An external `--rule`
+copy triggers this stop even if its contents match repository Rules.
+Use an equivalent file already in BASE or deliberately choose a full
+review with the original copy and no `--reuse`. Avoid automatic retries.
 A run without the flag reviews the full selection without saving reuse state.
 
 ```sh
@@ -365,7 +394,8 @@ second native preview authorizes exclusions. Commas, case collisions, an
 oversized native argument, or an unexpected glob match require a full review.
 A different effective model, Rules, runtime settings or binary selects a full
 run. Requesting Analysis or a diagram also selects the full range. Governed
-external MCP and changed gitlinks retain their own full-review controls.
+external MCP and changed gitlinks cannot prepare file history. Request an
+ordinary review with those controls by leaving out `--reuse`.
 
 Strict finding carry additionally depends on the base, selected paths, shared
 evidence and complete native comparison inventory. OCR shows each group's
@@ -709,7 +739,7 @@ diagnostics to a different directory.
 | `diagram.json` | Run collector state and private submitted candidate before cleanup | 20,000 |
 | `mcp-tools.json` | Toolkit diagram tool definition and schema hash; not provider wire capture | 16,384 |
 | `native-trace.jsonl` | Projected native task messages, model text/tool calls, tool responses and completion checkpoints | 20,000,000 |
-| `journal.json` | Actual phase observations and value-free DLP decisions | 1,000,000 |
+| `journal.json` | Stage checkpoints, separate Review and Analysis outcomes, plan transport observations and value-free DLP decisions | 1,000,000 |
 
 An early evidence-budget refusal records its closed reason, unit and actual/limit
 in the evidence phase. Missing, unavailable and truncated captures are explicit;
@@ -752,6 +782,53 @@ Ordinary native session files and the isolated authentication link are still
 removed after capture. Keep only the requested private bundle until diagnosis
 finishes; never use its raw records as posting or approval input.
 
+### Reproduce a failed Analysis
+
+For a planned local run, put `--debug-dir "$debug_dir"` before the native
+`--` separator. Use a fresh private destination. Start with the existing
+journal before considering another paid run. With `jq` installed, inspect it locally.
+
+```sh
+jq '{complete, active_stage, elapsed_ms, checkpoint_failures, case, transitions}' "$debug_dir/journal.json"
+```
+
+1. Check the last saved stage. The toolkit replaces the journal at entry to
+   evidence collection, native execution, result validation and reporting.
+   Times are milliseconds since debug setup. A killed process may leave an older
+   checkpoint. Later successful writes count failed checkpoints. `complete`
+   means the journal was finalized. A failed operation can have a complete journal.
+2. Read `case.review` and `case.analysis` separately. A completed file count
+   does not establish that Analysis submitted a report. Look for
+   `submission_status`, `native_stop`, `errors`, `report_state` and budget use.
+   A missing observation is unknown. A reached budget can coexist with a failed
+   final submission. A refusal before dispatch can record `case.reuse_refusal`.
+3. With `--plan`, inspect `case.plan_transport.exchanges` after the relay closes.
+   A submission with `request_limit` stopped locally. A `provider_error` with
+   `upstream_status: 400` reached the upstream HTTP endpoint. A
+   `transport_failed` entry alone cannot establish whether the endpoint received
+   the request. Mixed or missing evidence can leave the origin unknown.
+   `delivered` means at least one qualified Analysis request received a nonempty
+   successful response. It says nothing about acceptance of the final report.
+   Only the last 32 completed exchanges survive, in completion order.
+   Check `omitted` before drawing conclusions about missing requests.
+
+To reproduce the two refusal paths and the successful soft-limit submission
+from a [development checkout](development.md#local-validation), use a verified
+OCR executable. These tests run native OCR with synthetic Git repositories and
+local HTTP peers. They use no real provider credentials or billable requests.
+
+```sh
+OCR_GITLINK_QUALIFY_BINARY="$(command -v ocr)" uv run --frozen pytest -q -rs \
+  tests/test_analysis_plan_wire.py \
+  -k 'direct-no-submission or direct-local-rejection or native_plan_only_reaches_analysis'
+```
+
+Expect five passes and no skips. Compare the [expected traffic](engineering/test_evidence_matrix.md)
+with the failing run. This checks a mechanism, without replaying private prompts
+or proving the cause of an earlier incident. Keep the bundle private.
+
+### Read capture and DLP metadata
+
 The journal records passed, failed, degraded and not-run checks at their execution
 owners. Passing a collection phase does not imply complete repository coverage;
 coverage remains a separate review fact. DLP entries describe real detection,
@@ -766,8 +843,7 @@ retained bytes, never an implied complete source. A truncated Markdown/JSON copy
 may end inside a UTF-8 character or JSON value; use the normal artifact for the
 complete admitted output.
 
-`complete: true` means the journal's observation lifecycle finished, not that the
-review succeeded. Initial snapshots have `complete: false`. An unsafe initial
+Initial snapshots have `complete: false`. An unsafe initial
 directory fails before review. Later diagnostic write failures do not replace the
 review outcome or suppress cleanup: unavailable captures are marked in the journal,
 and a journal write failure emits a bounded stderr warning. An earlier incomplete

@@ -1,5 +1,7 @@
 # GitLab review operations
 
+See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
+
 For local Markdown artifacts and console output without forge acquisition or publication, use the
 [standalone local review](local.md) provider. After confirming delivery, `ocr-ci local` prints
 the saved report path. If automatic output setup fails, check that
@@ -143,9 +145,14 @@ comments separately from severity totals and limit omissions. Any such
 discard blocks automatic approval and preserves previous findings, including
 on a rerun that returns only placeholders.
 
-`OCR_MAX_POST_COMMENTS` limits individually published findings. The default
-is 50 and the hard limit is 200. The summary counts omissions and a
-separate note shows the number ready to publish, the limit and the excess.
+`OCR_MAX_POST_COMMENTS` defaults to 100 individual findings per GitLab
+review in both draft and direct mode. Set it to `50` to keep the previous
+limit or `0` to omit all individual findings. Values above 200 are capped
+at 200. Negative or malformed values produce a warning and use the default.
+The summary and the separate omission notice do not consume finding slots.
+For 101 eligible findings at the default, the first 100 proceed to delivery
+and the summary records one omission. The notice reports the eligible
+count, limit and excess. Omissions block automatic approval.
 
 Publication reporting keeps three stages separate: OCR manifest coverage,
 publication-DLP projection, and GitLab posting outcomes. A complete OCR run stays
@@ -215,7 +222,7 @@ evidence that the main review covered every file.
 
 This aggregate budget is separate from both OCR's prompt/context `max_tokens` ceiling and the provider request's completion/output cap. The toolkit does not add an environment alias for OCR's prompt/context control. `OCR_LLM_MAX_COMPLETION_TOKENS` defaults to unset and, when set, overlays only the protocol-specific output field. The qualified inherited OpenAI value is 16,384, including grouping requests; [compatibility history](compatibility.md) records earlier values and their exact versions; an explicit toolkit override applies to all requests. A gateway may reserve cost against that requested maximum before generation even when the eventual response would be short. The `/models` capability value does not reveal an account spending limit or reservation policy, so the toolkit never selects the cap from it automatically. Set an explicit cap only from the deployment's provider/model contract when that deployment must not change with the qualified OCR version; the toolkit does not recommend or hardcode a provider-specific value.
 
-`OCR_REVIEW_EFFORT=medium` is the toolkit default for the qualified OCR release and permits two review rounds; `low` permits one and `high` permits three. OCR multiplies its 15-minute subtask base by those rounds, yielding 15/30/45-minute limits; the GitLab example's 45-minute job timeout accommodates the largest preset. This is a review-depth choice, not one of the three token controls. OCR first groups related changed files and may make group-filter requests; additional rounds can add requests, latency, and cost, but may stop early when they add no finding. Below four changed files, OCR skips the grouping LLM: low total churn is bundled and high churn stays per-file. The published GitLab example separately passes `OCR_MAX_TOOLS=0`, selecting the embedded template default `100`. Omitted and zero use `100`; `1-49` normalizes to `50`, and explicit `50`, `75`, `100` and `125` are applied as requested. Exhausting the effective limit, an aggregate budget stop, or incomplete manifest coverage remains explicit and approval-ineligible; increasing either effort or tools is never a way to hide partial coverage.
+`OCR_REVIEW_EFFORT=medium` is the toolkit default for the qualified OCR release and permits two review rounds; `low` permits one and `high` permits three. OCR multiplies its 15-minute subtask base by those rounds, yielding 15/30/45-minute limits; the GitLab example's 45-minute job timeout accommodates the largest preset. This is a review-depth choice, not one of the three token controls. OCR first groups related changed files and may make group-filter requests; additional rounds can add requests, latency, and cost, but may stop early when they add no finding. OCR can group related files locally or request a partition from the model. File relationships, size and prompt limits can change the final groups even at the same file count. The published GitLab example separately passes `OCR_MAX_TOOLS=0`, selecting the embedded template default `100`. Omitted and zero use `100`; `1-49` normalizes to `50`, and explicit `50`, `75`, `100` and `125` are applied as requested. Exhausting the effective limit, an aggregate budget stop, or incomplete manifest coverage remains explicit and approval-ineligible; increasing either effort or tools is never a way to hide partial coverage.
 
 When GitLab publishes a summary for incomplete native review coverage, it shows covered items over selected items near the outcome. The numerator includes native completed and reused items. Failed and waived items stay in the denominator, excluded files remain outside it, and missing validated coverage is shown as unknown. Posting and repository coverage retain their separate meanings.
 

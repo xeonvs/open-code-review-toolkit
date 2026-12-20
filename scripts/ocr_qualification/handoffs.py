@@ -119,12 +119,16 @@ def consumer_handoffs(
 def analysis_plan_handoff(
     binary: Path, version: str, directory: Path, executable: core.Asset
 ) -> None:
-    """Require paired wire controls and a complete public workspace invocation."""
+    """Require paired wire controls, refusal attribution and a workspace invocation."""
     names = {
         f"test_native_plan_only_reaches_analysis[{protocol}]"
         for protocol in settings.ANALYSIS_PLAN_HANDOFF["protocols"]
     }
     names.add("test_plan_in_workspace_runner_preserves_primary_evidence")
+    names.update(
+        f"test_native_plain_range_proves_shared_assignment[{case}]"
+        for case in ("direct-local-rejection", "direct-no-submission")
+    )
     with core.probe("native-handoffs", operation="analysis_plan"):
         suite = _consumer_cases(
             binary,
@@ -137,7 +141,7 @@ def analysis_plan_handoff(
             expected=len(names),
         )
         if suite is None or {case.get("name") for case in suite.findall("testcase")} != names:
-            core._fail("incomplete Analysis plan protocol and workspace controls")
+            core._fail("incomplete Analysis plan protocol, refusal and workspace controls")
 
 
 def local_review_handoffs(

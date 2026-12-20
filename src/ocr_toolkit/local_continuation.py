@@ -22,10 +22,10 @@ from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
 from ocr_toolkit.evidence.artifacts import write_private_bytes
 from ocr_toolkit.evidence.repository import normalize_repo_path
 from ocr_toolkit.result_contract import MANIFEST_SCHEMA, MAX_COVERAGE_RECORDS, parse_result_outcome
+from ocr_toolkit.review_limits import MAX_CONTINUATION_BYTES as MAX_BYTES
 from ocr_toolkit.review_range import ReviewRange
 
 SCHEMA = "ocr.toolkit-local-continuation/v1"
-MAX_BYTES = 2_000_000
 STATE_DIRECTORY = Path(".ocr-toolkit-state") / "continuation"
 FINDING_TEXT = {"content", "existing_code", "suggestion_code"}
 FINDING_LINES = {"start_line", "end_line"}
