@@ -43,19 +43,28 @@ including what a user sees after a partial run. When a path requires another
 host or provider, record the gap and the check that would close it. Keep the
 enforced CI thresholds above until the supported matrix demonstrates the margin.
 
-Ready product pull requests and manual CI runs cover all six supported
-OS/Python combinations. The expensive
-clean-install wheel/sdist behavioral test runs once in the required Ubuntu/Python
-3.12 job. The Ubuntu/Python 3.14 coverage step also runs the native-only
-installed cases with the verified OCR asset. The separate required build job
-smoke-tests both distribution paths.
-The matrix starts alongside Ubuntu/Python 3.12. All four Linux check identities
-remain available to the branch rules, with Ubuntu/Python 3.14 as the sole
-coverage owner. CI omits the two advisory macOS jobs for positively classified
-same-repository documentation-only pull requests and direct promotions from
-`dev` to `main`. Direct promotions still run the Linux tests and coverage.
-Manual runs, release-preparation pull requests, fork pull requests and uncertain
-classifications retain the full matrix. Once required checks pass for the
+Ready product PRs and manual CI runs exercise six OS/Python combinations.
+Ubuntu 3.12 runs the clean-install wheel and sdist behavioral tests. Ubuntu
+3.14 owns coverage and the native installed cases. The separate required
+build job smoke-tests both distribution paths.
+
+To add a Linux native installed scenario, update the explicit pytest selection
+in `scripts/quality.sh hosted-coverage` and the corresponding test in
+[the gate contracts](../tests/test_quality_script.py). This CI entry point
+expects an already synchronized environment and all three OCR variables bound
+to the same verified executable. Local `check`, local `coverage` and hosted
+coverage share the boundary reports in `run_boundary_reports`. Add new floors
+there. Keep the 88% total gate and test failure propagation on both paths.
+
+CI omits advisory macOS jobs for positively classified same-repository
+documentation-only PRs and direct dev promotions. All four Linux contexts
+remain required. For protected promotions and release preparation, see
+[reuse of source tests](release.md#reuse-of-source-tests). Each applicable
+job summary reports **Run** or **Reuse**, the reason and the source attempt
+when available. Check the classifier summary first when all jobs ran.
+Manual CI always runs the matrix and cannot authorize a skip.
+
+Once required checks pass for the
 verified head and base, an advisory job waiting for a runner can finish
 independently. Use a manual CI run to check macOS on a deferred change. Inspect
 any reported product regression before promotion and retry only the affected job
@@ -174,7 +183,7 @@ plan before executing. The CLI equivalent adds `--after-run-id ID` to the
 log-only catch-up command. Resume skips earlier IDs, so start a fresh sweep
 for newly eligible older runs. Avoid rerunning jobs during cleanup.
 
-For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Ready pull requests still run secrets, dependency review, and CodeQL for documentation-only changes. The pinned pre-push secret gate remains required. Ready feature PRs run the source matrix for code, workflow, marker and unknown changes. Protected promotions and release preparation can reuse prior full Linux test results under the [release CI policy](release.md#reuse-of-source-tests).
+For documentation-only or bookkeeping changes that do not alter runtime, packaging, dependencies, or CI behavior, run the existing contracts for the affected documents and review the instructions against representative tasks. The full local Python matrix is not required for that scope. Preserve applicable results for unchanged inputs; rerun affected checks after a material edit or failure. The hosted documentation-only classifier accepts only an exact nonempty commit range of explicitly allowed Markdown paths, rejects detected renames and uncertain Git evidence, and lets required Python, build, Bandit, and dependency-audit job names succeed without redundant work. Ready pull requests still run secrets, dependency review, and CodeQL for documentation-only changes. The pinned pre-push secret gate remains required. Ready feature PRs run the source matrix for code, workflow, marker and unknown changes. Protected promotions and release preparation can reuse verified full source test results under the [release CI policy](release.md#reuse-of-source-tests).
 
 During an authorized implementation task, run the scoped local tests that use synthetic fixtures and temporary resources, fix failures caused by the change, and rerun affected tests without asking for approval at each step. This does not authorize live provider calls, OCR execution, production access, or publication; follow the user's current constraints for those actions.
 

@@ -91,7 +91,7 @@ and exact resume action.
 
 ## Development builds
 
-Every non-release push to protected `main` with a product or release-relevant change runs the **TestPyPI development build** workflow. The [development classifier](../scripts/docs_only.py) skips the build when the entire GitHub push range from event.before to github.sha contains only approved documentation, internal workflows, classifiers, Python tests or repository agent settings. The agent settings list covers `AGENTS.md`, `.codex/config.toml`, the explorer, reviewer and utility TOML files in `.codex/agents/`, and `docs/codex/ENGINEERING_WORKFLOW_STATE.yaml`. Unknown paths, uncertain evidence, renames and mixed product changes still take the build route. The pull-request classifier remains narrower: only Markdown can skip full PR checks. The immutable workflow run number produces `<next-version>.devN` (for example `0.2.1.devN` after the 0.2.0 release); rerunning the same run reuses the version and succeeds only when the already-published filenames and SHA-256 values match the reviewed artifacts. Source tests, coverage, security, CodeQL, dependency review, and the package smoke gate already bind the protected pull-request tree, so this main-push workflow does not repeat them. It owns the new boundary instead: TestPyPI Trusted Publishing, attestations, exact `testpypi.yml` PEP 740 publisher and subject verification, bounded HTTPS readback, and smoke-installation of the exact development wheel and sdist with `--no-deps` after installing the reviewed hash-locked binary runtime dependencies. Each environment runs `pip check` and real installed MCP/schema probes.
+Every non-release push to protected `main` with a product or release-relevant change runs the **TestPyPI development build** workflow. The [development classifier](../scripts/docs_only.py) skips the build when the entire GitHub push range from event.before to github.sha contains only approved documentation, internal workflows, classifiers, the `scripts/quality.sh` test gate, Python tests or repository agent settings. The agent settings list covers `AGENTS.md`, `.codex/config.toml`, the explorer, reviewer and utility TOML files in `.codex/agents/`, and `docs/codex/ENGINEERING_WORKFLOW_STATE.yaml`. Unknown paths, uncertain evidence, renames and mixed product changes still take the build route. The pull-request classifier remains narrower: only Markdown can skip full PR checks. The immutable workflow run number produces `<next-version>.devN` (for example `0.2.1.devN` after the 0.2.0 release); rerunning the same run reuses the version and succeeds only when the already-published filenames and SHA-256 values match the reviewed artifacts. Source tests, coverage, security, CodeQL, dependency review, and the package smoke gate already bind the protected pull-request tree, so this main-push workflow does not repeat them. It owns the new boundary instead: TestPyPI Trusted Publishing, attestations, exact `testpypi.yml` PEP 740 publisher and subject verification, bounded HTTPS readback, and smoke-installation of the exact development wheel and sdist with `--no-deps` after installing the reviewed hash-locked binary runtime dependencies. Each environment runs `pip check` and real installed MCP/schema probes.
 
 For a contributor retest before promotion, use the [on-demand GitLab bundle](gitlab-retest.md).
 
@@ -156,9 +156,44 @@ Registry reruns are fail-closed. An absent release may be published and an exact
 
 ## Reuse of source tests
 
-First-party ready PRs from `dev` to `main` inspect only the latest CI run on the product head already integrated into protected dev. Reuse requires GitHub’s workflow file revision, the PR merge ref in its run name, both merge parents, an identical tested tree and matching classifier policy. All four Linux jobs must show successful full test steps in the current attempt. A newer incomplete or failed run sends the PR back to full tests. Each Linux job compares its runner image, architecture, Python build, uv version and base OCR manifest with its own prior result. Missing evidence, including evidence removed by retention, runs the affected tests locally on that runner. A missing or unsuccessful source matrix runs the whole Linux matrix. The required contexts are still emitted on the new PR.
+The protected base runs [the classifier](../scripts/ci_matrix.py). For a
+first-party ready PR from `dev` to `main`, it traces the integrated head to
+the product PR. A release PR traces the protected promotion back to that
+same product PR. Both routes require the original tested tree, both merge
+parents, the workflow file revision and the PR merge ref in the run title.
+A policy change in `ci.yml` or `ci_matrix.py` requires a full promotion.
+Changing the test inventory in `scripts/quality.sh` runs the new tests on the
+product PR and preserves eligibility for the identical promoted tree.
 
-A same-repository `Release vX.Y.Z` PR from the matching release branch can use this route when based on the protected promotion. Eligible changes are stable markers, generated notes, fragment removals, plan archival and literal substitutions of the three GitLab example pins. With a matching environment Python 3.12 runs the focused release contracts, including the example’s manifest digest. Otherwise its full suite covers those contracts. Release PRs retain their advisory macOS checks. A mixed diff takes the ordinary route. Build smoke, secrets, dependency review, CodeQL, release authorization and independent registry and provenance verification keep their existing gates.
+Only the latest completed successful source run and its current attempt
+qualify. Each Linux job must have executed its full tests, including native
+installation and coverage on 3.14, with a unique matching `Matrix v2` step.
+A reused result carries no new full marker. Missing, stale, partial or
+ambiguous Linux evidence runs all Linux tests. All required checks still
+report on the new PR.
+
+| Change since the full run | Work on the new PR |
+| --- | --- |
+| Runner image, architecture, Python build or uv differs | Repeat that runner's suite. |
+| Verified OCR version, SHA-256 or size differs | Repeat the affected 3.14 job, including Linux coverage on Ubuntu. Other jobs do not consume that binary. |
+| Only unrelated base qualification records differ | Compare the selected asset. The actual product manifest remains covered by the tested tree. |
+| Missing macOS evidence on a release PR | Run the affected advisory suite. A matching 3.14 result still runs the launch checks. |
+| Unknown release delta or unverified ancestry | Run the full applicable matrix. |
+
+A same-repository `Release vX.Y.Z` PR from the matching release branch
+must be based on the verified promotion. Eligible differences are stable
+markers, generated notes, fragment removals, plan archival and literal
+substitutions of the three GitLab example pins. Ubuntu 3.12 always checks
+the release contracts, including the example digest, in either its focused
+or full suite. Quality, build smoke, secrets, dependency audit and review,
+CodeQL, release authorization and independent registry and provenance
+verification keep their own gates.
+
+For rollout, compare the proposed matches with actual full test steps on
+the policy-changing PR and its promotion. Verify each platform separately
+in the Actions job summaries and the source attempt. If evidence disagrees,
+stop promotion, run manual CI for diagnosis and repair or revert the policy
+through a protected PR. Manual results never replace required PR checks.
 
 ## Align dev after publication
 
