@@ -142,6 +142,23 @@ OCR rejected it. This can happen even when Review succeeded. For example,
 increasing the token budget alone may not help. If the console says
 `stop reason unavailable`, usage alone cannot tell you why Analysis stopped.
 
+For a failed local Analysis, open `toolkit_analysis.diagnostics` in the
+private JSON. Older results may lack this object.
+
+| Field | How to interpret it |
+| --- | --- |
+| `native_stop` | OCR's loop or preparation signal. `none` means OCR indicated no loop stop. `unknown` means the signal was missing or unrecognized. |
+| `errors` | Up to two error categories. `generic` carries no specific cause. `unknown` replaces unrecognized text. Missing or malformed lists and lists longer than two are omitted. |
+| `budget_reached` | Whether validated Analysis usage reached or exceeded its positive soft limit. Omitted for unlimited Analysis or unavailable total usage. |
+
+For example, OCR can reach the token limit and then give the model one
+last chance to submit. If that request fails, you may see `token_budget`
+and `provider_request` together. Check the provider failure before spending
+more. With `not_submitted` there is no report to recover. A plan comparison
+can be unavailable even after a successful Review. Keep the Review result.
+These OCR versions provide no round number in the combined report.
+The diagnostic never includes native error text or the session trace.
+
 Use `--analysis --plan FILE` with API authentication and an
 [OCR release qualified for plan comparison](compatibility.md#analysis-plan-comparison).
 Only supply a plan you can share with your configured provider. The

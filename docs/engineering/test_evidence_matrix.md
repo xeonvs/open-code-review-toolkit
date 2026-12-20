@@ -23,6 +23,13 @@ stable-input decision. These controls do not establish coverage percentages.
 | Native delivery | The Ubuntu 3.14 step selects the qualified read-miss probe, installed local Analysis and native GitLab cases. Ubuntu 3.12 owns the general installed suite. | Local peers exercise the protocol. Live provider and forge behavior require separate evidence. Draft or reused jobs may skip execution. Check the source run and SHA. |
 | Local Analysis without a plan | In [runner checks](../../tests/test_review_analysis.py), compare the original transport batch with the offline child on identical refs. Verify preview, evidence startup and execution. Run [test_installed_local_sources_and_analysis](../../tests/test_installed_policy_e2e.py) on Linux with explicit and automatic selection. | Verify actual requests against committed content. The macOS plan relay alone cannot exercise the direct Linux HTTPS path. Mixed and source-affecting Git overrides must still stop Analysis. |
 
+The `direct-no-submission` case in [the native plan test](../../tests/test_analysis_plan_wire.py)
+forces an HTTP refusal during final submission after a soft budget stop.
+It checks complete Review coverage, missing Analysis, local observations and
+absence of provider prose in delivered files. [Admission tests](../../tests/test_review_analysis.py)
+cover malformed or conflicting evidence, unlimited budgets and both languages.
+This reproduces one possible sequence without attributing a historical failure to it.
+
 ## Evidence server startup
 
 | Boundary | Evidence | Limit |

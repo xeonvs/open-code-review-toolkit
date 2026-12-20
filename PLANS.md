@@ -32,7 +32,7 @@ Audit limits along the review path from local and CI selection through execution
 | REQ-002 | Put related limits in one importable module and audit documentation | Owner request | WQ-02, WQ-03, WQ-07 | One owner per quantity, tested units, linked documentation and no silent drift | done |
 | REQ-003 | Allow large inventories with a bounded selected set | Preview and history readback failures | WQ-03, WQ-05, WQ-08 | New process consumes saved history, validates every row and avoids proven repeat work | done |
 | REQ-004 | Prevent avoidable spend and disclose fallback before a model request | Owner cost concern and Rules recipe | WQ-04, WQ-05, WQ-08 | Controlled provider and event order prove the decision, count and recovery instructions | done |
-| REQ-005 | Explain incomplete work, delivery and persistence independently | Owner outcome concern | WQ-06, WQ-07, WQ-08, WQ-15 | Published facts match terminal status, verified writes and follow-up inputs | in_progress |
+| REQ-005 | Explain incomplete work, delivery and persistence independently | Owner outcome concern | WQ-06, WQ-07, WQ-08, WQ-15 | Published facts match terminal status, verified writes and follow-up inputs | done |
 | REQ-006 | Preserve trust boundaries and ship a reviewable change | Repository contracts | WQ-02 through WQ-09 | Privacy, resource, compatibility, installation and review gates pass before promotion | in_progress |
 | REQ-007 | Qualify the new OCR release and update the local executable | Owner follow-up on 2026-12-20 | WQ-10, WQ-11, WQ-08, WQ-09 | Verify binaries, protocol changes, installed behavior and compatibility before delivery | in_progress |
 | REQ-008 | Raise the GitLab finding default to 100 | Owner follow-up on 2026-12-20 | WQ-12 | Test direct and draft delivery, explicit limits, readback and omissions | done |
@@ -88,8 +88,8 @@ The latest stable tag, main and dev agreed at `885e804`. The branch is `codex/0.
 - [x] WQ-07 — REQ-002, REQ-005, REQ-006. Publish the limits reference, update both CLI recipes, architecture and agent routes, check documentation against code and add the appropriate Towncrier entry. `done`
 - [x] WQ-14 — REQ-010. Review repeated incident classes, make applicable instructions reachable and exercise changed-input and route guards on a separate copy. `done`
 - [x] WQ-08 — REQ-010, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007. Exercise installed commands across multiple processes with a controlled provider and both adjacent verified OCR executables. Measure resource use, group assignment, observable model requests and coverage, then review the aggregate range. `done`
-- [ ] WQ-15 — REQ-005. Reproduce the [failed Analysis with a plan](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) with synthetic data. Preserve bounded local evidence for a missing submission and an unknown cause. Verify console, Markdown, private JSON, plan privacy, independent Review status and unchanged GitLab output. `in_progress`
-- [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Resolve the candidate's human review before delivery. Keep release delivery subject to owner authorization. `pending`
+- [x] WQ-15 — REQ-005. Reproduce the [failed Analysis with a plan](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) with synthetic data. Preserve bounded local evidence for a missing submission and an unknown cause. Verify console, Markdown, private JSON, plan privacy, independent Review status and unchanged GitLab output. `done`
+- [ ] WQ-09 — REQ-006, REQ-007. Reconcile remaining findings, compatibility, user guidance and release checks. Resolve the candidate's human review before delivery. Keep release delivery subject to owner authorization. `in_progress`
 
 Commit each coherent layer with its tests and current plan state. Self-review before staging. Hold all pushes until the owner resumes delivery to the same draft. Keep behavior changes distinct from mechanical extraction. Do not enable a larger writer before readers and the pre-dispatch gate agree.
 
@@ -180,6 +180,12 @@ The Linux loopback case also passed with emulated amd64 OCR. Native checks for h
 
 Private state sizing, mutation, interrupted writes, localized decisions, documentation, routing, CLI and qualification checks passed in focused tests. The first aggregate coverage measurement spanned source edits and was discarded. On stable inputs the local gate passed 8,661 tests. With the new routing and stability controls the isolated gate passed 8,669 tests with 179 skips and 90.90% coverage. All configured floors passed. Source, scripts and tests matched the local checkout before WQ-15. The wrapper tests independently rejected edits during pytest and during reporting.
 
+#### Failed Analysis after a complete Review
+
+The [PR observation](https://github.com/xeonvs/open-code-review-toolkit/pull/455#issuecomment-7883200281) cannot establish the historical cause. The v2 combined report in both adjacent releases exposes a loop stop and error summaries without a round number. A controlled provider refused the last submission request after the soft limit on Darwin arm64 with OCR 1.14.15 and 1.14.16. Both runs retained complete Review coverage, failed Analysis, no submission and no plan comparison. The private JSON preserved the two separate signals and the budget comparison. The localized report and console disclosed the observations without copying provider text. Unknown values stay unknown.
+
+The native suite also exposed a stale expectation for a linked checkout with changed submodule pointers. Explicit reuse stopped before dispatch. Ordinary Review with Analysis still covered the ordinary files. The limits route now requires both outcomes. After correction, 693 focused tests passed without skips on 1.14.16. The final stable local gate passed 8,682 tests with 180 skips and 90.91% coverage, including 99% for `review_analysis.py`. All configured floors passed. The native run supplements the default gate and uses no paid provider.
+
 #### OCR 1.14.16 candidate
 
 2026-12-20 — Discovery found one new stable release. The local matrix for 1.14.15 → 1.14.16 returned `compatible` and `human-review-required`. The working tree stages 1.14.16 as the recommendation for review. The released GitLab example retains 1.14.15. No remote workflow or publication ran.
@@ -211,7 +217,7 @@ The HTTP peer received 50 individual draft positions with the old default. The i
 
 ### Resume Point
 
-WQ-15 — Check the native v2 metadata contract on both adjacent OCR versions and exercise a failed plan run locally with a controlled provider. Hold pushes and release.
+WQ-09 — Reconcile any further intake against draft #455 and obtain the maintainer's OCR 1.14.16 adoption decision. Keep the current changes local until the owner authorizes a push. Release and protected branch operations remain on hold.
 
 ### Plan Fidelity Check
 

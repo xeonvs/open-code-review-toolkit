@@ -277,7 +277,11 @@ the same producer trust as the other private selection proofs below. A v6
 no-model status contains only closed counts or a
 closed unqualified reason, with the authenticated MR identity.
 With Behavior/Impact Analysis enabled, the private JSON can contain admitted
-report Markdown, status, declared completeness and bounded token counts. Treat
+report Markdown, status, declared completeness and bounded token counts.
+For failed local Analysis the toolkit retains only recognized stop codes,
+up to two closed error categories and a budget comparison when available.
+Unrecognized strings are discarded. These local diagnostics stay out of
+the GitLab handoff. Treat
 that artifact as private repository material. Only an explicit `post --include-analysis` can publish admitted report text in the MR. The posting path verifies the HMAC over the report and validated review identity with the current GitLab job token and rechecks DLP before rendering. The standard job uploads no Analysis artifact. Native session paths, raw
 observations and traces belong to the isolated execution directory. GitLab
 findings, approval and coverage derive from the main review.

@@ -2069,7 +2069,15 @@ def _finalize_ocr_result(
                 checks = review_analysis.AnalysisChecks()
                 state.debug.analysis_checks = checks
             analysis_result = review_analysis.admit_analysis(
-                payload, requested=analysis_requested, forbidden=forbidden, checks=checks
+                payload,
+                requested=analysis_requested,
+                forbidden=forbidden,
+                checks=checks,
+                local_budget=(
+                    state.analysis.budget
+                    if state is not None and identity.target_protection == "local"
+                    else None
+                ),
             )
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc

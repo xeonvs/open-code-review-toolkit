@@ -279,6 +279,7 @@ def test_native_plan_echo_stays_out_of_artifacts(
     "layout",
     [
         "direct",
+        "direct-no-submission",
         "direct-reuse",
         "linked",
         "linked-reuse",
@@ -357,6 +358,10 @@ def test_native_plain_range_proves_shared_assignment(
         analysis = "submit_analysis" in tools
         seen.append((analysis, request))
         called = [m for m in request["messages"] if m["role"] == "tool"]
+        if layout == "direct-no-submission" and analysis and called:
+            # The last chance to submit after the soft limit can itself fail.
+            self.send_error(400, "synthetic-private-grace-error")
+            return
         if analysis and not called:
             name, args = "file_read", {"side": "new", "file_path": "README.md", "start_line": 1}
         elif analysis:
@@ -382,6 +387,11 @@ def test_native_plain_range_proves_shared_assignment(
                 *(["commit", head] if "commit" in layout else ["range", base, head]),
                 *(["--reuse"] if layout.endswith("-reuse") else []),
                 "--analysis",
+                *(
+                    ["--analysis-max-tokens-budget", "1"]
+                    if layout == "direct-no-submission"
+                    else []
+                ),
                 "--plan",
                 str(path),
                 "--",
@@ -430,6 +440,24 @@ def test_native_plain_range_proves_shared_assignment(
         "PLAN.md",
         "README.md",
     }
+    if layout == "direct-no-submission":
+        analysis = result["toolkit_analysis"]
+        assert result["status"] == "complete" and analysis["status"] == "failed"
+        assert analysis["submission_status"] == "not_submitted"
+        assert analysis["plan"]["comparison"] == "unavailable"
+        assert "markdown" not in analysis and "stop_reason" not in analysis
+        assert analysis["usage"]["total_tokens"] > analysis["budget"] == 1
+        assert analysis["diagnostics"] == {
+            "native_stop": "token_budget",
+            "errors": ["provider_request"],
+            "budget_reached": True,
+        }
+        for text in (logs.out, (directory / "review.md").read_text()):
+            assert "Usage reached the Analysis budget" in text
+            assert "the provider rejected the request" in text
+        artifacts = json.dumps(result) + (directory / "review.md").read_text() + logs.out + logs.err
+        assert "synthetic-private-grace-error" not in artifacts and PLAN not in artifacts
+        return
     assert result["toolkit_analysis"]["markdown"] == REPORT
     assert REPORT in (directory / "review.md").read_text()
     assert PLAN not in json.dumps(result) and PLAN not in logs.out

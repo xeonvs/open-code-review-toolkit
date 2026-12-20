@@ -170,6 +170,8 @@
   "local_plan_unavailable": "plan comparison unavailable",
   "local_usage": "Analysis token usage is {spent}. The soft budget is {limit}. Provider cost is unknown.",
   "local_overshoot": "Usage exceeded the soft budget.",
+  "local_observed": "OCR reported {signals}",
+  "local_unsubmitted_limit": "Usage reached the Analysis budget without a submitted report. Usage alone cannot explain the failure",
   "unknown": "unknown",
   "diagram_title": "Change flow",
   "diagram_notice": "Model-proposed summary. It may omit routes and error handling. Source locations are checked mechanically and do not prove behavior.",

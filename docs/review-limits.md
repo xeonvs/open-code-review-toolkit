@@ -107,5 +107,6 @@ Other stages retain their own limits. Raising one cannot override another.
 
 1. Inspect selected, completed, reused, failed and waived files and the budget stop. A zero exit or empty comment list alone cannot establish completeness.
 2. Check the [Analysis outcome](local.md#optional-behaviorimpact-analysis) and [DLP result](security.md) separately. A filtered finding can affect history for its group while independent files remain eligible.
+   For a failed local Analysis with `not_submitted`, inspect `toolkit_analysis.diagnostics` before retrying. Reaching the soft budget cannot identify the cause of a missing report or plan comparison. The last submission request can itself fail.
 3. Check `toolkit_incremental.file_history` when present. It describes **eligibility**. Only the terminal write confirmation after report delivery confirms the file history was saved. A later failure saving group proof can still leave file history usable.
 4. Keep a delivered report if saving fails. Correct storage or configuration first. Do not repeat paid work merely to diagnose the previous run. A skipped file has an earlier review origin. Only verified carry brings previous findings into this report.
