@@ -85,7 +85,7 @@ def development_only_path(path: str) -> bool:
         documentation_path(path)
         or path in _INTERNAL_WORKFLOWS
         or path in _AGENT_MAINTENANCE
-        or path in {"scripts/docs_only.py", "scripts/ci_matrix.py"}
+        or path in {"scripts/docs_only.py", "scripts/ci_matrix.py", "scripts/quality.sh"}
         or (path.startswith("tests/") and path.endswith(".py"))
     )
 

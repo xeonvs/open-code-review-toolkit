@@ -36,6 +36,8 @@ def _git(repo: Path, *args: str) -> str:
         ({".release-reconciled-version": "0.12.1"}, False),
         ({".github/workflows/ci.yml": "changed"}, False),
         ({"scripts/quality.sh": "changed"}, False),
+        ({"scripts/quality.sh": "changed", "src/ocr_toolkit/app.py": "code"}, False),
+        ({"scripts/quality_inputs.py": "changed"}, False),
         ({"src/ocr_toolkit/app.py": "changed"}, False),
         ({"docs/guide.md": "guide", "src/ocr_toolkit/app.py": "changed"}, False),
     ],
@@ -106,7 +108,9 @@ def test_empty_or_invalid_range_is_not_exempt(
         ({"docs/codex/ENGINEERING_WORKFLOW_STATE.yaml": "state", "uv.lock": "lock"}, False),
         ({".release-reconciled-version": "0.12.1"}, False),
         ({".github/workflows/security.yml": "changed"}, False),
-        ({"scripts/quality.sh": "changed"}, False),
+        ({"scripts/quality.sh": "changed"}, True),
+        ({"scripts/quality.sh": "changed", "src/ocr_toolkit/app.py": "code"}, False),
+        ({"scripts/quality_inputs.py": "changed"}, False),
         ({"pyproject.toml": "changed"}, False),
         ({"src/ocr_toolkit/app.py": "changed"}, False),
         ({"tests/data.json": "changed"}, False),
@@ -408,8 +412,10 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         "OCR_GITLINK_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
         "OCR_READ_MISS_QUALIFY_BINARY": "${{ steps.native-ocr.outputs.binary }}",
     }
-    assert 'test -x "$OCR_READ_MISS_QUALIFY_BINARY"' in test["run"]
-    installed = test["run"].split("uv run --no-sync pytest --ignore=", 1)[0]
+    assert test["run"].strip() == "scripts/quality.sh hosted-coverage"
+    script = (ROOT / "scripts/quality.sh").read_text()
+    assert 'test -x "$OCR_READ_MISS_QUALIFY_BINARY"' in script
+    installed = script.split("uv run --no-sync pytest --ignore=", 1)[0]
     assert "OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest" in installed
     for boundary in ("filtered_history", "local_sources_and_analysis", "native_binary_gitlab"):
         assert f"tests/test_installed_policy_e2e.py::test_installed_{boundary}" in installed

@@ -2,14 +2,11 @@
 set -eu
 
 mode=${1:-check}
-log_dir=${OCR_TOOLKIT_LOG_DIR:-.quality-logs}
-mkdir -p "$log_dir"
-log_file="$log_dir/${mode}.log"
-quality_environment=${OCR_TOOLKIT_QUALITY_ENVIRONMENT:-$log_dir/venv}
-export UV_PROJECT_ENVIRONMENT="$quality_environment"
-: >"$log_file"
-
 run_logged_command() {
+  if [ "$mode" = hosted-coverage ]; then
+    uv run --no-sync sh -c "$1"
+    return
+  fi
   quality_command=$1
   if uv run --no-sync sh -c "$quality_command" >>"$log_file" 2>&1; then
     return 0
@@ -33,6 +30,11 @@ run_coverage_gate() {
   coverage_inputs=$(uv run --no-sync python -I scripts/quality_inputs.py)
   run_logged_command "pytest -q --cov=ocr_toolkit --cov-report=term --cov-fail-under=88"
   verify_coverage_inputs
+  run_boundary_reports
+  verify_coverage_inputs
+}
+
+run_boundary_reports() {
   run_logged_command "coverage report --include=src/ocr_toolkit/ocr_result.py,src/ocr_toolkit/preflight.py --fail-under=85"
   run_logged_command "coverage report --include=src/ocr_toolkit/posting/workflow.py,src/ocr_toolkit/posting/gitlab.py,src/ocr_toolkit/posting/snapshot.py,src/ocr_toolkit/posting/gitlab_approval.py --fail-under=85"
   run_logged_command "coverage report --include=src/ocr_toolkit/review_runner.py,src/ocr_toolkit/context/broker.py,src/ocr_toolkit/context/store.py,src/ocr_toolkit/context/dlp/admission.py,src/ocr_toolkit/posting/approval.py --fail-under=85"
@@ -50,8 +52,30 @@ run_coverage_gate() {
   for source_module in local_arguments native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/contact_labels context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/collectors/admission evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings; do
     run_logged_command "coverage report --include=src/ocr_toolkit/$source_module.py --fail-under=90"
   done
-  verify_coverage_inputs
 }
+
+# CI has already synchronized its locked environment. Stream failures to Actions.
+if [ "$mode" = hosted-coverage ]; then
+  test -f "$OCR_READ_MISS_QUALIFY_BINARY"
+  test -x "$OCR_READ_MISS_QUALIFY_BINARY"
+  test "$OCR_READ_MISS_QUALIFY_BINARY" = "$OCR_GITLINK_QUALIFY_BINARY"
+  test "$OCR_READ_MISS_QUALIFY_BINARY" = "$OCR_FEDERATION_QUALIFY_BINARY"
+  OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest -q -rs \
+    tests/test_installed_policy_e2e.py::test_installed_reuse_capacity \
+    tests/test_installed_policy_e2e.py::test_installed_filtered_history \
+    tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis \
+    tests/test_installed_policy_e2e.py::test_installed_native_binary_gitlab
+  uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88
+  run_boundary_reports
+  exit 0
+fi
+
+log_dir=${OCR_TOOLKIT_LOG_DIR:-.quality-logs}
+mkdir -p "$log_dir"
+log_file="$log_dir/${mode}.log"
+quality_environment=${OCR_TOOLKIT_QUALITY_ENVIRONMENT:-$log_dir/venv}
+export UV_PROJECT_ENVIRONMENT="$quality_environment"
+: >"$log_file"
 
 # An interrupted editable install can leave dist-info without RECORD. uv then
 # warns while trying an uninstall that cannot be complete. This environment is

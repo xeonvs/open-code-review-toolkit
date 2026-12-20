@@ -26,9 +26,9 @@ Track [#459](https://github.com/xeonvs/open-code-review-toolkit/issues/459), ope
 
 | Requirement | Outcome | Source | Work queue | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
-| REQ-001 | Public plan and baseline | Owner | WQ-01 | Issue and draft linked, measured costs separated | in_progress |
-| REQ-002 | Reuse only equivalent work | #459 | WQ-02, WQ-03 | Current full proof and matching environment per job | pending |
-| REQ-003 | Preserve coverage and native tests | #459 | WQ-02, WQ-04 | Same tests and thresholds, changed OCR rechecked | pending |
+| REQ-001 | Public plan and baseline | Owner | WQ-01 | Issue and draft linked, measured costs separated | done |
+| REQ-002 | Reuse only equivalent work | #459 | WQ-02, WQ-03 | Current full proof and matching environment per job | in_progress |
+| REQ-003 | Preserve coverage and native tests | #459 | WQ-02, WQ-04 | Same tests and thresholds, changed OCR rechecked | in_progress |
 | REQ-004 | Explain and validate decisions | #459 | WQ-03, WQ-04 | Positive and negative controls and Actions summaries | pending |
 | REQ-005 | Internal delivery | Owner | WQ-05 | Protected checks, internal range, no publication | pending |
 
@@ -55,8 +55,8 @@ Both branches started at 3c4c8cb. CI start to last required success took 16m16s,
 
 ### Current Work Queue
 
-- [ ] WQ-01 — REQ-001. Publish this plan and verify draft routing and issue linkage. `in_progress`
-- [ ] WQ-02 — REQ-002, REQ-003. Separate stable workflow decisions from evolving native case selection and coverage inventories. Compare the existing suite, fixtures, installed checks and local thresholds. `pending`
+- [x] WQ-01 — REQ-001. Verified [draft #460](https://github.com/xeonvs/open-code-review-toolkit/pull/460) against dev with #459 and no milestone. `done`
+- [x] WQ-02 — REQ-002, REQ-003. Separate stable workflow decisions from evolving native case selection and coverage inventories. Compare the existing suite, fixtures, installed checks and local thresholds. `done`
 - [ ] WQ-03 — REQ-002, REQ-004. Bind native identity to the selected verified platform asset. Keep the remaining environment and tree checks. Add explicit decisions and source links. `pending`
 - [ ] WQ-04 — REQ-003, REQ-004. Compare proposed decisions against full executions and replay protected promotions and release deltas. Preserve full execution for unproven combinations. Update the two guides. `pending`
 - [ ] WQ-05 — REQ-005. Review the aggregate diff, qualify the internal range and complete repository closure. Deliver and verify the external state under Post-Close Delivery. `pending`
@@ -76,7 +76,7 @@ Both branches started at 3c4c8cb. CI start to last required success took 16m16s,
 
 ### Latest Validation Results
 
-The existing lookup returned no evidence for #457 and selected run 50638078900 for #458. The new implementation has no qualification yet.
+The existing lookup returned no evidence for #457 and selected run 50638078900 for #458. The first slice passed 127 tests covering the shared 55 boundary reports, native scenario routing, failure propagation and the two distinct publication and PR classifiers.
 
 ### Risks And Recovery
 
@@ -84,7 +84,7 @@ Keep the old full execution path on uncertain evidence. A policy change can requ
 
 ### Resume Point
 
-WQ-01 — Verify the plan and public range, then open the draft against dev.
+WQ-03 — Scope the matrix fingerprints and explain each lookup decision.
 
 ### Plan Fidelity Check
 

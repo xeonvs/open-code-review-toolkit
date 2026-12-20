@@ -299,30 +299,7 @@ jobs:
           OCR_GITLINK_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
           OCR_READ_MISS_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
         run: |
-          test -x "$OCR_READ_MISS_QUALIFY_BINARY"
-          OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest -q -rs \
-            tests/test_installed_policy_e2e.py::test_installed_reuse_capacity \
-            tests/test_installed_policy_e2e.py::test_installed_filtered_history \
-            tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis \
-            tests/test_installed_policy_e2e.py::test_installed_native_binary_gitlab
-          uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88
-          uv run --no-sync coverage report --include=src/ocr_toolkit/ocr_result.py,src/ocr_toolkit/preflight.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/posting/workflow.py,src/ocr_toolkit/posting/gitlab.py,src/ocr_toolkit/posting/snapshot.py,src/ocr_toolkit/posting/gitlab_approval.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/review_runner.py,src/ocr_toolkit/context/broker.py,src/ocr_toolkit/context/store.py,src/ocr_toolkit/context/dlp/admission.py,src/ocr_toolkit/posting/approval.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/mcp_config.py,src/ocr_toolkit/providers/gitlab.py,src/ocr_toolkit/providers/gitlab_context.py,src/ocr_toolkit/providers/gitlab_discussions.py,src/ocr_toolkit/providers/gitlab_remediation.py,src/ocr_toolkit/context/policy.py,src/ocr_toolkit/result_contract.py --fail-under=85
-          uv run --no-sync coverage report --include=src/ocr_toolkit/result_contract.py --fail-under=90
-          for coverage_module in providers/gitlab_ci evidence/policy/schema common/filesystem reporting/usage; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/$coverage_module.py --fail-under=85
-          done
-          for budget_module in budgets store/serialization store/target container_paths ecosystems/dotnet/limits ecosystems/dotnet/xml ecosystems/dotnet/json ecosystems/dotnet/linking frameworks/providers/dotnet; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/evidence/$budget_module.py --fail-under=90
-          done
-          for audit_module in arguments cli corpus scanner state limits worker_process report proof; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/dlp_audit/$audit_module.py --fail-under=90
-          done
-          for source_module in local_arguments native_capabilities common/redaction common/value_boundaries common/literal_context context/code_text evidence/source_syntax context/dlp/admission context/dlp/contact_labels context/dlp/credentials context/dlp/decoding context/dlp/datetimes context/dlp/email context/dlp/markup context/dlp/numeric context/dlp/presentation context/dlp/projection context/dlp/result_prose diagrams/sources evidence/collectors/admission evidence/text_metadata evidence/text_contracts evidence/text_excerpts evidence/source_reader evidence/opaque_code posting/source_suggestions reporting/diagram_layout reporting/warnings; do
-            uv run --no-sync coverage report --include=src/ocr_toolkit/$source_module.py --fail-under=90
-          done
+          scripts/quality.sh hosted-coverage
 
   quality:
     name: >-
