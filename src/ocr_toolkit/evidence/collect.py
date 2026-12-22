@@ -14,7 +14,7 @@ from ocr_toolkit.evidence.budgets import (
     structural_budget,
 )
 from ocr_toolkit.evidence.categorize import categorize_paths
-from ocr_toolkit.evidence.collectors import collect_ref_facts
+from ocr_toolkit.evidence.collectors import actions, collect_ref_facts
 from ocr_toolkit.evidence.collectors.admission import admit_typed_facts
 from ocr_toolkit.evidence.coverage import coverage_deltas
 from ocr_toolkit.evidence.model import EvidenceRecord, EvidenceSnapshot, RefRole, TrustClass
@@ -137,12 +137,14 @@ def collect_repository_evidence(
     head_paths = {record.source_path for record in head.records}
     base_coverage = []
     head_coverage = []
+    workflows: dict[RefRole, dict[str, tuple[actions.Use, ...]] | None] = {}
     base_facts, base_fact_diagnostics = collect_ref_facts(
         reader,
         base_sha,
         RefRole.BASE,
         changed_paths=changed,
         coverage_sink=base_coverage,
+        workflow_sink=workflows,
         entries=entries_at(base_sha),
     )
     if include_policy_records:
@@ -168,7 +170,11 @@ def collect_repository_evidence(
         RefRole.HEAD,
         changed_paths=changed,
         coverage_sink=head_coverage,
+        workflow_sink=workflows,
         entries=entries_at(head_sha),
+    )
+    workflow_facts = actions.paired_records(
+        workflows, set(changed), base_sha, head_sha, base_coverage, head_coverage
     )
     base = EvidenceSnapshot(
         base.ref,
@@ -289,7 +295,7 @@ def collect_repository_evidence(
         store.add_diagnostic(diagnostic)
     # Typed facts and their semantic projections share the remaining byte pool.
     # Validate complete B/H/P, categories, coverage and diagnostics before admission.
-    admit_typed_facts(store, ordered_typed_facts)
+    admit_typed_facts(store, [*ordered_typed_facts, *workflow_facts])
     if target_ref is not None:
         # The actual target may differ from both the historical diff base and
         # the protected policy branch. Its facts are optional code context and

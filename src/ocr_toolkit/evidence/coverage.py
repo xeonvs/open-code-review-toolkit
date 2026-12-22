@@ -31,6 +31,8 @@ def record_in_coverage(record: EvidenceRecord, kind: str, scope: str | None) -> 
         return False
     if scope is None:
         return True
+    if record.kind == "ci.action" and scope == "changed-targets":
+        return True
     if domains == frozenset({record.kind}):
         return record.source_path == scope
     fact = record.value.get("fact") if isinstance(record.value, Mapping) else None
