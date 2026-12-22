@@ -17,6 +17,7 @@ from .scope import configured_job, current_project_model, resolve_bot, selected_
 from .transport import CollectionError, GitLabClient, RequestError
 from .updates import (
     MAX_RECORDS,
+    QuietRefresh,
     changed_checkpoint_pipelines,
     observation_work,
     unavailable_sources,
@@ -34,6 +35,7 @@ def collect(
     collect_model: bool = True,
     assumed_model: ModelAssumption | None = None,
     collect_timings: bool = False,
+    quiet_after: int | None = None,
     checkpoint: Checkpoint | None = None,
     rolling: bool = False,
 ) -> dict[str, Any]:
@@ -63,6 +65,11 @@ def collect(
         else {}
     )
     old_scope = previous["scope"] if previous else None
+    quiet = None
+    if quiet_after is not None and (
+        not old_scope or type(quiet_after) is not int or not 1 <= quiet_after <= 10_000
+    ):
+        raise CollectionError("--quiet-after requires --update and 1 to 10000 days.")
     watermark = None
     previous_end = last
     if old_scope:
@@ -77,6 +84,8 @@ def collect(
         if stored_at is None:
             raise CollectionError("The saved GitLab observation watermark is unavailable.")
         watermark = timestamp((stored_at - timedelta(minutes=1)).isoformat())
+        if quiet_after is not None:
+            quiet = QuietRefresh(stored_at, quiet_after)
         previous_end = (
             timestamp(f"{date.fromisoformat(old_scope['end']) + timedelta(days=1)}T00:00:00Z")
             or last
@@ -125,6 +134,7 @@ def collect(
                 "models": collect_model,
                 **assumption_identity,
                 **({"timings": True} if collect_timings else {}),
+                **({"quiet_after": quiet.days} if quiet else {}),
             },
             started,
         )
@@ -151,7 +161,13 @@ def collect(
         watermark=watermark,
         retry_projects=retry_projects,
         collect_timings=collect_timings,
+        quiet=quiet,
     )
+    if quiet:
+        print(
+            f"Kept {quiet.kept} merge request(s) without refresh after {quiet.days} days. Late replies and reactions may be missing.",
+            file=sys.stderr,
+        )
     inaccessible = {project["id"] for project in selected if project["access"] == "unavailable"}
     if len(inaccessible) == len(selected):
         raise CollectionError("GitLab access was lost for the entire saved project scope.")
@@ -271,6 +287,7 @@ def collect(
             "host": client.host,
             "base_path": client.base_path,
             "updated_at": started,
+            **({"quiet_after": quiet.days, "quiet_kept": quiet.kept} if quiet else {}),
         },
         "projects": selected,
         "records": sorted(existing.values(), key=lambda row: (row["project_id"], row["iid"])),

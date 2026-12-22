@@ -331,6 +331,8 @@ def aggregate_report(
         else "unknown",
         "anonymized": anonymize,
     }
+    if type(scope.get("quiet_after")) is int and type(scope.get("quiet_kept")) is int:
+        authored_scope.update(quiet_after=scope["quiet_after"], quiet_kept=scope["quiet_kept"])
     if costs:
         price_time = timestamp(snapshot.get("prices_at"))
         authored_scope["prices_at"] = price_time.isoformat() if prices and price_time else None

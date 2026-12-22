@@ -68,7 +68,7 @@ def collect_mr(
     discussion_state = "complete"
     try:
         discussions, current, process, reactions, reaction_state, timeline, notes = (
-            read_discussions(client, endpoint, mr, bot_id)
+            read_discussions(client, endpoint, mr, bot_id, project_path=project["path"])
         )
         approval_state = "complete" if process["approval_count"] is not None else "unavailable"
     except RequestError as exc:

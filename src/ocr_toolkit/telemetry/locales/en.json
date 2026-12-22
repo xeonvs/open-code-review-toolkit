@@ -1,4 +1,7 @@
 {
+  "quiet_after": "Inactivity threshold in days",
+  "quiet_kept": "Merge requests retained without refresh",
+  "quiet_warning": "Kept {count} inactive merge requests without refresh after {days} days. Late replies and reactions may be missing. Run collect --update without --quiet-after to refresh feedback.",
   "team_adoption_details": "Compare matched merge requests",
   "team_author_reply": "Findings with an author reply",
   "team_category": "Category",

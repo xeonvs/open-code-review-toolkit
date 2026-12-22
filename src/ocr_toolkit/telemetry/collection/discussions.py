@@ -14,6 +14,7 @@ from ocr_toolkit.posting.markers import (
 
 from ..publications import parse_publication
 from ..publications.analysis import analysis_namespace
+from .awards import empty_awards
 from .facts import actor, identity, revision_sha, timestamp
 from .observations import NoteObservations, bounded_note, polarity, read_note_observations
 from .scope import BOT
@@ -73,6 +74,9 @@ def _reaction_counts(
     bot_id: int,
     author_id: int | None,
     findings: list[dict[str, Any]],
+    *,
+    project_path: str | None = None,
+    iid: int | None = None,
 ) -> tuple[dict[str, int | None], str]:
     """Count reactions from authenticated account identities and explicit availability."""
 
@@ -83,13 +87,20 @@ def _reaction_counts(
         "author_reactions_to_assigned_review": 0 if author_id is not None else None,
     }
     finding_by_note = {finding["note_id"]: finding for finding in findings}
+    empty = (
+        empty_awards(client, project_path, iid, {n for n, _ in note_ids[:MAX_AWARD_READS]})
+        if project_path and iid
+        else set()
+    )
     state = "complete"
     for index, (note_id, role) in enumerate(note_ids):
         if index == MAX_AWARD_READS:
             state = "partial"
             break
         try:
-            awards = client.pages(f"{endpoint}/notes/{note_id}/award_emoji")
+            awards = (
+                [] if note_id in empty else client.pages(f"{endpoint}/notes/{note_id}/award_emoji")
+            )
         except RequestError as exc:
             if exc.status not in {403, 404}:
                 raise
@@ -177,6 +188,8 @@ def read_discussions(
     endpoint: str,
     mr: dict[str, Any],
     bot_id: int,
+    *,
+    project_path: str | None = None,
 ) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -387,7 +400,14 @@ def read_discussions(
 
     notes_observed = read_note_observations(threads, mr, bot_id, max_note_bytes=MAX_NOTE_BYTES)
     reactions, reaction_state = _reaction_counts(
-        client, endpoint, award_notes, bot_id, author, notes_observed.findings
+        client,
+        endpoint,
+        award_notes,
+        bot_id,
+        author,
+        notes_observed.findings,
+        project_path=project_path,
+        iid=identity(mr.get("iid")),
     )
     terminal = (
         actor(mr.get("merge_user")) or actor(mr.get("merged_by")) or actor(mr.get("closed_by"))

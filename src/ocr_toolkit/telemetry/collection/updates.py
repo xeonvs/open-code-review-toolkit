@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from .attempts import ANCESTRY_UNAVAILABLE, TERMINAL_JOB_STATES
-from .facts import timestamp
+from .facts import instant, timestamp
 from .merge_request import mr_identity
 from .transport import CollectionError, GitLabClient, RequestError
 
@@ -114,6 +116,28 @@ def changed_checkpoint_pipelines(
     return changed
 
 
+@dataclass
+class QuietRefresh:
+    """Track only optional re-reads avoided in this update."""
+
+    previous: datetime
+    days: int
+    kept: int = 0
+
+    def eligible(self, record: dict[str, Any]) -> bool:
+        updated = instant(record.get("updated_at"))
+        terminal = instant(
+            record.get("merged_at" if record.get("state") == "merged" else "closed_at")
+        )
+        return (
+            record.get("state") in ("merged", "closed")
+            and updated is not None
+            and terminal is not None
+            and self.previous - max(updated, terminal) > timedelta(days=self.days)
+            and isinstance(record["process"].get("participants"), dict)
+        )
+
+
 def observation_work(
     client: GitLabClient,
     projects: list[dict[str, Any]],
@@ -125,6 +149,7 @@ def observation_work(
     watermark: str | None,
     retry_projects: set[int],
     collect_timings: bool = False,
+    quiet: QuietRefresh | None = None,
 ) -> list[tuple[dict[str, Any], int, bool]]:
     """Combine MR, pipeline and discussion refresh work under one fixed bound."""
 
@@ -157,28 +182,39 @@ def observation_work(
                     raise
                 changed.update(known)
                 project["access"] = "partial"
-        refresh = {
-            iid
-            for iid, record in known.items()
-            if record["reviews"]
-            or (collect_timings and needs_trace(record["runs"]))
-            or record["discussions"]
-            or record.get("findings")
-            or record.get("analyses")
-            or "participants" not in record["process"]
-            or record["process"].get("assigned_review_threads")
-            or any(
-                record["completeness"].get(source) != "complete"
-                for source in (
-                    "discussions",
-                    "graphql",
-                    "approvals",
-                    "reactions",
-                    "findings",
-                    "analyses",
+        refresh = set()
+        for iid, record in known.items():
+            if iid in changed:
+                continue
+            if (
+                (collect_timings and needs_trace(record["runs"]))
+                or "participants" not in record["process"]
+                or any(
+                    record["completeness"].get(source) != "complete"
+                    for source in (
+                        "discussions",
+                        "graphql",
+                        "approvals",
+                        "reactions",
+                        "findings",
+                        "analyses",
+                    )
                 )
-            )
-        }
+            ):
+                refresh.add(iid)
+                continue
+            if not (
+                record["reviews"]
+                or record["discussions"]
+                or record.get("findings")
+                or record.get("analyses")
+                or record["process"].get("assigned_review_threads")
+            ):
+                continue
+            if quiet and watermark and project["access"] == "complete" and quiet.eligible(record):
+                quiet.kept += 1
+            else:
+                refresh.add(iid)
         work.extend((project, iid, iid in changed) for iid in sorted(changed | refresh))
         if len(work) > MAX_RECORDS:
             raise CollectionError("The selected GitLab period exceeded the merge-request limit.")

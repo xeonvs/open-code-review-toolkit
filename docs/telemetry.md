@@ -59,6 +59,21 @@ The period selects MRs by creation date. Cohort totals include observations of t
 
 Collection retries a timed-out or transient API read once, including a failed `glab` read without an HTTP status. On interruption, repeat the same command with the same GitLab account and state directory. Completed MR observations are saved privately between reads. Continuation checks the original host, account, bot, projects, options and dates. An interrupted rolling collection keeps its original end date. The last complete snapshot remains usable until the update commits. A resumed collection can combine observations made at different times. After repeated interruptions, an MR already refreshed during that collection can retain the discussions and reactions observed on the earlier attempt. Run `collect --update` to check updated MRs, reviewed MRs and incomplete sources. For a fresh observation of every selected MR, collect into a new private state directory.
 
+For faster routine updates, run `ocr-ci telemetry collect --update --quiet-after 14`.
+This keeps the previous discussion observations for unchanged, fully observed
+merged or closed MRs whose last update and terminal event were both more
+than 14 days old at the previous collection. New pipeline activity, missing
+sources and required timing reads still trigger work. Use the same option
+to resume. The report indicates how many optional refreshes were skipped.
+Late reactions can be invisible until the next ordinary `collect --update`.
+Run an ordinary update before using feedback to evaluate review quality.
+
+On MRs with several candidate notes, collection can check empty reaction
+lists together via GitLab GraphQL for ordinary notes, discussions and inline
+diff comments. Notes with reactions or missing from the response still use
+the individual API. An unknown note type or a duplicate note number makes
+the collector retry the whole lookup through REST. No extra setup is required.
+
 ## Generate the report
 
 ```sh
