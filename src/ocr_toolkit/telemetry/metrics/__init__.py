@@ -11,8 +11,9 @@ from ocr_toolkit.telemetry.collection.merge_request import MR_STATES
 from ocr_toolkit.telemetry.links import INSTANCE_PATH, project_path, web_location
 from ocr_toolkit.telemetry.rates import publication_model
 
+from ..publications.grammar import model_publication
 from .common import DAY, closed, data, review_rows, rows, timestamp
-from .cost import insight_costs
+from .cost import insight_costs, observe_cost
 from .delivery import OUTCOMES, delivery_summary, job_status, latest_publication, supported_review
 from .diagnostics import delivery_diagnostics, mr_signals, participants, reconcile
 from .insights import analysis_summary, quality_summary
@@ -236,8 +237,27 @@ def aggregate_report(
             if not anonymize:
                 ci_observed = data(row.get("completeness")).get("pipelines") == "complete"
                 mr_url = _link(row.get("web_url"), scope, link_path, row.get("iid"))
+                amounts = (
+                    [
+                        (float(amount), review.get("created_at"))
+                        for review in review_rows(row)
+                        if model_publication(review)
+                        and (
+                            amount := observe_cost(
+                                review,
+                                prices,
+                                project_model=project_models.get(project_id),
+                                assumption=assumption,
+                            ).estimate
+                        )
+                        is not None
+                    ]
+                    if costs
+                    else []
+                )
                 details.append(
                     {
+                        **({"priced_reviews": amounts} if amounts else {}),
                         "project": label,
                         "project_id": project_id,
                         "mr": row.get("iid"),

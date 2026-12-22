@@ -20,9 +20,9 @@ from ocr_toolkit.telemetry.publications.grammar import (
     OCR_SETUP_AUTHORITIES,
     model_publication,
 )
-from ocr_toolkit.telemetry.rates import publication_model
+from ocr_toolkit.telemetry.rates import cost_token_counts, publication_model
 
-from .common import closed, count, data, distribution, ratio, sum_fields
+from .common import closed, count, data, distribution, quantile, ratio, sum_fields, timestamp
 from .cost import COST_SOURCES, observe_cost
 from .delivery import OUTCOMES, PARTIAL_OUTCOMES, SUCCESS_OUTCOMES
 
@@ -45,7 +45,7 @@ _GROUPS = {
     "tool_calls_by_name": (*sorted(PUBLIC_REVIEW_TOOL_CALL_NAMES), "other"),
     "mcp": ("servers", "calls"),
     "completed_evidence_actions": ("summary", "list", "get", "search", "coverage"),
-    "tokens": ("input", "output", "cached", "reasoning", "total", "other"),
+    "tokens": ("input", "output", "cached", "cache_write", "reasoning", "total", "other"),
     "repository_coverage": ("ordinary_completed", "ordinary_changed", "gitlink_changes"),
     "federation": ("tools", "ocr_attempts", *OCR_FEDERATION_COUNTERS),
     "ocr_core_advisory": ("actual", "recommended"),
@@ -93,6 +93,9 @@ def technical_summary(
     by_cost_source: dict[str, Counter[str]] = defaultdict(Counter)
     unpriced: Counter[str] = Counter()
     source_costs: dict[str, Decimal] = defaultdict(Decimal)
+    amounts: list[float] = []
+    daily: dict[str, Decimal] = defaultdict(Decimal)
+    missing_cache = missing_writes = assumable = 0
     for row in recognized:
         if row.get("approval_state") == "not eligible":
             observed["recognized_refusals"] += 1
@@ -252,10 +255,22 @@ def technical_summary(
             )
             if observation.gap is not None:
                 unpriced[observation.gap] += 1
+                if (
+                    observation.gap == "model_unavailable"
+                    and row.get("model_rejected") is not True
+                    and (usage := cost_token_counts(row.get("tokens")))
+                    and usage.complete
+                ):
+                    assumable += 1
             source_counts = by_cost_source[observation.source]
             source_counts["model_results"] += 1
             source_counts["usage_available"] += observation.usage_available
             if observation.estimate is not None:
+                amounts.append(float(observation.estimate))
+                day = timestamp(row.get("created_at"))
+                daily[day.date().isoformat() if day else "unknown"] += observation.estimate
+                missing_cache += "cached" not in row["tokens"]
+                missing_writes += "cache_write" not in row["tokens"]
                 if closed(row.get("outcome"), SUCCESS_OUTCOMES) in SUCCESS_OUTCOMES:
                     priced_successful += 1
                     successful_cost += observation.estimate
@@ -337,7 +352,20 @@ def technical_summary(
     if costs:
         priced = sum(values["priced_results"] for values in by_cost_source.values())
         with_usage = sum(values["usage_available"] for values in by_cost_source.values())
+        amounts.sort()
         result["cost"] = {
+            "cache_unknown": missing_cache,
+            "writes_unknown": missing_writes,
+            "unpriced_results": len(model_rows) - priced,
+            "assumable_results": assumable,
+            "budget_stops": sum(row.get("outcome") == "budget_exceeded" for row in model_rows),
+            "incomplete_results": sum(row.get("outcome") == "incomplete" for row in model_rows),
+            "mean_usd": float(sum(source_costs.values()) / priced) if priced else None,
+            "median_usd": quantile(amounts, 0.5),
+            "p90_usd": quantile(amounts, 0.9),
+            "daily_spend": [
+                {"date": day, "estimated_usd": float(value)} for day, value in sorted(daily.items())
+            ],
             "priced_successful_results": priced_successful,
             "estimated_cost_per_100_priced_successful_results": float(
                 successful_cost * 100 / priced_successful

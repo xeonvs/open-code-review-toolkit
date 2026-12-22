@@ -71,3 +71,22 @@ def test_root_total_is_not_misread_as_usage_and_depth_is_bounded() -> None:
 
 def test_preserves_a_single_primary_bucket_without_inventing_total() -> None:
     assert normalize_token_usage({"usage": {"input_tokens": 12}}) == {"input": 12}
+
+
+def test_ocr_cache_writes_and_alias_conflicts():
+    usage = {"input_tokens": 9, "output_tokens": 1, "cache_read_tokens": 4, "cache_write_tokens": 3}
+    assert normalize_token_usage({"summary": usage}) == {
+        "input": 9,
+        "output": 1,
+        "total": 10,
+        "cached": 4,
+        "cache_write": 3,
+    }
+    for fields in (
+        {"cached_tokens": 2},
+        {"cache_write_tokens": 6},
+        {"cache_write_tokens": True},
+        {"cache_read_tokens": 2**63},
+        {"input_tokens_details": {"cache_write_tokens": 1}},
+    ):
+        assert normalize_token_usage({"summary": {**usage, **fields}}) is None

@@ -266,6 +266,14 @@ Unpriced results and separate Analysis usage are excluded.
 Cost per applied proposal and retry spend stay unknown because the
 publication cannot reliably associate those events with a priced run.
 
+**Cache and spend.** Separate cache reads and writes use the catalog's
+`input_cache_read` and `input_cache_write` rates. Only the remaining input
+uses the standard prompt price. If a positive cache count lacks its rate,
+the result stays unpriced. Old summaries without cache counters may
+overestimate costs because all unclassified input uses the prompt price.
+Check the coverage alongside daily totals and the most expensive reviews.
+An estimate excludes unpriced results.
+
 ## Private files and access
 
 The default directory is `$XDG_STATE_HOME/ocr-toolkit/telemetry` or `~/.local/state/ocr-toolkit/telemetry`. Supply the same `--state-dir` after `collect` or `report` to use another physical directory outside Git worktrees. A snapshot contains private project and MR data required for updates. Keep it, every HTML/JSON output and their directories out of repositories and CI artifacts. Directories require mode `0700` and files `0600`. For offline use, copy `snapshot.json` through an approved private channel, preserving permissions, to a private state directory on the recipient's machine.
