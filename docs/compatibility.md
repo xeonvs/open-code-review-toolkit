@@ -6,9 +6,7 @@ Preflight accepts only tested patches in the recommended major/minor line.
 The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
-**Toolkit 0.18.x requires OCR 1.14.12 or later** for local and GitLab reviews,
-including runs with Analysis disabled. This revision recommends 1.14.16.
-It also accepts 1.14.12 through 1.14.15. Upgrade older installations before updating the wheel.
+**Toolkit 0.18.5 requires OCR 1.15.0** for local and GitLab reviews, including runs without Analysis. Earlier binaries are unsupported. Upgrade the wheel and binary together before running preflight.
 Keep the published GitLab example paired with its matching wheel.
 
 The runtime minimum is `runtime_support.rejected_before`. Discovery has its
@@ -28,8 +26,8 @@ ocr-ci --version
 ```
 
 Keep OCR 1.14.13 with Toolkit 0.18.0 and OCR 1.14.14 with Toolkit 0.18.1.
-Keep OCR 1.14.15 with Toolkit 0.18.2 and 0.18.3. Continue below only if the installed release's
-support manifest recommends 1.14.16. Verify the Linux amd64 download in a private directory
+Keep OCR 1.14.15 with Toolkit 0.18.2 and 0.18.3. Keep OCR 1.14.16 with Toolkit 0.18.4. Continue below only if the installed release's
+support manifest recommends 1.15.0. Verify the Linux amd64 download in a private directory
 before installing the executable.
 
 ```sh
@@ -38,8 +36,8 @@ before installing the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.14.16/opencodereview-linux-amd64
-  echo 'e8c1fede917a8eda784f8ab775398435dfa2123e99d667e3eb89e34d74b9a9df  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.15.0/opencodereview-linux-amd64
+  echo '3a8f171bc8527a73a24cb2ecdf14561c85d6125990f7ec3af8e86a2557763e6c  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -48,7 +46,7 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.14.16 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.14.16)
+release tag to verify the downloads in CI. [OCR 1.15.0 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.15.0)
 
 The [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json)
 lists Linux amd64 and Darwin arm64 executables for the two recovery capabilities
@@ -57,14 +55,12 @@ a registered launch requirement alone cannot authorize file history. Protected r
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy. A Git-ignored omission that needs a protected preview also requires confirmed host enforcement.
 
-The terminal Review JSON from OCR 1.14.14 through 1.14.16 reports two qualified
+The terminal Review JSON from OCR 1.15.0 reports two qualified
 `file_read` misses for the default and new sides. The toolkit checks the
 requested path in the call arguments, the admitted head for a missing file,
 and the requested integer bounds for a range starting past the last line.
 The diagnostic's separate file field identifies the review group context.
-[OCR 1.14.14 evidence](../compatibility/evidence/ocr-1.14.14-file-read-misses.json),
-[OCR 1.14.15 evidence](../compatibility/evidence/ocr-1.14.15-file-read-misses.json)
-and [OCR 1.14.16 evidence](../compatibility/evidence/ocr-1.14.16-file-read-misses.json)
+[OCR 1.15.0 read checks](../compatibility/evidence/ocr-1.15.0-file-read-misses.json)
 record the controlled native checks on exact release assets.
 
 ### Analysis plan comparison
@@ -83,6 +79,12 @@ and a submitted partial report. Earlier receipts do not prove this additional
 case. A separate Workspace
 run must report the comparison and preserve primary evidence. Missing,
 skipped or failed checks block promotion.
+
+### OCR 1.15.0 and the intermediate 1.14.17 patch
+
+[1.14.17](../compatibility/evidence/ocr-1.14.17.json) made the optional native review planning pass opt-in. Toolkit keeps the native default. Its own `--analysis --plan FILE` sends the document only to Analysis over a supported API connection. It never turns on native review planning.
+
+[1.15.0](../compatibility/evidence/ocr-1.15.0.json) asks regular Review to reassess evidence after three eligible code-search rounds. Model usage can change. Linux and Apple Silicon have separate [recovery](../compatibility/evidence/ocr-1.15.0-local-review.json) and [Git-ignore](../compatibility/evidence/ocr-1.15.0-gitignore-preview.json) checks. Historical qualifications below do not authorize older binaries.
 
 ### OCR 1.14.16
 

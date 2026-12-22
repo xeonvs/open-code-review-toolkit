@@ -12,4 +12,6 @@ for offline readback. The contract test `test_archived_catalog_keeps_frozen_evid
 checks the closed inventory. Frozen readers live in `scripts/ocr_compat_history.py`,
 `scripts/ocr_qualification/frozen_113.py` and the schema-3 branch of
 `scripts/ocr_qualification/contracts.py`. The [schema-4 index](../schema-4-archive.json)
-still serves active 1.14.x records. Do not execute archived binaries.
+preserves historical 1.14.x checks and their links to subsequent qualification
+decisions. Runtime support is defined by the [current manifest](../ocr-support.json).
+Toolkit 0.18.5 requires OCR 1.15.0. Do not execute archived binaries.

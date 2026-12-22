@@ -293,8 +293,8 @@ fixture can hide plan support that the full package must supply.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
 protocols, unchanged primary review, isolated plan claims and the reported
 comparison. Treat a skipped case or changed tool schema as a qualification
-failure. Keep the original OCR 1.14.12 receipt intact. Promotion within
-1.14 must preserve the toolkit's patch minimum.
+failure. Keep the original OCR 1.14.12 receipt intact. The 1.15.0 minimum supersedes the earlier requirement to preserve the
+1.14 patch minimum. Keep the historical evidence available for offline validation.
 
 For a macOS recovery or Git-ignored preview handoff, generate the launch
 requirement on a trusted macOS host with

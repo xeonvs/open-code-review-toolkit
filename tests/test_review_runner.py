@@ -1364,7 +1364,7 @@ def test_read_miss_counts_require_consistent_additive_telemetry(problem: str, mo
         ],
     }
     failures = review_runner._tool_failure_telemetry(
-        counts, native_version="1.14.15", review_range=ReviewRange("a" * 40, head)
+        counts, native_version="1.15.0", review_range=ReviewRange("a" * 40, head)
     )
     assert failures.valid is (problem != "duplicate-failure")
     assert (failures.missing_file, failures.past_end) == ((1, 1) if problem == "none" else (0, 0))

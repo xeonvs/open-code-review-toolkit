@@ -218,7 +218,7 @@ def test_mixed_preview_partition(tmp_path, qualified_native_ocr):
 def test_native_grouping_accepts_the_controlled_partition(tmp_path, qualified_native_ocr):
     """Local fallback must not masquerade as an accepted model response."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.15", "1.14.16"}:
+    if version not in {"1.14.15", "1.14.16", "1.14.17", "1.15.0"}:
         pytest.skip("This control compares the two adjacent grouping protocols")
     module = load_script()
     result = module.selection._semantic_grouping_probe(Path(binary), tmp_path)
@@ -230,7 +230,7 @@ def test_native_grouping_accepts_the_controlled_partition(tmp_path, qualified_na
 def test_tera_selection_on_reviewed_patches(tmp_path, qualified_native_ocr):
     """Distinguish a real Tera page from its fixture without changing frozen evidence."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.12", "1.14.13", "1.14.14", "1.14.15", "1.14.16"}:
+    if version not in {"1.14.12", "1.14.13", "1.14.14", "1.14.15", "1.14.16", "1.14.17", "1.15.0"}:
         pytest.skip("New selections need adjacent release review")
     observed = load_script().selection._language_rule_probe(Path(binary), tmp_path)
     assert {"views/page.html.tera", "test/fixtures/page.html.tera"} <= set(
@@ -238,7 +238,7 @@ def test_tera_selection_on_reviewed_patches(tmp_path, qualified_native_ocr):
     )
     assert "src/core.clj" in observed["selected"]
     assert ("views/page.html.tera" in observed["selected"]) == (
-        version in {"1.14.14", "1.14.15", "1.14.16"}
+        version in {"1.14.14", "1.14.15", "1.14.16", "1.14.17", "1.15.0"}
     )
     assert "test/fixtures/page.html.tera" not in observed["selected"]
 
@@ -253,7 +253,7 @@ def test_grouping_failure_preserves_native_coverage(
     from tests.test_local_incremental import _edit
 
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.15", "1.14.16"}:
+    if version not in {"1.14.15", "1.14.16", "1.14.17", "1.15.0"}:
         pytest.skip("This control compares the two adjacent grouping protocols")
     module = load_script()
     env = module.execution._isolated_probe_environment(tmp_path / "home")

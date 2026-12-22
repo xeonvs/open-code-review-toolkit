@@ -974,7 +974,7 @@ def test_installed_ocr_patch_floor(installed_wheel, installed_rebuilt_wheel, tmp
     )
     binary.chmod(0o700)
     for _, cli in (installed_wheel, installed_rebuilt_wheel):
-        for patch in ("1.14.11", "1.14.999"):
+        for patch in ("1.14.11", "1.14.17", "1.15.999"):
             for args in (
                 ["preflight"],
                 ["preflight", "--local"],
@@ -992,9 +992,9 @@ def test_installed_ocr_patch_floor(installed_wheel, installed_rebuilt_wheel, tmp
                 )
                 assert run.returncode == (1 if args[0] == "preflight" else 2), run.stderr
                 assert f"unqualified Open Code Review version {patch}" in run.stderr, run.stderr
-                assert "1.14.12" in run.stderr
+                assert "1.15.0" in run.stderr
                 assert not (tmp_path / "unexpected-dispatch").exists()
-        for patch in dict.fromkeys(("1.14.12", RECOMMENDED_OCR_VERSION)):
+        for patch in dict.fromkeys(("1.15.0", RECOMMENDED_OCR_VERSION)):
             accepted = _run(
                 [str(cli), "preflight", "--local"], env={**env, "TEST_PATCH": patch}, cwd=root
             )

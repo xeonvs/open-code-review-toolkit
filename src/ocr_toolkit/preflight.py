@@ -58,14 +58,8 @@ DEFAULT_REQUEST_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "open-code-review-ci-preflight/1.0",
 }
-RECOMMENDED_OCR_VERSION = "1.14.16"
-SUPPORTED_OCR_VERSIONS = (
-    "1.14.12",
-    "1.14.13",
-    "1.14.14",
-    "1.14.15",
-    "1.14.16",
-)
+RECOMMENDED_OCR_VERSION = "1.15.0"
+SUPPORTED_OCR_VERSIONS = ("1.15.0",)
 DEPRECATED_OCR_VERSIONS = ()
 # Retain the public constant as the recommended pin, not as the runtime acceptance policy.
 EXPECTED_OCR_VERSION = RECOMMENDED_OCR_VERSION
@@ -277,14 +271,7 @@ def validate_ocr_binary(*, executable: str | None = None, announce: bool = True)
             f"got {redact_sensitive(output)!r}"
         )
     version = banner.group(1)
-    if version in DEPRECATED_OCR_VERSIONS:
-        print(
-            f"WARNING: Open Code Review {version} is deprecated; upgrade to "
-            f"{RECOMMENDED_OCR_VERSION}. Support for the oldest compatibility line moves "
-            "forward as new stable lines are qualified.",
-            file=sys.stderr,
-        )
-    elif version not in SUPPORTED_OCR_VERSIONS:
+    if version not in SUPPORTED_OCR_VERSIONS:
         raise PreflightError(
             f"Unsupported or unqualified Open Code Review version {version}. "
             f"Install a qualified patch starting at {SUPPORTED_OCR_VERSIONS[0]} "

@@ -225,10 +225,9 @@ def test_unusable_qualified_patch_leaves_no_staged_copy(tmp_path, monkeypatch, f
 
 
 def test_read_miss_approval_uses_only_the_probed_asset_bytes(tmp_path, monkeypatch):
-    for version in ("1.14.14", "1.14.15"):
-        assets = native_capabilities.qualified_local_review_assets(version, "file_read_misses")
-        assert len(assets) == 2
-    version = "1.14.15"
+    version = preflight.RECOMMENDED_OCR_VERSION
+    assert len(native_capabilities.qualified_local_review_assets(version, "file_read_misses")) == 2
+    assert not native_capabilities.qualified_local_review_assets("1.14.16", "file_read_misses")
     executable = tmp_path / "ocr"
     original = b"release asset"
     identity = (len(original), hashlib.sha256(original).hexdigest())
