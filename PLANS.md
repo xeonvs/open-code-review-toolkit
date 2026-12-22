@@ -230,7 +230,7 @@ The issues report successful Linux machine checks, with automatic-safe for 1.14.
 
 ### Resume Point
 
-WQ-09. Track the 0.18.5 feature PR from codex/0.18.5-review-preview to dev. Issues #462 through #465 are assigned to v0.18.5. Verify the changelog, required checks and merge readiness. Stop before merge, promotion, release or protected-branch changes.
+WQ-09. Track [PR #466](https://github.com/xeonvs/open-code-review-toolkit/pull/466) from codex/0.18.5-review-preview to dev. The PR and issues #462 through #465 are assigned to v0.18.5. Verify hosted checks and merge readiness. Stop before merge, promotion, release or protected-branch changes.
 
 ### Plan Fidelity Check
 
