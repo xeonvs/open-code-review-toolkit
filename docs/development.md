@@ -84,7 +84,7 @@ outside that bounded gate.
 The Ubuntu/Python 3.14 coverage job installs the official Linux amd64 OCR
 binary into its runner's temporary directory. It verifies the asset size and
 SHA-256 recorded for the tested recommended version before making it available
-to the native integration tests. All PRs use the committed target-base pin,
+to the native integration tests. PRs normally use the committed target-base pin,
 including repository-owned branches and Dependabot. Qualify new pins through
 the OCR qualification workflow. A manual CI dispatch tests the committed
 version of its selected revision.
@@ -103,8 +103,15 @@ continuation and changed-commit reuse. Manual CI also checks the recommended
 Darwin image in the existing macOS/Python 3.12 job. Native tests
 use isolated workspaces and synthetic peers. Keep the compatibility manifest and capability records
 synchronized when promoting OCR. The candidate must still recognize the exact
-base asset during PR validation. A change that removes or replaces its recorded
+base asset during ordinary PR validation. A change that removes or replaces its recorded
 digest requires a separate compatibility and recovery decision.
+
+For the OCR minimum change in #466 and its same-repository promotion from
+`dev` to `main` on base `b2beda8`, both native jobs require the exact support
+and handoff blobs reviewed in `908a47b` before selecting the new binary.
+The old base is below the new minimum. Remove this transition and its
+focused test after promotion. For future floor changes, verify the binary
+selected by the actual PR workflow against the new runtime before handoff.
 
 Draft pull requests to `main` and `dev` run formatting, lint, type checking,
 dependency review, and the secret scan under distinct draft check names.

@@ -752,3 +752,63 @@ def test_advisory_runner_skip_requires_positive_same_repository_evidence(
         f"docs_only={str(docs).lower()}",
         f"skip_macos={str(skipped).lower()}",
     ]
+
+
+@pytest.mark.parametrize("runner_os", ["Linux", "macOS"])
+@pytest.mark.parametrize(
+    "case", ["feature", "promotion", "support", "handoffs", "fork", "other", "base", "branch"]
+)
+def test_ocr_floor_transition_uses_only_reviewed_inventories(tmp_path, runner_os, case):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["test-matrix"]["steps"]
+    step = next(s for s in steps if s.get("id") == "native-ocr")
+    assert step["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
+    assert step["env"]["PR_REPOSITORY"] == "${{ github.event.pull_request.head.repo.full_name }}"
+    # Exercise selection before the download, with an old base that has no usable pin.
+    script = step["run"].split("umask 077", 1)[0] + 'echo "$version:$digest:$size"'
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    for key, file in (
+        ("support", "compatibility/ocr-support.json"),
+        ("handoffs", "src/ocr_toolkit/_qualified_handoffs.json"),
+    ):
+        target = tmp_path / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / file).read_bytes() + (b"\n" if case == key else b""))
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "inventories")
+    repo = "xeonvs/open-code-review-toolkit"
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env={
+            **os.environ,
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_SHA": _git(tmp_path, "rev-parse", "HEAD"),
+            "PR_BASE": "a" * 40 if case == "base" else "b2beda8d0b43b5043e13344d9de7907b233a7d11",
+            "GITHUB_REPOSITORY": repo,
+            "PR_REPOSITORY": "example/fork" if case == "fork" else repo,
+            "PR_NUMBER": "466" if case not in {"other", "promotion"} else "467",
+            "GITHUB_BASE_REF": "main" if case == "promotion" else "dev",
+            "GITHUB_HEAD_REF": "dev"
+            if case == "promotion"
+            else "other"
+            if case == "branch"
+            else "codex/0.18.5-review-preview",
+            "RUNNER_OS": runner_os,
+            "TEST_PYTHON": "3.14",
+        },
+    )
+    if case not in {"feature", "promotion"}:
+        assert result.returncode != 0 and not result.stdout
+        return
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((ROOT / "compatibility/ocr-support.json").read_text())
+    release = next(r for r in manifest["releases"] if r["version"] == "1.15.0")
+    platform = "linux-amd64" if runner_os == "Linux" else "darwin-arm64"
+    asset = next(a for a in release["assets"] if a["name"] == f"opencodereview-{platform}")
+    assert result.stdout.strip() == f"1.15.0:{asset['sha256']}:{asset['size']}"

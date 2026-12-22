@@ -94,7 +94,7 @@ Work in dependency order. Each implementation item is a reviewable slice with it
 - [x] WQ-16 — REQ-009. Isolate opt-in refresh selection from WQ-15. Qualify checkpoint, snapshot and recovery behavior with V13 both with and without GraphQL. `done`
 - [x] WQ-08 — REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009. Review the combined change, docs, instructions, shipped examples, limits, dependency and OCR decisions. Run V1–V6 and V8–V13 and triage every finding. Keep maintenance, upgrades and product slices separable. `done`
 - [ ] WQ-09 — REQ-005. Open the protected feature PR, check its CI results and readiness. Defer promotion, development publication and cross-stage reuse verification under V7 until separately authorized. `in_progress`
-- [ ] WQ-10 — REQ-005. Only for approved release delivery, reconcile the release PR, final markers, example pins, notes and checked archive. Hand off external verification below. `pending`
+- [ ] WQ-10 — REQ-005. Only for approved release delivery, after promotion remove the #466 OCR transition in ci.yml, its focused test and temporary development note. Verify normal target-base selection on Linux and macOS before merging the release PR. Then reconcile the release PR, final markers, example pins, notes and checked archive. Hand off external verification below. `pending`
 
 ### Locked Decisions
 
