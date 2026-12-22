@@ -57,7 +57,7 @@ def _cards(ui: ReportMarkup, values: dict[str, Any], *, tones: dict[str, str] | 
     tones = tones or {}
     entries = "".join(
         f'<div data-tone="{tones.get(key, "neutral")}">'
-        f"<dt>{ui.label(key)}</dt><dd>{ui.value(value)}</dd></div>"
+        f"<dt>{ui.label(key)}</dt><dd>{ui.value(value, field=key)}</dd></div>"
         for key, value in values.items()
     )
     return f'<dl class="ops-kpis">{entries}</dl>'
@@ -235,7 +235,17 @@ def _job_timings(ui: ReportMarkup, timings: dict[str, Any]) -> str:
     population = timings["coverage"]["denominator"]
     return (
         ui.note("ops_job_timings_note")
-        + _cards(ui, {"ops_job_timing_coverage": timings["coverage"]})
+        + _cards(
+            ui,
+            {
+                "ops_job_timing_coverage": timings["coverage"],
+                **{
+                    key: timings[key]
+                    for key in ("first_timing", "since_first_timing")
+                    if key in timings
+                },
+            },
+        )
         + ui.table(
             [
                 ui.label(key)
@@ -345,17 +355,64 @@ def _usage(ui: ReportMarkup, technical: dict[str, Any], weekly: list[dict[str, A
     )
 
 
-def _cost(ui: ReportMarkup, cost: dict[str, Any], weekly: list[dict[str, Any]]) -> str:
+def _cost(
+    ui: ReportMarkup,
+    cost: dict[str, Any],
+    weekly: list[dict[str, Any]],
+    details: list[dict[str, Any]],
+) -> str:
+    candidates = [
+        (amount, date, row) for row in details for amount, date in row.get("priced_reviews", ())
+    ]
+    top = sorted(
+        candidates, key=lambda item: (-item[0], item[2]["project"], item[2]["mr"], str(item[1]))
+    )[:10]
+    entries = []
+    for amount, date, row in top:
+        identity = ui.scalar(f"{row['project']} !{row['mr']}")
+        if row["url"]:
+            identity = (
+                f'<a href="{html.escape(row["url"], quote=True)}" rel="noreferrer">{identity}</a>'
+            )
+        entries.append([identity, ui.scalar(date), ui.money(amount)])
+    ranking = (
+        ui.folded(
+            ui.label("highest_spend"),
+            ui.table([ui.label(key) for key in ("ops_mr", "date", "estimated_usd")], entries),
+        )
+        if entries
+        else ""
+    )
+    hint = (
+        ui.note("assume_hint").format(count=ui.scalar(cost["assumable_results"]))
+        if cost["assumable_results"]
+        else ""
+    )
     return (
         _cards(
             ui,
             {
                 "ops_estimated_usd": cost["estimated_usd"],
+                **{
+                    key: cost[key]
+                    for key in (
+                        "mean_usd",
+                        "median_usd",
+                        "p90_usd",
+                        "budget_stops",
+                        "incomplete_results",
+                        "unpriced_results",
+                        "cache_unknown",
+                        "writes_unknown",
+                    )
+                },
                 "pricing_coverage": cost["pricing_coverage"],
                 "usage_coverage": cost["usage_coverage"],
             },
         )
         + ui.note("cost_note")
+        + hint
+        + ranking
         + '<div class="ops-trend-grid ops-cost-chart">'
         + trend(ui, "cost_chart", weekly, ["estimated_usd"])
         + "</div>"
@@ -568,7 +625,7 @@ def technical_section(
         resources = (
             '<div class="duo">'
             + resources
-            + _panel(ui, "ops_review_cost", _cost(ui, technical["cost"], weekly))
+            + _panel(ui, "ops_review_cost", _cost(ui, technical["cost"], weekly, details))
             + "</div>"
         )
     diagnostics = _technical_details(ui, report)

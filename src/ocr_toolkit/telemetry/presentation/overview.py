@@ -37,14 +37,6 @@ def _projects(ui: ReportMarkup, rows: list[dict[str, Any]]) -> str:
     return ui.table([ui.label(key) for key in keys], values)
 
 
-def _money(amount: float | None) -> str:
-    if amount is None:
-        return "—"
-    if 0 < amount < 0.01:
-        return "&lt; $0.01"
-    return f"${amount:,.2f}"
-
-
 def _time(ui: ReportMarkup, seconds: float | None) -> str:
     if seconds is None:
         return "—"
@@ -131,9 +123,12 @@ def _highlights(ui: ReportMarkup, report: dict[str, Any], costs: bool) -> str:
         points.append(
             (
                 "brief_cost",
-                _money(cost["estimated_usd"]),
+                ui.money(cost["estimated_usd"]),
                 ui.label("brief_price").format(
-                    n=ui.scalar(priced["numerator"]), total=ui.scalar(priced["denominator"])
+                    n=ui.scalar(priced["numerator"]),
+                    total=ui.scalar(priced["denominator"]),
+                    missing=ui.scalar(cost["cache_unknown"]),
+                    unpriced=ui.scalar(cost["unpriced_results"]),
                 )
                 if priced["numerator"]
                 else ui.label("brief_unknown_price"),
@@ -285,7 +280,7 @@ def _spend(ui: ReportMarkup, report: dict[str, Any]) -> str:
         '<article class="panel spend">'
         + trend(ui, "brief_price_detail", weekly, ["estimated_usd"], ceiling=scale)
         + "".join(
-            f'<div class="fact"><span>{ui.label(title)}</span><b>{_money(costs[key]["estimated_usd"])}</b></div>'
+            f'<div class="fact"><span>{ui.label(title)}</span><b>{ui.money(costs[key]["estimated_usd"])}</b></div>'
             for key, title in units
         )
         + ui.note("brief_spend_caption")

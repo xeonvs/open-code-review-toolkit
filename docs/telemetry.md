@@ -172,7 +172,10 @@ Check for later pushes before judging a live MR. Record whether
 you found an issue. Leave inconclusive checks unknown.
 
 Percentages use only classified items in each sample. Consider the number
-reviewed alongside the result. These samples help decide what to investigate.
+of false positives alongside the classified and unknown counts for each MR.
+The breakdown covers only sampled comments. A single MR can contribute
+several comments, and a single classified comment can yield 100%.
+These samples help decide what to investigate.
 They cannot establish overall precision, recall or the number of missed bugs.
 The assessment has no effect on GitLab, approvals, the snapshot or report JSON.
 

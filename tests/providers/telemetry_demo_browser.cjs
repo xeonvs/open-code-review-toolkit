@@ -10,6 +10,22 @@ async function evaluateSample(page, otherLanguage) {
   const finding = page.locator('select[data-assess-group="findings"]').first();
   const clean = page.locator('select[data-assess-group="no-findings"]').first();
   const status = page.locator("[data-assess-status]");
+  const breakdown = page.locator("[data-mr-breakdown]");
+  const sample = page.locator('select[data-assess-group="findings"]');
+  const keys = await sample.evaluateAll(items =>
+    items.map(item => item.closest("li").dataset.assessMr));
+  const key = keys.find(k => keys.filter(v => v === k).length === 3);
+  assert(key, "demo must include three observations on one MR");
+  const same = page.locator('[data-assess-mr="' + key + '"] select[data-assess-group="findings"]');
+  assert(await breakdown.isHidden());
+  await same.nth(0).selectOption("false-positive");
+  await same.nth(1).selectOption("duplicate");
+  assert.equal(await breakdown.locator("li").count(), 1);
+  assert.match(await breakdown.locator("li").textContent(), /1 \/ 2 \(50\s*%\).* 1$/);
+  await same.nth(0).selectOption("unknown");
+  assert.match(await breakdown.locator("li").textContent(), /0 \/ 1 \(0\s*%\).* 2$/);
+  await same.nth(1).selectOption("unknown");
+  assert(await breakdown.isHidden());
   await finding.selectOption("useful");
   await clean.selectOption("manual-issue");
   assert.equal(await page.locator('[data-assess-count="useful"]').textContent(), "1");
@@ -44,6 +60,7 @@ async function evaluateSample(page, otherLanguage) {
     return s.textContent === s.dataset.loaded;
   });
   assert.equal(await finding.inputValue(), "useful");
+  assert.match(await breakdown.locator("li").textContent(), /0 \/ 1 \(0\s*%\)/);
   assert.equal(await clean.inputValue(), "manual-issue");
   assert(await finding.isEnabled() && await page.locator("[data-assess-export]").isEnabled());
   data[1] = "0".repeat(64);
@@ -94,10 +111,11 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
         const read = timings.durations.store_read;
         assert.equal(await row.locator("td").nth(1).textContent(),
           read.count + " / " + timings.coverage.denominator);
-        assert.equal(parseFloat(await row.locator("td").nth(2).textContent()),
-          Number(read.p50_seconds.toPrecision(6)));
-        assert.equal(parseFloat(await row.locator("td").nth(3).textContent()),
-          Number(read.p90_seconds.toPrecision(6)));
+        for (const [index, seconds] of [[2,read.p50_seconds], [3,read.p90_seconds]]) {
+          const text = await row.locator("td").nth(index).textContent();
+          assert(text.startsWith(seconds.toLocaleString(lang, {minimumFractionDigits:2,
+            maximumFractionDigits:2}) + " "), text);
+        }
       }
       if (output && (width === 1280 || width === 390)) {
         await page.screenshot({path:path.join(output,id+"-"+width+".png")});

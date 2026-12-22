@@ -9,7 +9,7 @@ import pytest
 from ocr_toolkit.telemetry.collection.discussions import MAX_NOTES
 from ocr_toolkit.telemetry.presentation import build_report
 from ocr_toolkit.telemetry.presentation.markup import ReportMarkup
-from ocr_toolkit.telemetry.presentation.overview import _money, _preview, _time
+from ocr_toolkit.telemetry.presentation.overview import _preview, _time
 from ocr_toolkit.telemetry.snapshot import TelemetryError, read_document
 
 
@@ -144,8 +144,8 @@ def test_legacy_or_empty_snapshot_has_no_invented_outcomes(demo_bytes, size):
 
 def test_summary_rounding_and_extra_projects_remain_visible():
     ui = ReportMarkup("en", anonymize=True)
-    assert _money(0.001) == "&lt; $0.01"
-    assert _money(None) == _time(ui, None) == "—"
+    assert ui.money(0.001) == "&lt; $0.01"
+    assert ui.money(None) == _time(ui, None) == "—"
     assert _time(ui, 12) == ui.label("brief_mins")
     assert _time(ui, 86400) == "1 " + ui.label("unit_days")
     rendered = _preview(ui, [str(i) for i in range(9)])
