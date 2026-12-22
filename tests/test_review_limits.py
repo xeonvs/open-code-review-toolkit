@@ -75,8 +75,12 @@ def test_full_capacity_round_trip_and_refusal_before_invalidation(tmp_path, monk
     assert len(saved) < 150_000
     assert len(LocalReuse.load(slot, key, state.scope).known) == 512
     monkeypatch.setattr(local_reuse, "MAX_STATE_BYTES", len(saved) - 1)
+    with pytest.raises(ReuseRefused, match="reuse_state_bytes") as projected:
+        state.check_capacity()
+    assert state.path.read_bytes() == saved
     with pytest.raises(ReuseRefused, match="reuse_state_bytes") as failure:
         state.begin(set())
+    assert projected.value.decision == failure.value.decision
     assert failure.value.decision.actual == len(saved)
     state.counts["e" * 64] = "d" * 64
     with pytest.raises(IncrementalError):
@@ -143,6 +147,8 @@ def test_changes_before_assignment_and_write_failure(tmp_path, monkeypatch, caps
         session.begin_review()
     assert not session.reuse.path.exists()
     rule.unlink()
+    session.full = incremental._preview(_review_preview({"example.py": True}))
+    session.reuse.counts = {"b" * 64: "c" * 64}
     session.reuse.keys = {"example.py": "a" * 64}
     session.history_files = frozenset(session.reuse.keys)
     session.native_run = "12345678-0000-0000-0000-123456789abc"
@@ -195,3 +201,111 @@ def test_review_limit_index_matches_runtime():
         "AGENTS.md",
     ):
         assert "review-limits.md" in (PROJECT_ROOT / name).read_text(encoding="utf-8")
+
+
+def test_read_only_identity_preserves_cold_and_warm_slots(tmp_path):
+    slot = tmp_path / "state" / "incremental" / "checkout.json"
+    assert len(identity_key(slot, read_only=True)) == 32
+    assert not (tmp_path / "state").exists()
+    slot.parent.mkdir(parents=True, mode=0o700)
+    assert len(identity_key(slot, read_only=True)) == 32
+    assert not list(slot.parent.iterdir())
+    orphan = slot.with_suffix(".reuse.json")
+    orphan.write_bytes(b"old")
+    with pytest.raises(IncrementalError, match="no identity key"):
+        identity_key(slot, read_only=True)
+    assert list(slot.parent.iterdir()) == [orphan]
+    key = identity_key(slot)
+    assert identity_key(slot, read_only=True) == key
+    assert orphan.read_bytes() == b"old"
+    alias = tmp_path / "alias"
+    alias.symlink_to(slot.parent, target_is_directory=True)
+    with pytest.raises(IncrementalError, match="physical"):
+        identity_key(alias / slot.name, read_only=True)
+
+
+def test_workload_preserves_partition_before_invalidation(tmp_path, monkeypatch):
+    from ocr_toolkit.reporting.reuse_decision import ReuseRefused
+    from tests.test_local_incremental import _incremental_fixture, _prepare_session
+
+    root, base, head, home = _incremental_fixture(tmp_path, monkeypatch)
+    session = _prepare_session(root, base, head, home)
+    tracker = session.reuse = LocalReuse.load(session.cache_path, session.signing_key, "a" * 64)
+    session.full = incremental._preview(inventory(5, 4))
+    tracker.keys = {
+        name: hashlib.sha256(name.encode()).hexdigest()
+        for name, row in session.full.items()
+        if row.selected
+    }
+    tracker.counts = {hashlib.sha256(name.encode()).hexdigest(): "e" * 64 for name in session.full}
+    tracker.matching = dict.fromkeys(tracker.keys, (head, "12345678-0000-0000-0000-123456789abc"))
+    tracker.persist(tracker.matching)
+    before = tracker.path.read_bytes()
+    session.skipped = {"module1.py"}
+    session.reason_code = "reuse_unverified"
+    work = session.verify_assignment()
+    tracker.check_capacity()
+    assert work.decision == "narrowed"
+    assert work.counts() == dict(
+        total=5, excluded=1, selected=4, fresh=3, carried=0, skipped=1, resumed=0
+    )
+    assert tracker.path.read_bytes() == before and not tracker.retained
+    session.resumed = {"module1.py"}
+    with pytest.raises(ReuseRefused, match="reuse_comparison"):
+        session.begin_review()
+    assert tracker.path.read_bytes() == before
+    session.skipped.clear()
+    session.reason_code = "reuse_continuation"
+    assert session.verify_assignment().decision == "resume"
+    session.resumed.clear()
+    session.skipped = set(tracker.keys)
+    assert session.verify_assignment().decision == "no_fresh_work"
+    session.skipped = {"not-selected.py"}
+    with pytest.raises(ReuseRefused, match="reuse_comparison"):
+        session.verify_assignment()
+    assert tracker.path.read_bytes() == before
+
+
+def test_workload_codes_are_closed_and_independent_of_locale():
+    from typing import get_args
+
+    from ocr_toolkit.common.catalogs import catalog, report_labels
+    from ocr_toolkit.reporting.reuse_decision import Workload, WorkReason
+
+    for code in get_args(WorkReason):
+        work = Workload(8, 4, 1, 1, 0, code)
+        for lang in ("en", "ru"):
+            labels = catalog("reporting", lang)
+            assert labels[code] in work.render(labels)
+            assert "50%" in work.render(labels)
+    assert "%" not in Workload(2, 0, 0, 0, 0, None).render(report_labels())
+    assert "0.2%" in Workload(512, 512, 511, 0, 0, None).render(report_labels())
+    assert "99.8%" in Workload(512, 512, 1, 0, 0, None).render(report_labels())
+    with pytest.raises(ValueError, match="reason"):
+        Workload(4, 4, 0, 0, 0, "private text")
+    with pytest.raises(ValueError, match="partition"):
+        Workload(4, 2, 2, 1, 0, None)
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+def test_preview_matches_closed_decisions_in_both_languages(monkeypatch, language):
+    from ocr_toolkit.common.catalogs import catalog
+    from ocr_toolkit.reporting import preview
+    from ocr_toolkit.reporting.reuse_decision import ReuseDecision, Workload
+
+    labels = catalog("reporting", language)
+    monkeypatch.setattr(preview, "report_labels", lambda: labels)
+    work = Workload(3, 2, 0, 0, 0, "reuse_preview_rejected")
+    estimate = preview.Preview(work, "low", None, "on", True, 0, True)
+    human = estimate.render(machine=False)
+    assert labels["reuse_preview_rejected"] in human
+    assert labels["preview_unknown"] in human and labels["preview_unlimited"] in human
+    machine = json.loads(estimate.render(machine=True))
+    assert machine["decision"] == "full" and machine["reason"] == "reuse_preview_rejected"
+    assert machine["review"]["soft_token_budget"] is None
+    assert machine["analysis"]["soft_token_budget"] == 0
+    assert machine["files"]["fresh"] == 2
+    assert preview.failure(machine=False, reason="busy") == labels["preview_busy"]
+    refusal = ReuseDecision("rows", 513, 512)
+    assert preview.failure(machine=False, refusal=refusal) == refusal.render(labels)
+    assert json.loads(preview.failure(machine=True, refusal=refusal))["files"] is None

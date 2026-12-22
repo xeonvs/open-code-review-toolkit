@@ -649,6 +649,34 @@ def _native_partial_retry(
             rules = repo / ".opencodereview" / "rule.json"
             rules.parent.mkdir()
             rules.write_text('{"exclude":["unused-example.py"]}')
+        if not qualifying_candidate:
+            snapshot = checkpoint.read_bytes()
+            assert (
+                cli.main(
+                    [
+                        "local",
+                        "range",
+                        base,
+                        head,
+                        "--reuse",
+                        "--preview=json",
+                        "--analysis=auto",
+                        "--analysis-max-tokens-budget",
+                        "100",
+                        "--",
+                        "--concurrency",
+                        "2",
+                        "--no-filter",
+                    ]
+                )
+                == 0
+            )
+            estimate = json.loads(capsys.readouterr().out)
+            assert estimate["decision"] == ("full" if change_rules else "resume")
+            assert estimate["files"]["resumed"] == (0 if change_rules else 3)
+            assert estimate["files"]["fresh"] == (17 if change_rules else 14)
+            assert not estimate["analysis"]["enabled"]
+            assert checkpoint.read_bytes() == snapshot and not Peer.seen
         observed_executables = []
         preview = review_runner._qualify_review_background
 
@@ -692,6 +720,11 @@ def _native_partial_retry(
             in report.read_text()
         )
         assert Peer.seen == paths - expected
+        if not qualifying_candidate:
+            counts = payload["toolkit_incremental"]
+            assert counts["assignment"]["files"] == estimate["files"]
+            assert counts["reconciled"] is True
+            assert counts["reviewed_now"] + counts.get("native_resumed", 0) == 17
         if change_rules and not qualifying_candidate:
             assert payload["toolkit_incremental"]["not_reviewed_again"] == 0
             assert not payload["manifest"].get("parent_run_id")

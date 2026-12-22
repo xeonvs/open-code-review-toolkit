@@ -7,9 +7,10 @@ import os
 import secrets
 import stat
 import sys
+import tempfile
 import unicodedata
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from ocr_toolkit import review_analysis, review_runner
@@ -19,6 +20,8 @@ from ocr_toolkit.evidence.repository import RepositoryEvidenceError
 from ocr_toolkit.evidence.workspace import capture_workspace
 from ocr_toolkit.local_arguments import OUTPUT_FILES
 from ocr_toolkit.providers.local import FreshLocalOutputs, prepare_local_report_path
+from ocr_toolkit.reporting.preview import Preview, failure
+from ocr_toolkit.reporting.reuse_decision import ReuseRefused
 from ocr_toolkit.review_signals import ReviewRunnerError
 
 _UNSAFE = (
@@ -32,7 +35,7 @@ def options(args: argparse.Namespace, native: list[str]) -> tuple[list[str], str
         name = token.partition("=")[0]
         if name in {"--continue-local", "--incremental"}:
             raise ReviewRunnerError("This option was removed. Use --reuse before --.")
-        if name in {"--plan", "--reuse", "--include-untracked"}:
+        if name in {"--plan", "--reuse", "--include-untracked", "--preview", "-p"}:
             raise ReviewRunnerError("Put toolkit options before the native -- separator.")
     combined = list(native)
     for mode in args.analysis or ():
@@ -133,7 +136,64 @@ def _paths(args: argparse.Namespace, stack: ExitStack) -> tuple[dict[str, Path],
     return explicit, debug
 
 
-def run(args: argparse.Namespace, native: list[str]) -> int:
+def preview_command(
+    parser: argparse.ArgumentParser, arguments: list[str], native: list[str]
+) -> int:
+    """Never emit an argument, checkout path, native diagnostic or credential."""
+    machine = "--preview=json" in arguments
+    result: list[Preview] = []
+    code = 2
+    try:
+        # Keep argparse and preparation diagnostics away from the closed output.
+        with open(os.devnull, "w") as sink, redirect_stderr(sink), redirect_stdout(sink):
+            args = parser.parse_args(
+                ["--preview=text" if token == "--preview" else token for token in arguments]
+            )
+            if (
+                args.preview != (["json"] if machine else ["text"])
+                or any(getattr(args, key) is not None for key in (*OUTPUT_FILES, "debug_dir"))
+                or not os.path.lexists(Path.cwd() / ".git")
+            ):
+                raise argparse.ArgumentError(None, "invalid preview")
+            with _offline():
+                code = run(args, native, preview=result)
+        if code or len(result) != 1:
+            raise ReviewRunnerError("unverified preview")
+        text = result[0].render(machine=machine)
+    except (argparse.ArgumentError, SystemExit):
+        code, text = 2, failure(machine=machine, reason="invalid")
+    except review_runner.ReviewRunnerBusy:
+        code, text = os.EX_TEMPFAIL, failure(machine=machine, reason="busy")
+    except ReuseRefused as exc:
+        code, text = 2, failure(machine=machine, refusal=exc.decision)
+    except (ReviewRunnerError, ValueError, OSError, RuntimeError):
+        code, text = 2, failure(machine=machine)
+    print(text, file=sys.stdout if machine or code == 0 else sys.stderr)
+    return code
+
+
+@contextmanager
+def _offline() -> Iterator[None]:
+    if os.environ.get("OCR_TELEMETRY_ENABLED", "").strip().lower() == "true":
+        raise ReviewRunnerError("Preview requires offline execution")
+    restrictions = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+    added = []
+    try:
+        for key, value in restrictions.items():
+            if key not in os.environ:
+                os.environ[key] = value
+                added.append(key)
+            elif os.environ[key] != value:
+                raise ReuseRefused("git")
+        yield
+    finally:
+        for key in added:
+            os.environ.pop(key, None)
+
+
+def run(
+    args: argparse.Namespace, native: list[str], *, preview: list[Preview] | None = None
+) -> int:
     """Keep local source ownership and output setup outside the existing runner."""
     options_list, plan = options(args, native)
     try:
@@ -162,6 +222,20 @@ def run(args: argparse.Namespace, native: list[str]) -> int:
             if args.source == "workspace":
                 snapshot = stack.enter_context(
                     capture_workspace(Path.cwd(), include_untracked=tuple(args.include_untracked))
+                )
+            if preview is not None:
+                scratch = Path(
+                    stack.enter_context(tempfile.TemporaryDirectory(prefix="ocr-preview-"))
+                ).resolve(strict=True)
+                return review_runner.run_evidence_review(
+                    scratch / "result.json",
+                    scratch / "stderr",
+                    options_list,
+                    local=True,
+                    workspace=snapshot,
+                    reuse=getattr(args, "reuse", False),
+                    plan_path=plan,
+                    preview=preview,
                 )
             outputs, debug = _paths(args, stack)
             delivery = FreshLocalOutputs(outputs, stack)

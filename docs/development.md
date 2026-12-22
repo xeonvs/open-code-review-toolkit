@@ -821,7 +821,10 @@ Use the repository's [self-review Rules](engineering/review-rules.json) with
 argument separator. They add toolkit-specific checks while merging native
 system rules and including maintained documentation/changelog text.
 For a separate test review, list the exact changed test paths in an operator
-Rules copy and exclude the other diff paths. Confirm the selected paths with
+Rules copy and exclude the other diff paths. First confirm Toolkit selection
+with `ocr-ci local range BASE HEAD --preview=json -- --rule FILE`. Include
+`--reuse` before the separator only for a history-eligible review.
+If individual paths need verification, inspect a private native preview with
 `ocr review --preview --format json` on the same refs and Rules file.
 Report test observations separately from product findings. Avoid repeating
 reviews of unchanged files unless an untested interaction requires them.

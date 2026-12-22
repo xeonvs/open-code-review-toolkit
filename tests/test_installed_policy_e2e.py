@@ -1889,6 +1889,51 @@ def test_installed_reuse_capacity(tmp_path, installed_wheel, qualified_native_oc
             if scripted
             else ["local", "range", base, head, "--reuse", *files, "--"]
         )
+        state = home / ".ocr-toolkit-state"
+        saved = {path: path.read_bytes() for path in state.rglob("*") if path.is_file()}
+        estimate = subprocess.run(
+            [
+                str(python),
+                "-I",
+                "-c",
+                _LOOPBACK_ENTRY,
+                "local",
+                "range",
+                base,
+                head,
+                "--reuse",
+                "--preview=json",
+                "--",
+                "--no-filter",
+                "--concurrency",
+                "4",
+                *extra,
+            ],
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        assert estimate.returncode == (2 if refusal else 0), (estimate.stdout, estimate.stderr)
+        assert not estimate.stderr
+        assert not seen and compat.peer._StubHandler.request_count == before
+        assert saved == {path: path.read_bytes() for path in state.rglob("*") if path.is_file()}
+        assert not list(output.iterdir())
+        for forbidden in ("private-copy.json", str(repo), "example.py", str(home)):
+            assert forbidden not in estimate.stdout
+        projected = json.loads(estimate.stdout)
+        assert projected["schema"] == "ocr-preview/v1"
+        if refusal:
+            assert projected["decision"] == "refused" and projected["reason"] == refusal
+            if refusal == "reuse_rows":
+                assert (projected["actual"], projected["limit"]) == (513, 512)
+        else:
+            counts = projected["files"]
+            assert counts["total"] == counts["selected"] + counts["excluded"]
+            assert counts["selected"] == sum(
+                counts[name] for name in ("fresh", "carried", "skipped", "resumed")
+            )
         proc = subprocess.run(
             [
                 str(python),
@@ -1913,11 +1958,21 @@ def test_installed_reuse_capacity(tmp_path, installed_wheel, qualified_native_oc
             for text in (proc.stdout, proc.stderr, (output / "report.md").read_text()):
                 assert refusal in text and "private-copy.json" not in text, text[:900]
             return proc.stderr
+        assert projected["files"]["fresh"] == len(seen)
         assert "Local preview" in proc.stderr, proc.stderr[-900:]
         assert "Private local file history" in proc.stderr or not seen
         if not seen:
             assert compat.peer._StubHandler.request_count == before
-        return json.loads((output / "result.json").read_text())["toolkit_incremental"]
+        actual = json.loads((output / "result.json").read_text())["toolkit_incremental"]
+        assert actual["assignment"]["files"] == projected["files"]
+        assert actual["assignment"]["decision"] == projected["decision"]
+        assert actual["assignment"]["reason"] == projected["reason"]
+        assert actual["reconciled"] is True
+        assert (
+            f"Assigned fresh work on {len(seen)} of {counts['selected']}"
+            in (output / "report.md").read_text()
+        )
+        return actual
 
     with compat.peer._stub_gateway(tool_script=reply) as url:
         env["OCR_LLM_URL"] = url

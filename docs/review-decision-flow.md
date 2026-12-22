@@ -307,6 +307,11 @@ flowchart TD
     class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,reuse_check,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
+A standalone `local --preview` follows source preparation and selection under
+the review lock with disposable artifacts. It checks the prospective history
+size and returns before MCP startup, history invalidation and native review.
+Failure to prove selection ends the estimate. A real review repeats preparation.
+
 For [local reuse](review-limits.md), recheck Rules and checkout, bound
 the prospective record and mark assigned work unfinished before dispatch.
 Failure here also stops model work. Report the actual split before launch.

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ocr_toolkit.common.catalogs import report_labels
+from ocr_toolkit.reporting.reuse_decision import Workload
 
 if TYPE_CHECKING:
     from ocr_toolkit.review_trace import TraceObservation
@@ -126,6 +127,28 @@ class IncrementalReport:
     carry_reason: str = ""
     history_reason: str = ""
     history_eligible: int = 0
+    assignment: Workload | None = None
+
+    def assignment_counts(self) -> dict[str, object]:
+        """Never convert candidate counts into confirmed native coverage."""
+        work = self.assignment
+        if work is None:
+            return {}
+        return {
+            "assignment": {
+                "decision": work.decision,
+                "reason": work.reason,
+                "files": work.counts(),
+            },
+            "reconciled": (
+                self.reviewed_now is not None
+                and self.unfinished is not None
+                and self.reviewed_now + self.unfinished == work.fresh
+                and len(self.files) + len(self.unconfirmed_files) == work.carried
+                and len(self.skipped_files) == work.skipped
+                and len(self.resumed_files) == work.resumed
+            ),
+        }
 
     def work_counts(self) -> dict[str, object]:
         """Keep local work and unverified skips distinct from native coverage."""
@@ -152,6 +175,7 @@ class IncrementalReport:
         return {
             "schema": "ocr.local-incremental-result/v1",
             **self.work_counts(),
+            **self.assignment_counts(),
             **self._history(),
             "reused_count": len(self.files),
             "dropped_findings": self.dropped_findings,
@@ -174,6 +198,7 @@ class IncrementalReport:
         return {
             "schema": "ocr.local-incremental-result/v1",
             **self.work_counts(),
+            **self.assignment_counts(),
             **self._history(),
             "reused_count": len(self.files),
             "dropped_findings": self.dropped_findings,

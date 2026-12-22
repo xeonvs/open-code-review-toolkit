@@ -69,7 +69,11 @@ to GitLab.
 ## Optional Behavior/Impact Analysis
 
 [Choose a mode and check limits](review-limits.md) before committing a budget.
-Advice still runs Review. For a model-free estimate use native preview.
+Advice still runs Review. For a model-free estimate append `--preview` or
+`--preview=json` to the same local source command before the native separator.
+For example, `ocr-ci local range main HEAD --reuse --preview` checks history
+and shows the expected split. Remove only the preview switch to run the review.
+The estimate never authorizes reuse by itself.
 
 To investigate how a change affects callers, add `--analysis` to a local review.
 The investigation uses the same immutable range and runs alongside the main review. It can make
@@ -396,6 +400,22 @@ A different effective model, Rules, runtime settings or binary selects a full
 run. Requesting Analysis or a diagram also selects the full range. Governed
 external MCP and changed gitlinks cannot prepare file history. Request an
 ordinary review with those controls by leaving out `--reuse`.
+
+The local result records the last dispatch under
+`toolkit_incremental.assignment`. Compare its original selection with
+`reviewed_now` (new completions), `unfinished` (failed or waived),
+`native_resumed`, `carried_with_proof`, `unconfirmed` and
+`not_reviewed_again`. Compact results give `unconfirmed_file_count` when
+any carried files lack confirmation. For example, a continuation of 17 files may finish
+14 new files and restore three. A file belongs to only one group. The
+native manifest covers the OCR batch after exclusions.
+
+`reconciled` indicates whether those groups account for the original
+assignment. It can be true even with unfinished files or withheld findings.
+Missing proof leaves the comparison unavailable. Check the execution status,
+publication omissions and final history write separately. A compact result
+keeps the assignment whenever the local metadata fits. If it does not fit,
+consult the Markdown report. Token usage describes the observed run only.
 
 Strict finding carry additionally depends on the base, selected paths, shared
 evidence and complete native comparison inventory. OCR shows each group's
