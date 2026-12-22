@@ -26,6 +26,17 @@ thead th{background:var(--fill)}td,th{overflow-wrap:anywhere}td{font-variant-num
 """
 
 
+class _NumericText(str):
+    """Keep the original number until a standalone table cell needs its key."""
+
+    number: int | float
+
+    def __new__(cls, text: str, number: int | float) -> "_NumericText":
+        instance = super().__new__(cls, text)
+        instance.number = number
+        return instance
+
+
 class ReportMarkup:
     def __init__(self, lang: str, *, anonymize: bool) -> None:
         self.lang = lang
@@ -46,7 +57,7 @@ class ReportMarkup:
         if value is None:
             return "—"
         prefix = "&lt; " if 0 < value < 0.01 else ""
-        return prefix + "$" + self.decimal(0.01 if prefix else value)
+        return _NumericText(prefix + "$" + self.decimal(0.01 if prefix else value), value)
 
     def scalar(self, value: Any, *, field: str | None = None) -> str:
         if value is None:
@@ -62,11 +73,13 @@ class ReportMarkup:
             if field.endswith("_seconds") or field == "opening_to_completion_median":
                 return self.elapsed(value)
         if type(value) is int:
-            return self.decimal(value, 0)
+            return _NumericText(self.decimal(value, 0), value)
         if type(value) is float:
             if field in {"pooled_delta", "project_equal_delta"}:
-                return self.decimal(value * 100, 1) + " " + self.label("percentage_points")
-            return self.decimal(value)
+                return _NumericText(
+                    self.decimal(value * 100, 1) + " " + self.label("percentage_points"), value
+                )
+            return _NumericText(self.decimal(value), value)
         if isinstance(value, str) and (moment := instant(value)):
             return moment.strftime("%Y-%m-%d %H:%M UTC")
         if self.anonymous and field in {"project", "person", "model"} and isinstance(value, str):
@@ -100,10 +113,18 @@ class ReportMarkup:
     def folded(self, title: str, body: str) -> str:
         return f"<details><summary>{title}</summary>{body}</details>"
 
+    @staticmethod
+    def cell(text: str) -> str:
+        # Plain integers already sort numerically. Composite labels and nested
+        # percentages retain their own semantics instead of inheriting a key.
+        if isinstance(text, _NumericText) and str(text.number) != text:
+            return f'<td><span data-sort="{html.escape(str(text.number))}">{text}</span></td>'
+        return f"<td>{text}</td>"
+
     def table(self, headers: list[str], contents: list[list[str]]) -> str:
         heading = "".join(f'<th scope="col">{value}</th>' for value in headers)
         body = "".join(
-            "<tr>" + "".join(f"<td>{value}</td>" for value in row) + "</tr>" for row in contents
+            "<tr>" + "".join(self.cell(value) for value in row) + "</tr>" for row in contents
         )
         return f'<div class="table-wrap"><table><thead><tr>{heading}</tr></thead><tbody>{body}</tbody></table></div>'
 

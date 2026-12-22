@@ -439,7 +439,7 @@ def _anonymous(ui: ReportMarkup, report: dict[str, Any]) -> str:
     for values, group in zip(fields, groups, strict=False):
         cells = "".join(f"<td>{_display(ui, key, value)}</td>" for key, value in values.items())
         content.append(
-            f"<tr data-res-item {_attrs(values)}>{cells}<td>{ui.scalar(group.findings)}</td></tr>"
+            f"<tr data-res-item {_attrs(values)}>{cells}{ui.cell(ui.scalar(group.findings))}</tr>"
         )
     limited = _limit(ui, MAX_RESULT_ROWS) if len(groups) > MAX_RESULT_ROWS else ""
     return (

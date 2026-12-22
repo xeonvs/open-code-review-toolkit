@@ -100,6 +100,23 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
       await page.locator("#" + id).waitFor({state:"visible"});
       assert.equal(await page.locator("main > section:visible").count(),1);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), id);
+      if (id === "overview" && width === 1280) {
+        const data = JSON.parse(fs.readFileSync(path.join(path.dirname(file),"report.json"),"utf8"));
+        const totals = data.projects.map(row => row.technical.counts.tokens?.total ?? null);
+        const known = totals.filter(n => n !== null).sort((a,b) => a-b);
+        assert(known[0] < 1000000 && known.at(-1) >= 1000000 && known.length < totals.length);
+        const projects = page.locator("#overview details > .table-wrap > table")
+          .filter({has:page.locator("thead th:nth-child(8):last-child")}).first();
+        const summary = projects.locator("xpath=ancestor::details[1]/summary");
+        await summary.click();
+        for (const sequence of [known, [...known].reverse()]) {
+          await projects.locator("thead th button").last().click();
+          const keys = await projects.locator("tbody tr td:last-child").evaluateAll(cells =>
+            cells.map(cell => cell.textContent === "—" ? null : Number(cell.querySelector("[data-sort]").dataset.sort)));
+          assert.deepEqual(keys, sequence.concat(totals.filter(n => n === null)));
+        }
+        await summary.click();
+      }
       if (id === "technical") {
         const trace = page.locator(".ops-trace-timings");
         const lang = await page.locator("html").getAttribute("lang");
