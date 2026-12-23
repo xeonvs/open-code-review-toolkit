@@ -2,13 +2,13 @@
 
 plan_schema_version: 2
 
-## Active Plan: Toolkit 0.18.5 — OCR compatibility, telemetry, local workload and Actions evidence
+## Active Plan: Toolkit 0.19.0 — OCR compatibility, telemetry, local workload and Actions evidence
 
 Status: active
 Owner: root
 Last Updated: 2026-12-23
 Release classification: release-required
-Target release: 0.18.5
+Target release: 0.19.0
 
 ### Goal
 
@@ -61,7 +61,7 @@ Research the three original directions and all four open issues, prepare and sel
 
 ### User Decisions And Answers
 
-- The owner selected 0.18.5 and requested all three investigations and approval before implementation. The initial local-only hold was lifted for PR delivery. Preserve the earlier agreement to include local maintenance instructions in the next release.
+- The owner explicitly raised the patch target to 0.19.0 because the OCR 1.15.0 floor drops all 1.14.x versions. The owner requested all three investigations and approval before implementation. The initial local-only hold was lifted for PR delivery. Preserve the earlier agreement to include local maintenance instructions in the next release.
 - The owner added incoming issues to planning. All four were open without milestones on December 22. Include both qualification decisions, the pricing correction and all parts of #465. Keep the OCR minor upgrade separate from the Toolkit patch decision.
 - Favor a small CLI, clear human and agent instructions, tests at actual boundaries and about 95% coverage where practical. Existing enforced gates still apply. The product plan is approved. Release actions remain outside local implementation.
 
@@ -81,7 +81,7 @@ Work in dependency order. Each implementation item is a reviewable slice with it
 
 - [x] WQ-01 — REQ-001, REQ-004. Trace actual entry points, preparation writes, existing reports, workflow references and the cheaper controls. `done`
 - [x] WQ-02 — REQ-001. Validate plan and conduct adversarial self-review. Prepare proposed decisions for owner review. `done`
-- [x] WQ-03 — REQ-002, REQ-003, REQ-004, REQ-005. Stable v0.18.4, aligned dev and main at b2beda8, no open PR or matching milestone, issues #462–465 included locally. Preserve dirty changes. Reuse applicable baseline tests and check dependencies. Use the existing draft or a fresh `codex/0.18.5-review-preview` branch from aligned dev when authorized. Confirm the Actions trial scope before promoting a slice of BL-010. `done`
+- [x] WQ-03 — REQ-002, REQ-003, REQ-004, REQ-005. Stable v0.18.4, aligned dev and main at b2beda8, no open PR or matching milestone, issues #462–465 included locally. Preserve dirty changes. Reuse applicable baseline tests and check dependencies. Use the existing draft or a fresh `codex/0.19.0-review-preview` branch from aligned dev when authorized. Confirm the Actions trial scope before promoting a slice of BL-010. `done`
 - [x] WQ-04 — REQ-002, REQ-003. Characterize both local dispatch entry points. Extract a pure workload decision and typed reasons before state mutation. Split record sizing and revalidation from invalidation. Retain the real execution order. Run V1–V2. `done`
 - [x] WQ-05 — REQ-002. Add the isolated preparation path, CLI, safe human and JSON views, error handling and installed checks. Run V1–V3 including real no-dispatch witnesses. `done`
 - [x] WQ-06 — REQ-003. Reconcile planned, completed, omitted and saved work in existing local results. Run V2–V4 on multi-run cases and document the meaning of each count. `done`
@@ -93,7 +93,7 @@ Work in dependency order. Each implementation item is a reviewable slice with it
 - [x] WQ-15 — REQ-009. After WQ-14 observation fixtures, add the paginated reaction lookup and measure REST equivalence with V12. `done`
 - [x] WQ-16 — REQ-009. Isolate opt-in refresh selection from WQ-15. Qualify checkpoint, snapshot and recovery behavior with V13 both with and without GraphQL. `done`
 - [x] WQ-08 — REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009. Review the combined change, docs, instructions, shipped examples, limits, dependency and OCR decisions. Run V1–V6 and V8–V13 and triage every finding. Keep maintenance, upgrades and product slices separable. `done`
-- [ ] WQ-09 — REQ-005. Check PR #466 readiness. After the timing review, verify native pin selection before the full matrix, distinguish runner shortages from test failures and confirm the revised handoff on the final head. Defer promotion, development publication and cross-stage reuse verification under V7 until separately authorized. `in_progress`
+- [ ] WQ-09 — REQ-005. Check the replacement for PR #466. After the timing review, verify native pin selection before the full matrix, distinguish runner shortages from test failures and confirm the revised handoff on the final head. Defer promotion, development publication and cross-stage reuse verification under V7 until separately authorized. `in_progress`
 - [ ] WQ-10 — REQ-005. Only for approved release delivery, after promotion remove the #466 OCR transition in ci.yml, its focused test and temporary development note. Verify normal target-base selection on Linux and macOS before merging the release PR. Then reconcile the release PR, final markers, example pins, notes and checked archive. Hand off external verification below. `pending`
 
 ### Locked Decisions
@@ -234,7 +234,7 @@ The issues report successful Linux machine checks, with automatic-safe for 1.14.
 
 ### Resume Point
 
-WQ-09. Track [PR #466](https://github.com/xeonvs/open-code-review-toolkit/pull/466) from codex/0.18.5-review-preview to dev. The PR and issues #462 through #465 are assigned to v0.18.5. Verify hosted checks and merge readiness. Stop before merge, promotion, release or protected-branch changes.
+WQ-09. Replace [PR #466](https://github.com/xeonvs/open-code-review-toolkit/pull/466) with a new PR from codex/0.19.0-review-preview to dev. The PR and issues #462 through #465 are assigned to v0.19.0. Verify hosted checks and merge readiness. Stop before merge, promotion, release or protected-branch changes.
 
 ### Plan Fidelity Check
 

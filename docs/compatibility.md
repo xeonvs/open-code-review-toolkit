@@ -6,11 +6,11 @@ Preflight accepts only tested patches in the recommended major/minor line.
 The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
-**Toolkit 0.18.5 requires OCR 1.15.0** for local and GitLab reviews, including runs without Analysis. Earlier binaries are unsupported. Upgrade the wheel and binary together before running preflight.
+**Toolkit 0.19.0 requires OCR 1.15.0** for local and GitLab reviews, including runs without Analysis. Earlier binaries are unsupported. Upgrade the wheel and binary together before running preflight.
 Keep the published GitLab example paired with its matching wheel.
 
 The runtime minimum is `runtime_support.rejected_before`. Discovery has its
-own lower bound. Toolkit 0.17.x accepted qualified patches starting at 1.14.0.
+own lower bound. When raising the runtime minimum, apply the [Toolkit release selection rule](release.md#choose-a-release-branch-and-milestone) before assigning work. Toolkit 0.17.x accepted qualified patches starting at 1.14.0.
 Earlier results remain available in the manifest and the
 [historical index](../compatibility/archive/README.md).
 

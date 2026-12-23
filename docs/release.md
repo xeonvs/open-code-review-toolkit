@@ -20,10 +20,20 @@ After publication, a factual classification or wording correction is `no-release
 Before assigning an issue or creating a versioned branch, read the latest
 published stable GitHub Release, active plan, open milestones and open PRs
 targeting `dev`. Ignore drafts of GitHub Releases, prereleases and older
-milestones. The default target increments only the stable patch number.
-After `v0.18.2`, for example, use `v0.18.3`. A feature, redesign or
-development build never authorizes a minor or major bump. Change that
-line only on an explicit owner request recorded in the plan.
+milestones. Before choosing a branch or assigning a milestone, compare the
+stable tag's `compatibility/ocr-support.json` with the proposed runtime
+support. Repeat this decision if OCR qualification changes the scope.
+
+- For Toolkit 0.x, raising `runtime_support.rejected_before` so previously
+  supported binaries stop working selects the next minor with patch zero.
+  Dropping OCR 1.14.x after Toolkit 0.18.4 therefore selects 0.19.0.
+- With compatible runtime support, increment the patch by default. A new
+  recommended binary, a higher monitoring floor, a feature or a redesign
+  alone does not trigger a minor bump. After 0.19.0 the default is 0.19.1.
+- Record the comparison and any explicit owner override in the active plan.
+  If the target changes, align the milestone, PR, branch, pending notes,
+  upgrade documentation and development build marker. Preserve published
+  release metadata and example pins until stable release preparation.
 
 Reuse the matching open milestone, active draft and its head branch for
 work assigned to the current release. Attach both the issue and PR to that

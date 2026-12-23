@@ -14,4 +14,4 @@ checks the closed inventory. Frozen readers live in `scripts/ocr_compat_history.
 `scripts/ocr_qualification/contracts.py`. The [schema-4 index](../schema-4-archive.json)
 preserves historical 1.14.x checks and their links to subsequent qualification
 decisions. Runtime support is defined by the [current manifest](../ocr-support.json).
-Toolkit 0.18.5 requires OCR 1.15.0. Do not execute archived binaries.
+Toolkit 0.19.0 requires OCR 1.15.0. Do not execute archived binaries.

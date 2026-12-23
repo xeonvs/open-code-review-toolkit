@@ -15,7 +15,7 @@ The [signal-ownership audit](../engineering/review_signal_ownership.md) remains 
 - **Roadmap theme:** Evidence packs
 - **Dependencies:** Established evidence, snapshot/delta, scoped-completeness, static-plugin, and built-in MCP contracts.
 - **Activation trigger:** A real repository need identifies a missing ecosystem/framework and supplies safe synthetic fixtures and deterministic semantics.
-- **Active slice:** The 0.18.5 plan covers [GitHub Actions references](../review-context.md#github-actions-references) across changed and unchanged workflows. Further packs remain conditional on a separate demonstrated gap.
+- **Active slice:** The 0.19.0 plan covers [GitHub Actions references](../review-context.md#github-actions-references) across changed and unchanged workflows. Further packs remain conditional on a separate demonstrated gap.
 - **Next safe action:** Reproduce the next missing evidence need and define one bounded pack.
 - **Goal:** Extend coverage without accumulating shallow detectors.
 - **Scoped deliverables:** Implement one coherent ecosystem or framework pack per activation, with provenance, bounds, source/target deltas, documentation, and public operational examples using safe placeholders.

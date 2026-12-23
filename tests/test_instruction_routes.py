@@ -210,6 +210,12 @@ def test_route_resolution_uses_guarded_tests_and_combines_shared_owners(capsys):
         "tests/reporting/test_report_catalogs.py": {"report-localization"},
         "tests/test_ocr_qualification_selection.py": {"ocr-qualification"},
         "cost savings": {"planning"},
+        "OCR minimum change": {"release-lifecycle"},
+        "compatibility/ocr-support.json": {
+            "pr-readiness",
+            "ocr-qualification",
+            "release-lifecycle",
+        },
         "gh pr ready": {"pr-readiness"},
         "gh pr checks": {"pr-readiness"},
         "CI retry": {"pr-readiness"},
