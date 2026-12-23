@@ -9,16 +9,23 @@ from pathlib import Path
 import pytest
 from scripts.ocr_qualification import comparison, execution, peer
 
+from ocr_toolkit import native_capabilities
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange, admit_native_range
 from ocr_toolkit.tool_read_misses import classify_read_miss
 
 
-def test_native_read_miss_details(tmp_path: Path) -> None:
-    configured = os.environ.get("OCR_READ_MISS_QUALIFY_BINARY")
-    if not configured:
+def test_native_read_miss_details(tmp_path: Path, native_candidate_inventory, monkeypatch) -> None:
+    candidate = native_candidate_inventory("OCR_READ_MISS_QUALIFY_BINARY")
+    if candidate is None:
         pytest.skip("set OCR_READ_MISS_QUALIFY_BINARY to a verified released OCR executable")
+    configured, version = candidate
     binary = Path(configured).resolve(strict=True)
+    if os.environ.get("OCR_QUALIFY_CANDIDATE"):
+        # Probe the exact candidate before recording its read-miss capability.
+        monkeypatch.setitem(
+            native_capabilities._QUALIFIED_HANDOFFS, version, frozenset({"file_read_misses"})
+        )
     env = execution._isolated_probe_environment(tmp_path / "home")
     repo, base, head = execution._synthetic_repo(tmp_path, env)
     cases = [
@@ -95,10 +102,11 @@ def test_native_read_miss_details(tmp_path: Path) -> None:
         "invalid line range: start_line 9 is greater than end_line 8",
         f'SIDE: old\nREVISION: {base}\nfile "missing.py" does not exist in revision {base}.',
     ]
-    version = execution._run([str(binary), "--version"], cwd=repo, env=env).split(maxsplit=2)[1]
+    reported_version = execution._run([str(binary), "--version"], cwd=repo, env=env)
+    assert reported_version.split(maxsplit=2)[1] == f"v{version}"
     assert [
         classify_read_miss(
-            native_version=version.removeprefix("v"),
+            native_version=version,
             review_range=ReviewRange(base, head),
             tool=item["tool_name"],
             arguments=item["arguments"],

@@ -24,7 +24,7 @@ Deliver all three parts of #471, the rating and severity views in #472 and quali
 
 ### Requirement Traceability
 
-- REQ-001 in_progress — WQ-01 qualify the new recommendation without dropping 1.15.0.
+- REQ-001 done — WQ-01 qualify the new recommendation without dropping 1.15.0.
 - REQ-002 in_progress — WQ-02 supervise GitLab review and Analysis, distinguish retryable refusals.
 - REQ-003 in_progress — WQ-03 report refused usage and aggregate verified job traces.
 - REQ-004 in_progress — WQ-04 collect and present partial and disputed verdicts.
@@ -54,7 +54,7 @@ Stable v0.19.0, main and dev agree at ebb4eadb. No open PR or matching milestone
 
 ### Current Work Queue
 
-- WQ-01 in_progress — REQ-001 establish release intake and qualify assets, flags, limits, search, telemetry, handoffs and examples.
+- WQ-01 done — REQ-001 establish release intake and qualify assets, flags, limits, search, telemetry, handoffs and examples.
 - WQ-02 in_progress — REQ-002 implement lifecycle supervision and pre-write retry classification.
 - WQ-03 in_progress — REQ-003 thread closed reason and known consumption through logs and offline reporting.
 - WQ-04 in_progress — REQ-004 extend observations, metrics and localized reports.
@@ -86,7 +86,7 @@ For #472 preserve positive_rating, rated_coverage and ratings.mixed. Add fractio
 
 ### Latest Validation Results
 
-Milestone 43 holds #471 and #472. Qualification-only run 51343710032 targets v1.15.1. The owner additionally requested website delivery and cleanup. The closed #466 tip is an ancestor of merged #467's head. Both obsolete 0.18.5 branch refs were removed with exact expected SHA and verified absent. Site PR #19 already merged. No implementation acceptance claimed.
+Milestone 43 holds #471 and #472. Qualification-only run 51343710032 targets v1.15.1. The owner additionally requested website delivery and cleanup. The closed #466 tip is an ancestor of merged #467's head. Both obsolete 0.18.5 branch refs were removed with exact expected SHA and verified absent. Site PR #19 already merged. Draft #474 targets dev at milestone 43 with #471, #472 and qualification issue #473. Run 51343710032 passed. Reviewed 75 changed paths from b4f617a6 to a4057fb8. Scan changed its tool cap and session recovery, Review retained 0 to 100 and 75 to 75. Both patches allowed the fourth search. The new exporter switch affected enabled telemetry only. No rule or selection change. Linux and Darwin read-miss controls, Darwin recovery and installed patch floor passed.
 
 ### Risks And Recovery
 
@@ -94,7 +94,7 @@ On failed qualification preserve the minimum and stop promotion. Keep the prior 
 
 ### Resume Point
 
-WQ-01 inspect the qualification result and reconcile candidate evidence on the draft against dev.
+WQ-02 verify supervised GitLab dispatch and all pre-write boundaries through the installed client.
 
 ### Plan Fidelity Check
 
