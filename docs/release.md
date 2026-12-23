@@ -68,7 +68,8 @@ The delivery sequence is:
 5. start the Release workflow on protected `main` for the reviewed squash and monitor stable TestPyPI and PyPI publication, annotated tag, provenance, attestations, and immutable GitHub Release;
 6. require the release CI jobs to independently compare artifact hashes and smoke-install every supported Python boundary;
 7. require CI readback of the immutable `release-receipt.json`, then close the tracked issues and milestone;
-8. independently read back the exact external state against the immutable receipt and issue comments, then [align dev with the published commit](#align-dev-after-publication) and close the delivery objective without another repository pull request.
+8. independently read back the exact external state against the immutable receipt and issue comments, then [align dev with the published commit](#align-dev-after-publication) without another repository pull request for the toolkit.
+9. [Complete the website rollout](#complete-the-website-rollout) before closing the full delivery objective.
 
 For a full release, confirm the target, upstream decision, current PR and
 [alignment scope](#align-dev-after-publication) at intake. Resolve outstanding
@@ -245,6 +246,25 @@ follows the [stable delivery sequence](#release-required-changes) instead.
    mean that a package was published. Do not dispatch Release.
 3. Use the merged promotion squash as `TARGET_MAIN`. Complete the shared
    procedure below without waiting for a release tag or receipt.
+
+## Complete the website rollout
+
+Each owner-requested full stable release includes related draft PRs in
+[`xeonvs/ocr-toolkit-site`](https://github.com/xeonvs/ocr-toolkit-site).
+Identify them at intake and check again after the release notification.
+Verify the release link, target version and scope from the diff. Leave unrelated
+work alone. Reconcile the automatic refresh with each draft on current site
+main, review the final diff and run the site's required checks. Mark matching
+drafts ready and merge through the site's normal protected path.
+
+Verify the deployment for the final site commit and open the
+[production site](https://open-code-review-toolkit.pages.dev/). Check the
+published version and destination links, then exercise the changed visitor
+flows on desktop and mobile, including any relevant accessibility or fallback
+behavior. Record the PRs, deployed commit, workflow and observations. With no
+related drafts, still verify the refresh and production version. If a check
+fails, retain the website step as pending and resume at the failed step.
+Never republish toolkit artifacts to retry a website deployment.
 
 ## Align dev after publication
 

@@ -155,7 +155,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return mcp_config.configure_mcp_servers()
     if args.command in {"review", "local"}:
         from ocr_toolkit import local_cli, review_runner
-        from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
+        from ocr_toolkit.result_diagnostics import (
+            EVIDENCE_UNCONFIRMED_EXIT,
+            TARGET_HEAD_CHANGED_EXIT,
+        )
 
         try:
             if args.command == "local":
@@ -174,7 +177,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     **({"plan_path": plan} if plan is not None else {}),
                 )
             # Only toolkit admission can select the dedicated rejection code.
-            return 2 if code == EVIDENCE_UNCONFIRMED_EXIT else code
+            return 2 if code in {EVIDENCE_UNCONFIRMED_EXIT, TARGET_HEAD_CHANGED_EXIT} else code
+        except review_runner.RetryTargetReview:
+            return TARGET_HEAD_CHANGED_EXIT
         except review_runner.ReviewRunnerNoHandoff as exc:
             print(f"Cannot run Open Code Review: {exc}", file=sys.stderr)
             return os.EX_TEMPFAIL

@@ -86,6 +86,40 @@ async function evaluateSample(page, otherLanguage) {
   }
 }
 
+async function checkRatings(page, view, quality) {
+  const lang = await page.locator("html").getAttribute("lang");
+  const labels = lang === "ru" ? [
+    "Полностью подтверждённые", "Подтверждённые хотя бы частично", "Спорные",
+    "Как реагировали на замечания по категориям", "Как реагировали на замечания по уровню серьёзности",
+  ] : [
+    "Fully confirmed", "At least partly confirmed", "Disputed",
+    "Feedback and applications by category", "Feedback and applications by severity",
+  ];
+  const rates = ["fully_confirmed_rating", "at_least_partly_confirmed_rating", "disputed_rating"];
+  const fraction = rate => rate.denominator ? `(${rate.numerator}/${rate.denominator})` : "—";
+  const scope = view === "overview" ? page.locator("#overview") : page.locator(".quality-signals");
+  for (const [index, rate] of rates.entries()) {
+    const label = scope.getByText(labels[index], {exact:true});
+    assert(await label.isVisible());
+    assert((await label.locator("..").textContent()).endsWith(fraction(quality[rate])));
+  }
+  if (view === "process") {
+    for (const [index, group] of ["by_category", "by_severity"].entries()) {
+      const summary = page.getByText(labels[3 + index], {exact:true});
+      await summary.click();
+      const table = summary.locator("..").locator("table");
+      assert(await table.isVisible());
+      for (const [column, rate] of rates.entries()) {
+        const cells = await table.locator(`tbody tr td:nth-child(${3 + column})`).allTextContents();
+        const actual = cells.map(cell => cell === "—" ? cell : cell.slice(cell.lastIndexOf("(")));
+        assert.deepEqual(actual.sort(), Object.values(quality[group]).map(row => fraction(row[rate])).sort());
+      }
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await summary.click();
+    }
+  }
+}
+
 async function inspect(browser, file, width, anonymous, output, otherLanguage) {
   const page = await browser.newPage({offline:true,viewport:{width,height:900}});
   page.setDefaultTimeout(5000);
@@ -94,14 +128,15 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
   page.on("request", r => {if (/^https?:/.test(r.url())) errors.push("network");});
   try {
     await page.goto(pathToFileURL(file).href);
+    const data = JSON.parse(fs.readFileSync(path.join(path.dirname(file),"report.json"),"utf8"));
     assert.equal(await page.locator("nav a").count(), 4);
     for (const id of ["overview","technical","results","process"]) {
       await page.locator('nav a[href="#' + id + '"]').press("Enter");
       await page.locator("#" + id).waitFor({state:"visible"});
       assert.equal(await page.locator("main > section:visible").count(),1);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), id);
+      if (id === "overview" || id === "process") await checkRatings(page, id, data.quality);
       if (id === "overview" && width === 1280) {
-        const data = JSON.parse(fs.readFileSync(path.join(path.dirname(file),"report.json"),"utf8"));
         const totals = data.projects.map(row => row.technical.counts.tokens?.total ?? null);
         const known = totals.filter(n => n !== null).sort((a,b) => a-b);
         assert(known[0] < 1000000 && known.at(-1) >= 1000000 && known.length < totals.length);
@@ -123,7 +158,6 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
         const label = lang === "ru" ? "Чтение хранилищ MCP" : "Evidence MCP store read";
         const row = trace.getByRole("row").filter({hasText:label});
         assert(await row.isVisible());
-        const data = JSON.parse(fs.readFileSync(path.join(path.dirname(file),"report.json"),"utf8"));
         const timings = data.delivery.job_timings;
         const read = timings.durations.store_read;
         assert.equal(await row.locator("td").nth(1).textContent(),
@@ -132,6 +166,18 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
           const text = await row.locator("td").nth(index).textContent();
           assert(text.startsWith(seconds.toLocaleString(lang, {minimumFractionDigits:2,
             maximumFractionDigits:2}) + " "), text);
+        }
+        const spend = page.locator(".ops-review-spend");
+        assert(await spend.isVisible());
+        const labels = lang === "ru" ? ["В публикации отказано", "Ревью остановлено"] :
+          ["Publication refused", "Stopped during review"];
+        for (const [index, group] of data.delivery.review_spend.entries()) {
+          const cells = await spend.getByRole("row").filter({hasText:labels[index]}).locator("td").allTextContents();
+          assert.equal(cells.length, 5);
+          assert.deepEqual(cells.slice(2).map(text => text.replace(/[,\s]/g, "")), [
+            String(group.attempts), String(group.attempts_with_tokens),
+            group.tokens === null ? "—" : String(group.tokens),
+          ]);
         }
       }
       if (output && (width === 1280 || width === 390)) {

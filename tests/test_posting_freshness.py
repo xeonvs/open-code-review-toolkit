@@ -431,3 +431,79 @@ def test_unavailable_git_graph_is_not_accepted_as_fast_forward(
         freshness.validate_review_freshness(_environment(snapshot), _receipt(snapshot), root)
 
     assert caught.value.reason == "ancestry_unavailable"
+
+
+@pytest.mark.parametrize("protected", [False, True])
+def test_poll_isolates_target_movement_without_policy_fetch(tmp_path, monkeypatch, protected):
+    root, snapshot, advance, _ = _review_graph(tmp_path)
+    if protected:
+        snapshot = replace(
+            snapshot,
+            target_protection="protected",
+            policy_branch=snapshot.target_branch,
+            policy_sha=snapshot.target_sha,
+        )
+    env, receipt = _environment(snapshot), _receipt(snapshot)
+    moved = replace(
+        snapshot, target_sha=advance, policy_sha=advance if protected else snapshot.policy_sha
+    )
+    _live_snapshot(monkeypatch, moved)
+    assert freshness.poll_review(env, receipt) == "target_head_changed"
+    with pytest.raises(freshness.TargetHeadChanged):
+        freshness.validate_review_freshness(env, receipt, root)
+    for extra, reason in [
+        ({"diff_version_id": 45}, "diff_changed"),
+        ({"target_branch": "another"}, "target_changed"),
+        ({"policy_branch": "another"}, "target_changed"),
+        ({"policy_sha": "f" * 40}, "target_changed"),
+    ]:
+        _live_snapshot(monkeypatch, replace(moved, **extra))
+        assert freshness.poll_review(env, receipt) == reason
+    _live_snapshot(monkeypatch, snapshot)
+    assert freshness.poll_review(env, receipt) is None
+    if not protected:
+        _live_snapshot(monkeypatch, replace(snapshot, policy_sha=advance))
+        assert freshness.poll_review(env, receipt) is None
+
+
+def test_poll_unavailable_and_terminal(tmp_path, monkeypatch):
+    _, snapshot, _, _ = _review_graph(tmp_path)
+    env, receipt = _environment(snapshot), _receipt(snapshot)
+    for exc, expected in [
+        (GitLabProviderError("timeout"), None),
+        (GitLabMergeRequestStale("7", "9"), "source_changed"),
+        (
+            GitLabMergeRequestTerminal(
+                GitLabMergeRequestLifecycle("7", "9", snapshot.source_sha, "closed")
+            ),
+            "closed",
+        ),
+    ]:
+        monkeypatch.setattr(
+            freshness,
+            "acquire_review_snapshot",
+            lambda *args, error=exc, **kwargs: (_ for _ in ()).throw(error),
+        )
+        assert freshness.poll_review(env, receipt) == expected
+
+
+def test_truncated_gitlab_read_leaves_review_running(tmp_path, monkeypatch):
+    from http.client import IncompleteRead
+
+    from ocr_toolkit.providers import gitlab
+
+    _, snapshot, _, _ = _review_graph(tmp_path)
+    environment = dict(
+        _environment(snapshot),
+        CI_API_V4_URL="https://gitlab.example/api/v4",
+        GITLAB_API_TOKEN="synthetic",
+    )
+    calls = []
+
+    def incomplete(request, **kwargs):
+        calls.append(request.get_method())
+        raise IncompleteRead(b"partial")
+
+    monkeypatch.setattr(gitlab.URL_OPENER, "open", incomplete)
+    assert freshness.poll_review(environment, _receipt(snapshot)) is None
+    assert calls == ["GET"]

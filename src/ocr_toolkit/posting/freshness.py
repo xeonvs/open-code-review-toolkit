@@ -16,6 +16,7 @@ from ocr_toolkit.evidence.repository import (
 from ocr_toolkit.providers.gitlab import (
     GitLabMergeRequestStale,
     GitLabMergeRequestTerminal,
+    GitLabProtectionLost,
     GitLabProviderError,
     acquire_review_snapshot,
 )
@@ -47,6 +48,13 @@ class ReviewFreshnessStale(ReviewFreshnessError):
     """The authenticated current MR no longer matches the reviewed identity."""
 
 
+class TargetHeadChanged(ReviewFreshnessStale):
+    """Only the same target's commit (and its bound policy) changed."""
+
+    def __init__(self) -> None:
+        super().__init__("target_changed")
+
+
 class ReviewFreshnessUnavailable(ReviewFreshnessError):
     """The current identity or local ancestry cannot be proven safely."""
 
@@ -60,7 +68,7 @@ class ReviewFreshnessResult:
 
 
 def validate_review_freshness(
-    environment: Mapping[str, str], identity: ReceiptReviewIdentity, root: Path
+    environment: Mapping[str, str], identity: ReceiptReviewIdentity, root: Path | None
 ) -> ReviewFreshnessResult:
     """Require the current receipt tuple or a proven policy fast-forward."""
 
@@ -105,6 +113,8 @@ def validate_review_freshness(
         raise
     except GitLabMergeRequestStale as exc:
         raise ReviewFreshnessStale("source_changed") from exc
+    except GitLabProtectionLost as exc:
+        raise ReviewFreshnessStale("target_changed") from exc
     except GitLabProviderError as exc:
         raise ReviewFreshnessUnavailable("provider_unavailable") from exc
 
@@ -123,18 +133,27 @@ def validate_review_freshness(
         or current.diff_version_id != identity.diff_version_id
     ):
         raise ReviewFreshnessStale("diff_changed")
-    if (
-        current.target_branch != identity.target_branch
-        or current.target_sha != identity.target_sha
-        or current.target_protection != identity.target_protection
-    ):
-        raise ReviewFreshnessStale("target_changed")
-    if (
+    authority_changed = (
         current.project_id != identity.policy_project_id
         or current.policy_branch != identity.policy_branch
         or current.policy_protection != identity.policy_protection
         or current.protection_mode != identity.protection_mode
+    )
+    if (
+        current.target_branch != identity.target_branch
+        or current.target_protection != identity.target_protection
     ):
+        raise ReviewFreshnessStale("target_changed")
+    if current.target_sha != identity.target_sha:
+        expected_policy = (
+            current.target_sha
+            if identity.policy_branch == identity.target_branch
+            else identity.policy_sha
+        )
+        if not authority_changed and current.policy_sha == expected_policy:
+            raise TargetHeadChanged()
+        raise ReviewFreshnessStale("target_changed")
+    if authority_changed:
         raise ReviewFreshnessStale("authority_changed")
 
     if current.policy_sha == identity.policy_sha:
@@ -149,6 +168,9 @@ def validate_review_freshness(
     ):
         raise ReviewFreshnessStale("authority_changed")
 
+    # A periodic check never fetches Git history. Leave ancestry to the write gate.
+    if root is None:
+        raise ReviewFreshnessUnavailable("ancestry_unavailable")
     try:
         reader = GitRepositoryReader(root)
         reader.fetch_commit(identity.policy_sha)
@@ -163,3 +185,18 @@ def validate_review_freshness(
     except (OSError, RepositoryEvidenceError, subprocess.TimeoutExpired) as exc:
         raise ReviewFreshnessUnavailable("ancestry_unavailable") from exc
     return ReviewFreshnessResult(current_policy_sha=current.policy_sha, policy_advanced=True)
+
+
+def poll_review(environment: Mapping[str, str], identity: ReceiptReviewIdentity) -> str | None:
+    """Return only proven stop conditions, never a grant to publish."""
+    try:
+        validate_review_freshness(environment, identity, None)
+    except TargetHeadChanged:
+        return "target_head_changed"
+    except ReviewFreshnessStale as exc:
+        return exc.reason
+    except GitLabMergeRequestTerminal as exc:
+        return exc.lifecycle.state
+    except ReviewFreshnessUnavailable:
+        pass
+    return None

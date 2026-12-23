@@ -73,7 +73,10 @@ class ReportMarkup:
             if field.endswith("_seconds") or field == "opening_to_completion_median":
                 return self.elapsed(value)
         if type(value) is int:
-            return _NumericText(self.decimal(value, 0), value)
+            grouped = f"{value:,}"
+            return _NumericText(
+                grouped.replace(",", "\u202f") if self.lang == "ru" else grouped, value
+            )
         if type(value) is float:
             if field in {"pooled_delta", "project_equal_delta"}:
                 return _NumericText(

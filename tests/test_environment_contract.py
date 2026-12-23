@@ -39,6 +39,7 @@ RUNTIME_DEFAULTS = {
     "OCR_REVIEW_EFFORT": "medium",
     "OCR_REVIEW_DIAGRAM_MODE": "on",
     "OCR_REVIEW_PROGRESS": "true",
+    "OCR_REVIEW_FRESHNESS_SECONDS": "60",
     "OCR_LLM_VALIDATE_MODEL": "false",
     "OCR_LLM_MODELS_URL": "Derived from `OCR_LLM_URL`",
     "OCR_LLM_ALLOWED_MODELS": "Empty list",

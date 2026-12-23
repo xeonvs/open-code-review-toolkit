@@ -58,8 +58,11 @@ DEFAULT_REQUEST_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "open-code-review-ci-preflight/1.0",
 }
-RECOMMENDED_OCR_VERSION = "1.15.0"
-SUPPORTED_OCR_VERSIONS = ("1.15.0",)
+RECOMMENDED_OCR_VERSION = "1.15.1"
+SUPPORTED_OCR_VERSIONS = (
+    "1.15.0",
+    "1.15.1",
+)
 DEPRECATED_OCR_VERSIONS = ()
 # Retain the public constant as the recommended pin, not as the runtime acceptance policy.
 EXPECTED_OCR_VERSION = RECOMMENDED_OCR_VERSION

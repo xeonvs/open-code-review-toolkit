@@ -62,13 +62,13 @@ class _DeferredSignals:
     previous_mask: set[signal.Signals] | None = None
 
 
-def _block_termination_signals() -> _DeferredSignals | None:
+def _block_termination_signals(*, block_delivery: bool = True) -> _DeferredSignals | None:
     """Defer both main-thread and worker-delivered process signals through cleanup."""
     if threading.current_thread() is not threading.main_thread():
         return None
     pending: list[int] = []
     guard = _DeferredSignals(_DEFERRED_TERMINATION.set(pending), pending)
-    if hasattr(signal, "pthread_sigmask"):
+    if block_delivery and hasattr(signal, "pthread_sigmask"):
         try:
             guard.previous_mask = signal.pthread_sigmask(
                 signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM}

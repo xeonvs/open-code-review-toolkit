@@ -97,7 +97,7 @@ def _suggestion_counts(value: object) -> dict[str, int | None]:
     }
 
 
-def polarity(awards: list[dict[str, Any]], bot_id: int) -> tuple[int, int] | None:
+def polarity(awards: list[dict[str, Any]], bot_id: int) -> tuple[int, int, int] | None:
     """Deduplicate individual thumbs without saving reaction or account identities."""
 
     seen: dict[int, tuple[int | None, str, bool]] = {}
@@ -117,7 +117,8 @@ def polarity(awards: list[dict[str, Any]], bot_id: int) -> tuple[int, int] | Non
             if account is None or award_id is None:
                 return None
             thumbs[name].add(account)
-    return len(thumbs["thumbsup"]), len(thumbs["thumbsdown"])
+    positive, negative = thumbs["thumbsup"], thumbs["thumbsdown"]
+    return len(positive), len(negative), len(positive & negative)
 
 
 def read_note_observations(

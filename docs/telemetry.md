@@ -43,7 +43,7 @@ Use `collect --job-timings` to read traces from verified completed review
 jobs. For an existing snapshot, `collect --update --job-timings` also
 checks unchanged MRs whose eligible jobs have not yet been sampled. Ordinary collection and
 offline reporting make zero trace requests. Updates keep previously
-verified timings for the same attempt, including when trace collection is
+verified trace observations for the same attempt, including when trace collection is
 disabled. Resume an interrupted collection with its original trace setting.
 Each trace has a separate bounded read with no retry. Inaccessible,
 expired or oversized traces leave timing coverage incomplete. After a read,
@@ -51,7 +51,7 @@ even an empty one, the job identity prevents another attempt on update.
 Jobs skipped for lack of budget remain eligible for the next update.
 Use a fresh collection to retry earlier failures. The parser accepts complete
 job lines with or without the Runner UTC timestamp and `01O` or `01E` prefix.
-Only closed numeric signals and the job identity required to match the same verified
+Only closed outcomes, numeric signals and the job identity required to match the same verified
 attempt are kept in private state. Raw trace text never enters the snapshot,
 checkpoint or report.
 
@@ -67,6 +67,13 @@ sources and required timing reads still trigger work. Use the same option
 to resume. The report indicates how many optional refreshes were skipped.
 Late reactions can be invisible until the next ordinary `collect --update`.
 Run an ordinary update before using feedback to evaluate review quality.
+
+Toolkit 0.19.1 can report from a 0.19.0 snapshot. Install the new reader
+before updating a shared snapshot. When `collect --update` rereads an MR
+and observes its reactions, it records the number of accounts that gave
+both thumbs, including zero. Older findings can be reported as they are.
+Keep a private copy of the old snapshot before updating if you may need
+to roll back to 0.19.0, which rejects snapshots containing `both`.
 
 On MRs with several candidate notes, collection can check empty reaction
 lists together via GitLab GraphQL for ordinary notes, discussions and inline
@@ -125,18 +132,34 @@ single identifiable fallback finding contributes one observation. Summary
 counts can include other findings. A multi-finding note cannot establish
 which item received a reaction.
 
-- `quality.rated_coverage` counts findings with a thumbs-up, thumbs-down
-  or both among all recorded findings. The positive share uses only
-  findings with one direction of feedback. Mixed, unrated and unknown
-  are separate. Repeated reactions from one account in the same direction
-  count once. Known bots are excluded.
+- A rating answers whether the finding is right. An accepted risk is a
+  confirmed finding even when the team leaves the code unchanged. Under
+  this reporting convention, one account confirms with thumbs-up alone,
+  rates a finding wrong with thumbs-down alone, or partly confirms it
+  with both thumbs. Repeated reactions in one direction count once per
+  account. Known bots are excluded, and the snapshot stores only counts.
+- A finding is fully confirmed when all verdicts confirm it, partly
+  confirmed when at least one account gives both thumbs and none gives
+  thumbs-down alone, wrong when all accounts give only thumbs-down, and
+  disputed when a thumbs-down-only verdict accompanies a different verdict.
+- The Overview and Review quality show `fully_confirmed_rating`,
+  `at_least_partly_confirmed_rating` and `disputed_rating`. The second
+  share combines fully and partly confirmed findings. All three use every
+  rated finding as the denominator. The older `positive_rating` in JSON
+  measures positives among single-direction ratings, `ratings.mixed`
+  counts findings with both directions and `rated_coverage` measures the
+  rated share of all observed findings. `verdicts.legacy_mixed` identifies
+  earlier findings with both directions and unknown overlap. They enter
+  the denominator alone, making the three new shares lower bounds.
 - `quality.proposal_application` divides applied suggestions by distinct
   suggestions with a known outcome on each note. For example, one applied,
   one unapplied and one unknown give 1/2 applied and 2/3 outcome coverage.
   Only a confirmed GitLab [suggestion state](https://docs.gitlab.com/api/discussions/)
   counts. Replies, resolution, positive ratings and later commits do not
   establish that a specific suggestion was applied or a defect prevented.
-- `quality.by_category` and per-project results use the same definitions.
+- `quality.by_category`, `quality.by_severity` and per-project results use
+  the same definitions. Findings with unknown category or severity have
+  their own row in the corresponding breakdown.
   A repeated identity signals a matching earlier finding on that MR.
   Repetitions alone cannot show whether a defect persisted. Unknown source
   history or ordering limits the comparison. A dash means unavailable.
@@ -224,6 +247,15 @@ can include both stores, and time to readiness requires a successful store
 load event. Both values are maxima from the evidence receipt. Posting
 times use the toolkit's exclusive phase partitions. Request counts and
 retry counters are available in aggregate JSON.
+
+Operations also groups observed stopped reviews and refusals to publish by
+reason. Each verified job trace contributes at most one spend observation,
+and a retry with a different job ID contributes separately. The table shows
+the number of attempts with known usage and sums their reported tokens. Zero
+is a reported count, and a dash means usage was unavailable for every attempt
+in the row. These observations are also available as `delivery.review_spend`
+in the aggregate JSON. They are separate from the cost estimates for published
+reviews.
 
 The technical summary counts current findings retained from earlier inline discussions or verified fallback notes separately
 from new inline or fallback publications and reviewer suppression. Current

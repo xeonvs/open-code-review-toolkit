@@ -469,6 +469,9 @@ def main(cli: Path) -> None:
             "OCR evidence MCP startup: process_started=1 store_loaded=1 "
             f"store_ready_ms=28000 store_read_ms={duration}000"
         )
+    timing_payload[f"projects/{PROJECT}/jobs/77300/trace"] += (
+        "\n[ocr-ci] review-spend outcome=refused reason=target_changed tokens=123"
+    )
     responses.write_text(json.dumps(timing_payload), encoding="utf-8")
     invoke("collect", "--update", "--job-timings")
     measured = json.loads((state / "snapshot.json").read_text())
@@ -477,6 +480,12 @@ def main(cli: Path) -> None:
         for row in measured["records"]
         for job in row["runs"]
     } == {(IID, 77300): 23, **{(IID + i, 77633 + i): 24 + i for i in range(4)}}
+    assert [
+        (job["timing_job_id"], job["review_spend"])
+        for row in measured["records"]
+        for job in row["runs"]
+        if "review_spend" in job
+    ] == [(77300, {"outcome": "refused", "reason": "target_changed", "tokens": 123})]
     verified_reads = trace_reads.read_text().splitlines()
     assert len(verified_reads) == len(set(verified_reads)) == 5
     invoke("collect", "--update")
@@ -627,9 +636,66 @@ def main(cli: Path) -> None:
                 reports[-1]["delivery"]["job_timings"]["durations"]["store_read"]["p50_seconds"]
                 == 25
             )
+            assert reports[-1]["delivery"]["review_spend"] == [
+                dict(
+                    outcome="refused",
+                    reason="target_changed",
+                    attempts=1,
+                    attempts_with_tokens=1,
+                    tokens=123,
+                )
+            ]
+            reason = "Изменилась цель слияния" if lang == "ru" else "Target changed"
+            assert reason in html and "timing_job_id" not in html + raw
     assert len(list(state.glob("report-*"))) == 4
     assert (state / "snapshot.json").read_bytes() == sealed_snapshot
     check_aggregates(reports)
+    rating_state = Path.cwd() / "rating-state"
+    rating_state.mkdir(mode=0o700)
+    rating_file = rating_state / "snapshot.json"
+    rating_snapshot = json.loads(sealed_snapshot)
+    rated = rating_snapshot["records"][0]
+    rated["completeness"]["findings"] = "complete"
+    rated["findings"] = [
+        {
+            "note_id": 6401 + index,
+            "created_at": PUBLISHED,
+            "severity": None if index == 12 else "high",
+            "category": "bug",
+            "author_reply": False,
+            "resolved": False,
+            "repeated": False,
+            "positive": positive,
+            "negative": negative,
+            "both": both,
+            "proposals": 0,
+            "applied": 0,
+        }
+        for index, (positive, negative, both) in enumerate(
+            [(1, 0, 0)] * 9 + [(1, 1, 1)] * 3 + [(0, 1, 0)]
+        )
+    ]
+    for legacy, lang in ((False, "en"), (True, "ru")):
+        if legacy:
+            for finding in rated["findings"]:
+                del finding["both"]
+        rating_file.write_text(json.dumps(rating_snapshot), encoding="utf-8")
+        rating_file.chmod(0o600)
+        active.unlink()
+        path = Path(invoke("report", "--lang", lang, state_dir=rating_state))
+        assert active.is_file() and not denied.exists()
+        quality = json.loads((path / "report.json").read_text())["quality"]
+        assert quality["verdicts"]["legacy_mixed"] == (3 if legacy else 0)
+        assert quality["rated_coverage"]["numerator"] == 13
+        assert quality["by_severity"]["unknown"]["rated_coverage"]["numerator"] == 1
+        html = (path / "report.html").read_text()
+        for key, numerator in (
+            ("fully_confirmed_rating", 9),
+            ("at_least_partly_confirmed_rating", 9 if legacy else 12),
+            ("disputed_rating", 0),
+        ):
+            assert (quality[key]["numerator"], quality[key]["denominator"]) == (numerator, 13)
+            assert html.count(f"({numerator}/13)") >= 3
     for anonymous in (False, True):
         active.unlink()
         flags = ("--anonymize",) if anonymous else ()

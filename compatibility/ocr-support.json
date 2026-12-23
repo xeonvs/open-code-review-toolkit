@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.15.0",
-  "recommended_version": "1.15.0",
+  "monitoring_floor": "1.15.1",
+  "recommended_version": "1.15.1",
   "releases": [
     {
       "assets": [
@@ -1103,6 +1103,71 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.15.0",
       "status": "tested",
       "version": "1.15.0"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "74c56ac3ae8ce2db09f3a6274547db2e34a8f838e07fef845ead13bc79e7b421",
+          "size": 64617200
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "6c64c9a84dd50aa057c02a98edb114140933d3037a86866b1981057d5ba23390",
+          "size": 61315218
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "594a657e3ddcc1f0f76b33e71e6ef8255535eff0865bf25c44a228e55ea508ee",
+          "size": 62759074
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "e79d77b271b2f532da15710bb0bcdb71b2284e4e1800972240990090482cc077",
+          "size": 59048098
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "169ed9c3d427cdf9a322a98eb0956f548d51c6aef9e4cee99a0af958e2fc247f",
+          "size": 64328192
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "6005c51a2ae1f8b61584a52032090414d8e6d521332f63344042ee35547114c9",
+          "size": 59849728
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "66d5e1134ded3628ad10e61490c01908844a2b7478655f55c04fa815ddd13d2e",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.15.1.json",
+      "evidence_sha256": "42a50d7abdb3ef8a59ef9561502be27e48d17e3abe31370b82f11e7ce257da1a",
+      "file_read_misses_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.1-file-read-misses.json",
+        "evidence_sha256": "1bd0c7d9ab9667f29d2cc9b8bb9a2188278318fc7b5a96eb3863bbd33e906aff"
+      },
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.1-gitignore-preview.json",
+        "evidence_sha256": "55fda85d7866f9a80d276b63b997c0a628fdda1723bea0b52bd681df04119445"
+      },
+      "human_conclusion": "The hosted Linux amd64 receipts confirm unchanged Review max-tools, numeric diagnostics, built-in selection, immutable search, native auth and toolkit handoffs. The adjacent source comparison moves the existing cap validation into shared code and fixes its application to standalone Scan. The stricter Review checkpoint can change model usage. Native OpenTelemetry may now export traces without metrics when configured. The toolkit does not use native Scan or upstream publication wrappers.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.1-local-review.json",
+        "evidence_sha256": "a40109881c74474d189d945bb4298ca1ba50c18a5da139172332e66c6853debb"
+      },
+      "published_at": "2026-12-23T11:58:00Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.15.1",
+      "status": "tested",
+      "version": "1.15.1"
     }
   ],
   "runtime_support": {

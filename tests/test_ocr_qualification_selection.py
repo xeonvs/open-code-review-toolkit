@@ -1,5 +1,6 @@
 """New native exclusion and tool-declaration proof must fail on inconsistent observations."""
 
+import json
 from copy import deepcopy
 from pathlib import Path
 
@@ -215,10 +216,78 @@ def test_mixed_preview_partition(tmp_path, qualified_native_ocr):
     )
 
 
+def test_native_search_checkpoint_keeps_the_review_open(tmp_path, qualified_native_ocr):
+    """The third search adds guidance and a subsequent material search can still complete."""
+    binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    if version not in {"1.15.0", "1.15.1"}:
+        pytest.skip("This control compares the adjacent evidence checkpoint prompts")
+    module = load_script()
+    env = module.execution._isolated_probe_environment(tmp_path / "home")
+    repo, base, head = module.execution._synthetic_repo(tmp_path, env)
+    queries = ("value", "return", "def", "return 2")
+    checkpoints = []
+
+    def respond(request):
+        messages = request["messages"]
+        index = len(checkpoints)
+        assert index <= len(queries)
+        assert sum(message["role"] == "tool" for message in messages) == index
+        checkpoints.append(
+            [
+                message["content"]
+                for message in messages
+                if message["role"] == "user" and "Evidence checkpoint." in message["content"]
+            ]
+        )
+        if index == len(queries):
+            assert "return 2" in messages[-1]["content"]
+            return {"name": "task_done", "arguments": "{}"}, "review-done"
+        arguments = json.dumps({"search_text": queries[index], "file_patterns": ["example.py"]})
+        return {"name": "code_search", "arguments": arguments}, f"search-{index}"
+
+    with module.peer._stub_gateway(tool_script=respond) as url:
+        env.update(
+            OCR_LLM_URL=url,
+            OCR_LLM_TOKEN="synthetic-token",
+            OCR_LLM_MODEL="synthetic-model",
+            OCR_LLM_PROTOCOL="openai",
+            OCR_TELEMETRY_ENABLED="false",
+        )
+        result = json.loads(
+            module.execution._run(
+                [
+                    binary,
+                    "review",
+                    "--from",
+                    base,
+                    "--to",
+                    head,
+                    "--format",
+                    "json",
+                    "--audience",
+                    "agent",
+                    "--effort",
+                    "low",
+                    "--concurrency",
+                    "1",
+                ],
+                cwd=repo,
+                env=env,
+            )
+        )
+    assert [len(messages) for messages in checkpoints] == [0, 0, 0, 1, 1]
+    assert checkpoints[3] == checkpoints[4]
+    guidance = "could reverse your verdict" if version == "1.15.1" else "materially affect"
+    assert guidance in checkpoints[3][0]
+    assert result["status"] == "complete"
+    assert result["tool_calls"]["by_tool"]["code_search"] == len(queries)
+    assert not result["tool_calls"].get("failure_by_tool")
+
+
 def test_native_grouping_accepts_the_controlled_partition(tmp_path, qualified_native_ocr):
     """Local fallback must not masquerade as an accepted model response."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.15", "1.14.16", "1.14.17", "1.15.0"}:
+    if version not in {"1.14.15", "1.14.16", "1.14.17", "1.15.0", "1.15.1"}:
         pytest.skip("This control compares the two adjacent grouping protocols")
     module = load_script()
     result = module.selection._semantic_grouping_probe(Path(binary), tmp_path)
@@ -230,7 +299,16 @@ def test_native_grouping_accepts_the_controlled_partition(tmp_path, qualified_na
 def test_tera_selection_on_reviewed_patches(tmp_path, qualified_native_ocr):
     """Distinguish a real Tera page from its fixture without changing frozen evidence."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.12", "1.14.13", "1.14.14", "1.14.15", "1.14.16", "1.14.17", "1.15.0"}:
+    if version not in {
+        "1.14.12",
+        "1.14.13",
+        "1.14.14",
+        "1.14.15",
+        "1.14.16",
+        "1.14.17",
+        "1.15.0",
+        "1.15.1",
+    }:
         pytest.skip("New selections need adjacent release review")
     observed = load_script().selection._language_rule_probe(Path(binary), tmp_path)
     assert {"views/page.html.tera", "test/fixtures/page.html.tera"} <= set(
@@ -238,7 +316,7 @@ def test_tera_selection_on_reviewed_patches(tmp_path, qualified_native_ocr):
     )
     assert "src/core.clj" in observed["selected"]
     assert ("views/page.html.tera" in observed["selected"]) == (
-        version in {"1.14.14", "1.14.15", "1.14.16", "1.14.17", "1.15.0"}
+        version in {"1.14.14", "1.14.15", "1.14.16", "1.14.17", "1.15.0", "1.15.1"}
     )
     assert "test/fixtures/page.html.tera" not in observed["selected"]
 
@@ -248,12 +326,10 @@ def test_grouping_failure_preserves_native_coverage(
     tmp_path, monkeypatch, qualified_native_ocr, failure
 ):
     """The provider's suggested partition cannot replace terminal coverage proof."""
-    import json
-
     from tests.test_local_incremental import _edit
 
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.15", "1.14.16", "1.14.17", "1.15.0"}:
+    if version not in {"1.14.15", "1.14.16", "1.14.17", "1.15.0", "1.15.1"}:
         pytest.skip("This control compares the two adjacent grouping protocols")
     module = load_script()
     env = module.execution._isolated_probe_environment(tmp_path / "home")

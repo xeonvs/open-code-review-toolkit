@@ -2302,3 +2302,54 @@ def test_verified_exclusions_in_gitlab_summary(
     assert observed["outcome"] == "incomplete"
     assert observed["coverage"] == coverage
     assert observed["findings"] == int(publish_findings)
+
+
+@pytest.mark.parametrize("comments", [False, True])
+@pytest.mark.parametrize("tokens", [None, 0, 301])
+def test_isolated_target_exit_and_single_usage(monkeypatch, capsys, tokens, comments):
+    result = _result("clean", comments=comments)
+    if tokens is not None:
+        result["token_usage"] = {"total_tokens": tokens}
+    else:
+        result["token_usage"] = {"input_tokens": 10, "output_tokens": 15}
+    monkeypatch.setattr(workflow, "parse_result_outcome", lambda _: _outcome("clean"))
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+
+    def moved(*args):
+        raise freshness.TargetHeadChanged()
+
+    monkeypatch.setattr(workflow, "validate_review_freshness", moved)
+    assert workflow.post_results(gitlab_config(), result) == 77
+    expected = "unavailable" if tokens is None else str(tokens)
+    assert [line for line in capsys.readouterr().err.splitlines() if "review-spend" in line] == [
+        f"[ocr-ci] review-spend outcome=refused reason=target_changed tokens={expected}"
+    ]
+    assert workflow.publication_freshness_or_exit(gitlab_config(), _identity()) == 1
+    assert "review-spend" not in capsys.readouterr().err
+    result[workflow.review_analysis.PRIVATE_RESULT_KEY] = {"request": {"reservation": 5}}
+    assert not workflow._can_retry_target(result)
+
+
+def test_retry_exit_skips_all_post_reads(monkeypatch):
+    monkeypatch.setenv("OCR_EXIT_CODE", "77")
+    monkeypatch.setattr(workflow, "load_gitlab_config", lambda: pytest.fail("provider read"))
+    assert workflow.main([]) == 77
+
+
+@pytest.mark.parametrize("comments", [False, True])
+def test_target_moves_at_final_check_before_first_create(monkeypatch, capsys, comments):
+    result = _result("clean", comments=comments)
+    monkeypatch.setattr(workflow, "parse_result_outcome", lambda _: _outcome("clean"))
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+    monkeypatch.setattr(workflow, "post_mode", lambda: "direct")
+    checks = iter((False, True))
+
+    def advance(*args):
+        if next(checks):
+            raise freshness.TargetHeadChanged()
+
+    monkeypatch.setattr(workflow, "validate_review_freshness", advance)
+    monkeypatch.setattr(workflow, "post_review_note_bounded", lambda *a, **k: pytest.fail("write"))
+    monkeypatch.setattr(workflow, "post_review_discussion", lambda *a, **k: pytest.fail("write"))
+    assert workflow.post_results(gitlab_config(), result) == 77
+    assert capsys.readouterr().err.count("review-spend") == 1

@@ -103,6 +103,10 @@ def test_finding_quality_distinguishes_feedback_and_suggestion_populations():
     )
     assert quality["positive_rating"] == ratio(1, 2)
     assert quality["rated_coverage"] == ratio(3, 5)
+    assert quality["verdicts"]["legacy_mixed"] == 1
+    assert quality["fully_confirmed_rating"] == ratio(1, 3)
+    assert quality["at_least_partly_confirmed_rating"] == ratio(1, 3)
+    assert quality["disputed_rating"] == ratio(0, 3)
     assert quality["rating_observation_coverage"] == ratio(4, 5)
     assert quality["author_reply"] == ratio(1, 4)
     assert quality["resolution"] == ratio(3, 4)
@@ -123,6 +127,29 @@ def test_finding_quality_distinguishes_feedback_and_suggestion_populations():
     ]
     assert [row["quality"]["findings"] for row in report["projects"]] == [3, 2]
     assert list(report["projects"][0]["quality"]["by_category"]) == ["bug"]
+
+
+def test_account_verdicts_distinguish_partial_confirmation_from_disagreement():
+    cases = (
+        (2, 0, 0, "confirmed"),
+        (0, 2, 0, "wrong"),
+        (1, 1, 1, "partly_confirmed"),
+        (1, 1, 0, "disputed"),
+        (2, 1, 1, "partly_confirmed"),
+        (1, 2, 1, "disputed"),
+        (2, 2, 2, "partly_confirmed"),
+        (1, 1, None, "legacy_mixed"),
+        (0, 0, 0, "unrated"),
+        (None, None, None, "unknown"),
+    )
+    for positive, negative, both, verdict in cases:
+        finding = _finding(70001, positive=positive, negative=negative)
+        if both is not None:
+            finding["both"] = both
+        report, _ = aggregate_report(
+            _snapshot(_record(findings=[finding])), anonymize=True, costs=False
+        )
+        assert {k: v for k, v in report["quality"]["verdicts"].items() if v} == {verdict: 1}
 
 
 def test_known_proposal_outcomes_survive_unobserved_siblings():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import time
@@ -61,6 +62,10 @@ class GitLabMergeRequestTerminal(GitLabProviderError):
     def __init__(self, lifecycle: GitLabMergeRequestLifecycle) -> None:
         super().__init__(f"GitLab merge request is already {lifecycle.state}")
         self.lifecycle = lifecycle
+
+
+class GitLabProtectionLost(GitLabProviderError):
+    """A successful branch read disproved the required protection."""
 
 
 class GitLabMergeRequestStale(GitLabProviderError):
@@ -224,14 +229,15 @@ def _read_json(
         with URL_OPENER.open(request, timeout=remaining) as response:
             chunks: list[bytes] = []
             size = 0
+            # Recheck the shared deadline after each buffered socket read,
+            # even if a slow peer never fills an entire chunk.
+            read_chunk = getattr(response, "read1", response.read)
             while size < MAX_PROVIDER_BODY_BYTES:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError
                 _set_response_timeout(response, remaining)
-                chunk = response.read(
-                    min(PROVIDER_READ_CHUNK_BYTES, MAX_PROVIDER_BODY_BYTES - size)
-                )
+                chunk = read_chunk(min(PROVIDER_READ_CHUNK_BYTES, MAX_PROVIDER_BODY_BYTES - size))
                 if not chunk:
                     break
                 chunks.append(chunk)
@@ -248,7 +254,7 @@ def _read_json(
         raise GitLabProviderError(
             f"GitLab review metadata request failed with HTTP {exc.code}"
         ) from exc
-    except (TimeoutError, OSError, urllib.error.URLError) as exc:
+    except (TimeoutError, OSError, urllib.error.URLError, http.client.HTTPException) as exc:
         raise GitLabProviderError("GitLab review metadata request failed") from exc
     try:
         return json.loads(b"".join(chunks).decode("utf-8"))
@@ -530,7 +536,7 @@ def acquire_review_snapshot(
     )
     if not protected and protection_mode != "unprotected":
         if protection_mode == "required":
-            raise GitLabProviderError("GitLab target branch is not the captured protected branch")
+            raise GitLabProtectionLost("GitLab target branch is not the captured protected branch")
         project_metadata = _read_json(
             f"{api_root}/projects/{project}",
             token,
@@ -551,7 +557,7 @@ def acquire_review_snapshot(
             user_agent=user_agent,
         )
         if not policy_protected:
-            raise GitLabProviderError("GitLab default branch is not protected policy authority")
+            raise GitLabProtectionLost("GitLab default branch is not protected policy authority")
     else:
         policy_branch = target_branch
         policy_sha = target_sha

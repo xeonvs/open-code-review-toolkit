@@ -107,7 +107,8 @@ def _reaction_counts(
             state = "partial"
             continue
         if note_id in finding_by_note and (thumbs := polarity(awards, bot_id)) is not None:
-            finding_by_note[note_id].update(positive=thumbs[0], negative=thumbs[1])
+            positive, negative, both = thumbs
+            finding_by_note[note_id].update(positive=positive, negative=negative, both=both)
         seen_awards: dict[int, int | None] = {}
         actors = []
         for award in awards:
