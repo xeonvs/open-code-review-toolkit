@@ -136,7 +136,7 @@ synchronized when promoting OCR. The candidate must still recognize the exact
 base asset during ordinary PR validation. A change that removes or replaces its recorded
 digest requires a separate compatibility and recovery decision.
 
-For the OCR minimum change in #466 and its same-repository promotion from
+For the OCR minimum change in #467 and its same-repository promotion from
 `dev` to `main` on base `b2beda8`, both native jobs require the exact support
 and handoff blobs reviewed in `908a47b` before selecting the new binary.
 The old base is below the new minimum. Remove this transition and its

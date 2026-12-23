@@ -872,13 +872,13 @@ def test_ocr_floor_transition_uses_only_reviewed_inventories(tmp_path, runner_os
             "PR_BASE": "a" * 40 if case == "base" else "b2beda8d0b43b5043e13344d9de7907b233a7d11",
             "GITHUB_REPOSITORY": repo,
             "PR_REPOSITORY": "example/fork" if case == "fork" else repo,
-            "PR_NUMBER": "466" if case not in {"other", "promotion"} else "467",
+            "PR_NUMBER": "467" if case not in {"other", "promotion"} else "999",
             "GITHUB_BASE_REF": "main" if case == "promotion" else "dev",
             "GITHUB_HEAD_REF": "dev"
             if case == "promotion"
             else "other"
             if case == "branch"
-            else "codex/0.18.5-review-preview",
+            else "codex/0.19.0-review-preview",
             "RUNNER_OS": runner_os,
             "TEST_PYTHON": "3.14",
         },

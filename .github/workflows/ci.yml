@@ -222,7 +222,7 @@ jobs:
             if [[ "${PR_BASE}" == b2beda8d0b43b5043e13344d9de7907b233a7d11 &&
                   "${PR_REPOSITORY:-}" == xeonvs/open-code-review-toolkit &&
                   "${GITHUB_REPOSITORY:-}" == "${PR_REPOSITORY}" &&
-                  ( ( "${PR_NUMBER:-}" == 466 && "${GITHUB_BASE_REF}" == dev && "${GITHUB_HEAD_REF}" == codex/0.18.5-review-preview ) ||
+                  ( ( "${PR_NUMBER:-}" == 467 && "${GITHUB_BASE_REF}" == dev && "${GITHUB_HEAD_REF}" == codex/0.19.0-review-preview ) ||
                     ( "${GITHUB_BASE_REF}" == main && "${GITHUB_HEAD_REF}" == dev ) ) ]]; then
               test "$(git --no-replace-objects rev-parse "${GITHUB_SHA}:compatibility/ocr-support.json")" = eb4b2646ab33aa485f1c6f61ec3c0a538c69ff3d
               test "$(git --no-replace-objects rev-parse "${GITHUB_SHA}:src/ocr_toolkit/_qualified_handoffs.json")" = 38c8c88119d644fad89bfe209c82fdbc71514411
