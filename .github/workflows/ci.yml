@@ -178,6 +178,8 @@ jobs:
         env:
           TEST_PYTHON: ${{ matrix.python }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         shell: bash
         run: |
           name=opencodereview-linux-amd64
@@ -214,11 +216,24 @@ jobs:
               '
           }
           if [[ "${GITHUB_EVENT_NAME}" == pull_request ]]; then
-            pin=$(read_native_pin "${PR_BASE}")
+            source_ref=${PR_BASE}
+            # Remove after promotion. Exact inventory blobs from 908a47b972be5698931bb374d16ac6cbaed3fe58
+            # survive squash without trusting other PR manifests.
+            if [[ "${PR_BASE}" == b2beda8d0b43b5043e13344d9de7907b233a7d11 &&
+                  "${PR_REPOSITORY:-}" == xeonvs/open-code-review-toolkit &&
+                  "${GITHUB_REPOSITORY:-}" == "${PR_REPOSITORY}" &&
+                  ( ( "${PR_NUMBER:-}" == 467 && "${GITHUB_BASE_REF}" == dev && "${GITHUB_HEAD_REF}" == codex/0.19.0-review-preview ) ||
+                    ( "${GITHUB_BASE_REF}" == main && "${GITHUB_HEAD_REF}" == dev ) ) ]]; then
+              test "$(git --no-replace-objects rev-parse "${GITHUB_SHA}:compatibility/ocr-support.json")" = eb4b2646ab33aa485f1c6f61ec3c0a538c69ff3d
+              test "$(git --no-replace-objects rev-parse "${GITHUB_SHA}:src/ocr_toolkit/_qualified_handoffs.json")" = 38c8c88119d644fad89bfe209c82fdbc71514411
+              source_ref=${GITHUB_SHA}
+            fi
+            pin=$(read_native_pin "${source_ref}")
           else
             pin=$(read_native_pin "${GITHUB_SHA}")
           fi
           read -r version digest size <<< "${pin}"
+          # End of offline pin selection.
           umask 077
           directory=$(mktemp -d "${RUNNER_TEMP}/ocr-coverage.XXXXXXXX")
           binary="${directory}/ocr"
@@ -334,6 +349,13 @@ jobs:
           python-version: "3.14"
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv sync --locked
+      - name: Check both native OCR pins without downloading binaries
+        if: github.event_name == 'pull_request' && needs.classify.outputs.docs_only != 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: uv run --no-sync pytest -q tests/test_docs_only_ci.py::test_pr_native_pins
       - if: needs.classify.outputs.docs_only != 'true'
         run: uv run --no-sync ruff format --check .
       - if: needs.classify.outputs.docs_only != 'true'

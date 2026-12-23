@@ -354,3 +354,58 @@ def test_short_cli_never_claims_another_writers_file(
     _reject(["local", "commit", "HEAD", *flags])
     assert other.read_text() == "another writer"
     assert "Local report saved" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--result", "private-name"],
+        ["--report", "private-name"],
+        ["--stderr", "private-name"],
+        ["--debug-dir", "private-name"],
+        ["--preview"],
+        ["--preview=private-name"],
+        ["--", "--preview"],
+        ["--", "--preview=false"],
+        ["--", "-p"],
+        ["--", "--output=private-name"],
+        ["--", "--plan"],
+        ["--", "--resume", "private-name"],
+    ],
+)
+def test_preview_invalid_flags_never_dispatch(checkout, monkeypatch, capsys, extra):
+    import json
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("preview started review or allocated outputs")
+
+    monkeypatch.setattr(local_cli, "_paths", unexpected)
+    monkeypatch.setattr(review_runner, "run_review", unexpected)
+    before = dict(os.environ)
+    assert cli.main(["local", "commit", "HEAD", "--preview=json", *extra]) == 2
+    output = capsys.readouterr()
+    assert dict(os.environ) == before
+    assert "private-name" not in output.out and not output.err
+    assert json.loads(output.out)["decision"] in {"refused", "unknown"}
+    assert not list(checkout.iterdir()) and not Path("private-name").exists()
+
+
+def test_preview_rejects_enabled_telemetry_before_native_setup(checkout, monkeypatch, capsys):
+    monkeypatch.setenv("OCR_TELEMETRY_ENABLED", " True ")
+    monkeypatch.setattr(local_cli, "run", lambda *a, **k: pytest.fail("native setup started"))
+    assert cli.main(["local", "commit", "HEAD", "--preview=json"]) == 2
+    assert '"unknown"' in capsys.readouterr().out
+
+
+def test_preview_invalid_source_and_busy_lock_do_not_leak(checkout, capsys):
+    import json
+
+    assert cli.main(["local", "range", "--preview=json", "private-name"]) == 2
+    output = capsys.readouterr()
+    assert "private-name" not in output.out and not output.err
+    assert json.loads(output.out)["reason"] == "invalid"
+    with locked_review_run(repository_artifacts()):
+        assert cli.main(["local", "commit", "--preview=json", "HEAD"]) == os.EX_TEMPFAIL
+    output = capsys.readouterr()
+    assert json.loads(output.out)["reason"] == "busy" and not output.err
+    assert not list(checkout.iterdir())

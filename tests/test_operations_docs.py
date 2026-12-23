@@ -76,6 +76,7 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
         "ocr-ci local workspace --include-untracked src/new.py": ("workspace", "src/new.py"),
         "ocr-ci local commit HEAD": ("commit", "HEAD"),
         "ocr-ci local range BASE HEAD --reuse": ("range", "BASE", "HEAD", True),
+        "ocr-ci local range main HEAD --reuse --preview": ("range", "main", "HEAD", True, "text"),
         "ocr-ci local workspace --analysis=advice": ("workspace", "advice"),
         "ocr-ci local range BASE HEAD --analysis=auto": ("range", "BASE", "HEAD", "auto"),
         "ocr-ci local commit HEAD --analysis": ("commit", "HEAD", "on"),
@@ -84,7 +85,7 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
     }
     assert set(commands) == set(expected)
 
-    def select(args, native):
+    def select(args, native, *, preview=None):
         assert not native
         observed.add(args.source)
         actual = (
@@ -97,8 +98,17 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
             ),
             *(args.analysis or []),
             *(args.plan or []),
+            *(args.preview or []),
         )
         assert actual == expected[command]
+        if args.preview:
+            from ocr_toolkit.reporting.preview import Preview
+            from ocr_toolkit.reporting.reuse_decision import Workload
+
+            assert preview == []
+            preview.append(
+                Preview(Workload(1, 1, 0, 0, 0, None), "medium", None, "off", False, 100000, False)
+            )
         if args.plan:
             assert args.analysis == ["on"] and args.plan == ["PLANS.md"]
         return 0

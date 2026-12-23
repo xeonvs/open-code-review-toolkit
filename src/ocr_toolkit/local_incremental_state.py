@@ -486,14 +486,35 @@ def _private_cache_parent(path: Path, *, create: bool = False) -> tuple[int, str
     return directory, name
 
 
-def identity_key(cache_path: Path) -> bytes:
+def identity_key(cache_path: Path, *, read_only: bool = False) -> bytes:
     """Load or atomically establish the private HMAC key shared by this operator's slots."""
 
-    directory, name = _private_cache_parent(cache_path.with_name(_KEY_NAME), create=True)
+    if read_only:
+        # A cold preview must not create even the operator's state directories.
+        for parent in (cache_path.parent.parent, cache_path.parent):
+            try:
+                info = parent.lstat()
+            except FileNotFoundError:
+                return secrets.token_bytes(_KEY_BYTES)
+            if not stat.S_ISDIR(info.st_mode):
+                raise IncrementalError("incremental state requires physical directories")
+    directory, name = _private_cache_parent(cache_path.with_name(_KEY_NAME), create=not read_only)
     temporary = None
     try:
         flock(directory, LOCK_EX)
         raw = _read_regular(directory, name, private=True, limit=_KEY_BYTES)
+        if raw is None and read_only:
+            for slot in (
+                cache_path,
+                checkpoint_path_for(cache_path),
+                cache_path.with_suffix(".reuse.json"),
+            ):
+                try:
+                    os.stat(slot.name, dir_fd=directory, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                raise IncrementalError("incremental history has no identity key")
+            return secrets.token_bytes(_KEY_BYTES)
         if raw is None:
             temporary = f".{name}.{secrets.token_hex(12)}.tmp"
             key = secrets.token_bytes(_KEY_BYTES)

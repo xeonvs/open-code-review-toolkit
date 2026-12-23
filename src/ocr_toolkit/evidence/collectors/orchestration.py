@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterable
 from pathlib import PurePosixPath
 
+from ocr_toolkit.evidence.collectors import actions
 from ocr_toolkit.evidence.collectors.graphs import (
     ManifestBlobSet,
     PythonRequirementBlobSet,
@@ -73,6 +74,7 @@ def collect_ref_facts(
     changed_paths: Iterable[str] = (),
     coverage_sink: list[CoverageRecord] | None = None,
     entries: tuple[RepositoryObject, ...] | None = None,
+    workflow_sink: dict[RefRole, dict[str, tuple[actions.Use, ...]] | None] | None = None,
 ) -> tuple[list[EvidenceRecord], list[str]]:
     """Collect supported facts from one immutable tree with explicit diagnostics."""
 
@@ -234,6 +236,10 @@ def collect_ref_facts(
         # unrelated source domain fails before ordinary candidate acquisition.
         read = BoundedBlobRead({}, ())
     blobs = {**policy_blobs, **read.blobs}
+    if workflow_sink is not None and any(actions.DIRECT.fullmatch(p) for p in changed_exact):
+        workflow_sink[ref] = actions.collect_sources(
+            [entry.path for entry in entries if actions.DIRECT.fullmatch(entry.path)], read.blobs
+        )
     for path, status in tuple(source_statuses.items()):
         source_statuses[path] = PluginSourceStatus(
             status.path,

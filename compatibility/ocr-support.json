@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.14.16",
-  "recommended_version": "1.14.16",
+  "monitoring_floor": "1.15.0",
+  "recommended_version": "1.15.0",
   "releases": [
     {
       "assets": [
@@ -985,14 +985,132 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.16",
       "status": "tested",
       "version": "1.14.16"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "ec227a1a2c2d2d78ef622f9066d95c45ab3e0057a3c70c211e6a34dec15740f2",
+          "size": 64613104
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "8bbb00436f6be9e8899d2b1588c2855217f28e71592fbdb917a1fc9e9ae32125",
+          "size": 61315202
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "6004b50f365deda63ed80fd58989c1e903b8fd707b663673892d4c201754d23a",
+          "size": 62754978
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "bd8a0d82c20abfb1ef25ae76a79405dbcd597f04c33180902bce5dc70c5670b4",
+          "size": 59048098
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "c3007008b3ab2c1fd540ae3768c3a070e1fc279c79bc0861e17459e81d663b3a",
+          "size": 64323072
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "9335a59486638d6f52c3d1a343a5ffbe7145066fa85570b05f1909c450705895",
+          "size": 59846144
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "bf8806c734c82e3579f33027430d36d55f834f3277a0025de8a05c9f874d61be",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.14.17.json",
+      "evidence_sha256": "d0ffcaae0ba4e6b67e35bdceecf441d35a7fa0eafbfeb91deafad6d491c0f21b",
+      "human_conclusion": "Compatible intermediate patch. Native review planning is opt-in. The Toolkit reserves plan file input for Analysis. Session listing and documentation updates do not require a new adapter.",
+      "published_at": "2026-12-21T11:23:48Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.14.17",
+      "status": "tested",
+      "version": "1.14.17"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "b63359adc0ae7969a1b55ee3628eadb24e5f1e2d983016f27cedb6b87d7edc89",
+          "size": 64613104
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "f4334a73cae9d9566c57054183138cda09b9e05d7b49958fbd72345fb2402e1d",
+          "size": 61315218
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "3a8f171bc8527a73a24cb2ecdf14561c85d6125990f7ec3af8e86a2557763e6c",
+          "size": 62759074
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "efdf1d0817a3178deeadf1b4068ff3a29e9140a0cee00ac24ee69f868592b6dd",
+          "size": 59048098
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "63c77f9ef1b880cff5f5eefb1d5849f99d6b045cd9f71cb8f2b6d5dad77a9b69",
+          "size": 64325120
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "714d6b674d3358083808c562fe421192df46af716d31b0b8b8af502f580260d6",
+          "size": 59847168
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "83052e7096f965a25b89ea8b1794fb2ac950b54aace53a88a97a17b04b120305",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.15.0.json",
+      "evidence_sha256": "f22cf47ae21ab777b5a80b7f6a1253a393b5a2cbfeaa3cad39f4bef24ea596bc",
+      "file_read_misses_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.0-file-read-misses.json",
+        "evidence_sha256": "d903eb6bcd703733b22029c6b9e40f2fc58d6e13f9e274dfefc0b0f6fb0852e1"
+      },
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.0-gitignore-preview.json",
+        "evidence_sha256": "238c4971cd248aa1882ee6ceaf6e7ff3dee69a499cf0d5d2a2ea7c61162b9ac2"
+      },
+      "human_conclusion": "Compatible. The regular review evidence checkpoint changes model guidance after three search rounds. The owner approved this minor line as the new minimum and recommendation. Upstream Node examples are independent of Toolkit CI.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.0-local-review.json",
+        "evidence_sha256": "5be7d40b5ea245c387377d68c1c20ab6297cda0aa975390f784f589ad70e24bd"
+      },
+      "published_at": "2026-12-22T12:27:10Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.15.0",
+      "status": "tested",
+      "version": "1.15.0"
     }
   ],
   "runtime_support": {
     "deprecated_lines": [],
     "qualified_patches_only": true,
-    "rejected_before": "1.14.12",
+    "rejected_before": "1.15.0",
     "supported_lines": [
-      "1.14"
+      "1.15"
     ]
   },
   "schema_version": 2,

@@ -58,6 +58,12 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "--update", action="store_true", help="Refresh the existing snapshot in its original scope."
     )
     collect.add_argument(
+        "--quiet-after",
+        type=int,
+        metavar="DAYS",
+        help="With --update, skip inactive complete merged or closed MRs. Late feedback may be missing.",
+    )
+    collect.add_argument(
         "--job-timings",
         action="store_true",
         help="Read verified review job traces and retain only supported numeric timings.",
@@ -159,6 +165,7 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
             collect_model=not args.no_costs,
             assumed_model=assumption,
             collect_timings=args.job_timings,
+            quiet_after=args.quiet_after,
             start=start.isoformat(),
             end=end.isoformat(),
         )

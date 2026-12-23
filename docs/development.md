@@ -64,11 +64,39 @@ job summary reports **Run** or **Reuse**, the reason and the source attempt
 when available. Check the classifier summary first when all jobs ran.
 Manual CI always runs the matrix and cannot authorize a skip.
 
-Once required checks pass for the
-verified head and base, an advisory job waiting for a runner can finish
-independently. Use a manual CI run to check macOS on a deferred change. Inspect
-any reported product regression before promotion and retry only the affected job
-when appropriate.
+## PR readiness and runner delays
+
+1. While the PR is a draft, finish the scoped tests, failure cases and review
+   of the complete change. Group related fixes before starting the final local
+   coverage run. Use `uv run --frozen pytest` for focused checks so subprocesses
+   inherit the project environment. Keep the [measured inputs](#local-validation)
+   stable. Reuse an existing full local result for unchanged inputs and run the
+   affected documentation checks separately. A material change requires a fresh
+   final gate. Review incoming comments while tests run.
+2. Verify the draft checks on the latest head and target before marking ready.
+   For code changes, `draft-quality` exercises the matrix selector for Linux
+   and macOS against the real PR base and candidate. It checks the runtime
+   version and qualified assets offline. A local fixture alone cannot prove
+   what the target selects. Resolve mismatches before the full matrix.
+   Finalize metadata first. If the PR is already ready, keep it ready.
+3. For a ready PR, use `gh pr checks NUMBER --required --watch --interval 45`.
+   Confirm the nonempty expected set and source apps against the target rules,
+   successful results, current base and head, mergeability, reviews and unresolved
+   threads. Recheck these after any revision change. An empty set, unknown
+   result or missing required job is a blocker. Inspect all remaining checks
+   separately with `gh pr checks NUMBER`.
+4. Investigate actual test failures, including advisory failures. If an advisory
+   job is waiting for capacity or was cancelled before assignment, check the
+   runner, steps and annotations. Report missing evidence separately and finish
+   readiness when the other criteria are met. Do not retry for a green badge,
+   duplicate the suite locally or wait on an unrelated queue. When the task
+   explicitly requires that platform evidence, wait for the run to finish
+   and retry only the affected job. Preserve the required native proofs for
+   OCR changes. Use manual CI for deferred coverage where applicable.
+
+Readiness does not authorize merging. A failed or incomplete source workflow
+can still require a full [promotion matrix](release.md#reuse-of-source-tests).
+Never reuse evidence from an older attempt to fill a missing result.
 
 When measuring CI latency, identify the required checks and their source apps
 from the target branch ruleset. Measure the interval from the last required
@@ -77,6 +105,8 @@ advisory queue time. A job that never received a runner contributes zero runner
 time. An advisory cancellation can leave the workflow run marked failed even
 when all required checks passed.
 
+## Hosted checks and publication boundaries
+
 Bandit scans only the supported runtime package
 at medium-or-higher severity and confidence; tests and synthetic fixtures are
 outside that bounded gate.
@@ -84,7 +114,7 @@ outside that bounded gate.
 The Ubuntu/Python 3.14 coverage job installs the official Linux amd64 OCR
 binary into its runner's temporary directory. It verifies the asset size and
 SHA-256 recorded for the tested recommended version before making it available
-to the native integration tests. All PRs use the committed target-base pin,
+to the native integration tests. PRs normally use the committed target-base pin,
 including repository-owned branches and Dependabot. Qualify new pins through
 the OCR qualification workflow. A manual CI dispatch tests the committed
 version of its selected revision.
@@ -103,8 +133,15 @@ continuation and changed-commit reuse. Manual CI also checks the recommended
 Darwin image in the existing macOS/Python 3.12 job. Native tests
 use isolated workspaces and synthetic peers. Keep the compatibility manifest and capability records
 synchronized when promoting OCR. The candidate must still recognize the exact
-base asset during PR validation. A change that removes or replaces its recorded
+base asset during ordinary PR validation. A change that removes or replaces its recorded
 digest requires a separate compatibility and recovery decision.
+
+For the OCR minimum change in #467 and its same-repository promotion from
+`dev` to `main` on base `b2beda8`, both native jobs require the exact support
+and handoff blobs reviewed in `908a47b` before selecting the new binary.
+The old base is below the new minimum. Remove this transition and its
+focused test after promotion. For future floor changes, verify the binary
+selected by the actual PR workflow against the new runtime before handoff.
 
 Draft pull requests to `main` and `dev` run formatting, lint, type checking,
 dependency review, and the secret scan under distinct draft check names.
@@ -293,8 +330,8 @@ fixture can hide plan support that the full package must supply.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
 protocols, unchanged primary review, isolated plan claims and the reported
 comparison. Treat a skipped case or changed tool schema as a qualification
-failure. Keep the original OCR 1.14.12 receipt intact. Promotion within
-1.14 must preserve the toolkit's patch minimum.
+failure. Keep the original OCR 1.14.12 receipt intact. The 1.15.0 minimum supersedes the earlier requirement to preserve the
+1.14 patch minimum. Keep the historical evidence available for offline validation.
 
 For a macOS recovery or Git-ignored preview handoff, generate the launch
 requirement on a trusted macOS host with
@@ -821,7 +858,10 @@ Use the repository's [self-review Rules](engineering/review-rules.json) with
 argument separator. They add toolkit-specific checks while merging native
 system rules and including maintained documentation/changelog text.
 For a separate test review, list the exact changed test paths in an operator
-Rules copy and exclude the other diff paths. Confirm the selected paths with
+Rules copy and exclude the other diff paths. First confirm Toolkit selection
+with `ocr-ci local range BASE HEAD --preview=json -- --rule FILE`. Include
+`--reuse` before the separator only for a history-eligible review.
+If individual paths need verification, inspect a private native preview with
 `ocr review --preview --format json` on the same refs and Rules file.
 Report test observations separately from product findings. Avoid repeating
 reviews of unchanged files unless an untested interaction requires them.

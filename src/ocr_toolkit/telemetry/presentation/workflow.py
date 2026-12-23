@@ -84,7 +84,12 @@ def _process_timeline(ui: ReportMarkup, report: dict[str, Any]) -> str:
         ui.table(
             [ui.label("date"), ui.label("merge_completion_rate")],
             [
-                [ui.scalar(row["date"]), ui.value(row.get("merge_completion_rate"))]
+                [
+                    ui.scalar(row["date"]),
+                    ui.value(row["merge_completion_rate"])
+                    if "merge_completion_rate" in row
+                    else ui.label("immature"),
+                ]
                 for row in rolling
             ],
         ),
@@ -95,6 +100,7 @@ def _process_timeline(ui: ReportMarkup, report: dict[str, Any]) -> str:
         [
             {
                 "week_start": row["week_start"],
+                "complete_week": row["complete_week"],
                 "opening_to_completion_median": row["opening_to_completion"]["p50_seconds"],
             }
             for row in trends["weekly"]
@@ -119,11 +125,38 @@ def _process_activity(ui: ReportMarkup, report: dict[str, Any]) -> str:
         ],
     )
     activity += bars(ui, "open_inactivity", process["open_inactivity"])
+    participation = process["reviewer_intensity"].get("assigned_reviewer_participation", {})
+    activity += ui.folded(
+        ui.label("reviewer_intensity"),
+        ui.table(
+            [ui.label("assigned_reviewer_participation"), ui.label("merge_requests")],
+            [
+                [ui.label(key), ui.scalar(participation.get(key, 0))]
+                for key in ("none", "one", "multiple")
+            ],
+        )
+        if participation
+        else ui.note("no_data"),
+    )
+    sizes = process["change_size"]
+    activity += ui.folded(
+        ui.label("change_size"),
+        "".join(
+            ui.table(
+                [ui.label(unit), ui.label("merge_requests")],
+                [
+                    [ui.label(f"size_{unit}_{key}"), ui.scalar(sizes[unit].get(key, 0))]
+                    for key in ("small", "medium", "large")
+                ],
+            )
+            for unit in ("lines", "files")
+            if sizes.get(unit)
+        )
+        or ui.note("no_data"),
+    )
     for key in (
-        "reviewer_intensity",
         "feedback_evidence",
         "revision_flow",
-        "change_size",
         "process_counts",
         "process_field_coverage",
     ):

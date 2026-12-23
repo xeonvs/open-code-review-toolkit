@@ -146,6 +146,11 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                 groups=len(reuse.reused_groups), count=len(reuse.files)
             )
         lines.extend(["", "### " + labels["reuse_title"], "", coverage])
+        if reuse.assignment is not None:
+            work = reuse.assignment
+            lines.append(labels["reuse_assigned"].format(**work.counts()))
+            if not reuse.assignment_counts()["reconciled"]:
+                lines.append(labels["reuse_unreconciled"])
         if counts := reuse.work_counts():
             lines.append(
                 labels["reuse_counts"].format(

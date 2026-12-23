@@ -28,7 +28,7 @@ def _provider(url, **extra):
 @contextmanager
 def _relay(url, **extra):
     provider = _provider(url, **extra)
-    with plan_relay.plan_relay(provider, PLAN, version="1.14.12", auth_mode="api-key") as relay:
+    with plan_relay.plan_relay(provider, PLAN, version="1.15.0", auth_mode="api-key") as relay:
         settings = relay.native_settings()
         root = urlsplit(settings["url"])
         assert root.hostname == "127.0.0.1"
@@ -174,7 +174,7 @@ def test_relay_keeps_bounded_closed_observations_and_ambiguous_origin(tmp_path, 
     with (
         _https_gitlab(tmp_path) as api,
         plan_relay.plan_relay(
-            _provider(api + "/v1"), PLAN, version="1.14.16", auth_mode="api-key"
+            _provider(api + "/v1"), PLAN, version="1.15.0", auth_mode="api-key"
         ) as relay,
     ):
         settings = relay.native_settings()
@@ -227,7 +227,7 @@ def test_private_config_binding_and_interrupt(tmp_path, monkeypatch, case):
     monkeypatch.setenv("OCR_LLM_TOKEN", "synthetic-key")
     monkeypatch.setenv("OCR_LLM_MODEL", "m")
     review_runner._write_isolated_runtime_config()
-    state = review_runner.ReviewRunState(local=True, plan=PLAN, plan_version="1.14.12")
+    state = review_runner.ReviewRunState(local=True, plan=PLAN, plan_version="1.15.0")
     original = review_runner.read_ocr_config()
     options = {}
     if case == "interrupt":

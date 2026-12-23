@@ -109,6 +109,37 @@ def test_native_mixed_files_preserve_last_actual_review(
 
         def review(head, expected, *, start=base, check_reason=False):
             seen.clear()
+            if language == "English" and not filtered:
+                capsys.readouterr()
+                requests = compat.peer._StubHandler.request_count
+                state = tmp_path / "home" / ".ocr-toolkit-state"
+                before = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
+                assert (
+                    cli.main(
+                        [
+                            "local",
+                            "range",
+                            start,
+                            head,
+                            "--reuse",
+                            "--preview=json",
+                            "--",
+                            "--no-filter",
+                        ]
+                    )
+                    == 0
+                )
+                preview_output = capsys.readouterr()
+                assert not preview_output.err
+                estimate = json.loads(preview_output.out)
+                assert estimate["files"]["fresh"] == len(expected), estimate
+                assert not seen and compat.peer._StubHandler.request_count == requests
+                assert before == {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
+                if not before:
+                    assert not state.exists()
+                for path in (str(root), str(tmp_path), "app.ts", "synthetic-token"):
+                    assert path not in preview_output.out
+
             result, stderr, report = (
                 tmp_path / name for name in ("review.json", "review.stderr", "review.md")
             )

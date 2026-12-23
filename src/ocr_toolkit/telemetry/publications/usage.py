@@ -66,6 +66,20 @@ def parse_ocr_token_usage(body: str) -> dict[str, int]:
     input_tokens = next(iter(input_values), None)
     output_tokens = next(iter(output_values), None)
     cached = raw.get("cached")
+    extensions = re.findall(r"(?im)^- cache write tokens\b[^\n]*", body)
+    written = None
+    if extensions:
+        extension = re.fullmatch(r"- cache write tokens v1: ([0-9]{1,19})", extensions[0])
+        if (
+            len(extensions) != 1
+            or extension is None
+            or input_tokens is None
+            or extensions[0] + "\n- token usage:" not in body
+        ):
+            return {}
+        written = int(extension[1])
+        if written + (cached or 0) > input_tokens:
+            return {}
     reasoning = raw.get("reasoning")
     if cached is not None and (input_tokens is None or cached > input_tokens):
         return {}
@@ -84,6 +98,7 @@ def parse_ocr_token_usage(body: str) -> dict[str, int]:
             ("input", input_tokens),
             ("output", output_tokens),
             ("cached", cached),
+            ("cache_write", written),
             ("reasoning", reasoning),
             ("other", raw.get("other")),
             ("total", total),

@@ -22,13 +22,26 @@ for (const chart of document.querySelectorAll('.trend')) {
   const svg = chart.querySelector('svg'), out = chart.querySelector('output');
   const [dates, series] = JSON.parse(chart.dataset.points);
   const labels = [...chart.querySelectorAll('.legend span')].map(s => s.textContent);
+  const units = JSON.parse(chart.querySelector('.legend').dataset.units);
+  function formatted(value, field) {
+    if (value == null) return '—';
+    const lang = document.documentElement.lang;
+    if (field === 'usd') return (value > 0 && value < .01 ? '< $' : '$') +
+      (value > 0 && value < .01 ? .01 : value).toLocaleString(lang,
+      {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (field === 'seconds') {
+      const [unit, scale] = value >= 86400 ? ['day',86400] : value >= 3600 ?
+        ['hour',3600] : value >= 60 ? ['minute',60] : ['second',1];
+      return (value/scale).toLocaleString(lang,{style:'unit',unit,maximumFractionDigits:2});
+    }
+    return value.toLocaleString(lang,{maximumFractionDigits:2});
+  }
   let index = 0;
   function show(i) {
     index = Math.max(0, Math.min(dates.length - 1, i));
     out.hidden = false;
     out.textContent = [dates[index], ...series.map((s,k) => labels[k] + ' ' +
-      (s[index] == null ? '—' : s[index].toLocaleString(document.documentElement.lang,
-        {maximumSignificantDigits: 8})))].join(' · ');
+      formatted(s[index], units[k]))].join(' · ');
   }
   svg.addEventListener('pointermove', e => {
     const point = new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());

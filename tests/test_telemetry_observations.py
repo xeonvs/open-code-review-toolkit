@@ -804,3 +804,12 @@ def test_saved_refresh_preserves_note_history_and_checkpoint_on_transport_failur
             for field in ("findings", "analyses"):
                 assert retained[field] == initial[field]
                 assert retained["completeness"][field] == "unavailable"
+
+
+def test_suggestion_fence_does_not_invent_an_outcome():
+    from ocr_toolkit.telemetry.collection.observations import _fenced_proposals
+
+    block = "```suggestion:-1+0\nnew\n```"
+    assert _fenced_proposals(block) == {"proposals": 1, "proposals_known": 0, "applied": None}
+    assert _fenced_proposals("````md\n" + block + "\n````")["proposals"] is None
+    assert _fenced_proposals(block[:-1])["proposals"] is None

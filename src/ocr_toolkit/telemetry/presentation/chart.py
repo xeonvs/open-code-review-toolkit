@@ -17,7 +17,19 @@ def trend(
     ceiling: float | None = None,
 ) -> str:
     labels = [ui.label(field) for field in fields]
+    units = [
+        "usd"
+        if field.endswith("_usd")
+        else "seconds"
+        if field == "opening_to_completion_median" or field.endswith("_seconds")
+        else "number"
+        for field in fields
+    ]
     dates = [row.get("date") or row["week_start"] for row in periods]
+    shown_dates = [
+        day + (" · " + ui.label("partial_week") if row.get("complete_week") is False else "")
+        for day, row in zip(dates, periods, strict=True)
+    ]
     values = [[row.get(field) for row in periods] for field in fields]
     known = [v for series in values for v in series if isinstance(v, (int, float))]
     if not known:
@@ -44,17 +56,23 @@ def trend(
     table = ui.table(
         [ui.label("date"), *labels],
         [
-            [ui.scalar(day), *[ui.scalar(series[i]) for series in values]]
-            for i, day in enumerate(dates)
+            [
+                ui.scalar(day),
+                *[
+                    ui.scalar(series[i], field=field)
+                    for field, series in zip(fields, values, strict=True)
+                ],
+            ]
+            for i, day in enumerate(shown_dates)
         ],
     )
     return (
         f'<figure class="trend" data-points="{points}"><figcaption>{ui.label(title)}</figcaption>'
-        f'<p class="legend">{legend}</p><small>{ui.scalar(ceiling)}</small>'
+        f'<p class="legend" data-units="{html.escape(json.dumps(units), quote=True)}">{legend}</p><small>{ui.scalar(ceiling, field=fields[0])}</small>'
         f'<svg tabindex="0" role="img" data-plot-width="{width}" aria-label="{ui.label(title)}" viewBox="-2 -3 644 156" preserveAspectRatio="none">'
         + "".join(paths)
-        + '</svg><div class="limits"><span>0</span>'
-        + f"<time>{ui.scalar(dates[0])}</time><time>{ui.scalar(dates[-1])}</time></div>"
+        + '</svg><small class="origin">0</small><div class="limits">'
+        + f"<time>{ui.scalar(shown_dates[0])}</time><time>{ui.scalar(shown_dates[-1])}</time></div>"
         + '<output aria-live="polite" hidden></output>'
         + ui.folded(ui.label("chart_data"), table)
         + "</figure>"

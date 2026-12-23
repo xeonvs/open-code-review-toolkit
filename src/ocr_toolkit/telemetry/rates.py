@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
 
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,254}\Z")
-RATE_KEYS = ("prompt", "completion", "input_cache_read")
+RATE_KEYS = ("prompt", "completion", "input_cache_read", "input_cache_write")
 
 
 class CostTokenCounts(NamedTuple):
@@ -14,6 +14,7 @@ class CostTokenCounts(NamedTuple):
     input: int
     output: int
     cached: int
+    written: int
     complete: bool
 
 
@@ -34,12 +35,17 @@ def cost_token_counts(value: object) -> CostTokenCounts | None:
     if not isinstance(value, dict):
         return None
     counts = []
-    for count in (value.get("input"), value.get("output"), value.get("cached", 0)):
+    for count in (
+        value.get("input"),
+        value.get("output"),
+        value.get("cached", 0),
+        value.get("cache_write", 0),
+    ):
         if type(count) is not int or not 0 <= count < 2**63:
             return None
         counts.append(count)
-    input_tokens, output_tokens, cached = counts
-    if cached > input_tokens:
+    input_tokens, output_tokens, cached, written = counts
+    if cached + written > input_tokens:
         return None
     total = value.get("total", input_tokens + output_tokens)
     other = value.get("other", 0)
@@ -49,7 +55,7 @@ def cost_token_counts(value: object) -> CostTokenCounts | None:
         and type(other) is int
         and other == 0
     )
-    return CostTokenCounts(input_tokens, output_tokens, cached, complete)
+    return CostTokenCounts(input_tokens, output_tokens, cached, written, complete)
 
 
 def rates(value: object) -> dict[str, Decimal] | None:
@@ -57,7 +63,7 @@ def rates(value: object) -> dict[str, Decimal] | None:
         return None
     result = {}
     for key in RATE_KEYS:
-        if key == "input_cache_read" and key not in value:
+        if key.startswith("input_cache_") and key not in value:
             continue
         raw = value.get(key)
         if not isinstance(raw, (str, int, float)) or len(str(raw)) > 80:

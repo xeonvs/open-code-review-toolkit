@@ -362,3 +362,33 @@ def test_localized_counts_reject_duplicate_observations_across_languages():
     for line in lines:
         assert posting_counts(line, canonical_status=True)[1] == values
     assert posting_counts("\n".join(lines), canonical_status=True)[1] == {}
+
+
+def test_assignment_remains_separate_from_admitted_counts_in_compact_results():
+    from ocr_toolkit.reporting.incremental import ReusedFile
+    from ocr_toolkit.reporting.reuse_decision import Workload
+
+    prior = ReusedFile("prior.py", "a" * 40, "previous", ())
+    item = IncrementalReport(
+        (),
+        1,
+        unconfirmed_files=(prior,),
+        reviewed_now=2,
+        unfinished=1,
+        assignment=Workload(6, 4, 1, 0, 0, "reuse_match"),
+    )
+    for report in (item, replace(item, reviewed_now=None), replace(item, unfinished=0)):
+        for observed in (report.payload(), report.compact_payload()):
+            assert observed["assignment"]["files"]["fresh"] == 3
+            assert observed["assignment"]["files"]["carried"] == 1
+            assert observed["reused_count"] == 0
+            assert observed["reconciled"] is (report is item)
+            assert observed["status"] == "incomplete"
+        for lang in ("ru", "en"):
+            labels = catalog("reporting", lang)
+            result = report_from_result(
+                manifest_result("skipped", selected=[]), execution=execution_facts()
+            )
+            text = local_summary(replace(result, incremental=report), labels=labels)
+            assert labels["reuse_assigned"].format(**item.assignment.counts()) in text
+            assert (labels["reuse_unreconciled"] in text) is (report is not item)

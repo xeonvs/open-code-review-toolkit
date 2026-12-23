@@ -41,7 +41,7 @@ def finding_metadata(comment: dict[str, Any]) -> tuple[str, str]:
 
 
 def format_token_usage_summary(result: dict[str, Any]) -> str:
-    """Return one bounded summary line for structured OCR token usage."""
+    """Keep the original counters readable by pre-write-accounting collectors."""
 
     usage = normalize_token_usage(result)
     if usage is None:
@@ -54,10 +54,13 @@ def format_token_usage_summary(result: dict[str, Any]) -> str:
             details.append(f"{bucket}: {count}")
 
     if total is None:
-        return f"- token usage: {', '.join(details)}" if details else ""
-    line = f"- token usage: {total} total"
-    if details:
-        line += f" ({', '.join(details)})"
+        line = f"- token usage: {', '.join(details)}" if details else ""
+    else:
+        line = f"- token usage: {total} total"
+        if details:
+            line += f" ({', '.join(details)})"
+    if (written := usage.get("cache_write")) is not None:
+        line = f"- cache write tokens v1: {written}\n{line}"
     return line
 
 

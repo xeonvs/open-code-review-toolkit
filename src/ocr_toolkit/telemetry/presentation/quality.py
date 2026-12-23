@@ -24,21 +24,29 @@ STYLE = """
 .quality-matrix thead th{padding:0;background:transparent;text-align:center}
 .quality-matrix thead th:first-child{text-align:left}
 .quality-matrix tbody th{width:auto}
-.quality-matrix td{text-align:center;border-radius:.35rem;background:var(--fill);padding:0}
+.quality-matrix td{text-align:center;border-radius:.35rem;background:transparent;padding:0}
 .quality-matrix td>span,.quality-matrix td>a{display:block;padding:.36rem .18rem}
 .quality-matrix td>a{text-decoration:none;font-weight:650;color:inherit;border-radius:inherit}
 .quality-matrix td>a:focus-visible,.quality-matrix td>a:hover{
   outline:2px solid var(--accent);outline-offset:-2px;text-decoration:underline}
-.quality-matrix td.quality-heat-1{background:#e2edfa;color:#143960}
-.quality-matrix td.quality-heat-2{background:#b4d2f3;color:#123659}
-.quality-matrix td.quality-heat-3{background:#2256b8;color:#fff}
-.quality-matrix td.quality-heat-3 a:focus-visible,.quality-matrix td.quality-heat-3 a:hover{outline-color:#fff}
+:root{--critical:#b42336;--high:#d9730d;--medium:#2256b8;--low:#7a8797}
+.quality-matrix td[data-level]{background:color-mix(in srgb,var(--severity) var(--heat),white);
+ color:#101923;border-bottom:3px solid var(--severity)}
+.quality-matrix td[data-level=unknown]{background:transparent;border:1px dashed var(--low)}
 .quality-signals{margin:.5rem 0;font-size:.92rem}
 .quality-signals>div{display:grid;grid-template-columns:1fr auto;gap:.6rem;
   padding:.42rem 0;border-bottom:1px solid var(--line);align-items:baseline}
 .quality-signals dd{margin:0;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
-.quality-panel .s0{color:#102f60}.quality-panel .s1{color:#2256b8}
-.quality-panel .s2{color:#28749d}.quality-panel .s3{color:#426275}.quality-panel .s4{color:var(--ink)}
+.quality-panel .s0{--severity:var(--critical)}.quality-panel .s1{--severity:var(--high)}
+.quality-panel .s2{--severity:var(--medium)}.quality-panel .s3{--severity:var(--low)}
+.quality-panel .s4{--severity:var(--low)}
+.quality-panel .series{color:var(--severity)}
+.quality-panel .legend span{color:var(--ink)}
+.quality-panel .legend span:before,.res-tags>.res-badge:first-child:before{
+ content:"";display:inline-block;width:.7em;height:.7em;margin-inline-end:.4em;
+ border-radius:50%;background:var(--severity)}
+.quality-panel .legend .s4:before,.res-finding[data-severity=unknown] .res-badge:first-child:before{
+ background:none;border:1px dashed var(--low)}
 .quality-panel .series.s4{stroke-dasharray:12 4}
 .quality-labels{display:flex;flex-wrap:wrap;gap:.35rem .85rem;margin:.75rem 0;padding:0;list-style:none}
 .quality-labels li{border:1px solid var(--line);padding:.25rem .4rem;border-radius:.35rem;font-size:.85rem}
@@ -89,7 +97,12 @@ def _heatmap(ui: ReportMarkup, quality: dict[str, Any], *, link_results: bool) -
         cells = []
         for level in severities:
             total = _matrix_count(matrix, level, kind)
-            heat = f' class="quality-heat-{1 + (3 * total - 1) // peak}"' if total else ""
+            intensity = 10 + 42 * (total / peak) ** 0.5
+            heat = (
+                f' data-level="{level}" style="--severity:var(--{level});--heat:{intensity:.2f}%"'
+                if total
+                else ""
+            )
             content = ui.scalar(total)
             if total and link_results:
                 target = _link(severity=level, category=kind)
@@ -133,7 +146,12 @@ def _heatmap(ui: ReportMarkup, quality: dict[str, Any], *, link_results: bool) -
     return (
         f'<p class="muted">{note}</p>'
         + table
-        + ui.folded(ui.label("team_category_outcomes"), outcomes)
+        + (
+            ui.folded(ui.label("team_category_outcomes"), outcomes)
+            if quality["rated_coverage"]["numerator"]
+            or quality["proposal_application"]["denominator"]
+            else ""
+        )
     )
 
 
@@ -164,9 +182,20 @@ def _signals(ui: ReportMarkup, quality: dict[str, Any]) -> str:
             "team_proposal_outcome_coverage": quality.get("proposal_outcome_coverage"),
         }
     )
-    return (
+    rated = quality["rated_coverage"]["numerator"]
+    feedback = (
         f'<ul class="quality-labels" aria-label="{ui.label("team_rating_counts")}">{ratings}</ul>'
-        f'<dl class="quality-signals">{descriptions}</dl>'
+        if rated
+        else ui.note("no_ratings" if rating_counts.get("unrated") else "no_rating_data")
+    )
+    if not quality["proposal_application"]["denominator"]:
+        if quality["proposals_observed"]:
+            feedback += ui.note("no_suggestion_results")
+        if not rated:
+            feedback += ui.note("quality_insufficient")
+    return (
+        feedback
+        + f'<dl class="quality-signals">{descriptions}</dl>'
         + ui.note("team_signals_note")
         + ui.folded(ui.label("coverage"), coverage)
     )
@@ -177,12 +206,14 @@ def _weekly_severity(ui: ReportMarkup, report: dict[str, Any], quality: dict[str
     if not observations:
         return ui.note("team_no_weekly")
     weeks = sorted(observations.keys() | {row["week_start"] for row in report["trends"]["weekly"]})
+    complete = {row["week_start"]: row["complete_week"] for row in report["trends"]["weekly"]}
     values = []
     for week in weeks:
         matrix = data(observations.get(week, {}).get("severity_category"))
         values.append(
             {
                 "week_start": week,
+                "complete_week": complete.get(week),
                 **{
                     level: sum(_matrix_count(matrix, level, kind) for kind in _CATEGORIES)
                     if matrix

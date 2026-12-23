@@ -134,10 +134,40 @@ def _pre_start(attempts: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _failure_reason(run: dict[str, Any]) -> str:
+    if job_status(run) == "unknown":
+        return "unknown_status"
+    if job_status(run) != "canceled":
+        return closed(run.get("failure_reason"), FAILURE_REASONS)
+    if run.get("started") is True or timestamp(run.get("started_at")) is not None:
+        return "canceled_running"
+    return "canceled_before_start" if run.get("started") is False else "canceled_unknown"
+
+
 def _job_timings(attempts: list[dict[str, Any]]) -> dict[str, Any]:
     eligible = [run for run in attempts if eligible_trace(run)]
     measured = [run["timings"] for run in eligible if run.get("timings") and valid_timings(run)]
+    first = min(
+        (
+            moment
+            for run in eligible
+            if run.get("timings")
+            and valid_timings(run)
+            and (moment := timestamp(run.get("started_at"))) is not None
+        ),
+        default=None,
+    )
+    since = sum(
+        1
+        for run in attempts
+        if first and (when := timestamp(run.get("started_at"))) and when >= first
+    )
     return {
+        **(
+            {"first_timing": first.isoformat(), "since_first_timing": ratio(len(measured), since)}
+            if first
+            else {}
+        ),
         "coverage": ratio(len(measured), len(eligible)),
         "durations": {
             key: distribution(values)
@@ -248,9 +278,7 @@ def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         ),
         "advisory_attempts": sum(run.get("allow_failure") is True for run in attempts),
         "advisory_failed_attempts": sum(run.get("allow_failure") is True for run in failures),
-        "failure_reasons": dict(
-            Counter(closed(run.get("failure_reason"), FAILURE_REASONS) for run in failures)
-        ),
+        "failure_reasons": dict(Counter(_failure_reason(run) for run in failures)),
         "mrs_with_delivered_review": sum(supported_review(row) for row in records),
         "mrs_with_successful_model_delivery": sum(
             supported_review(row, SUCCESS_OUTCOMES) for row in records

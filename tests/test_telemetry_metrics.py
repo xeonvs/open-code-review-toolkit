@@ -1073,3 +1073,72 @@ def test_merge_after_the_reporting_cutoff_counts_as_awaiting_at_that_cutoff():
     _, report = build_report(source, anonymize=True, costs=False, lang="en")
     assert report["process"]["awaiting_window"] == 1
     assert report["process"]["merged_within_14_days"]["numerator"] == 0
+
+
+@pytest.mark.parametrize(
+    ("extra", "price"),
+    [
+        ({}, 2.782738),
+        ({"cache_read_tokens": 905630}, 1.062041),
+        ({"cache_read_tokens": 905630, "cache_write_tokens": 100000}, 1.112041),
+    ],
+)
+def test_native_cache_cost_survives_publication(extra, price):
+    line = format_token_usage_summary(
+        {
+            "summary": {
+                "total_tokens": 1340653,
+                "input_tokens": 1327974,
+                "output_tokens": 12679,
+                **extra,
+            }
+        }
+    )
+    assert ("cached: 905630" in line) == bool(extra)
+    note = summarize_result(0, 0, 0, 0, token_usage_summary=line, review_model="example/model")
+    parsed = parse_publication(build_marked_note_body(summary_with_run_marker(note, "b" * 32)))
+    assert parsed
+    prices = {
+        "example/model": {
+            "prompt": "0.000002",
+            "input_cache_read": "0.00000010",
+            "input_cache_write": "0.0000025",
+            "completion": "0.000010",
+        }
+    }
+    result = technical_summary([parsed], {}, prices=prices, costs=True)["cost"]
+    assert result["estimated_usd"] == price
+    assert result["cache_unknown"] == int(not extra)
+    if "cache_write_tokens" in extra:
+        del prices["example/model"]["input_cache_write"]
+        assert (
+            technical_summary([parsed], {}, prices=prices, costs=True)["cost"]["estimated_usd"]
+            is None
+        )
+
+
+def test_spend_cohort_and_missing_model_hint():
+    reviews = [
+        {
+            "created_at": f"2026-01-0{day}T08:03:00Z",
+            "tokens": {"input": n, "output": 0},
+            "model": "m",
+            "outcome": state,
+        }
+        for day, n, state in [(1, 1, "budget_exceeded"), (1, 2, "incomplete"), (2, 9, "complete")]
+    ]
+    reviews.extend(
+        [{"tokens": {"input": 5, "output": 0}}, {"tokens": {"input": 1, "output": 0}}, {}]
+    )
+    result = technical_summary(
+        reviews, {}, prices={"m": {"prompt": 1, "completion": 1}}, costs=True
+    )["cost"]
+    assert (result["mean_usd"], result["median_usd"], result["p90_usd"]) == (
+        4,
+        2,
+        pytest.approx(7.6),
+    )
+    assert [row["estimated_usd"] for row in result["daily_spend"]] == [3, 9]
+    assert result["assumable_results"] == 2
+    assert result["incomplete_results"] == result["budget_stops"] == 1
+    assert result["unpriced_results"] == result["cache_unknown"] == 3

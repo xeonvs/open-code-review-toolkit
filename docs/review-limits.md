@@ -18,30 +18,49 @@ Keep raw previews, paths, reports and state private.
 
 ## Estimate the selection without reviewing
 
-In Bash or Zsh with `jq` available, run from the intended clean checkout with the same qualified OCR executable.
-Replace `origin/main` with the intended target. Keep the resolved base fixed
-across fix rounds. For an explicit base, verify ancestry instead of moving it.
+Run the estimate from the checkout you intend to review. Keep the resolved
+base fixed across fix rounds. Supply the same exclusions, Rules, authentication
+mode and budgets you intend to use for the actual review.
 
 ```sh
-(
-  set -eo pipefail
-  base=$(git merge-base origin/main HEAD)
-  head=$(git rev-parse --verify HEAD)
-  git merge-base --is-ancestor "$base" "$head"
-  ocr-ci preflight --local
-  OCR_TELEMETRY_ENABLED=false ocr review --from "$base" --to "$head" --preview --format json |
-    jq -e 'select(.total_files == (.files | length) and .total_files == (.reviewable_count + .excluded_count)) | {total_files, reviewable_count, excluded_count}'
-)
+base=$(git merge-base origin/main HEAD) &&
+head=$(git rev-parse --verify HEAD) &&
+ocr-ci local range "$base" "$head" --reuse --preview
 ```
 
-Include the same native selection options, including exclusions and applicable
-Rules, when comparing counts. A repository-relative `--rule` in Toolkit is
-read from **BASE**. Native OCR can see a different working copy. For a count
-estimate use the same verified bytes. Never silently substitute HEAD Rules
-or remove an exclusion to make the estimate pass. Do not pipe raw output to
-shared logs. A failed preview, missing totals or a different Rules source
-leaves the estimate unverified. Toolkit repeats preview with its actual inputs
-and verifies the Git comparison, history and private state independently.
+For example, if the preview selects 30 files and reports 8 fresh, 5 carry
+candidates and 17 skipped, OCR would receive 8 files for new work. The
+five candidates still need validation before their findings can appear.
+The other 17 have matching history without a guarantee about current findings.
+The fresh percentage measures files. It cannot predict token use or cost.
+
+- `ocr-ci local workspace --preview` checks the current tracked changes.
+  Include the same explicit untracked paths. Workspace does not accept reuse.
+- `ocr-ci local commit HEAD --analysis --preview` shows the separate Analysis
+  budget. Analysis and diagrams can require a full pass. Advice alone still
+  runs Review unless you include the preview switch.
+- `ocr-ci local range BASE HEAD --reuse --preview=json -- --exclude 'docs/**'`
+  prints one path-free `ocr-preview/v1` object. Use exit 0 only for a verified
+  selection. Read `files.total`, `excluded`, `selected`, `fresh`, `carried`,
+  `skipped` and `resumed` within `files`. A `resume` decision identifies
+  candidates that native execution can still reject. `no_fresh_work` means
+  no files were assigned new work. `full` and `narrowed` describe the scope
+  of fresh work. Zero token budget means unlimited. A null budget means
+  the native setting is unknown. Check `analysis.enabled` before using its budget.
+- Exit 2 means invalid inputs, a refusal or unverified selection. Check
+  `reason` and any `actual` and `limit` values before retrying. Exit 75 means
+  the checkout is busy. Never automatically convert a failure to a paid run.
+
+Preview takes the review lock and uses temporary storage. It leaves prior
+reports and history intact. It cannot confirm provider access, MCP startup,
+actual work or delivery. Run it without external MCP or telemetry export.
+Omit report and debug destinations. Put the preview switch before `--`.
+The scripted `review --local` command still produces a review.
+
+A repository-relative `--rule` uses **BASE**. A direct native OCR preview
+can read different Rules and cannot verify Toolkit history. Use native
+output only for an additional private inspection of selected paths with
+the same verified Rules bytes. Keep raw paths out of shared logs.
 
 For **400 total, 200 selected and 200 excluded**, all 400 count toward the
 inventory. Up to **512 total** can qualify, even when all 512 are selected.

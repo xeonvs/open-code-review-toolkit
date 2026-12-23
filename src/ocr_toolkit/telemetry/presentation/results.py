@@ -67,17 +67,19 @@ STYLE = """
 .res-list{display:grid;gap:.65rem;list-style:none;padding:0;margin:0}
 .res-finding{display:grid;gap:.65rem;padding:1rem;background:#fff;border:1px solid var(--line);border-inline-start-width:4px;
   border-radius:.6rem;overflow-wrap:anywhere;break-inside:avoid}
-.res-finding[data-severity=critical],.res-finding[data-severity=high]{border-inline-start-color:var(--bad)}
-.res-finding[data-severity=medium]{border-inline-start-color:var(--warn)}
-.res-finding[data-severity=low]{border-inline-start-color:var(--accent)}
+.res-finding[data-severity=critical]{--severity:var(--critical)}
+.res-finding[data-severity=high]{--severity:var(--high)}
+.res-finding[data-severity=medium]{--severity:var(--medium)}
+.res-finding[data-severity=low]{--severity:var(--low)}
+.res-finding[data-severity]{border-inline-start-color:var(--severity,var(--low))}
+.res-finding[data-severity=unknown]{border-inline-start-style:dashed}
 .res-item-head,.res-tags{display:flex;align-items:baseline;flex-wrap:wrap;gap:.4rem .7rem}
 .res-item-head{justify-content:space-between}.res-item-head h4,.res-finding p{margin:0}
 .res-item-head h4{font-size:1rem}.res-item-head>a{font-weight:600;font-size:.9rem}
 .res-tags{font-size:.84rem;color:var(--muted)}
 .res-badge{border:1px solid currentColor;border-radius:.35rem;padding:.02rem .4rem;font-weight:600;line-height:1.5}
 .res-badge[data-tone=open]{color:var(--warn)}.res-badge[data-tone=resolved]{color:var(--good)}
-.res-badge[data-tone=critical],.res-badge[data-tone=high]{color:var(--bad)}
-.res-badge[data-tone=medium]{color:var(--warn)}.res-badge[data-tone=low]{color:var(--accent)}
+.res-tags>.res-badge:first-child{color:var(--ink);border-color:var(--severity,var(--low))}
 .res-signals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.3rem),1fr));gap:.45rem 1rem;
   margin:0;padding:.6rem 0 0;border-top:1px solid var(--line)}
 .res-signals dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
@@ -325,6 +327,7 @@ def _finding_card(ui: ReportMarkup, entry: _Finding, values: dict[str, str]) -> 
     stats += "".join(
         _metric(ui, f"res_{key}", ui.scalar(count(finding.get(key))))
         for key in ("positive", "negative", "proposals", "proposals_known", "applied")
+        if key not in {"positive", "negative"} or finding.get("positive") or finding.get("negative")
     )
     return (
         f'<li class="res-finding" data-res-item {_attrs(values)}><div class="res-item-head">'
@@ -436,7 +439,7 @@ def _anonymous(ui: ReportMarkup, report: dict[str, Any]) -> str:
     for values, group in zip(fields, groups, strict=False):
         cells = "".join(f"<td>{_display(ui, key, value)}</td>" for key, value in values.items())
         content.append(
-            f"<tr data-res-item {_attrs(values)}>{cells}<td>{ui.scalar(group.findings)}</td></tr>"
+            f"<tr data-res-item {_attrs(values)}>{cells}{ui.cell(ui.scalar(group.findings))}</tr>"
         )
     limited = _limit(ui, MAX_RESULT_ROWS) if len(groups) > MAX_RESULT_ROWS else ""
     return (
