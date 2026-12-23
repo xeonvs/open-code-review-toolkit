@@ -64,11 +64,39 @@ job summary reports **Run** or **Reuse**, the reason and the source attempt
 when available. Check the classifier summary first when all jobs ran.
 Manual CI always runs the matrix and cannot authorize a skip.
 
-Once required checks pass for the
-verified head and base, an advisory job waiting for a runner can finish
-independently. Use a manual CI run to check macOS on a deferred change. Inspect
-any reported product regression before promotion and retry only the affected job
-when appropriate.
+## PR readiness and runner delays
+
+1. While the PR is a draft, finish the scoped tests, failure cases and review
+   of the complete change. Group related fixes before starting the final local
+   coverage run. Use `uv run --frozen pytest` for focused checks so subprocesses
+   inherit the project environment. Keep the [measured inputs](#local-validation)
+   stable. Reuse an existing full local result for unchanged inputs and run the
+   affected documentation checks separately. A material change requires a fresh
+   final gate. Review incoming comments while tests run.
+2. Verify the draft checks on the latest head and target before marking ready.
+   For code changes, `draft-quality` exercises the matrix selector for Linux
+   and macOS against the real PR base and candidate. It checks the runtime
+   version and qualified assets offline. A local fixture alone cannot prove
+   what the target selects. Resolve mismatches before the full matrix.
+   Finalize metadata first. If the PR is already ready, keep it ready.
+3. For a ready PR, use `gh pr checks NUMBER --required --watch --interval 45`.
+   Confirm the nonempty expected set and source apps against the target rules,
+   successful results, current base and head, mergeability, reviews and unresolved
+   threads. Recheck these after any revision change. An empty set, unknown
+   result or missing required job is a blocker. Inspect all remaining checks
+   separately with `gh pr checks NUMBER`.
+4. Investigate actual test failures, including advisory failures. If an advisory
+   job is waiting for capacity or was cancelled before assignment, check the
+   runner, steps and annotations. Report missing evidence separately and finish
+   readiness when the other criteria are met. Do not retry for a green badge,
+   duplicate the suite locally or wait on an unrelated queue. When the task
+   explicitly requires that platform evidence, wait for the run to finish
+   and retry only the affected job. Preserve the required native proofs for
+   OCR changes. Use manual CI for deferred coverage where applicable.
+
+Readiness does not authorize merging. A failed or incomplete source workflow
+can still require a full [promotion matrix](release.md#reuse-of-source-tests).
+Never reuse evidence from an older attempt to fill a missing result.
 
 When measuring CI latency, identify the required checks and their source apps
 from the target branch ruleset. Measure the interval from the last required
@@ -76,6 +104,8 @@ success to the PR merge. Report that interval separately from runner time and
 advisory queue time. A job that never received a runner contributes zero runner
 time. An advisory cancellation can leave the workflow run marked failed even
 when all required checks passed.
+
+## Hosted checks and publication boundaries
 
 Bandit scans only the supported runtime package
 at medium-or-higher severity and confidence; tests and synthetic fixtures are

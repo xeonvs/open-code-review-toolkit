@@ -6,7 +6,7 @@ plan_schema_version: 2
 
 Status: active
 Owner: root
-Last Updated: 2026-12-22
+Last Updated: 2026-12-23
 Release classification: release-required
 Target release: 0.18.5
 
@@ -93,7 +93,7 @@ Work in dependency order. Each implementation item is a reviewable slice with it
 - [x] WQ-15 — REQ-009. After WQ-14 observation fixtures, add the paginated reaction lookup and measure REST equivalence with V12. `done`
 - [x] WQ-16 — REQ-009. Isolate opt-in refresh selection from WQ-15. Qualify checkpoint, snapshot and recovery behavior with V13 both with and without GraphQL. `done`
 - [x] WQ-08 — REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009. Review the combined change, docs, instructions, shipped examples, limits, dependency and OCR decisions. Run V1–V6 and V8–V13 and triage every finding. Keep maintenance, upgrades and product slices separable. `done`
-- [ ] WQ-09 — REQ-005. Open the protected feature PR, check its CI results and readiness. Defer promotion, development publication and cross-stage reuse verification under V7 until separately authorized. `in_progress`
+- [ ] WQ-09 — REQ-005. Check PR #466 readiness. After the timing review, verify native pin selection before the full matrix, distinguish runner shortages from test failures and confirm the revised handoff on the final head. Defer promotion, development publication and cross-stage reuse verification under V7 until separately authorized. `in_progress`
 - [ ] WQ-10 — REQ-005. Only for approved release delivery, after promotion remove the #466 OCR transition in ci.yml, its focused test and temporary development note. Verify normal target-base selection on Linux and macOS before merging the release PR. Then reconcile the release PR, final markers, example pins, notes and checked archive. Hand off external verification below. `pending`
 
 ### Locked Decisions
@@ -192,6 +192,8 @@ The issues report successful Linux machine checks, with automatic-safe for 1.14.
 | V13 | Collect, update with 14 days, interrupt, resume, render offline and refresh normally. An unchanged complete 30-day merged MR incurs zero per-MR calls, retains findings and shows one kept at 14 days. Confirm late feedback on refresh. | Test threshold equality, open/reopened MR, updated or unbound pipeline, incomplete source, lost access, pending job, missing participant data, ancestry gap, unsampled timing, option change, old snapshot and default mode. No stale checkpoint reuse or silent data loss. |
 
 ### Latest Validation Results
+
+- WQ-09. On 3cb0133 the last required check finished at 23:33:07 UTC on December 22. The advisory macOS 3.12 job finished at 00:13:45 UTC after two attempts without a runner. Waiting for it added 40 min 38 s after required success. The final local gate took about 19 minutes of pytest time and overlapped hosted checks. Do not add these durations together.
 
 - WQ-09. PR #466 CI first selected the old target-base OCR below the new minimum. The reviewed transition passed 204 focused workflow tests. Review also exposed English grouped counts sorting as text. Chrome reproduced 1,000 before 2 and 999. Raw numeric keys restored both locale orders and distinguished sub-cent amounts. All 480 telemetry and catalog tests and 15 offline browser combinations passed.
 

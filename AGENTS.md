@@ -8,6 +8,7 @@ instruction_contract_version: 3
 2. Resolve the changed paths and the intended operation. For example, `python3 scripts/instruction_routes.py src/ocr_toolkit/local_reuse.py 'quality.sh check'` lists matching owners and deduplicated guards. It reads this file only. Include new files and the producer behind a test. Apply the general and all matching domain routes.
 3. For shared code such as `review_runner.py`, start at the changed branch in the [decision flow](docs/review-decision-flow.md) and follow its [signals](docs/engineering/review_signal_ownership.md) to consumers. Use [qualification stages](docs/development.md#qualification-stages) to scope and order checks.
 4. Before model work, use [local preparation](docs/local.md#review-preparation) and [cost checks](docs/review-limits.md#before-the-first-model-request). Before delivery, check [review before commit](docs/engineering/project_principles.md#review-before-commit) and the applicable [stable release](docs/release.md#release-required-changes) or [maintenance rollout](docs/release.md#maintenance-rollout) procedure.
+5. Before marking a draft ready, waiting on hosted CI or retrying a job, follow [PR readiness](docs/development.md#pr-readiness-and-runner-delays).
 
 ## Repository Map
 
@@ -20,6 +21,9 @@ instruction_contract_version: 3
 [Documentation owners](docs/engineering/project_principles.md#documentation-ownership) and the [index](docs/README.md) route public and engineering contracts. [Roadmap](ROADMAP.md) and [backlog](docs/codex/TASKS_BACKLOG.md) describe future work. [Incidents](docs/codex/AGENT_EXECUTION_PITFALLS.md) and [history](docs/engineering/execution_history/README.md) are diagnostic evidence.
 
 ## Task Routes
+
+<!-- ew:route id="pr-readiness" triggers="PR readiness|ready for review|gh pr ready|gh pr checks|CI retry|runner queue|.github/workflows/ci.yml|tests/test_docs_only_ci.py|OCR qualification|src/ocr_toolkit/preflight.py|src/ocr_toolkit/_qualified_handoffs.json|compatibility/ocr-support.json" owners="docs/development.md#pr-readiness-and-runner-delays|docs/release.md#reuse-of-source-tests" guards="test:tests/test_docs_only_ci.py::test_pr_native_pins|manual_review:verify current head base required checks and advisory outcomes separately" -->
+- `pr-readiness` — Draft checks, native pins, required CI and advisory queues.
 
 <!-- ew:route id="coverage-stability" triggers="**|quality.sh check|quality.sh coverage|pytest --cov|coverage report|editing during validation" owners="docs/development.md#local-validation|docs/development.md#long-running-command-waits" guards="manual_review:check active validation inputs before edits and compare the tested revision with the handoff" -->
 - `coverage-stability` — Before a coverage run, concurrent edit or handoff. [Stable inputs](docs/development.md#local-validation) and [waiting](docs/development.md#long-running-command-waits).
