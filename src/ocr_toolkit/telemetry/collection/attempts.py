@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from .facts import identity, revision_sha, seconds, timestamp
-from .timings import eligible_trace, parse_trace, valid_timings
+from .timings import eligible_trace, parse_trace, valid_trace
 from .transport import CollectionError, GitLabClient, RequestError
 
 TERMINAL_JOB_STATES = frozenset({"success", "failed", "canceled", "skipped"})
@@ -171,7 +171,7 @@ def read_attempts(
     saved = {
         run["timing_job_id"]: run
         for run in previous_runs or []
-        if "timing_job_id" in run and valid_timings(run)
+        if "timing_job_id" in run and valid_trace(run)
     }
     for run, _sha in attempts:
         job_id = run.pop("_job_id")
@@ -182,13 +182,11 @@ def read_attempts(
             run[key] == older.get(key) for key in ("started_at", "finished_at", "status")
         ):
             run["timing_job_id"] = job_id
-            if "timings" in older:
-                run["timings"] = older["timings"]
+            run.update({key: older[key] for key in ("timings", "review_spend") if key in older})
         elif collect_timings and (raw := client.trace(project_id, job_id)) is not None:
             # An attempted read consumes the job's turn even when its log has expired.
             run["timing_job_id"] = job_id
-            if timings := parse_trace(raw):
-                run["timings"] = timings
+            run.update(parse_trace(raw))
     return sorted(
         attempts,
         key=lambda entry: (

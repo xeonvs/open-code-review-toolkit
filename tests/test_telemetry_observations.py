@@ -283,6 +283,7 @@ def test_verified_findings_collect_feedback_while_analysis_stays_independent(for
             "author_reply": True,
             "positive": 1,
             "negative": 1,
+            "both": 1,
             "proposals": 3,
             "proposals_known": 2,
             "applied": 1,
@@ -311,6 +312,7 @@ def test_verified_findings_collect_feedback_while_analysis_stays_independent(for
             "author_reply": False,
             "positive": 0,
             "negative": 0,
+            "both": 0,
             "proposals": None,
             "applied": None,
             "created_at": timestamp(PUBLISHED),
@@ -384,13 +386,22 @@ def test_analysis_only_and_finding_history_refresh_and_retention(forge):
     assert mr["analyses"][0]["created_at"] == timestamp(PUBLISHED)
     assert mr["analyses"][0]["updated_at"] == timestamp(publication_time)
     assert mr["findings"][0]["positive"] == 0
-    responses[f"{ENDPOINT}/notes/24/award_emoji"] = [_award(82, 40, "thumbsup")]
+    assert mr["findings"][0]["both"] == 0
+    # A legacy mixed finding gains overlap when the MR is read again.
+    old_finding = mr["findings"][0]
+    old_finding.pop("both")
+    old_finding.update(positive=1, negative=1)
+    responses[f"{ENDPOINT}/notes/24/award_emoji"] = [
+        _award(82, 40, "thumbsup"),
+        _award(83, 40, "thumbsdown"),
+    ]
     responses[endpoint] = [{"notes": [_note(81, initial_report)]}, {"notes": [finding]}]
     _write(config, responses)
     refreshed = _collect(updated)
     mr = refreshed["records"][0]
     assert mr["analyses"] == updated["records"][0]["analyses"]
     assert mr["findings"][0]["positive"] == 1
+    assert mr["findings"][0]["both"] == 1
     responses[endpoint] = [{"notes": [finding]}]
     _write(config, responses)
     refreshed = _collect(refreshed)
@@ -417,6 +428,23 @@ def test_analysis_only_and_finding_history_refresh_and_retention(forge):
 )
 def test_incomplete_or_conflicting_thumb_rows_are_unknown(awards):
     assert polarity(awards, 7) is None
+
+
+def test_polarity_counts_each_direction_and_its_overlap_once_per_human_account():
+    assert polarity(
+        [
+            _award(1, 40, "thumbsup"),
+            _award(1, 40, "thumbsup"),
+            _award(2, 40, "thumbsup"),
+            _award(3, 41, "thumbsdown"),
+            _award(4, 42, "thumbsup"),
+            _award(5, 42, "thumbsdown"),
+            _award(6, 43, "thumbsup", bot=True),
+            _award(7, 43, "thumbsdown", bot=True),
+            _award(8, 7, "thumbsup"),
+        ],
+        7,
+    ) == (2, 2, 1)
 
 
 @pytest.mark.parametrize(

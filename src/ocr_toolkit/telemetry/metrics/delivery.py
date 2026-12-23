@@ -1,6 +1,6 @@
 """Aggregate technical attempts and distinguish them from delivered model results."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,7 +10,7 @@ from ocr_toolkit.telemetry.collection.timings import (
     COUNTER_FIELDS,
     DURATION_FIELDS,
     eligible_trace,
-    valid_timings,
+    valid_trace,
 )
 from ocr_toolkit.telemetry.publications.grammar import (
     OCR_PRE_MODEL_STATUSES,
@@ -146,15 +146,10 @@ def _failure_reason(run: dict[str, Any]) -> str:
 
 def _job_timings(attempts: list[dict[str, Any]]) -> dict[str, Any]:
     eligible = [run for run in attempts if eligible_trace(run)]
-    measured = [run["timings"] for run in eligible if run.get("timings") and valid_timings(run)]
+    sampled = [run for run in eligible if run.get("timings") and valid_trace(run)]
+    measured = [run["timings"] for run in sampled]
     first = min(
-        (
-            moment
-            for run in eligible
-            if run.get("timings")
-            and valid_timings(run)
-            and (moment := timestamp(run.get("started_at"))) is not None
-        ),
+        (moment for run in sampled if (moment := timestamp(run.get("started_at"))) is not None),
         default=None,
     )
     since = sum(
@@ -180,6 +175,38 @@ def _job_timings(attempts: list[dict[str, Any]]) -> dict[str, Any]:
             if (values := [entry[key] for entry in measured if key in entry])
         },
     }
+
+
+def _review_spend(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_job: dict[tuple[int, int], set[tuple[str, str, int | None]]] = defaultdict(set)
+    for record in records:
+        for run in rows(record.get("runs")):
+            if (event := run.get("review_spend")) and valid_trace(run):
+                by_job[record["project_id"], run["timing_job_id"]].add(
+                    (event["outcome"], event["reason"], event["tokens"])
+                )
+
+    # A GitLab retry has a new job ID. Conflicting observations of one job
+    # cannot attribute either outcome or usage to it.
+    by_reason: dict[tuple[str, str], list[int | None]] = defaultdict(list)
+    for observations in by_job.values():
+        if len(observations) == 1:
+            outcome, reason, tokens = next(iter(observations))
+            by_reason[outcome, reason].append(tokens)
+
+    groups = []
+    for (outcome, reason), attempts in sorted(by_reason.items()):
+        known = [tokens for tokens in attempts if tokens is not None]
+        groups.append(
+            {
+                "outcome": outcome,
+                "reason": reason,
+                "attempts": len(attempts),
+                "attempts_with_tokens": len(known),
+                "tokens": sum(known) if known else None,
+            }
+        )
+    return groups
 
 
 def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -299,6 +326,7 @@ def delivery_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "reaction_snapshot": dict(r_count),
         "reaction_snapshot_coverage": ratio(reaction_snapshots, len(records)),
         "job_timings": _job_timings(attempts),
+        "review_spend": _review_spend(records),
         "latency": {
             **_pre_start(attempts),
             **{

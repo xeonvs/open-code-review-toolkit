@@ -5,6 +5,7 @@ from typing import Any
 
 from .chart import trend
 from .markup import ReportMarkup
+from .quality import RATING_SHARES
 
 
 def _projects(ui: ReportMarkup, rows: list[dict[str, Any]]) -> str:
@@ -246,9 +247,12 @@ def _feedback(ui: ReportMarkup, report: dict[str, Any]) -> str:
     rows = [
         ("brief_proposals", q["proposal_application"]),
         ("brief_rated", q["rated_coverage"]),
-        ("brief_positive", q["positive_rating"]),
+        *((key, q[key]) for key in RATING_SHARES),
         ("brief_response", report["process"]["interaction_scenarios"]["author_action_with_output"]),
     ]
+    legacy = q["verdicts"]["legacy_mixed"]
+    if legacy:
+        rows.insert(-1, ("team_rating_legacy_mixed", legacy))
     return (
         f'<article class="panel"><h3>{ui.label("brief_impact")}</h3>'
         + "".join(
@@ -260,6 +264,7 @@ def _feedback(ui: ReportMarkup, report: dict[str, Any]) -> str:
             if q["rating_observation_coverage"]["numerator"]
             else "brief_no_feedback"
         )
+        + (ui.note("team_rating_lower_bounds") if legacy else "")
         + f'<a class="jump" href="#process">{ui.label("brief_go_quality")} →</a></article>'
     )
 

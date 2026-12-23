@@ -66,7 +66,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     collect.add_argument(
         "--job-timings",
         action="store_true",
-        help="Read verified review job traces and retain only supported numeric timings.",
+        help="Read verified review job traces for timings and stopped or refused review spend.",
     )
     collect.add_argument(
         "--assume-model", metavar="ID", help="Model to price reviews without a recorded model."

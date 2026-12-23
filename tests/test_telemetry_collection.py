@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from ocr_toolkit.common.review_spend import format_review_spend
 from ocr_toolkit.posting.formatting import summarize_result
 from ocr_toolkit.posting.markers import build_marker
 from ocr_toolkit.posting.payloads import build_marked_note_body
@@ -310,7 +311,7 @@ def test_collect_retains_fractional_queue_per_retry(forge):
 
 
 def test_trace_projects_only_supported_numeric_samples():
-    timings = parse_trace(TRACE_TIMINGS.encode())
+    timings = parse_trace(TRACE_TIMINGS.encode())["timings"]
     assert timings["review_configuration_to_evidence"] == 1
     assert timings["review_evidence_to_subprocess"] == 4
     assert timings["review_subprocess_to_cleanup"] == 43
@@ -324,15 +325,106 @@ def test_trace_projects_only_supported_numeric_samples():
     assert set(map(type, timings.values())) == {float, int}
     assert parse_trace(TRACE_TIMINGS.rstrip().encode()) == {}
     broken = TRACE_TIMINGS + POST_TIMINGS.replace("requests=58", "requests=60")
-    assert "post_total" not in parse_trace(broken.encode())
+    assert "post_total" not in parse_trace(broken.encode())["timings"]
     failed = "OCR evidence MCP startup: store_loaded=0 evidence-io=1 store_ready_ms=0 store_read_ms=500\n"
-    assert parse_trace(failed.encode()) == {"store_read": 0.5}
+    assert parse_trace(failed.encode()) == {"timings": {"store_read": 0.5}}
     zero = "OCR evidence MCP startup: store_loaded=1 store_ready_ms=0 store_read_ms=0\n"
-    assert parse_trace(zero.encode()) == {"store_read": 0, "store_ready": 0}
+    assert parse_trace(zero.encode()) == {"timings": {"store_read": 0, "store_ready": 0}}
     assert parse_trace((failed + zero).encode()) == {}
     ambiguous = "OCR progress: phase=configuration elapsed=0s\n" + TRACE_TIMINGS
-    different = parse_trace(ambiguous.encode())
+    different = parse_trace(ambiguous.encode())["timings"]
     assert "review_subprocess_to_cleanup" not in different and "post_total" in different
+
+
+def test_review_spend_trace_accepts_closed_complete_lines_only():
+    line = format_review_spend("stopped", "target_changed", 123)
+    assert line == "[ocr-ci] review-spend outcome=stopped reason=target_changed tokens=123"
+    framed = f"2026-09-10T12:34:56.789123Z 01E \x1b[0K{line}\r\n"
+    assert parse_trace((framed + line + "\n").encode()) == {
+        "review_spend": {"outcome": "stopped", "reason": "target_changed", "tokens": 123}
+    }
+    for rejected in (
+        line,
+        f"$ echo {line}\n",
+        f"{line} private-path\n",
+        line.replace("target_changed", "private-path") + "\n",
+        line.replace("stopped", "finished") + "\n",
+        line.replace("123", "0123") + "\n",
+        line.replace("123", "9223372036854775808") + "\n",
+        framed + line.replace("123", "124") + "\n",
+        framed + line.replace("stopped", "refused") + "\n",
+    ):
+        assert parse_trace(rejected.encode()) == {}
+    assert format_review_spend("refused", "diff_changed", True).endswith("tokens=unavailable")
+    with pytest.raises(ValueError, match="Invalid review spend outcome or reason"):
+        format_review_spend("refused", "private-path", 5)
+
+
+def test_review_spend_round_trips_retry_jobs_and_renders_known_zero_and_unknown(forge, tmp_path):
+    from ocr_toolkit.telemetry.presentation import build_report
+    from ocr_toolkit.telemetry.snapshot import TelemetryError, read_document
+    from ocr_toolkit.telemetry.state import private_directory, read_snapshot, save_snapshot
+
+    config, log = forge
+    responses = _responses()
+    job_url = "projects/5/pipelines/55/jobs"
+    original = responses[job_url][0]
+    jobs = {
+        555: ("refused", "target_changed", 2**63 - 1),
+        556: ("refused", "target_changed", None),
+        557: ("stopped", "closed", 0),
+        558: ("stopped", "merged", None),
+    }
+    responses[job_url] = [{**original, "id": job_id, "status": "failed"} for job_id in jobs]
+    responses[job_url].append(responses[job_url][0])
+    for job_id, event in jobs.items():
+        line = format_review_spend(*event)
+        responses[f"projects/5/jobs/{job_id}/trace"] = {
+            "raw_fixture_output": f"{TRACE_TIMINGS if job_id == 555 else ''}{line}\n{line}\n"
+        }
+    _write(config, responses)
+    legacy = _collect()
+    assert "/trace" not in log.read_text()
+    assert "review_spend" not in legacy["records"][0]["runs"][0]
+    measured = _collect(legacy, collect_timings=True)
+    state = tmp_path.resolve() / "state"
+    with private_directory(state, create=True) as directory:
+        save_snapshot(directory, {**measured, "costs_enabled": False, "rolling_end": False})
+        saved_snapshot = read_snapshot(directory)
+    saved = (state / "snapshot.json").read_text()
+    run_list = saved_snapshot["records"][0]["runs"]
+    assert len(run_list) == len(jobs)
+    for run in run_list:
+        outcome, reason, tokens = jobs[run["timing_job_id"]]
+        assert run["review_spend"] == {"outcome": outcome, "reason": reason, "tokens": tokens}
+    assert "[ocr-ci] review-spend" not in saved
+    assert "synthetic unretained shell output" not in saved
+
+    refreshed = _collect(saved_snapshot, collect_timings=True)
+    assert log.read_text().count("/trace") == len(jobs)
+    for lang, stopped in (("en", "Stopped during review"), ("ru", "Ревью остановлено")):
+        html, report = build_report(refreshed, anonymize=True, costs=False, lang=lang)
+        assert stopped in html
+        total = "9,223,372,036,854,775,807"
+        assert (total if lang == "en" else total.replace(",", "\u202f")) in html
+        assert "timing_job_id" not in html + json.dumps(report)
+        assert report["delivery"]["review_spend"] == [
+            dict(
+                outcome="refused",
+                reason="target_changed",
+                attempts=2,
+                attempts_with_tokens=1,
+                tokens=2**63 - 1,
+            ),
+            dict(outcome="stopped", reason="closed", attempts=1, attempts_with_tokens=1, tokens=0),
+            dict(
+                outcome="stopped", reason="merged", attempts=1, attempts_with_tokens=0, tokens=None
+            ),
+        ]
+
+    run_list[0]["review_spend"]["tokens"] = True
+    with pytest.raises(TelemetryError, match="Invalid saved job trace observations"):
+        read_document(json.dumps(saved_snapshot).encode())
 
 
 def test_interrupted_timing_updates_resume_only_with_matching_consent(forge, tmp_path, monkeypatch):
@@ -400,7 +492,7 @@ def test_trace_backfill_is_opt_in_and_verified_observations_survive_opt_out(forg
         endpoint
     ]
     run = measured["records"][0]["runs"][0]
-    assert run["timings"] == parse_trace(TRACE_TIMINGS.encode())
+    assert run["timings"] == parse_trace(TRACE_TIMINGS.encode())["timings"]
     assert "synthetic unretained shell output" not in json.dumps(measured) + capsys.readouterr().err
     for lang in ("en", "ru"):
         html, report = build_report(measured, anonymize=True, costs=False, lang=lang)
@@ -1265,9 +1357,9 @@ def test_runner_timestamps_preserve_complete_lines_only(stream):
     ],
 )
 def test_saved_posting_groups_must_reconcile(key, value):
-    from ocr_toolkit.telemetry.collection.timings import valid_timings
+    from ocr_toolkit.telemetry.collection.timings import valid_trace
 
-    timings = parse_trace(TRACE_TIMINGS.encode())
+    timings = parse_trace(TRACE_TIMINGS.encode())["timings"]
     run = dict(
         status="success",
         started_at=CREATED,
@@ -1275,12 +1367,12 @@ def test_saved_posting_groups_must_reconcile(key, value):
         timing_job_id=555,
         timings=timings,
     )
-    assert valid_timings(run)
+    assert valid_trace(run)
     if value is None:
         del timings[key]
     else:
         timings[key] = value
-    assert not valid_timings(run)
+    assert not valid_trace(run)
 
 
 def test_quiet_refresh_and_awards_with_real_transport(forge, capsys):

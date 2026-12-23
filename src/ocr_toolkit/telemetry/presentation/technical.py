@@ -264,6 +264,39 @@ def _job_timings(ui: ReportMarkup, timings: dict[str, Any]) -> str:
     )
 
 
+def _review_spend(ui: ReportMarkup, groups: list[dict[str, Any]]) -> str:
+    if not groups:
+        return ""
+    return _panel(
+        ui,
+        "ops_review_spend",
+        ui.note("ops_review_spend_note")
+        + ui.table(
+            [
+                ui.label(key)
+                for key in (
+                    "ops_spend_outcome",
+                    "ops_spend_reason",
+                    "attempts",
+                    "ops_spend_attempts_with_tokens",
+                    "tokens",
+                )
+            ],
+            [
+                [
+                    ui.label("ops_spend_" + group["outcome"]),
+                    ui.label("ops_spend_" + group["reason"]),
+                    ui.scalar(group["attempts"]),
+                    ui.scalar(group["attempts_with_tokens"]),
+                    ui.scalar(group["tokens"]),
+                ]
+                for group in groups
+            ],
+        ),
+        kind="ops-review-spend",
+    )
+
+
 def _calendar_series(
     periods: list[dict[str, Any]], fields: tuple[str, ...], source: dict[str, int]
 ) -> list[dict[str, Any]]:
@@ -645,6 +678,7 @@ def technical_section(
             _job_timings(ui, delivery["job_timings"]),
             kind="ops-trace-timings",
         )
+        + _review_spend(ui, delivery["review_spend"])
         + _panel(ui, "ops_weekly", _weekly(ui, report, costs=costs))
         + '<div class="panel ops-calendar">'
         + activity_calendar(ui, report)

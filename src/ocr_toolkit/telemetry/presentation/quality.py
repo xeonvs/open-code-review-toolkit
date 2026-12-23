@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDING_SEVERITY_ORDER
 from ocr_toolkit.telemetry.metrics.common import count, data
+from ocr_toolkit.telemetry.metrics.insights import VERDICTS
 
 from .chart import bars, trend
 from .markup import ReportMarkup
@@ -60,7 +61,7 @@ STYLE = """
 
 _SEVERITIES = (*OCR_FINDING_SEVERITY_ORDER, "unknown")
 _CATEGORIES = (*OCR_FINDING_CATEGORY_ORDER, "unknown")
-_RATINGS = ("positive", "negative", "mixed", "unrated", "unknown")
+RATING_SHARES = ("fully_confirmed_rating", "at_least_partly_confirmed_rating", "disputed_rating")
 _MERGE_BANDS = ("same_day", "days_1_3", "days_4_7", "days_8_14", "days_15_plus")
 
 
@@ -120,50 +121,49 @@ def _heatmap(ui: ReportMarkup, quality: dict[str, Any], *, link_results: bool) -
         f"<tbody>{''.join(matrix_rows)}</tbody></table></div>"
     )
     note = ui.label("team_matrix_note").format(count=ui.scalar(quality["findings"]))
-    groups = quality.get("by_category", {})
-    outcomes = ui.table(
-        [
-            ui.label(key)
-            for key in (
-                "team_category",
-                "brief_rated",
-                "brief_positive",
-                "team_proposal_application",
-            )
-        ],
-        [
-            [
-                ui.label(kind),
-                *[
-                    ui.value(groups[kind][metric])
-                    for metric in ("rated_coverage", "positive_rating", "proposal_application")
-                ],
+    return f'<p class="muted">{note}</p>' + table
+
+
+def _outcomes(
+    ui: ReportMarkup,
+    quality: dict[str, Any],
+    title: str,
+    heading: str,
+    groups: dict[str, Any],
+    order: tuple[str, ...],
+) -> str:
+    columns = ["brief_rated", *RATING_SHARES]
+    show_legacy = quality["verdicts"]["legacy_mixed"]
+    if show_legacy:
+        columns.append("team_rating_legacy_mixed")
+    columns.append("team_proposal_application")
+    rows = []
+    for key in order:
+        if (group := groups.get(key)) is not None:
+            row = [
+                ui.label(key),
+                ui.value(group["rated_coverage"]),
+                *(ui.value(group[rate]) for rate in RATING_SHARES),
             ]
-            for kind in categories
-            if kind in groups
-        ],
-    )
-    return (
-        f'<p class="muted">{note}</p>'
-        + table
-        + (
-            ui.folded(ui.label("team_category_outcomes"), outcomes)
-            if quality["rated_coverage"]["numerator"]
-            or quality["proposal_application"]["denominator"]
-            else ""
-        )
-    )
+            if show_legacy:
+                row.append(ui.scalar(group["verdicts"]["legacy_mixed"]))
+            row.append(ui.value(group["proposal_application"]))
+            rows.append(row)
+    table = ui.table([ui.label(key) for key in (heading, *columns)], rows)
+    return ui.folded(ui.label(title), table)
 
 
 def _signals(ui: ReportMarkup, quality: dict[str, Any]) -> str:
     if not quality.get("findings"):
         return ui.note("team_no_findings")
-    rating_counts = data(quality.get("ratings"))
+    rating_counts = quality["verdicts"]
     ratings = "".join(
         f"<li><b>{ui.scalar(rating_counts.get(key))}</b>{ui.label('team_rating_' + key)}</li>"
-        for key in _RATINGS
+        for key in VERDICTS
+        if key != "legacy_mixed" or rating_counts[key]
     )
     signals = {
+        **{key: quality[key] for key in RATING_SHARES},
         "team_rating_observation_coverage": quality.get("rating_observation_coverage"),
         "team_proposal_application": quality.get("proposal_application"),
         "team_author_reply": quality.get("author_reply"),
@@ -185,9 +185,12 @@ def _signals(ui: ReportMarkup, quality: dict[str, Any]) -> str:
     rated = quality["rated_coverage"]["numerator"]
     feedback = (
         f'<ul class="quality-labels" aria-label="{ui.label("team_rating_counts")}">{ratings}</ul>'
+        + ui.note("team_rating_method")
         if rated
         else ui.note("no_ratings" if rating_counts.get("unrated") else "no_rating_data")
     )
+    if rating_counts["legacy_mixed"]:
+        feedback += ui.note("team_rating_lower_bounds")
     if not quality["proposal_application"]["denominator"]:
         if quality["proposals_observed"]:
             feedback += ui.note("no_suggestion_results")
@@ -274,12 +277,27 @@ def quality_panels(ui: ReportMarkup, report: dict[str, Any]) -> str:
     truncated = (count(quality.get("findings")) or 0) > MAX_RESULT_ROWS
     link_results = not ui.anonymous and not truncated
     hint = ui.note("team_truncated") if truncated and not ui.anonymous else ""
+    breakdowns = ""
+    if quality.get("findings") and (
+        quality["rated_coverage"]["numerator"] or quality["proposal_application"]["denominator"]
+    ):
+        breakdowns = _outcomes(
+            ui,
+            quality,
+            "team_category_outcomes",
+            "team_category",
+            quality["by_category"],
+            _CATEGORIES,
+        ) + _outcomes(
+            ui, quality, "team_severity_outcomes", "severity", quality["by_severity"], _SEVERITIES
+        )
     return (
         hint
         + '<div class="duo quality-grid">'
         + _panel(ui, "team_finding_mix", _heatmap(ui, quality, link_results=link_results))
         + _panel(ui, "team_feedback", _signals(ui, quality))
         + "</div>"
+        + breakdowns
         + '<div class="duo quality-grid">'
         + _panel(ui, "team_weekly", _weekly_severity(ui, report, quality))
         + _panel(ui, "team_time_to_merge", _time_to_merge(ui, report["process"]))
