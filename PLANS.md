@@ -2,6 +2,120 @@
 
 plan_schema_version: 2
 
+## Active Plan: Toolkit 0.19.1 — GitLab review freshness and telemetry
+
+Status: active
+Owner: root
+Last Updated: 2026-12-23
+Release classification: release-required
+Target release: 0.19.1
+
+### Goal
+
+Stop spending on obsolete GitLab reviews, allow selective recovery and explain costs and finding quality. Deliver the approved patch through stable publication.
+
+### Plan Origin
+
+plan_mode_approved
+
+### Requested Scope
+
+Deliver all three parts of #471, the rating and severity views in #472 and qualified OCR 1.15.1. The owner approved full accelerated publication including protected promotion and guarded alignment.
+
+### Requirement Traceability
+
+- REQ-001 in_progress — WQ-01 qualify the new recommendation without dropping 1.15.0.
+- REQ-002 in_progress — WQ-02 supervise GitLab review and Analysis, distinguish retryable refusals.
+- REQ-003 in_progress — WQ-03 report refused usage and aggregate verified job traces.
+- REQ-004 in_progress — WQ-04 collect and present partial and disputed verdicts.
+- REQ-005 pending — WQ-05 validate integrated behavior and deliver 0.19.1.
+- REQ-006 in_progress — WQ-06 incorporate release-related website drafts and production checks into every full release.
+- REQ-007 in_progress — WQ-07 retire the superseded 0.18.5 branch and clean up temporary and obsolete artifacts after delivery.
+
+### Explicit Non-Goals
+
+No automatic retry loop, relaxed publication checks, new local provider reads, inferred token totals, stored voter identities, arbitrary partial credit or forced historical migration.
+
+### Constraints
+
+Preserve authorization, private cleanup and existing approval rules. Keep independent required checks and reuse only qualified identical inputs. No scope reduction on failed acceptance.
+
+### Inputs And Sources
+
+GitHub #471 and #472, upstream v1.15.0 to v1.15.1 comparison, docs/compatibility.md, docs/telemetry.md, docs/review-decision-flow.md and docs/release.md.
+
+### User Decisions And Answers
+
+Default to 60 seconds with override and disable. Keep the 1.15.0 floor and promote 1.15.1 after proof. Include both issues in one stable release. The sample of six refused reviews measured 21 of 40 minutes after drift, not measured token savings.
+
+### Completed Baseline State
+
+Stable v0.19.0, main and dev agree at ebb4eadb. No open PR or matching milestone at intake. Stable and proposed rejected_before both 1.15.0, so choose patch 0.19.1.
+
+### Current Work Queue
+
+- WQ-01 in_progress — REQ-001 establish release intake and qualify assets, flags, limits, search, telemetry, handoffs and examples.
+- WQ-02 in_progress — REQ-002 implement lifecycle supervision and pre-write retry classification.
+- WQ-03 in_progress — REQ-003 thread closed reason and known consumption through logs and offline reporting.
+- WQ-04 in_progress — REQ-004 extend observations, metrics and localized reports.
+- WQ-05 pending — REQ-005 review each change and combined range, qualify installed builds, promote and publish.
+- WQ-06 in_progress — REQ-006 document the recurring rule now, then reconcile the site after stable publication.
+- WQ-07 in_progress — REQ-007 verify branch retirement, then inventory local and GitHub artifacts against retention rules.
+
+### Locked Decisions
+
+Read bounded GitLab snapshots during execution. Unavailable reads continue. Stop the process tree on proven drift or terminal MR. Final checks remain authoritative. Only isolated same-target SHA movement before any attempted write or label reservation can use a distinct exit through review, OCR_EXIT_CODE and post. Document a single opt-in GitLab retry.
+
+Emit a single safe reason and usage line or explicit unknown. Collect with --job-timings without raw traces or double counting. Keep retry attempts distinct.
+
+Count each non-bot account once. Both thumbs on one account mean partial unless any down-only vote disagrees. Up-only and down-only together are disputed. Unanimous single directions mean confirmed or wrong. Count accepted risk as confirmed. Store only an optional bounded intersection, preserve legacy JSON and include historical mixed in rated denominators alone with lower-bound labels. Explain reader-first upgrade and rollback copy.
+
+### Verification
+
+The approved acceptance cases apply to both OCR patches for #471. Each enabled poll normally uses three to five GETs. Prove unchanged results and codes without drift, no periodic calls when disabled, and continued work on uncertain reads. Check retargeting, close and merge separately. Special retry must exclude 1, 2, 75 and 76 and native collisions. Exercise a new job ID with a fresh target and stable publication, with the extra model cost explicitly opted into. Never print paths, names, hashes or findings in spend records.
+
+For #472 preserve positive_rating, rated_coverage and ratings.mixed. Add fractions for fully confirmed, at least partly confirmed (including fully confirmed), and disputed among all rated findings. The old 9/10 clear ratio is not the 9/13 full share. Empty denominators are unavailable. Sum severity totals including unknown and preserve project and weekly metrics. No extra API calls. Validate integer both in [0, min(positive, negative)]. For 1/1 test both=1 partial, both=0 disputed and absent historical mixed as a separate count. Test two dual votes, each single direction combined with a dual vote and unavailable 403/404. Refresh by note ID only on actual reread via collect --update, including --quiet-after skips. Older 0.19.0 readers reject new snapshots. Document upgrading readers first. Run installed collect --job-timings plus update and offline report, ensuring a retry adds an attempt without duplicating an existing finding.
+
+- REQ-001 compare adjacent tags and checksums, qualify Linux and local binaries and verify both supported patches including --max-tools.
+- REQ-002 exercise installed direct/draft review then post during and after target drift, terminal, diff, source, protection, authority, reserved Analysis, partial writes, timeout, normal completion, disabled and local modes. Check interval plus read timeout, races, MCP descendants, private cleanup, no stale writes and fresh retry.
+- REQ-003 verify known, zero and unknown usage, repeated collection and retry, closed safe logs and retained previous review.
+- REQ-004 check bots, duplicates, malformed counters, inaccessible votes, legacy update and quiet history. Verify 9/13, 12/13 and 0/13 in overview, quality, category and severity including unknown. Compare installed JSON, English and Russian HTML on narrow and wide screens with the combined spend data.
+- REQ-005 run focused and full checks, native and installed cases, security and dependency gates, protected CI, TestPyPI and registry readback.
+- REQ-006 verify the release notification, related draft scope, checks and merged revision, deployment and live user-visible behavior. Do not merge unrelated drafts.
+- REQ-007 verify both refs absent and review cleanup candidates, preserving essential evidence, unrelated work and release assets.
+
+### Latest Validation Results
+
+Milestone 43 holds #471 and #472. Qualification-only run 51343710032 targets v1.15.1. The owner additionally requested website delivery and cleanup. The closed #466 tip is an ancestor of merged #467's head. Both obsolete 0.18.5 branch refs were removed with exact expected SHA and verified absent. Site PR #19 already merged. No implementation acceptance claimed.
+
+### Risks And Recovery
+
+On failed qualification preserve the minimum and stop promotion. Keep the prior snapshot for older readers. Resume publication only after checking existing runs, tags and immutable files. Stop alignment on changed tips or open dev PRs and restore any scoped exception immediately.
+
+### Resume Point
+
+WQ-01 inspect the qualification result and reconcile candidate evidence on the draft against dev.
+
+### Plan Fidelity Check
+
+Compared all 22 approved brief blocks with this plan. REQ-001 through REQ-005 cover the original decisions including independent and integrated acceptance. REQ-006 and REQ-007 track follow-up instructions separately.
+
+### Reconciliation Check
+
+No competing active plan. Recheck milestone, issue set, head and protected base before delivery.
+
+### Closure Gate
+
+Archive in the signed release PR only after source gates and development package proof. Preserve external verification as pending until publication.
+
+### Post-Close Delivery
+
+After protected dev and main PRs, development TestPyPI verification and the signed release PR with version markers, examples, documentation and notes, verify stable TestPyPI and PyPI, tag, provenance, immutable GitHub receipt, issue and milestone closure, then leased dev alignment and restored protection. Complete website delivery and cleanup.
+
+### Handoff Notes
+
+No release claim until independent external readback.
+
 ## Recently Completed
 
 - [x] 2026-12-23: Completed Recover stable authorization after duplicate checks.
