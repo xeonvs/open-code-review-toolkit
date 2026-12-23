@@ -653,6 +653,7 @@ PY
                     assert not list(temporary.glob("ocr-*"))
                     if freshness.change in {"target", "after"}:
                         retry = {**environment, "CI_JOB_ID": "12"}
+                        freshness.model_calls = 0
                         _run(review_command, cwd=repository, env=retry)
                         fresh = json.loads(result.read_text())
                         assert (
@@ -1430,15 +1431,18 @@ def test_installed_native_binary_gitlab(
 
     def reply(request):
         requests.append(json.dumps(request))
-        calls = {item.get("tool_call_id") for item in request["messages"]}
-        if "summary" not in calls:
+        step = len(requests)
+        if freshness:
+            freshness.model_calls += 1
+            step = freshness.model_calls
+        if step == 1:
             return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
-        if "images" not in calls:
+        if step == 2:
             return {
                 "name": "ocr_toolkit_evidence",
                 "arguments": '{"action":"list","kind":"ci.image","ref":"head"}',
             }, "images"
-        if "comment" not in calls:
+        if step == 3:
             response = next(
                 item for item in request["messages"] if item.get("tool_call_id") == "images"
             )
@@ -1456,7 +1460,7 @@ def test_installed_native_binary_gitlab(
                 "name": "code_comment",
                 "arguments": json.dumps({"comments": [finding]}),
             }, "comment"
-        if read_miss_expected and "read-miss" not in calls:
+        if read_miss_expected and step == 4:
             return {
                 "name": "file_read",
                 "arguments": '{"file_path":"terminal-missing.py"}',

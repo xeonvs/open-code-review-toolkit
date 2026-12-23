@@ -88,6 +88,8 @@ For #472 preserve positive_rating, rated_coverage and ratings.mixed. Add fractio
 
 ### Latest Validation Results
 
+2026-12-23: Ready PR #474 exposed two test contract mismatches. Script one missing-file call per job and reset only for an explicit new job. Check that filtered results retain reported totals only while display can still calculate the sum.
+
 2026-12-23: Each verified Darwin patch passed 19 installed freshness cases on a controlled HTTPS GitLab peer. Plain review used the installed loopback provider adapter, Plan review and post used the installed executable. Cases verified direct and draft target drift, a new job on the new target, other refusals, previous notes, reservation, partial writes, 503 and timeout. Separate Linux and macOS process tests verified inherited-group cleanup. Review caught a final pre-create race, HTTP interruption handling and the distinction between reported and derived totals. The combined gate must cover these final edits.
 
 Installed wheel and sdist telemetry checks passed against the controlled GitLab peer. Offline report checks covered 15 browser combinations and a snapshot generated at v0.19.0. Rating checks passed 190 cases. Spend collection passed 80 cases plus 104 report checks. Producer and consumer share the same closed reason and usage vocabulary.
@@ -100,7 +102,7 @@ On failed qualification preserve the minimum and stop promotion. Keep the prior 
 
 ### Resume Point
 
-WQ-05 run the aggregate gate and check the draft at its implementation head before readiness.
+WQ-05 verify corrected installed scenarios and aggregate checks at the ready PR head before protected promotion.
 
 ### Plan Fidelity Check
 

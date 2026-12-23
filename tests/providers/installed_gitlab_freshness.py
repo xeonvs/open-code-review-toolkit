@@ -16,6 +16,7 @@ from ocr_toolkit.providers.gitlab import PROVIDER_TIMEOUT_SECONDS
 class FreshnessCase:
     def __init__(self, change: str) -> None:
         self.change = change
+        self.model_calls = 0
         self.model_waiting = Event()
         self.release_model = Event()
         self.poll_started = Event()
