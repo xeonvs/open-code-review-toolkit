@@ -2165,8 +2165,19 @@ def test_publication_projection_blocks_context_copy_secret_pii_and_laundering(
         "input_tokens": 8,
         "output_tokens": 2,
         "cached_tokens": 3,
-        "total_tokens": 10,
     }
+    from ocr_toolkit.result_usage import reported_token_total
+
+    assert reported_token_total(projected) is None
+    explicit, _, _ = review_runner._publication_projection(
+        {
+            **excerpt_payload,
+            "summary": {"usage": {"prompt_tokens": 8, "completion_tokens": 2, "total_tokens": 10}},
+        },
+        forbidden=("prefix abcdefghijklmnopqrstuvwx suffix",),
+        allowed_tools=frozenset(),
+    )
+    assert reported_token_total(explicit) == 10
     assert publication["state"] == "publication-filtered"
     assert blocked is True
 

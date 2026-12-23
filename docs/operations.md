@@ -232,6 +232,19 @@ When a fully validated current receipt records an actually unprotected target, t
 
 ## Current MR freshness
 
+During GitLab model execution, the toolkit checks the MR every 60 seconds
+by default. Set `OCR_REVIEW_FRESHNESS_SECONDS` to an integer from 1 to 86400
+or to 0 to disable these reads. Each check normally uses three GETs, or five
+with a separate default policy branch, under one 30-second deadline. Local
+reviews make no such requests. A failed read leaves the review running.
+Only the publication gate checks the ancestry of a moving separate policy.
+
+Confirmed drift, closure or merge stops OCR, its Analysis and MCP children.
+The job keeps the previous review. A completed review can still become stale
+before posting. Both paths log a single `[ocr-ci] review-spend` line with
+the outcome, reason and token total or `unavailable`. A missing total does
+not imply zero cost. For selective recovery see [exit 77](gitlab.md#retry-a-review-after-the-target-advances).
+
 The ordinary receipt keeps source H, current MR diff base/start/head/version, actual
 target branch/T/protection, and selected policy project/branch/P/protection/mode
 separate. Posting checks the authenticated current tuple before each current

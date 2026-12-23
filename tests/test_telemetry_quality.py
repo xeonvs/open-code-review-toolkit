@@ -130,7 +130,7 @@ def test_anonymous_russian_team_view_keeps_aggregates_without_drill_down_identif
     assert not _Markup(english).links
     assert not _Markup(russian).links
     assert "Находки по критичности и категориям" in russian
-    assert "Только отрицательная" in russian
+    assert "Ошибочные" in russian
     assert "Проект 01" in russian
     assert en_report == ru_report
     for private in (_PROJECT, "synthetic/team", "partner", "#results?", "#note_", "789"):

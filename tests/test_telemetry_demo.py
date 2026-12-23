@@ -79,6 +79,13 @@ def test_demo_supports_cohort_decisions_and_auditable_drilldown(demo: dict[str, 
         timings["durations"]["store_ready"]["p90_seconds"]
         > timings["durations"]["store_read"]["p90_seconds"]
     )
+    refused, stopped = report["delivery"]["review_spend"]
+    assert (refused["outcome"], refused["reason"]) == ("refused", "target_changed")
+    assert refused["attempts_with_tokens"] == refused["attempts"] > 0
+    assert refused["tokens"] > 0
+    assert (stopped["outcome"], stopped["reason"]) == ("stopped", "diff_changed")
+    assert stopped["attempts"] > 0 and stopped["attempts_with_tokens"] == 0
+    assert stopped["tokens"] is None
     assert report["technical"]["approval_refusals"]["by_primary_reason"]["coverage_incomplete"] > 0
     assert report["technical"]["cost"]["by_source"]["operator_assumed_model"]["estimated_usd"] > 0
     costs = report["quality"]["cost"]
@@ -89,6 +96,10 @@ def test_demo_supports_cohort_decisions_and_auditable_drilldown(demo: dict[str, 
     quality = report["quality"]
     assert all(
         quality["ratings"][state] > 0 for state in ("positive", "negative", "mixed", "unknown")
+    )
+    assert all(
+        quality["verdicts"][state] > 0
+        for state in ("confirmed", "partly_confirmed", "wrong", "disputed", "legacy_mixed")
     )
     applied = quality["proposal_application"]
     assert 0 < applied["numerator"] < applied["denominator"]

@@ -7,9 +7,11 @@ from runpy import run_path
 import pytest
 
 from ocr_toolkit.telemetry.collection.discussions import MAX_NOTES
+from ocr_toolkit.telemetry.metrics.common import ratio
 from ocr_toolkit.telemetry.presentation import build_report
 from ocr_toolkit.telemetry.presentation.markup import ReportMarkup
 from ocr_toolkit.telemetry.presentation.overview import _preview, _time
+from ocr_toolkit.telemetry.presentation.quality import RATING_SHARES
 from ocr_toolkit.telemetry.snapshot import TelemetryError, read_document
 
 
@@ -28,6 +30,12 @@ def _read(source):
     [
         {"body": "<script>private</script>"},
         {"positive": True},
+        {"both": None},
+        {"both": False},
+        {"both": -1},
+        {"positive": 0, "negative": 1, "both": 1},
+        {"positive": 1, "negative": 0, "both": 1},
+        {"positive": None, "negative": 0, "both": 0},
         {"applied": -1},
         {"severity": []},
         {"category": "raw"},
@@ -122,6 +130,55 @@ def test_summary_matches_aggregate_without_technical_jargon(demo_bytes, language
     assert ui.label("res_proposals_known") in html
     assert ui.label("ops_analysis_interrupted") in html
     assert html.count("<section id=") == 4
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+def test_rating_shares_in_overview_quality_category_and_severity(demo_bytes, language):
+    ui = ReportMarkup(language, anonymize=False)
+    source = json.loads(demo_bytes)
+    row = next(r for r in source["records"] if r["findings"])
+    source["records"] = [row]
+    template = {**row["findings"][0], "category": "bug", "severity": "high"}
+    row["findings"] = [
+        {**template, "note_id": 2**40 + i, "positive": positive, "negative": negative, "both": both}
+        for i, (positive, negative, both) in enumerate(
+            [(1, 0, 0)] * 9 + [(1, 1, 1)] * 3 + [(0, 1, 0)]
+        )
+    ]
+    html, report = build_report(_read(source), anonymize=False, costs=False, lang=language)
+    quality = report["quality"]
+    expected = dict(zip(RATING_SHARES, (ratio(9, 13), ratio(12, 13), ratio(0, 13)), strict=True))
+    for group in (quality, quality["by_category"]["bug"], quality["by_severity"]["high"]):
+        assert {key: group[key] for key in RATING_SHARES} == expected
+    blocks = [html.split('<section id="overview"', 1)[1].split("</section>", 1)[0]]
+    blocks.append(html.split('<dl class="quality-signals">', 1)[1].split("</dl>", 1)[0])
+    blocks.extend(
+        html.split(f"<summary>{ui.label(key)}</summary>", 1)[1].split("</details>", 1)[0]
+        for key in ("team_category_outcomes", "team_severity_outcomes")
+    )
+    for block in blocks:
+        for key, value in expected.items():
+            assert ui.label(key) in block and ui.value(value) in block
+
+    # A legacy mixed finding with unknown severity stays in the rated population.
+    legacy = {**template, "note_id": 2**40 + 20, "positive": 1, "negative": 1, "severity": None}
+    legacy.pop("both", None)
+    row["findings"].append(legacy)
+    html, report = build_report(_read(source), anonymize=False, costs=False, lang=language)
+    quality = report["quality"]
+    assert quality["verdicts"]["legacy_mixed"] == 1
+    assert quality["ratings"]["mixed"] == 4
+    assert quality["positive_rating"] == ratio(9, 10)
+    assert quality["rated_coverage"] == ratio(14, 14)
+    assert quality["fully_confirmed_rating"] == ratio(9, 14)
+    assert quality["at_least_partly_confirmed_rating"] == ratio(12, 14)
+    assert quality["disputed_rating"] == ratio(0, 14)
+    assert quality["by_severity"]["unknown"]["rated_coverage"] == ratio(1, 1)
+    assert (
+        sum(group["rated_coverage"]["numerator"] for group in quality["by_severity"].values()) == 14
+    )
+    assert ui.label("team_rating_legacy_mixed") in html
+    assert ui.label("team_rating_lower_bounds") in html
 
 
 @pytest.mark.parametrize("size", [0, 1])

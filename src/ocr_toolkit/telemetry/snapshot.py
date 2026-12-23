@@ -69,7 +69,7 @@ def read_document(raw: bytes) -> dict[str, Any]:
 
     from .assumptions import read_assumption
     from .collection.facts import instant
-    from .collection.timings import valid_timings
+    from .collection.timings import valid_trace
 
     value = json.loads(raw, object_pairs_hook=unique_fields, parse_constant=_invalid_number)
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
@@ -124,8 +124,8 @@ def read_document(raw: bytes) -> dict[str, Any]:
         for field in ("process", "completeness", "correlation", "reactions"):
             if not isinstance(row.get(field), dict):
                 raise TelemetryError("Invalid telemetry observation.")
-        if not all(map(valid_timings, row["runs"])):
-            raise TelemetryError("Invalid saved job timings.")
+        if not all(map(valid_trace, row["runs"])):
+            raise TelemetryError("Invalid saved job trace observations.")
         _validate_note_history(row)
     return value
 
@@ -170,7 +170,7 @@ def _validate_note_history(record: dict[str, Any]) -> None:
                 raise TelemetryError("Invalid note timestamp.")
             if field == "findings":
                 valid = (
-                    note.keys() - {"proposals_known"}
+                    note.keys() - {"both", "proposals_known"}
                     == {
                         "note_id",
                         "created_at",
@@ -198,6 +198,14 @@ def _validate_note_history(record: dict[str, Any]) -> None:
                         or (note["proposals"] is not None and note["applied"] <= note["proposals"])
                     )
                 )
+                if valid and "both" in note:
+                    both, positive, negative = note["both"], note["positive"], note["negative"]
+                    valid = (
+                        type(both) is int
+                        and positive is not None
+                        and negative is not None
+                        and 0 <= both <= min(positive, negative)
+                    )
                 if valid and "proposals_known" in note:
                     known = note["proposals_known"]
                     valid = (

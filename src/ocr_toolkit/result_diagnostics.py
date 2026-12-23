@@ -30,6 +30,7 @@ RESULT_STATUSES = frozenset((*LEGACY_OUTCOMES, *MANIFEST_OUTCOMES))
 
 
 EVIDENCE_UNCONFIRMED_EXIT = 76
+TARGET_HEAD_CHANGED_EXIT = 77
 _WARNING = b'[ocr] WARNING: MCP server "ocr_toolkit_evidence" '
 _START = b'[ocr] WARNING: failed to start MCP server "ocr_toolkit_evidence":'
 _EVIDENCE_NAMES = (

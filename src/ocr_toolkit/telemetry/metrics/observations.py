@@ -27,6 +27,7 @@ class Finding(TypedDict):
     author_reply: bool | None
     positive: int | None
     negative: int | None
+    both: int | None
     proposals: int | None
     proposals_known: int | None
     applied: int | None
@@ -65,7 +66,7 @@ def _allowed(value: object, choices: set[str] | frozenset[str] | tuple[str, ...]
 
 
 def _finding(raw: dict[str, Any], note_id: int) -> Finding:
-    """Treat contradictory or unobserved suggestion status as unknown."""
+    """Treat contradictory or unobserved note evidence as unknown."""
 
     proposals, applied = count(raw.get("proposals")), count(raw.get("applied"))
     # Older snapshots wrote the applied count only if every state was known.
@@ -78,14 +79,22 @@ def _finding(raw: dict[str, Any], note_id: int) -> Finding:
         or (applied is not None and applied > known)
     ):
         known = applied = None
+    positive, negative, both = (count(raw.get(key)) for key in ("positive", "negative", "both"))
+    if (
+        positive is None
+        or negative is None
+        or (both is not None and both > min(positive, negative))
+    ):
+        both = None
     return {
         "note_id": note_id,
         "severity": _allowed(raw.get("severity"), OCR_FINDING_SEVERITIES),
         "category": _allowed(raw.get("category"), OCR_FINDING_CATEGORIES),
         "resolved": _known_bool(raw.get("resolved")),
         "author_reply": _known_bool(raw.get("author_reply")),
-        "positive": count(raw.get("positive")),
-        "negative": count(raw.get("negative")),
+        "positive": positive,
+        "negative": negative,
+        "both": both,
         "proposals": proposals,
         "proposals_known": known,
         "applied": applied,

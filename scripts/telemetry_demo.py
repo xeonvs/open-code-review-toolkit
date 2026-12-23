@@ -78,6 +78,13 @@ def _findings(
                 "negative": int(rng.random() < 0.11) if observe_votes else None,
             }
         )
+        if observe_votes:
+            finding = findings[-1]
+            overlap = min(finding["positive"], finding["negative"])
+            # Use the synthetic MR identity to vary the examples and keep the sample stable.
+            variant = finding["note_id"] // 1000 % 3
+            if not overlap or variant:
+                finding["both"] = overlap if variant == 1 else 0
     return findings
 
 
@@ -417,6 +424,15 @@ def snapshot() -> dict[str, Any]:
                             "store_ready": 5.2 + iid % 17,
                         },
                     )
+                    if run["status"] == "failed":
+                        if iid % 2:
+                            run["review_spend"] = dict(
+                                outcome="refused", reason="target_changed", tokens=900 + iid
+                            )
+                        else:
+                            run["review_spend"] = dict(
+                                outcome="stopped", reason="diff_changed", tokens=None
+                            )
             for review in record["reviews"]:
                 if review["outcome"] == "partial":
                     review.update(

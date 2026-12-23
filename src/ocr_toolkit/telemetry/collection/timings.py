@@ -3,8 +3,14 @@
 import io
 import re
 from itertools import pairwise
-from typing import Any, get_args
+from typing import Any, TypedDict, get_args
 
+from ocr_toolkit.common.review_spend import (
+    REVIEW_SPEND_OUTCOMES,
+    REVIEW_SPEND_PREFIX,
+    REVIEW_SPEND_REASONS,
+    valid_review_spend_tokens,
+)
 from ocr_toolkit.evidence.actions import MAX_ACTION_CALLS, STARTUP_EVENTS, STARTUP_TIMES
 from ocr_toolkit.reporting.model import FailureStage
 
@@ -46,7 +52,23 @@ _POSTING = re.compile(
 )
 _STARTUP_PREFIX = "OCR evidence MCP startup:"
 _STARTUP_FIELD = re.compile(rf"([a-z_-]+)=({_INTEGER})")
+_SPEND_PREFIX = REVIEW_SPEND_PREFIX.encode("ascii")
+_SPEND = re.compile(
+    rf"{re.escape(REVIEW_SPEND_PREFIX)} outcome=({'|'.join(REVIEW_SPEND_OUTCOMES)})"
+    rf" reason=({'|'.join(REVIEW_SPEND_REASONS)}) tokens=(unavailable|0|[1-9][0-9]{{0,18}})"
+)
 _TERMINAL = ("success", "failed", "canceled", "skipped")
+
+
+class ReviewSpend(TypedDict):
+    outcome: str
+    reason: str
+    tokens: int | None
+
+
+class TraceObservations(TypedDict, total=False):
+    timings: dict[str, float | int]
+    review_spend: ReviewSpend
 
 
 def eligible_trace(run: dict[str, Any]) -> bool:
@@ -141,12 +163,23 @@ def _posting(line: str) -> dict[str, float | int]:
     }
 
 
-def parse_trace(raw: bytes) -> dict[str, float | int]:
+def _review_spend(line: str) -> ReviewSpend | None:
+    if (match := _SPEND.fullmatch(line)) is None:
+        return None
+    outcome, reason, count = match.groups()
+    tokens = None if count == "unavailable" else int(count)
+    if tokens is not None and not valid_review_spend_tokens(tokens):
+        return None
+    return {"outcome": outcome, "reason": reason, "tokens": tokens}
+
+
+def parse_trace(raw: bytes) -> TraceObservations:
     if not raw.endswith(b"\n"):
         return {}
     progress: list[str] = []
     startup: set[str] = set()
     posting: set[str] = set()
+    spend: set[str] = set()
     for wire in io.BytesIO(raw):
         line = _TRACE_COLOR.sub(b"", wire[:1024]).rstrip(b"\r\n")
         line = _RUNNER_PREFIX.sub(b"", line)
@@ -157,13 +190,21 @@ def parse_trace(raw: bytes) -> dict[str, float | int]:
             startup.add(observed.decode("ascii", errors="replace"))
         elif line.startswith(b"OCR posting timing:"):
             posting.add(observed.decode("ascii", errors="replace"))
-        if len(progress) + len(startup) + len(posting) > _MAX_OBSERVATIONS:
+        elif line == _SPEND_PREFIX or line.startswith(_SPEND_PREFIX + b" "):
+            spend.add(observed.decode("ascii", errors="replace"))
+        if len(progress) + len(startup) + len(posting) + len(spend) > _MAX_OBSERVATIONS:
             return {}
-    return {
+    timings = {
         **_review(progress),
         **(_startup(next(iter(startup))) if len(startup) == 1 else {}),
         **(_posting(next(iter(posting))) if len(posting) == 1 else {}),
     }
+    observations: TraceObservations = {}
+    if timings:
+        observations["timings"] = timings
+    if len(spend) == 1 and (event := _review_spend(next(iter(spend)))) is not None:
+        observations["review_spend"] = event
+    return observations
 
 
 def _saved_posting(values: dict[str, Any]) -> bool:
@@ -180,16 +221,9 @@ def _saved_posting(values: dict[str, Any]) -> bool:
     return _consistent_posting(ticks, {key: values["post_" + key] for key in POST_COUNTERS})
 
 
-def valid_timings(run: dict[str, Any]) -> bool:
-    if "timings" not in run and "timing_job_id" not in run:
-        return True
-    if "timings" not in run:
-        return eligible_trace(run) and bool(identity(run["timing_job_id"]))
-    values = run.get("timings")
+def _valid_timings(values: object) -> bool:
     return bool(
-        eligible_trace(run)
-        and identity(run.get("timing_job_id"))
-        and isinstance(values, dict)
+        isinstance(values, dict)
         and values
         and all(
             (
@@ -201,4 +235,25 @@ def valid_timings(run: dict[str, Any]) -> bool:
             for key, value in values.items()
         )
         and _saved_posting(values)
+    )
+
+
+def _valid_review_spend(event: object) -> bool:
+    return (
+        isinstance(event, dict)
+        and event.keys() == {"outcome", "reason", "tokens"}
+        and event["outcome"] in REVIEW_SPEND_OUTCOMES
+        and event["reason"] in REVIEW_SPEND_REASONS
+        and (event["tokens"] is None or valid_review_spend_tokens(event["tokens"]))
+    )
+
+
+def valid_trace(run: dict[str, Any]) -> bool:
+    if not {"timings", "timing_job_id", "review_spend"} & run.keys():
+        return True
+    return bool(
+        eligible_trace(run)
+        and identity(run.get("timing_job_id"))
+        and ("timings" not in run or _valid_timings(run["timings"]))
+        and ("review_spend" not in run or _valid_review_spend(run["review_spend"]))
     )

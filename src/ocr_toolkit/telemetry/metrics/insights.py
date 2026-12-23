@@ -11,6 +11,15 @@ from .common import ratio
 from .observations import SOURCE_STATES, Analysis, Finding, Observations
 
 _RATINGS = ("positive", "negative", "mixed", "unrated", "unknown")
+VERDICTS = (
+    "confirmed",
+    "partly_confirmed",
+    "wrong",
+    "disputed",
+    "legacy_mixed",
+    "unrated",
+    "unknown",
+)
 _STOP_REASON_OUTCOMES = ("partial", "failed", "skipped")
 
 
@@ -54,16 +63,30 @@ def _rating(finding: Finding) -> str:
     return "negative" if negative else "unrated"
 
 
+def _verdict(finding: Finding, rating: str) -> str:
+    """Use overlap to distinguish partial agreement from opposing verdicts."""
+
+    if rating == "mixed":
+        both = finding["both"]
+        if both is None:
+            return "legacy_mixed"
+        return "partly_confirmed" if both == finding["negative"] else "disputed"
+    return {"positive": "confirmed", "negative": "wrong"}.get(rating, rating)
+
+
 def _quality(findings: list[Finding]) -> dict[str, Any]:
     """Calculate per-finding rates and paired known proposal applications."""
 
-    ratings = Counter(_rating(finding) for finding in findings)
-    rated = ratings["positive"] + ratings["negative"] + ratings["mixed"]
+    ratings: Counter[str] = Counter()
+    verdicts: Counter[str] = Counter()
     severity_category: dict[str, Counter[str]] = defaultdict(Counter)
     states: Counter[str] = Counter()
     observed: Counter[str] = Counter()
     proposals_observed = proposals_with_outcomes = applied = 0
     for finding in findings:
+        rating = _rating(finding)
+        ratings[rating] += 1
+        verdicts[_verdict(finding, rating)] += 1
         severity_category[finding["severity"] or "unknown"][finding["category"] or "unknown"] += 1
         for field in ("resolved", "author_reply", "repeated"):
             value = finding[field]
@@ -74,12 +97,19 @@ def _quality(findings: list[Finding]) -> dict[str, Any]:
             observed["proposals"] += 1
         proposals_with_outcomes += finding["proposals_known"] or 0
         applied += finding["applied"] or 0
+    rated = ratings["positive"] + ratings["negative"] + ratings["mixed"]
     return {
         "findings": len(findings),
         "ratings": {rating: ratings[rating] for rating in _RATINGS},
+        "verdicts": {verdict: verdicts[verdict] for verdict in VERDICTS},
         "rated_coverage": ratio(rated, len(findings)),
         "rating_observation_coverage": ratio(rated + ratings["unrated"], len(findings)),
         "positive_rating": ratio(ratings["positive"], ratings["positive"] + ratings["negative"]),
+        "fully_confirmed_rating": ratio(verdicts["confirmed"], rated),
+        "at_least_partly_confirmed_rating": ratio(
+            verdicts["confirmed"] + verdicts["partly_confirmed"], rated
+        ),
+        "disputed_rating": ratio(verdicts["disputed"], rated),
         "resolution": ratio(states["resolved"], observed["resolved"]),
         "author_reply": ratio(states["author_reply"], observed["author_reply"]),
         "repeated": ratio(states["repeated"], observed["repeated"]),
@@ -100,8 +130,10 @@ def quality_summary(
 
     findings = [finding for item in sets for finding in item.items]
     categories: dict[str, list[Finding]] = defaultdict(list)
+    severities: dict[str, list[Finding]] = defaultdict(list)
     for finding in findings:
         categories[finding["category"] or "unknown"].append(finding)
+        severities[finding["severity"] or "unknown"].append(finding)
     return {
         **_quality(findings),
         **_sources(sets),
@@ -111,6 +143,9 @@ def quality_summary(
         ),
         "by_category": {
             category: _quality(items) for category, items in sorted(categories.items())
+        },
+        "by_severity": {
+            severity: _quality(items) for severity, items in sorted(severities.items())
         },
         "weekly": [
             {"week_start": week.isoformat(), **_quality(items)}

@@ -20,6 +20,7 @@ from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.git import isolated_git_environment, read_only_git_prefix
 from ocr_toolkit.common.markdown import neutralize_quick_actions
 from ocr_toolkit.common.posting_timing import posting_stage
+from ocr_toolkit.common.review_spend import REVIEW_SPEND_REASONS, format_review_spend
 from ocr_toolkit.context.dlp import ForbiddenMatcher
 from ocr_toolkit.diagrams.admission import admit_candidate
 from ocr_toolkit.diagrams.contracts import (
@@ -94,6 +95,7 @@ from ocr_toolkit.posting.freshness import (
     ReviewFreshnessResult,
     ReviewFreshnessStale,
     ReviewFreshnessUnavailable,
+    TargetHeadChanged,
     validate_review_freshness,
 )
 from ocr_toolkit.posting.gitlab import (
@@ -193,7 +195,8 @@ from ocr_toolkit.repository_coverage import (
     repository_coverage_summary,
 )
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
-from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT
+from ocr_toolkit.result_diagnostics import EVIDENCE_UNCONFIRMED_EXIT, TARGET_HEAD_CHANGED_EXIT
+from ocr_toolkit.result_usage import reported_token_total
 from ocr_toolkit.review_coverage import (
     ReviewCoverage,
     ReviewCoverageError,
@@ -357,6 +360,7 @@ def validate_posting_review_identity(
 def publication_freshness_or_exit(
     config: GitLabConfig,
     identity: ReceiptReviewIdentity | None,
+    initial_result: dict[str, Any] | None = None,
     *,
     cleanup_started: bool = False,
 ) -> int | None:
@@ -377,8 +381,15 @@ def publication_freshness_or_exit(
             f"{prior_state}",
             file=sys.stderr,
         )
+        if initial_result is not None and isinstance(exc, ReviewFreshnessStale):
+            if exc.reason in REVIEW_SPEND_REASONS:
+                _report_refusal(initial_result, exc.reason)
+            if isinstance(exc, TargetHeadChanged) and _can_retry_target(initial_result):
+                return TARGET_HEAD_CHANGED_EXIT
         return 1
-    except GitLabMergeRequestTerminal:
+    except GitLabMergeRequestTerminal as terminal:
+        if initial_result is not None:
+            _report_refusal(initial_result, terminal.lifecycle.state)
         print(
             "Merge request became terminal after review; normal publication stopped "
             f"and {prior_state}",
@@ -386,6 +397,24 @@ def publication_freshness_or_exit(
         )
         return 1
     return None
+
+
+def _report_refusal(result: dict[str, Any], reason: str) -> None:
+    tokens = reported_token_total(result)
+    print(format_review_spend("refused", reason, tokens), file=sys.stderr)
+
+
+def _can_retry_target(result: dict[str, Any]) -> bool:
+    """A reserved label retry recovers delivery only, even without --include-analysis."""
+    value = result.get(review_analysis.PRIVATE_RESULT_KEY)
+    if isinstance(value, dict) and "request" in value:
+        return False
+    metadata = result.get(TOOLKIT_RESULT_KEY)
+    if isinstance(metadata, dict) and "analysis_hmac_sha256" in metadata:
+        return isinstance(value, dict) and review_analysis.publication_verified(
+            value, metadata["analysis_hmac_sha256"], metadata["review"]
+        )
+    return True
 
 
 def current_publication_or_rollback(
@@ -1222,6 +1251,10 @@ def publication_range_and_diagram(
     return review_range, diagram
 
 
+class _RetryBeforeWrite(Exception):
+    """Unwind a nested draft-position callback before the first write."""
+
+
 def post_results(
     config: GitLabConfig, result: dict[str, Any], *, include_analysis: bool = False
 ) -> int:
@@ -1237,6 +1270,8 @@ def post_results(
     token = REVIEW_REVISION.set(revision)
     try:
         return _post_results(config, result, include_analysis=include_analysis)
+    except _RetryBeforeWrite:
+        return TARGET_HEAD_CHANGED_EXIT
     finally:
         REVIEW_REVISION.reset(token)
 
@@ -1612,9 +1647,29 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         carried_forward_count=carried_forward_count,
     )
 
+    attempted_write = False
+
+    def before_create(*, draft_inline: bool = False) -> bool:
+        """Only the first create can still safely yield a fresh job."""
+        nonlocal attempted_write
+        if attempted_write:
+            if draft_inline:
+                # The discussion caller owns rollback on draft creation failure.
+                return publication_freshness_or_exit(config, receipt_identity) is None
+            return current_publication_or_rollback(
+                config, receipt_identity, previous_bot_comment_refs, transaction
+            )
+        decision = publication_freshness_or_exit(config, receipt_identity, result)
+        if decision == TARGET_HEAD_CHANGED_EXIT:
+            raise _RetryBeforeWrite
+        if decision is not None:
+            return False
+        attempted_write = True
+        return True
+
     if publishable_comment_count == 0:
         if receipt_identity is not None:
-            freshness_exit = publication_freshness_or_exit(config, receipt_identity)
+            freshness_exit = publication_freshness_or_exit(config, receipt_identity, result)
             if freshness_exit is not None:
                 return freshness_exit
         else:
@@ -1680,9 +1735,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 render_no_comments_summary(provisional_approval_result(approval_eligibility)),
                 summary_run_id,
             )
-            if not current_publication_or_rollback(
-                config, receipt_identity, previous_bot_comment_refs, transaction
-            ):
+            if not before_create():
                 return 1
             response = post_review_note_bounded(config, "", body, transaction)
         if response is None:
@@ -1706,7 +1759,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
     if receipt_identity is not None:
         refs = exact_receipt_diff_refs(receipt_identity)
-        freshness_exit = publication_freshness_or_exit(config, receipt_identity)
+        freshness_exit = publication_freshness_or_exit(config, receipt_identity, result)
         if freshness_exit is not None:
             return freshness_exit
     else:
@@ -1764,9 +1817,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             continue
 
         with posting_stage(finding_stage):
-            if positions is None and not current_publication_or_rollback(
-                config, receipt_identity, previous_bot_comment_refs, transaction
-            ):
+            if positions is None and not before_create():
                 return 1
             inline_result = post_review_discussion(
                 config=config,
@@ -1788,14 +1839,13 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 fingerprint=clean_text(raw_comment.get("_ocr_fingerprint")) or None,
                 old_path=old_path,
                 draft_position=positions.resolve if positions else None,
-                before_draft_create=(
-                    lambda: publication_freshness_or_exit(config, receipt_identity) is None
-                )
+                before_draft_create=(lambda: before_create(draft_inline=True))
                 if receipt_identity and positions
                 else None,
             )
 
         if inline_result.posted:
+            attempted_write = True
             if inline_result.create_kind == "draft":
                 if not inline_result.write_id or inline_result.write_id in pending_inline:
                     return posting_failure_exit(config, previous_bot_comment_refs, transaction)
@@ -1878,9 +1928,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             fallback_body = f"{intro}\n\n{fallback_chunk}"
 
             with posting_stage(finding_stage):
-                if not current_publication_or_rollback(
-                    config, receipt_identity, previous_bot_comment_refs, transaction
-                ):
+                if not before_create():
                     return 1
                 if post_mode() == "draft":
                     marker = secrets.token_hex(16)
@@ -1916,9 +1964,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
     if omitted_count:
         with posting_stage(finding_stage):
-            if not current_publication_or_rollback(
-                config, receipt_identity, previous_bot_comment_refs, transaction
-            ):
+            if not before_create():
                 return 1
             omitted_response = post_review_note_bounded(
                 config,
@@ -1987,9 +2033,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         )
 
     with posting_stage("summary"):
-        if not current_publication_or_rollback(
-            config, receipt_identity, previous_bot_comment_refs, transaction
-        ):
+        if not before_create():
             return 1
         summary_response = post_review_note_bounded(
             config,
@@ -2810,6 +2854,9 @@ def main(argv: list[str] | None = None, *, include_analysis: bool = False) -> in
     stderr_path = Path(args[1]) if len(args) >= 2 else Path("/tmp/ocr-stderr.log")  # nosec B108
 
     exit_code = ocr_exit_code()
+    if exit_code == TARGET_HEAD_CHANGED_EXIT:
+        print("Target head changed; previous review preserved.", file=sys.stderr)
+        return TARGET_HEAD_CHANGED_EXIT
     if exit_code == EVIDENCE_UNCONFIRMED_EXIT:
         print("Evidence use unconfirmed; previous review preserved.", file=sys.stderr)
         return EVIDENCE_UNCONFIRMED_EXIT

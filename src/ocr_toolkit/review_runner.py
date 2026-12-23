@@ -39,6 +39,7 @@ from ocr_toolkit.analysis_source_proof import independent_tokens
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.git import local_analysis_environment
 from ocr_toolkit.common.redaction import redact_sensitive
+from ocr_toolkit.common.review_spend import format_review_spend
 from ocr_toolkit.config_writer import (
     OCRConfigError,
     read_ocr_config,
@@ -202,6 +203,7 @@ from ocr_toolkit.ocr_result import (
 from ocr_toolkit.posting import analysis_job
 from ocr_toolkit.posting.analysis import Unconfirmed
 from ocr_toolkit.posting.comments import compact_text
+from ocr_toolkit.posting.freshness import poll_review
 from ocr_toolkit.posting.result import ocr_warning_text
 from ocr_toolkit.pre_execution import (
     BACKGROUND_CHARACTER_LIMIT_REASON,
@@ -287,7 +289,11 @@ from ocr_toolkit.result_diagnostics import (
     evidence_warnings,
     result_diagnostic,
 )
-from ocr_toolkit.result_usage import normalize_token_usage, token_usage_mapping
+from ocr_toolkit.result_usage import (
+    normalize_token_usage,
+    reported_token_total,
+    token_usage_mapping,
+)
 from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
@@ -295,7 +301,11 @@ from ocr_toolkit.review_limits import MAX_PREVIEW_BYTES
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_progress import NativeProgress, ReviewProgress, progress_enabled
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
-from ocr_toolkit.review_receipt import toolkit_receipt_is_valid, verified_evidence_actions
+from ocr_toolkit.review_receipt import (
+    receipt_review_identity,
+    toolkit_receipt_is_valid,
+    verified_evidence_actions,
+)
 from ocr_toolkit.review_signals import (
     ReviewRunnerError as ReviewRunnerError,
 )
@@ -305,6 +315,7 @@ from ocr_toolkit.review_signals import (
     _restore_signal_mask,
     _restore_termination_handlers,
 )
+from ocr_toolkit.review_supervision import ReviewStopped, run_supervised_review
 from ocr_toolkit.review_trace import NativeTraceSource
 from ocr_toolkit.tool_read_misses import ReadMissKind, classify_read_miss
 
@@ -350,6 +361,17 @@ MAX_TOOL_FAILURE_LOG_FIELD_CHARS = 500
 FEDERATED_INCREMENTAL_REASON = (
     "Incremental reuse is unavailable while governed external MCP tools are configured."
 )
+
+
+class RetryTargetReview(ReviewRunnerError):
+    """Only the target head moved before any one-shot reservation."""
+
+
+def freshness_interval() -> int:
+    raw = os.environ.get("OCR_REVIEW_FRESHNESS_SECONDS", "").strip() or "60"
+    if not re.fullmatch(r"[0-9]{1,5}", raw) or int(raw) > 86400:
+        raise ReviewRunnerError("OCR_REVIEW_FRESHNESS_SECONDS must be an integer from 0 to 86400")
+    return int(raw)
 
 
 class ReviewRunnerNoHandoff(ReviewRunnerError):
@@ -512,6 +534,7 @@ class ReviewRunState:
     label_job: analysis_job.LabelJob | None = None
     label_plan: str | None = None
     result_admitted: bool = False
+    stopped: str | None = None
     provider_failure: ProviderFailureReason | None = None
     analysis_failure: AnalysisFailure | None = None
     primary_budget: str | None = None
@@ -1963,8 +1986,11 @@ def _publication_projection(
                 enabled=True,
             ).admitted
         ):
+            explicit_total = reported_token_total(payload)
             projected["usage"] = {
-                f"{key}_tokens": value for key, value in usage.items() if key != "other"
+                f"{key}_tokens": value
+                for key, value in usage.items()
+                if key != "other" and (key != "total" or explicit_total is not None)
             }
     else:
         reasons = sink_reasons + private_reasons
@@ -3311,6 +3337,16 @@ def _run_background_qualified_review(
                 print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
                 session_id = None
         if session_id is None:
+            if status_review and identity.target_protection != "local":
+                interval = freshness_interval()
+                reviewed = receipt_review_identity(
+                    {"schema_version": TOOLKIT_RESULT_SCHEMA_VERSION, "review": status_review}
+                )
+                if interval and reviewed is not None:
+                    child_options["supervision"] = (
+                        interval,
+                        lambda: poll_review(os.environ, reviewed),
+                    )
             with _plan_execution(state, child_options):
                 if state is not None and state.label_job is not None:
                     try:
@@ -4379,6 +4415,10 @@ def run_evidence_review(
                 state=state,
                 dlp_enabled=dlp_enabled,
             )
+        if state.stopped is not None:
+            if state.stopped == "target_head_changed" and state.label_job is None:
+                raise RetryTargetReview()
+            return 1
         if preview is not None:
             if state.preview_result is None:
                 raise ReviewRunnerError("No verified workload")
@@ -5316,6 +5356,22 @@ def _run_evidence_review(
                 else {}
             ),
         )
+    except ReviewStopped as stopped:
+        state.stopped = stopped.reason
+        reason = "target_changed" if stopped.reason == "target_head_changed" else stopped.reason
+        tokens = None
+        try:
+            tokens = reported_token_total(load_ocr_result(result_path))
+        except (OcrResultMissing, OcrResultTooLarge, OcrResultMalformed):
+            pass
+        finally:
+            for output in (result_path, stderr_path):
+                try:
+                    output.unlink(missing_ok=True)
+                except OSError as exc:
+                    cleanup_error = cleanup_error or exc
+        print(format_review_spend("stopped", reason, tokens), file=sys.stderr)
+        exit_code = 1
     except analysis_job.RecoverAttempt:
         print(
             "GitLab Analysis already attempted. Skipping model calls for delivery recovery.",
@@ -5339,6 +5395,7 @@ def _run_evidence_review(
                     state.progress.phase("cleanup")
                 partial = (
                     exit_code != 0
+                    and state.stopped is None
                     and not (state.label_job and state.label_job.recovery)
                     and _failed_review_result_is_partial(
                         result_path,
@@ -5686,11 +5743,22 @@ def _execute_native_review(
     stderr: Any,
     environment: dict[str, str],
     guard: DarwinOCR | None,
+    supervision: tuple[int, Callable[[], str | None]] | None = None,
 ) -> int:
     if guard is not None:
         if binary != guard.path:
             raise ReviewRunnerError("Qualified OCR path changed before launch")
         return guard.run(["review", *arguments], stdout=stdout, stderr=stderr, env=environment)
+    if supervision is not None:
+        interval, poll = supervision
+        return run_supervised_review(
+            [binary, "review", *arguments],
+            stdout=stdout,
+            stderr=stderr,
+            env=environment,
+            interval=interval,
+            poll=poll,
+        )
     return subprocess.run(
         [binary, "review", *arguments],
         check=False,
@@ -5711,6 +5779,7 @@ def run_review(
     child_environment: dict[str, str] | None = None,
     provider_trace: tuple[Path, ReviewRange] | None = None,
     native_root: Path | None = None,
+    supervision: tuple[int, Callable[[], str | None]] | None = None,
 ) -> int:
     """Execute `ocr review`, retain private artifacts, and report safe failures."""
 
@@ -5738,7 +5807,7 @@ def run_review(
                 # Keep its source reads local even if repository or caller settings allow fetching.
                 environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
             code = _execute_native_review(
-                ocr_binary, ocr_args, result_file, stderr_file, environment, darwin_ocr
+                ocr_binary, ocr_args, result_file, stderr_file, environment, darwin_ocr, supervision
             )
     except OSError as exc:
         raise ReviewRunnerError(f"could not execute OCR: {exc}") from exc
