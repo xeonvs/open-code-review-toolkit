@@ -14,6 +14,7 @@
 
 | Stable tag | Primary archived plan | Related context in the same archive |
 | --- | --- | --- |
+| `v0.19.1` | [GitLab review freshness and telemetry](plans/2026-12-23-toolkit-0-19-1-gitlab-review-freshness-and-telemetry.md) | [Promotion #475](https://github.com/xeonvs/open-code-review-toolkit/pull/475) and verified TestPyPI development build `0.19.1.dev184`. Prepublication handoff for #471–#473. |
 | `v0.19.0` | [OCR compatibility, telemetry, local workload and Actions evidence](plans/2026-12-23-toolkit-0-19-0-ocr-compatibility-telemetry-local-workload-and-actions-evidence.md) | [Promotion #468](https://github.com/xeonvs/open-code-review-toolkit/pull/468) and verified TestPyPI development build `0.19.0.dev181`. Prepublication handoff for #462–#465. |
 | `v0.18.4` | [Review limits, cost warnings and reliable local history](plans/2026-12-20-toolkit-0-18-4-review-limits-cost-warnings-and-reliable-local-history.md) | [Promotion #457](https://github.com/xeonvs/open-code-review-toolkit/pull/457) and verified TestPyPI development build `0.18.4.dev178`. Prepublication handoff for #456. |
 | `v0.18.3` | [Analysis, evidence performance, GitLab reviews and telemetry](plans/2026-12-19-toolkit-0-18-3-analysis-evidence-performance-gitlab-reviews-and-telemetry.md) | [Promotion #453](https://github.com/xeonvs/open-code-review-toolkit/pull/453) and verified TestPyPI development build `0.18.3.dev176`. Prepublication handoff for #441 and #443–#452. |
