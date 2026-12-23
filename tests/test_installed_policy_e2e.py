@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from ocr_toolkit.native_capabilities import supports_native_capability
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.telemetry.publications import parse_publication
 from tests.analysis_peer import source_probe
+from tests.providers.installed_gitlab_freshness import FreshnessCase
 from tests.support import PROJECT_ROOT, native_range_input, plain_draft_fields
 from tests.test_context_policy import policy_value
 from tests.test_gitlab_discussions import note
@@ -56,6 +58,8 @@ def _check_installed_ci_selector_dlp(
     analysis: bool | str = False,
     runner_include: bool = False,
     read_miss_expected: bool = False,
+    freshness: FreshnessCase | None = None,
+    freshness_mode: str = "direct",
 ) -> None:
     """Compare the delivered GitLab review on one range with and without CI context."""
 
@@ -106,6 +110,12 @@ def _check_installed_ci_selector_dlp(
         source.write_text("VALUE = 2\n", encoding="utf-8")
     git("-c", "commit.gpgsign=false", "commit", "-qam", "source change")
     head = git("rev-parse", "HEAD")
+    if freshness:
+        catalog_tree = git("rev-parse", f"{base}^{{tree}}")
+        freshness.target_base = base
+        freshness.next_target = git(
+            "commit-tree", catalog_tree, "-p", base, "-m", "target advanced"
+        )
     if native:
         (repository / "rules.json").write_text('{"exclude":["src/**"]}', encoding="utf-8")
         (policy_directory / "rule.json").write_text(
@@ -310,6 +320,14 @@ PY
     )
     notes: dict[int, dict] = {}
     drafts: dict[int, dict] = {}
+    if freshness:
+        notes[800] = {
+            "id": 800,
+            "author": {"id": 99},
+            "body": "<!-- open-code-review-bot -->\nPrevious verified review.",
+            "created_at": finish,
+            "updated_at": finish,
+        }
     with_ci = with_discussion = False
 
     def respond(peer: _GitLabHandler, payload: object, status: int = 200) -> None:
@@ -323,6 +341,69 @@ PY
     def get(peer: _GitLabHandler) -> None:
         url = urlsplit(peer.path)
         assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
+        if freshness and freshness.record_read(peer, url.path):
+            return
+        if freshness and url.path == mr:
+            active = freshness.change if freshness.changed else ""
+            target_branch = (
+                "other-target"
+                if active == "retargeted"
+                else "topic-target"
+                if freshness.change == "authority"
+                else "main"
+            )
+            source = freshness.next_target if active == "source" else head
+            return respond(
+                peer,
+                {
+                    "id": 80,
+                    "project_id": 7,
+                    "iid": 9,
+                    "sha": source,
+                    "state": active if active in {"merged", "closed"} else "opened",
+                    "source_project_id": 7,
+                    "target_project_id": 7,
+                    "target_branch": target_branch,
+                    "diff_refs": {"base_sha": base, "start_sha": base, "head_sha": source},
+                    "author": {"id": 41},
+                    "labels": labels,
+                    "source_branch": "topic",
+                },
+            )
+        if freshness and peer.path == f"{mr}/versions?per_page=1":
+            latest = 18 if freshness.changed and freshness.change == "diff" else 17
+            return respond(
+                peer,
+                [
+                    {
+                        "id": latest,
+                        "head_commit_sha": head,
+                        "base_commit_sha": base,
+                        "start_commit_sha": base,
+                    }
+                ],
+            )
+        if freshness and url.path.startswith("/api/v4/projects/7/repository/branches/"):
+            name = url.path.rsplit("/", 1)[1]
+            active = freshness.change if freshness.changed else ""
+            advance = active in {"target", "reserved", "after", "after-reserved", "partial-write"}
+            return respond(
+                peer,
+                {
+                    "name": name,
+                    "protected": name != "topic-target"
+                    and (name != "main" or active != "protection"),
+                    "commit": {"id": freshness.next_target if advance else base},
+                },
+            )
+        if freshness and url.path == "/api/v4/projects/7":
+            default = (
+                "policy-next"
+                if freshness.change == "protection"
+                or (freshness.changed and freshness.change == "authority")
+                else "main"
+            )
+            return respond(peer, {"id": 7, "default_branch": default})
         if url.path == "/api/v4/projects/7/pipelines":
             assert parse_qs(url.query)["sha"] == [head]
             respond(peer, [{"id": 10, "sha": head}] if with_ci else [])
@@ -371,7 +452,11 @@ PY
             original_get(peer)
 
     def post(peer: _GitLabHandler) -> None:
-        if plan_requested and native is not None and peer.path == "/v1/chat/completions":
+        if (
+            (plan_requested or freshness)
+            and native is not None
+            and peer.path == "/v1/chat/completions"
+        ):
             length = int(peer.headers["Content-Length"])
             assert 0 < length < 2_000_000
             data = peer.rfile.read(length)
@@ -388,14 +473,21 @@ PY
                     "Authorization": peer.headers["Authorization"],
                 },
             )
-            with urlopen(upstream, timeout=10) as response:
-                return respond(peer, json.load(response), 200)
+            with urlopen(upstream, timeout=45 if freshness else 10) as response:
+                try:
+                    return respond(peer, json.load(response), 200)
+                except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+                    if not freshness:
+                        raise
+                    return
         assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
+        if freshness:
+            freshness.record_write(peer)
         assert peer.path in {f"{mr}/discussions", f"{mr}/notes", f"{mr}/draft_notes"}
         payload = json.loads(peer.rfile.read(int(peer.headers["Content-Length"])))
         delivered.append((peer.path, payload))
         new_id = len(delivered) + 1
-        if analysis and peer.path == f"{mr}/notes":
+        if (analysis or freshness) and peer.path == f"{mr}/notes":
             notes[new_id] = {"id": new_id, "author": {"id": 99}, **payload}
         if peer.path == f"{mr}/draft_notes":
             drafts[new_id] = {"id": new_id, "author_id": 99, "merge_request_id": 80, **payload}
@@ -410,6 +502,8 @@ PY
 
     def update(peer: _GitLabHandler) -> None:
         assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
+        if freshness:
+            freshness.record_write(peer)
         data = json.loads(peer.rfile.read(int(peer.headers.get("Content-Length", "0"))) or b"{}")
         if peer.path == mr:
             assert data == {"remove_labels": "ocr-analysis"}
@@ -443,6 +537,8 @@ PY
             return respond(peer, {})
         uid = int(peer.path.rsplit("/", 1)[1])
         if peer.command == "DELETE":
+            if freshness and peer.path == f"{mr}/notes/{uid}":
+                return respond(peer, notes.pop(uid))
             assert peer.path == f"{mr}/draft_notes/{uid}" and not labels
             return respond(peer, drafts.pop(uid))
         assert peer.path == f"{mr}/notes/{uid}"
@@ -450,7 +546,7 @@ PY
         respond(peer, notes[uid])
 
     with monkeypatch.context() as patch:
-        if analysis:
+        if analysis or freshness:
             patch.setattr(_GitLabHandler, "mr_labels", labels, raising=False)
             patch.setattr(_GitLabHandler, "do_PUT", update, raising=False)
             patch.setattr(_GitLabHandler, "do_DELETE", update, raising=False)
@@ -505,15 +601,25 @@ PY
                         OCR_POST_MODE="draft" if draft_mode else "direct",
                         CI_JOB_TOKEN="synthetic-current-job-token",
                     )
+                if freshness:
+                    temporary = root / "tmp"
+                    temporary.mkdir(mode=0o700)
+                    environment.update(
+                        OCR_POST_MODE=freshness_mode,
+                        OCR_REVIEW_FRESHNESS_SECONDS="0" if freshness.change == "disabled" else "1",
+                        OCR_GITLAB_TARGET_PROTECTION_MODE="auto",
+                        TMPDIR=str(temporary),
+                    )
                 result = root / "native.json"
                 outputs = ["--result", str(result), "--stderr", str(root / "native.stderr")]
                 plan_flags = []
                 entry_point = [str(python), "-I", "-c", _LOOPBACK_ENTRY]
                 if plan_requested:
-                    plan = root / "PLAN.md"
-                    plan.write_text(_PLAN_QUOTE)
                     environment["OCR_LLM_URL"] = api_url.removesuffix("/api/v4") + "/v1"
                     entry_point = [str(cli)]
+                if plan_requested:
+                    plan = root / "PLAN.md"
+                    plan.write_text(_PLAN_QUOTE)
                     plan_flags = (
                         ["--plan", str(plan)] if one_shot else ["--analysis", "--plan", str(plan)]
                     )
@@ -536,6 +642,26 @@ PY
                     "--audience",
                     "agent",
                 ]
+                if freshness:
+                    review = freshness.review(review_command, repository, environment)
+                    post_args = [str(cli), "post", *outputs]
+                    if investigate:
+                        post_args.append("--include-analysis")
+                    freshness.check_delivery(
+                        review, post_args, repository, environment, result, delivered, notes, drafts
+                    )
+                    assert not list(temporary.glob("ocr-*"))
+                    if freshness.change in {"target", "after"}:
+                        retry = {**environment, "CI_JOB_ID": "12"}
+                        _run(review_command, cwd=repository, env=retry)
+                        fresh = json.loads(result.read_text())
+                        assert (
+                            fresh["_ocr_toolkit"]["review"]["target_sha"] == freshness.next_target
+                        )
+                        assert fresh["status"] == "complete"
+                        _run(post_args, cwd=repository, env={**retry, "OCR_EXIT_CODE": "0"})
+                        freshness.check_publication(delivered, retry)
+                    return
                 _run(review_command, cwd=repository, env=environment)
                 artifact = json.loads(result.read_text())
                 coverage = artifact["_ocr_toolkit"]["review_coverage"]
@@ -1232,19 +1358,54 @@ def test_installed_runtime_smoke_fails_without_runtime_dependencies(
 
 
 @pytest.mark.parametrize(
-    ("only_binary", "analysis", "runner_include"),
+    ("only_binary", "analysis", "runner_include", "change", "mode"),
     [
-        pytest.param(True, False, False, id="binary-only"),
-        pytest.param(False, False, False, id="mixed"),
-        pytest.param(False, True, False, id="analysis"),
-        pytest.param(False, True, True, id="analysis-runner-include"),
-        pytest.param(False, "label", False, id="analysis-label"),
-        pytest.param(False, "draft", False, id="analysis-draft"),
-        pytest.param(False, "label-draft", False, id="analysis-label-draft"),
-        pytest.param(False, "plan", False, id="analysis-plan"),
-        pytest.param(False, "label-plan-draft", False, id="analysis-label-plan-draft"),
-        pytest.param(False, "no-label", False, id="analysis-no-label"),
-        pytest.param(False, "recovery", False, id="analysis-recovery"),
+        pytest.param(True, False, False, None, "direct", id="binary-only"),
+        pytest.param(False, False, False, None, "direct", id="mixed"),
+        pytest.param(False, True, False, None, "direct", id="analysis"),
+        pytest.param(False, True, True, None, "direct", id="analysis-runner-include"),
+        pytest.param(False, "label", False, None, "direct", id="analysis-label"),
+        pytest.param(False, "draft", False, None, "draft", id="analysis-draft"),
+        pytest.param(False, "label-draft", False, None, "draft", id="analysis-label-draft"),
+        pytest.param(False, "plan", False, None, "direct", id="analysis-plan"),
+        pytest.param(
+            False, "label-plan-draft", False, None, "draft", id="analysis-label-plan-draft"
+        ),
+        pytest.param(False, "no-label", False, None, "direct", id="analysis-no-label"),
+        pytest.param(False, "recovery", False, None, "direct", id="analysis-recovery"),
+        *(
+            pytest.param(False, False, False, change, mode, id=f"freshness-{change}-{mode}")
+            for change, mode in (
+                ("target", "direct"),
+                ("target", "draft"),
+                ("after", "direct"),
+                ("after", "draft"),
+                ("retargeted", "direct"),
+                ("diff", "direct"),
+                ("source", "draft"),
+                ("protection", "draft"),
+                ("authority", "direct"),
+                ("merged", "direct"),
+                ("closed", "draft"),
+                ("unchanged", "direct"),
+                ("disabled", "draft"),
+                ("unavailable", "direct"),
+                ("timeout", "direct"),
+                ("partial-write", "draft"),
+            )
+        ),
+        pytest.param(False, "plan", False, "target", "direct", id="freshness-plan-target"),
+        pytest.param(
+            False, "label-plan-draft", False, "reserved", "draft", id="freshness-label-reserved"
+        ),
+        pytest.param(
+            False,
+            "label-plan-draft",
+            False,
+            "after-reserved",
+            "draft",
+            id="freshness-label-after-reserved",
+        ),
     ],
 )
 def test_installed_native_binary_gitlab(
@@ -1255,6 +1416,8 @@ def test_installed_native_binary_gitlab(
     only_binary,
     analysis,
     runner_include,
+    change,
+    mode,
 ):
     """Distinguish a complete primary review from a skipped native investigation."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
@@ -1263,21 +1426,25 @@ def test_installed_native_binary_gitlab(
     from ocr_qualification import peer
 
     requests = []
+    freshness = FreshnessCase(change) if change else None
 
     def reply(request):
         requests.append(json.dumps(request))
-        if len(requests) == 1:
+        calls = {item.get("tool_call_id") for item in request["messages"]}
+        if "summary" not in calls:
             return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
-        if len(requests) == 2:
+        if "images" not in calls:
             return {
                 "name": "ocr_toolkit_evidence",
                 "arguments": '{"action":"list","kind":"ci.image","ref":"head"}',
             }, "images"
-        if len(requests) == 3:
+        if "comment" not in calls:
             response = next(
                 item for item in request["messages"] if item.get("tool_call_id") == "images"
             )
             assert json.loads(response["content"])["records"] == []
+            if freshness and not analysis:
+                freshness.hold_model()
             finding = {
                 "path": "src/sample.py",
                 "content": "Check the updated value.",
@@ -1289,7 +1456,7 @@ def test_installed_native_binary_gitlab(
                 "name": "code_comment",
                 "arguments": json.dumps({"comments": [finding]}),
             }, "comment"
-        if read_miss_expected and len(requests) == 4:
+        if read_miss_expected and "read-miss" not in calls:
             return {
                 "name": "file_read",
                 "arguments": '{"file_path":"terminal-missing.py"}',
@@ -1301,7 +1468,13 @@ def test_installed_native_binary_gitlab(
     if analysis in ("plan", "label-plan-draft"):
         report = _PLAN_QUOTE + "\n\n" + report
     inspect_source = source_probe("src/sample.py", observations, report)
-    with peer._stub_gateway(tool_script=reply, analysis_script=inspect_source) as gateway:
+
+    def inspect_analysis(request):
+        if freshness:
+            freshness.hold_model()
+        return inspect_source(request)
+
+    with peer._stub_gateway(tool_script=reply, analysis_script=inspect_analysis) as gateway:
         _check_installed_ci_selector_dlp(
             tmp_path / "binary",
             *installed_wheel,
@@ -1311,8 +1484,13 @@ def test_installed_native_binary_gitlab(
             analysis=analysis,
             runner_include=runner_include,
             read_miss_expected=read_miss_expected,
+            freshness=freshness,
+            freshness_mode=mode,
         )
         assert (peer._StubHandler.request_count == 0) == only_binary
+        if freshness:
+            assert freshness.model_waiting.is_set()
+            return
         assert peer._StubHandler.request_stages.count("analysis") == (
             2 if analysis and analysis != "no-label" else 0
         )

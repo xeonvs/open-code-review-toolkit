@@ -220,6 +220,14 @@ flowchart TD
     plan_claims -.-> analysis
     review -. Opted-in full run with diagram or Analysis .-> baseline[Save eligible primary file groups for a later local review;<br/>whole-range outputs are generated fresh]
     review -. Analysis enabled .-> analysis[Investigate the same range with a separate token budget]
+    review -. GitLab polling enabled .-> drift{Stale or terminal MR proven<br/>during the native run?}
+    analysis -. Same GitLab poll .-> drift
+    drift -- No or unavailable --> keep_running[Continue the same run]
+    drift -- Yes --> stop_native[Stop the process group, discard output,<br/>report spend and clean up]
+    stop_native -- Cleanup succeeded --> retry_target{Only target head changed<br/>before any write or reservation?}
+    stop_native -- Cleanup failed --> integrity_error
+    retry_target -- Yes --> retry_job[Exit 77 without posting;<br/>optional new GitLab job]
+    retry_target -- No --> posting_error
     analysis -. returns with main review .-> verify_view{Private view unchanged<br/>or unnecessary?}
     verify_view -- No --> discard_view[Discard unadmitted result<br/>and clean up the session]
     verify_view -- Yes --> exit
@@ -283,7 +291,8 @@ flowchart TD
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
     post -- Yes --> diagram_post[Revalidate the same source bounds and DLP;<br/>render flowchart with deterministic LR/TB or sequence;<br/>fault omits diagram, findings continue]
     diagram_post --> live_state{Current MR diff, target T,<br/>policy P and lifecycle valid?}
-    live_state -- Invalid, moved or terminal --> posting_error
+    live_state -- Proven stale before first write --> retry_target
+    live_state -- Invalid, unavailable or terminal --> posting_error
     live_state -- Open --> transaction[Publish current findings and summary<br/>with bounded readback and rollback]
     transaction --> transaction_ok{All required writes succeed?}
     transaction_ok -- No --> posting_error
@@ -389,6 +398,13 @@ Rejected handoffs are discarded. Historical private-diagnostic markers remain
 hostile readback input and cannot authorize even receipt-less posting; current
 execution does not produce those envelopes. By contrast, OCR's additive failed-tool envelope is diagnostic: it
 cannot replace an otherwise valid manifest, findings, summary, or posting transaction.
+
+During GitLab OCR execution, [periodic checks](operations.md#current-mr-freshness)
+stop work on a proven stale or terminal MR. Unavailable reads leave OCR running.
+Stopped output never enters partial admission. If only the target head changed
+before any write or Analysis reservation, review and post propagate 77. Post
+can also select 77 at its initial publication check. Later checks retain the
+usual rollback and cleanup rules. Local and preview paths skip polling.
 
 For a rejected review with valid zero primary evidence usage, review and post return 76.
 The probe receipt is removed before OCR starts. The actual server advertises

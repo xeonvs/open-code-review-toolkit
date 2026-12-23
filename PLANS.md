@@ -24,13 +24,15 @@ Deliver all three parts of #471, the rating and severity views in #472 and quali
 
 ### Requirement Traceability
 
-- REQ-001 done — WQ-01 qualify the new recommendation without dropping 1.15.0.
-- REQ-002 in_progress — WQ-02 supervise GitLab review and Analysis, distinguish retryable refusals.
-- REQ-003 in_progress — WQ-03 report refused usage and aggregate verified job traces.
-- REQ-004 done — WQ-04 collect and present partial and disputed verdicts.
-- REQ-005 pending — WQ-05 validate integrated behavior and deliver 0.19.1.
-- REQ-006 in_progress — WQ-06 incorporate release-related website drafts and production checks into every full release.
-- REQ-007 in_progress — WQ-07 retire the superseded 0.18.5 branch and clean up temporary and obsolete artifacts after delivery.
+| Requirement | Outcome | Queue | State |
+| --- | --- | --- | --- |
+| REQ-001 | qualify the new recommendation without dropping 1.15.0. | WQ-01 | done |
+| REQ-002 | supervise GitLab review and Analysis, distinguish retryable refusals. | WQ-02 | done |
+| REQ-003 | report refused usage and aggregate verified job traces. | WQ-03 | done |
+| REQ-004 | collect and present partial and disputed verdicts. | WQ-04 | done |
+| REQ-005 | validate integrated behavior and deliver 0.19.1. | WQ-05 | in_progress |
+| REQ-006 | incorporate release-related website drafts and production checks into every full release. | WQ-06 | in_progress |
+| REQ-007 | retire the superseded 0.18.5 branch and clean up temporary and obsolete artifacts after delivery. | WQ-07 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -54,13 +56,13 @@ Stable v0.19.0, main and dev agree at ebb4eadb. No open PR or matching milestone
 
 ### Current Work Queue
 
-- WQ-01 done — REQ-001 establish release intake and qualify assets, flags, limits, search, telemetry, handoffs and examples.
-- WQ-02 in_progress — REQ-002 implement lifecycle supervision and pre-write retry classification.
-- WQ-03 in_progress — REQ-003 thread closed reason and known consumption through logs and offline reporting.
-- WQ-04 done — REQ-004 extend observations, metrics and localized reports.
-- WQ-05 pending — REQ-005 review each change and combined range, qualify installed builds, promote and publish.
-- WQ-06 in_progress — REQ-006 document the recurring rule now, then reconcile the site after stable publication.
-- WQ-07 in_progress — REQ-007 verify branch retirement, then inventory local and GitHub artifacts against retention rules.
+- WQ-01 `done` — REQ-001 establish release intake and qualify assets, flags, limits, search, telemetry, handoffs and examples.
+- WQ-02 `done` — REQ-002 implement lifecycle supervision and pre-write retry classification.
+- WQ-03 `done` — REQ-003 thread closed reason and known consumption through logs and offline reporting.
+- WQ-04 `done` — REQ-004 extend observations, metrics and localized reports.
+- WQ-05 `in_progress` — REQ-005 review each change and combined range, qualify installed builds, promote and publish.
+- WQ-06 `in_progress` — REQ-006 document the recurring rule now, then reconcile the site after stable publication.
+- WQ-07 `in_progress` — REQ-007 verify branch retirement, then inventory local and GitHub artifacts against retention rules.
 
 ### Locked Decisions
 
@@ -86,7 +88,9 @@ For #472 preserve positive_rating, rated_coverage and ratings.mixed. Add fractio
 
 ### Latest Validation Results
 
-Installed wheel and sdist telemetry checks passed against the controlled GitLab peer. Offline report checks covered 15 browser combinations and a snapshot generated at v0.19.0. Rating checks passed 190 cases. Spend collection passed 80 cases plus 104 report checks. Producer integration remains in WQ-02.
+2026-12-23: Each verified Darwin patch passed 19 installed freshness cases on a controlled HTTPS GitLab peer. Plain review used the installed loopback provider adapter, Plan review and post used the installed executable. Cases verified direct and draft target drift, a new job on the new target, other refusals, previous notes, reservation, partial writes, 503 and timeout. Separate Linux and macOS process tests verified inherited-group cleanup. Review caught a final pre-create race, HTTP interruption handling and the distinction between reported and derived totals. The combined gate must cover these final edits.
+
+Installed wheel and sdist telemetry checks passed against the controlled GitLab peer. Offline report checks covered 15 browser combinations and a snapshot generated at v0.19.0. Rating checks passed 190 cases. Spend collection passed 80 cases plus 104 report checks. Producer and consumer share the same closed reason and usage vocabulary.
 
 Milestone 43 holds #471 and #472. Qualification-only run 51343710032 targets v1.15.1. The owner additionally requested website delivery and cleanup. The closed #466 tip is an ancestor of merged #467's head. Both obsolete 0.18.5 branch refs were removed with exact expected SHA and verified absent. Site PR #19 already merged. Draft #474 targets dev at milestone 43 with #471, #472 and qualification issue #473. Run 51343710032 passed. Reviewed 75 changed paths from b4f617a6 to a4057fb8. Scan changed its tool cap and session recovery, Review retained 0 to 100 and 75 to 75. Both patches allowed the fourth search. The new exporter switch affected enabled telemetry only. No rule or selection change. Linux and Darwin read-miss controls, Darwin recovery and installed patch floor passed.
 
@@ -96,7 +100,7 @@ On failed qualification preserve the minimum and stop promotion. Keep the prior 
 
 ### Resume Point
 
-WQ-02 verify supervised GitLab dispatch and all pre-write boundaries through the installed client.
+WQ-05 run the aggregate gate and check the draft at its implementation head before readiness.
 
 ### Plan Fidelity Check
 

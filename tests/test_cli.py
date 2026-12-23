@@ -351,3 +351,25 @@ def test_local_conflicts_and_unlimited_auto_stop_before_model(
             "--analysis=auto requires a positive separate Analysis token budget"
             in capsys.readouterr().err
         )
+
+
+def test_only_toolkit_may_signal_target_retry(monkeypatch):
+    args = ["review", "--result", "r", "--stderr", "e", "--", "--commit", "HEAD"]
+    monkeypatch.setattr(review_runner, "run_evidence_review", lambda *a, **kw: 77)
+    assert cli.main(args) == 2
+
+    def stopped(*args, **kwargs):
+        raise review_runner.RetryTargetReview()
+
+    monkeypatch.setattr(review_runner, "run_evidence_review", stopped)
+    assert cli.main(args) == 77
+
+
+def test_poll_interval(monkeypatch):
+    for value, expected in [("", 60), ("0", 0), ("17", 17), ("86400", 86400)]:
+        monkeypatch.setenv("OCR_REVIEW_FRESHNESS_SECONDS", value)
+        assert review_runner.freshness_interval() == expected
+    for value in ("-1", "86401", "1.5", "junk"):
+        monkeypatch.setenv("OCR_REVIEW_FRESHNESS_SECONDS", value)
+        with pytest.raises(review_runner.ReviewRunnerError):
+            review_runner.freshness_interval()

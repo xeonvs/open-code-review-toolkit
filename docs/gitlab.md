@@ -456,3 +456,25 @@ retry:
 ```
 
 Other review failures retain their usual handling. The retry runs a new review on the same pipeline inputs.
+
+## Retry a review after the target advances
+
+When only the commit at the tip of the same target branch changes, the
+GitLab review can stop with exit **77**. Pass `OCR_EXIT_CODE` to `ocr-ci post`
+as in the template. Posting propagates 77 without writing to GitLab. It also
+returns 77 if it first detects that change after review and before publication.
+
+To opt in to one new model run, add this to the existing review job.
+
+```yaml
+retry:
+  max: 1
+  exit_codes: [77]
+```
+
+A retry has a new job ID and reads the current target again. It can publish
+if the MR stays current. Each retry can consume a full review budget. Use
+`[76, 77]` to cover both cases with the same retry limit. The toolkit starts
+no extra job. A reserved Analysis label attempt, a change of branch, source,
+diff, protection or independent policy, or a publication already in progress
+does not qualify. See [Current MR freshness](operations.md#current-mr-freshness).

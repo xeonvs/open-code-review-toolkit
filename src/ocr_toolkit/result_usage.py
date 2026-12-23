@@ -142,7 +142,13 @@ def token_usage_mapping(
     return found[0] if found is not None else None
 
 
-def normalize_token_usage(value: Any) -> dict[str, int] | None:
+def reported_token_total(value: Any) -> int | None:
+    """Spend observations require a reported total, even on interrupted output."""
+    usage = normalize_token_usage(value, require_total=True)
+    return usage.get("total") if usage else None
+
+
+def normalize_token_usage(value: Any, *, require_total: bool = False) -> dict[str, int] | None:
     """Return validated input/output/subset counters or no attributable telemetry.
 
     Unknown provider keys are ignored. Supported aliases must agree exactly;
@@ -160,6 +166,8 @@ def normalize_token_usage(value: Any) -> dict[str, int] | None:
     total, total_present = _one_counter(
         mapping, TOKEN_TOTAL_KEYS if explicit_container else TOKEN_EXPLICIT_TOTAL_KEYS
     )
+    if require_total and not total_present:
+        return None
     input_tokens, input_present = _one_counter(mapping, TOKEN_INPUT_KEYS)
     output_tokens, output_present = _one_counter(mapping, TOKEN_OUTPUT_KEYS)
     cached, cached_present = _one_counter(mapping, TOKEN_CACHED_KEYS)
