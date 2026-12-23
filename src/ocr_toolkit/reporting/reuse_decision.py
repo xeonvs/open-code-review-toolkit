@@ -62,3 +62,87 @@ class ReuseRefused(ReviewRunnerError):
     def __init__(self, code: Reason, actual: int | None = None, limit: int | None = None) -> None:
         self.decision = ReuseDecision(code, actual, limit)
         super().__init__(self.decision.render(report_labels()))
+
+
+WorkReason = Literal[
+    "reuse_no_prior",
+    "reuse_settings",
+    "reuse_line_counts",
+    "reuse_arguments",
+    "reuse_patterns",
+    "reuse_exclusion_limit",
+    "reuse_paths",
+    "reuse_inputs",
+    "reuse_unverified",
+    "reuse_preview",
+    "reuse_same_head",
+    "reuse_identities",
+    "reuse_partial",
+    "reuse_ancestry",
+    "reuse_outside_change",
+    "reuse_dependent",
+    "reuse_groups_changed",
+    "reuse_dependencies",
+    "reuse_selection",
+    "reuse_match",
+    "reuse_diagram",
+    "reuse_analysis",
+    "reuse_continuation",
+    "reuse_preview_rejected",
+    "reuse_continuation_input",
+    "reuse_continuation_changed",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Workload:
+    """Path-free partition of the original selection before any model calls."""
+
+    total: int
+    selected: int
+    carried: int
+    skipped: int
+    resumed: int
+    reason: WorkReason | None
+
+    def __post_init__(self) -> None:
+        if self.reason is not None and self.reason not in get_args(WorkReason):
+            raise ValueError("unsupported workload reason")
+        if (
+            not 0 <= self.selected <= self.total
+            or min(self.fresh, self.carried, self.skipped, self.resumed) < 0
+        ):
+            raise ValueError("invalid workload partition")
+
+    @property
+    def fresh(self) -> int:
+        return self.selected - self.carried - self.skipped - self.resumed
+
+    @property
+    def decision(self) -> str:
+        if self.resumed:
+            return "resume"
+        if not self.fresh:
+            return "no_fresh_work"
+        return "full" if self.fresh == self.selected else "narrowed"
+
+    def counts(self) -> dict[str, int]:
+        return {
+            "total": self.total,
+            "excluded": self.total - self.selected,
+            "selected": self.selected,
+            "fresh": self.fresh,
+            "carried": self.carried,
+            "skipped": self.skipped,
+            "resumed": self.resumed,
+        }
+
+    def render(self, labels: Mapping[str, str]) -> str:
+        reason = labels[self.reason] if self.reason else ""
+        if self.decision == "full":
+            reason = labels["reuse_full"].format(reason=reason)
+        share = ""
+        if self.selected:
+            percent = f"{100 * self.fresh / self.selected:.1f}".removesuffix(".0")
+            share = f" ({percent}%)"
+        return labels["reuse_dispatch"].format(**self.counts(), share=share, reason=reason).rstrip()

@@ -164,7 +164,7 @@ def _sample_row(ui: ReportMarkup, group: str, item: _SampleItem, choices: tuple[
         f'<option value="{choice}">{_choice_label(ui, choice)}</option>' for choice in choices
     )
     return (
-        '<li class="assess-row">'
+        f'<li class="assess-row" data-assess-mr="{item.project_id}:{item.mr}" data-assess-label="{ui.scalar(item.project)} !{item.mr}">'
         f"<div><strong>{name}</strong>{strata}{link}</div>"
         f'<label><span class="assess-sr">{ui.label("assess_judgment")} · {name}</span>'
         f'<select data-assess-group="{group}" autocomplete="off" disabled>{options}</select></label>'
@@ -195,7 +195,14 @@ def _sample_group(
         + ui.note(guidance)
         + f'<div class="assess-tally" data-assess-tally="{group}">'
         + f"<p>{ui.label('assess_classified')} <span data-assess-classified>0</span> / {len(items)}</p>"
-        + f"<dl>{tally}</dl></div>"
+        + f"<dl>{tally}</dl>"
+        + (
+            f'<div hidden data-mr-breakdown data-unknown="{ui.label("assess_unknown")}">'
+            f"<h5>{ui.label('assess_by_mr')}</h5><ul></ul></div>"
+            if group == "findings"
+            else ""
+        )
+        + "</div>"
         + f'<ul class="assess-rows">{body}</ul>'
     )
 
@@ -305,6 +312,30 @@ SCRIPT = """
     for (const {value} of selects) counts.set(value, (counts.get(value) ?? 0) + 1);
     const classified = selects.length - (counts.get('unknown') ?? 0);
     tally.querySelector('[data-assess-classified]').textContent = classified;
+    const breakdown = tally.querySelector('[data-mr-breakdown]');
+    if (breakdown) {
+      const byMR = new Map();
+      for (const select of selects) {
+        const {assessMr, assessLabel} = select.closest('[data-assess-mr]').dataset;
+        if (!byMR.has(assessMr)) byMR.set(assessMr, {label: assessLabel, total: 0, errors: 0, unknown: 0});
+        const row = byMR.get(assessMr);
+        if (select.value === 'unknown') {
+          row.unknown++;
+          continue;
+        }
+        row.total++;
+        if (select.value === 'false-positive') row.errors++;
+      }
+      breakdown.hidden = !classified;
+      const reviewed = [...byMR.values()].filter(row => row.total);
+      breakdown.querySelector('ul').replaceChildren(...reviewed.map(row => {
+        const li = document.createElement('li');
+        li.textContent = row.label + ' · ' + row.errors + ' / ' + row.total +
+          ' (' + percent.format(row.errors / row.total) + ') · ' +
+          breakdown.dataset.unknown + ' ' + row.unknown;
+        return li;
+      }));
+    }
     for (const count of tally.querySelectorAll('[data-assess-count]')) {
       const choice = count.dataset.assessCount;
       const n = counts.get(choice) ?? 0;

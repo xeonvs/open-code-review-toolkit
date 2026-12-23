@@ -1,73 +1,5 @@
 {
-  "1.14.12": {
-    "capabilities": [
-      "analysis",
-      "analysis_plan",
-      "chatgpt_auth",
-      "diagram_output",
-      "gitignore_preview_exclusions",
-      "gitlink_projection",
-      "local_review_continuation",
-      "local_review_incremental"
-    ],
-    "local_review_assets": [
-      {
-        "capabilities": [
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-darwin-arm64",
-        "sha256": "becdc7b7ac4de92b16836c5fbf01cb900e35cfb4262de77654379a2c51488033",
-        "size": 61146450
-      },
-      {
-        "capabilities": [
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-linux-amd64",
-        "sha256": "233f436d90f22e5e38e01a5dc62f61516f34285a887de696253ebdff3475731f",
-        "size": 62570658
-      }
-    ]
-  },
-  "1.14.13": {
-    "capabilities": [
-      "analysis",
-      "analysis_plan",
-      "chatgpt_auth",
-      "diagram_output",
-      "gitignore_preview_exclusions",
-      "gitlink_projection",
-      "local_review_continuation",
-      "local_review_incremental"
-    ],
-    "local_review_assets": [
-      {
-        "capabilities": [
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-darwin-arm64",
-        "sha256": "d0bef78f25f0e072a695651918e4ab2459c5ed729ca285ae8eefb30bc770d1e8",
-        "size": 61163490
-      },
-      {
-        "capabilities": [
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-linux-amd64",
-        "sha256": "8ba04eb5d9028502be49b2450d835adc08a6854427bdc79c8b2e07fbecc684d4",
-        "size": 62603426
-      }
-    ]
-  },
-  "1.14.14": {
+  "1.15.0": {
     "capabilities": [
       "analysis",
       "analysis_plan",
@@ -88,8 +20,8 @@
           "local_review_incremental"
         ],
         "name": "opencodereview-darwin-arm64",
-        "sha256": "5c7f0fc56cf007acd9fb4a86af80457de669b8a9700af8644fca1ea7e9f122b8",
-        "size": 61180034
+        "sha256": "f4334a73cae9d9566c57054183138cda09b9e05d7b49958fbd72345fb2402e1d",
+        "size": 61315218
       },
       {
         "capabilities": [
@@ -99,82 +31,8 @@
           "local_review_incremental"
         ],
         "name": "opencodereview-linux-amd64",
-        "sha256": "0f4e0423a4df0b196687f29eb5a972c0defa61375cc7ec9dcf462913b808c75b",
-        "size": 62611618
-      }
-    ]
-  },
-  "1.14.15": {
-    "capabilities": [
-      "analysis",
-      "analysis_plan",
-      "chatgpt_auth",
-      "diagram_output",
-      "file_read_misses",
-      "gitignore_preview_exclusions",
-      "gitlink_projection",
-      "local_review_continuation",
-      "local_review_incremental"
-    ],
-    "local_review_assets": [
-      {
-        "capabilities": [
-          "file_read_misses",
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-darwin-arm64",
-        "sha256": "10da495ae69c0b542a2fbdf9d6994847606d3e8042b18c66f385d925561be66a",
-        "size": 61180034
-      },
-      {
-        "capabilities": [
-          "file_read_misses",
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-linux-amd64",
-        "sha256": "420502cfe3c9847cec609100b594e724e31bc05041959e8bd59afd790c182ddf",
-        "size": 62615714
-      }
-    ]
-  },
-  "1.14.16": {
-    "capabilities": [
-      "analysis",
-      "analysis_plan",
-      "chatgpt_auth",
-      "diagram_output",
-      "file_read_misses",
-      "gitignore_preview_exclusions",
-      "gitlink_projection",
-      "local_review_continuation",
-      "local_review_incremental"
-    ],
-    "local_review_assets": [
-      {
-        "capabilities": [
-          "file_read_misses",
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-darwin-arm64",
-        "sha256": "d105426f2b3eac3246208f4002e14a827ba959ec10c7946e2cd284a93bbeb057",
-        "size": 61281698
-      },
-      {
-        "capabilities": [
-          "file_read_misses",
-          "gitignore_preview_exclusions",
-          "local_review_continuation",
-          "local_review_incremental"
-        ],
-        "name": "opencodereview-linux-amd64",
-        "sha256": "e8c1fede917a8eda784f8ab775398435dfa2123e99d667e3eb89e34d74b9a9df",
-        "size": 62734498
+        "sha256": "3a8f171bc8527a73a24cb2ecdf14561c85d6125990f7ec3af8e86a2557763e6c",
+        "size": 62759074
       }
     ]
   }

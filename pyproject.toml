@@ -36,6 +36,7 @@ dependencies = [
   "certifi>=2026.10.19,<2027",
   # Bounded DLP representation parsing; no model or network validation.
   "mistune>=3.4.0,<3.5",
+  "PyYAML>=6.0.5,<7",
   "regex>=2026.9.29,<2027",
   "emoji>=2.16.0,<3",
   "pyobjc-framework-cocoa>=13.1,<14 ; sys_platform == 'darwin'",
@@ -67,6 +68,7 @@ dev = [
   "towncrier>=26.9.0",
   "twine>=7.0.0",
   "types-jsonschema>=4.26.0.20260518",
+  "types-pyyaml>=6.0.12.20261220",
   "types-regex>=2026.9.29.20261030",
 ]
 

@@ -39,6 +39,10 @@ def build_report(
     span = ui.scalar(scope["start"]) + " \u2013 " + ui.scalar(scope["end"])
     captured = ui.scalar((scope["captured_at"] or "")[:16].replace("T", " "))
     privacy = ui.note("privacy_note") if anonymize else ""
+    if "quiet_after" in scope:
+        privacy += ui.note("quiet_warning").format(
+            days=ui.scalar(scope["quiet_after"]), count=ui.scalar(scope["quiet_kept"])
+        )
     styles = REPORT_CSS + STYLE + layout.STYLE + workflow.STYLE + technical.STYLE + results.STYLE
     scripts = SCRIPT + layout.SCRIPT + results.SCRIPT
     if not anonymize:

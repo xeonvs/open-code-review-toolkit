@@ -84,6 +84,13 @@ def read_document(raw: bytes) -> dict[str, Any]:
     ):
         raise TelemetryError("Incomplete or oversized telemetry snapshot.")
     _scope(scope, value)
+    if ("quiet_after" in scope or "quiet_kept" in scope) and not (
+        type(scope.get("quiet_after")) is int
+        and 1 <= scope["quiet_after"] <= 10_000
+        and type(scope.get("quiet_kept")) is int
+        and 0 <= scope["quiet_kept"] <= len(records)
+    ):
+        raise TelemetryError("Invalid saved quiet refresh counts.")
     if "assumed_model" in value and (
         value["costs_enabled"] is not True or read_assumption(value["assumed_model"]) is None
     ):

@@ -139,3 +139,72 @@ def test_recheck_disappeared_notes_without_losing_saved_feedback(monkeypatch):
     monkeypatch.setattr(updates, "MAX_RECORDS", 2)
     with pytest.raises(CollectionError, match="limit"):
         _work(client, project, saved, retry=True)
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "merged",
+        "closed",
+        "open",
+        "boundary",
+        "pipeline",
+        "unbound",
+        "incomplete",
+        "participants",
+        "ancestry",
+        "running",
+        "retry",
+        "default",
+        "timings",
+        "recent-merge",
+        "unknown",
+    ],
+)
+def test_quiet_refresh_only_skips_verified_inactive_mrs(reason):
+    from datetime import UTC, datetime
+
+    client = Mock(spec=GitLabClient)
+    project = {"id": 1, "access": "complete"}
+    record = _saved(state="merged", merged_at=START, updated_at=START, reviews=[{}])
+    quiet = updates.QuietRefresh(datetime(2026, 1, 31, tzinfo=UTC), 14)
+    pipelines = []
+    if reason == "closed":
+        record.update(state="closed", closed_at=START)
+    if reason == "open":
+        record["state"] = "opened"
+    if reason == "boundary":
+        record["updated_at"] = "2026-01-17T00:00:00Z"
+    if reason == "recent-merge":
+        record["merged_at"] = "2026-01-30T00:00:00Z"
+    if reason == "unknown":
+        record["updated_at"] = None
+    if reason in ("pipeline", "unbound"):
+        pipelines = [{"ref": "refs/merge-requests/1/head" if reason == "pipeline" else "ambiguous"}]
+    if reason == "incomplete":
+        record["completeness"]["findings"] = "partial"
+    if reason == "participants":
+        record["process"] = {}
+    if reason == "ancestry":
+        record["revisions"] = [{"change_kind": updates.ANCESTRY_UNAVAILABLE}]
+    if reason == "running":
+        record["runs"] = [{"status": "running"}]
+    if reason == "timings":
+        record["runs"] = [
+            {"status": "success", "id": 9, "started_at": START, "finished_at": OBSERVED}
+        ]
+    client.pages.side_effect = [[], pipelines]
+    work = updates.observation_work(
+        client,
+        [project],
+        {(1, 1): record},
+        first=START,
+        last=END,
+        previous_end=END,
+        watermark=OBSERVED,
+        retry_projects={1} if reason == "retry" else set(),
+        collect_timings=reason == "timings",
+        quiet=None if reason == "default" else quiet,
+    )
+    assert (not work) == (reason in ("merged", "closed"))
+    assert quiet.kept == int(not work)

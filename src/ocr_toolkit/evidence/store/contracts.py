@@ -41,6 +41,7 @@ KNOWN_KINDS = frozenset(
         "runtime.detected",
         "container.image",
         "ci.image",
+        "ci.action",
         "application.version",
         "diagnostic.coverage",
         "framework.detected",

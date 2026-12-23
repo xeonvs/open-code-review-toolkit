@@ -20,10 +20,20 @@ After publication, a factual classification or wording correction is `no-release
 Before assigning an issue or creating a versioned branch, read the latest
 published stable GitHub Release, active plan, open milestones and open PRs
 targeting `dev`. Ignore drafts of GitHub Releases, prereleases and older
-milestones. The default target increments only the stable patch number.
-After `v0.18.2`, for example, use `v0.18.3`. A feature, redesign or
-development build never authorizes a minor or major bump. Change that
-line only on an explicit owner request recorded in the plan.
+milestones. Before choosing a branch or assigning a milestone, compare the
+stable tag's `compatibility/ocr-support.json` with the proposed runtime
+support. Repeat this decision if OCR qualification changes the scope.
+
+- For Toolkit 0.x, raising `runtime_support.rejected_before` so previously
+  supported binaries stop working selects the next minor with patch zero.
+  Dropping OCR 1.14.x after Toolkit 0.18.4 therefore selects 0.19.0.
+- With compatible runtime support, increment the patch by default. A new
+  recommended binary, a higher monitoring floor, a feature or a redesign
+  alone does not trigger a minor bump. After 0.19.0 the default is 0.19.1.
+- Record the comparison and any explicit owner override in the active plan.
+  If the target changes, align the milestone, PR, branch, pending notes,
+  upgrade documentation and development build marker. Preserve published
+  release metadata and example pins until stable release preparation.
 
 Reuse the matching open milestone, active draft and its head branch for
 work assigned to the current release. Attach both the issue and PR to that
@@ -195,28 +205,70 @@ in the Actions job summaries and the source attempt. If evidence disagrees,
 stop promotion, run manual CI for diagnosis and repair or revert the policy
 through a protected PR. Manual results never replace required PR checks.
 
+## Maintenance rollout
+
+For an owner-requested internal `no-release` delivery through protected
+`dev` and `main`, include [dev alignment](#align-dev-after-publication)
+in the rollout. A request to prepare a draft or to merge only into `dev`
+ends at that boundary. The intermediate promotion of a stable release
+follows the [stable delivery sequence](#release-required-changes) instead.
+
+1. Before merging the protected dev-to-main PR, verify required checks and
+   the complete main-to-dev diff. Require `scripts/docs_only.py --development`
+   with the exact base and head to return `development_only=true`. Stop on
+   mixed or uncertain changes. Keep version markers, tags and packages intact.
+2. After merge, check the **TestPyPI development build** push run for that
+   exact main SHA. Require successful classification and skipped build,
+   publication and registry verification. A green workflow alone can also
+   mean that a package was published. Do not dispatch Release.
+3. Use the merged promotion squash as `TARGET_MAIN`. Complete the shared
+   procedure below without waiting for a release tag or receipt.
+
 ## Align dev after publication
 
-The release maintainer closes the development cycle after verifying the immutable receipt and annotated tag. A squash promotion retains the development tree under a new commit ID. Merging main back into dev can leave every earlier development commit visible in the next promotion.
+The repository owner authorizes routine alignment for each explicitly
+requested full stable release or [maintenance rollout](#maintenance-rollout).
+Proceed without another prompt unless the owner limits or revokes this
+decision. It covers only the leased update of `dev` below and, when needed,
+a temporary exception for `xeonvs` alone on the active dev ruleset. A CI
+event, equal trees or a draft cannot authorize a rollout. Never rewrite
+`main`, tags or contributor branches.
 
-The repository owner has authorized routine alignment as part of each
-explicit request for a full stable release in this repository. Apply that
-decision without a second prompt unless the owner limits or revokes it.
-It covers only the exact leased update of `dev` below and, if needed, a
-temporary exception for `xeonvs` alone on the active dev ruleset. It grants
-no authority to start a release from a draft, a readiness check, a CI event
-or a maintenance task. Never rewrite `main`, tags or contributor branches.
+1. Fetch both branches. Verify the merged same-repository `dev` to `main`
+   PR, its recorded head (`PROMOTION_HEAD`), its base and its squash commit.
+   Require the base as the squash's sole parent and identical trees for
+   the promotion head and squash. Record the PR URL and full head SHA for
+   recovery. Select the target for the delivery type.
 
-1. Fetch both remote branches and the release tag. Identify the **head SHA of the merged development promotion**, its squash on main, and the release merge named by the receipt. Confirm the promotion head and its squash have identical trees. Require the current dev tip to equal that promotion head and current main to equal the peeled tag and release merge. If both refs already equal the release merge, alignment is complete.
-2. Stop alignment if any open PR targets dev, either tip has moved, the promoted trees differ, publication is unverified or the exception cannot be scoped and restored. Preserve the refs, report the discrepancy and reconcile outstanding work with its owners. Equal trees alone cannot establish that later commits are disposable.
-3. Record the old dev SHA and the merged promotion URL as the recovery point. Snapshot the complete dev ruleset. Arrange restoration on success, error or interruption before granting any temporary exception. Keep enforcement active. Recheck both tips and open PRs immediately before the update. Use the observed old SHA as an explicit lease:
+   - **Stable release** — verify the immutable receipt and fetch the annotated
+     release tag. Require its peeled SHA, the receipt's release merge and
+     `origin/main` to agree. Use that release merge as `TARGET_MAIN`.
+   - **Maintenance** — require the verified promotion squash itself to equal
+     `origin/main` and confirm the skipped publication above.
+2. If both remote tips already equal the verified target, check protection
+   and local refs without rewriting anything. Otherwise require `origin/dev`
+   to equal `PROMOTION_HEAD`. Stop on missing evidence, moved tips, open PRs
+   targeting or sourced from this repository's `dev`, or any inability to
+   scope and restore the exception. Never substitute a later tip for the lease.
+3. Snapshot the complete dev ruleset. Arrange immediate restoration on success,
+   failure and interruption before applying an exception. Keep enforcement
+   active and verify the temporary scope. Recheck both tips and open PRs
+   immediately before the push. Use the verified full SHAs in Bash or zsh.
 
    ```sh
-   git push --force-with-lease="refs/heads/dev:$PROMOTION_HEAD" origin "$RELEASE_MERGE:refs/heads/dev"
+   git push --force-with-lease="refs/heads/dev:${PROMOTION_HEAD:?}" origin "${TARGET_MAIN:?}:refs/heads/dev"
    ```
 
-4. Restore the original ruleset immediately and compare its rules, enforcement, selectors and bypass actors with the snapshot. Fetch the refs again. Both must identify the released commit and `git rev-list --left-right --count origin/main...origin/dev` must print two zeroes. If the lease fails, recheck the new tip before deciding how to preserve it. For local dev branches, check for local work and other worktrees before moving the ref; retain any private commits on a separate branch.
-5. Start new branches at the verified dev tip. Before the next promotion, review `git log origin/main..origin/dev` and the three-dot diff. Only commits and paths intended for the new cycle should appear.
+4. Restore the original ruleset immediately, even if the push fails.
+   Compare its rules, enforcement, selectors and bypass actors with the
+   snapshot. A failed lease requires investigation before any retry.
+5. Fetch again. Both tips must equal `TARGET_MAIN` and
+   `git rev-list --left-right --count origin/main...origin/dev` must print
+   two zeroes. Inspect local work and other worktrees before moving local
+   refs. Preserve private commits. Report the shared SHA and protection state.
+   Start new branches at the verified dev tip. Before the next promotion,
+   inspect `git log origin/main..origin/dev` and the three-dot diff for
+   unintended commits or files.
 
 ## Required configuration
 

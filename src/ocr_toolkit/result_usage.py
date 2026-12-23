@@ -39,11 +39,13 @@ TOKEN_OUTPUT_KEYS = (
     "output",
 )
 TOKEN_CACHED_KEYS = (
+    "cache_read_tokens",
     "cached_tokens",
     "cache_read_input_tokens",
     "cachedInputTokens",
     "cacheReadInputTokens",
 )
+TOKEN_WRITE_KEYS = ("cache_write_tokens",)
 TOKEN_REASONING_KEYS = (
     "reasoning_tokens",
     "reasoningTokens",
@@ -55,7 +57,7 @@ TOKEN_OUTPUT_DETAILS_KEYS = ("output_tokens_details", "outputTokensDetails")
 def _strict_nonnegative_int(value: Any) -> int | None:
     """Return one JSON integer counter without coercing provider values."""
 
-    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+    if type(value) is int and 0 <= value < 2**63:
         return value
     return None
 
@@ -109,6 +111,7 @@ def _find_token_usage_mapping(
         + TOKEN_INPUT_KEYS
         + TOKEN_OUTPUT_KEYS
         + TOKEN_CACHED_KEYS
+        + TOKEN_WRITE_KEYS
         + TOKEN_REASONING_KEYS
         + TOKEN_INPUT_DETAILS_KEYS
         + TOKEN_OUTPUT_DETAILS_KEYS
@@ -160,6 +163,10 @@ def normalize_token_usage(value: Any) -> dict[str, int] | None:
     input_tokens, input_present = _one_counter(mapping, TOKEN_INPUT_KEYS)
     output_tokens, output_present = _one_counter(mapping, TOKEN_OUTPUT_KEYS)
     cached, cached_present = _one_counter(mapping, TOKEN_CACHED_KEYS)
+    written, written_present = _one_counter(mapping, TOKEN_WRITE_KEYS)
+    nested_write, nested_write_present = _detail_counter(
+        mapping, TOKEN_INPUT_DETAILS_KEYS, TOKEN_WRITE_KEYS
+    )
     reasoning, reasoning_present = _one_counter(mapping, TOKEN_REASONING_KEYS)
     nested_cached, nested_cached_present = _detail_counter(
         mapping, TOKEN_INPUT_DETAILS_KEYS, TOKEN_CACHED_KEYS
@@ -175,6 +182,8 @@ def normalize_token_usage(value: Any) -> dict[str, int] | None:
             (input_tokens, input_present),
             (output_tokens, output_present),
             (cached, cached_present),
+            (written, written_present),
+            (nested_write, nested_write_present),
             (reasoning, reasoning_present),
             (nested_cached, nested_cached_present),
             (nested_reasoning, nested_reasoning_present),
@@ -186,15 +195,30 @@ def normalize_token_usage(value: Any) -> dict[str, int] | None:
     if reasoning is not None and nested_reasoning is not None and reasoning != nested_reasoning:
         return None
     cached = cached if cached is not None else nested_cached
+    if written is not None and nested_write is not None and written != nested_write:
+        return None
+    written = written if written is not None else nested_write
     reasoning = reasoning if reasoning is not None else nested_reasoning
 
-    if cached is not None and (input_tokens is None or cached > input_tokens):
-        return None
+    if cached is not None or written is not None:
+        cache = (cached or 0) + (written or 0)
+        if input_tokens is None:
+            return None
+        # OCR can expose disjoint Anthropic input counters. Only normalize
+        # when the explicit total accounts for exactly those extra tokens.
+        if (
+            output_tokens is not None
+            and total == input_tokens + output_tokens + cache
+            and ("cache_read_tokens" in mapping or "cache_write_tokens" in mapping)
+        ):
+            input_tokens += cache
+        if cache > input_tokens:
+            return None
     if reasoning is not None and (output_tokens is None or reasoning > output_tokens):
         return None
 
     known_primary = (input_tokens or 0) + (output_tokens or 0)
-    if total is not None and total < known_primary:
+    if known_primary >= 2**63 or (total is not None and total < known_primary):
         return None
     if total is None and input_tokens is not None and output_tokens is not None:
         total = known_primary
@@ -204,6 +228,7 @@ def normalize_token_usage(value: Any) -> dict[str, int] | None:
         ("input", input_tokens),
         ("output", output_tokens),
         ("cached", cached),
+        ("cache_write", written),
         ("reasoning", reasoning),
         ("total", total),
     ):

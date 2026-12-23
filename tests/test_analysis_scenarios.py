@@ -463,8 +463,8 @@ def test_native_analysis_request_delta(
 def test_native_background_reaches_both_stages(tmp_path, qualified_native_ocr):
     """The native background channel cannot carry Analysis-only plan claims."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
-    if version not in {"1.14.12", "1.14.13", "1.14.14", "1.14.15", "1.14.16"}:
-        pytest.skip("This research control describes OCR 1.14.12 through 1.14.16")
+    if version not in {"1.14.12", "1.14.13", "1.14.14", "1.14.15", "1.14.16", "1.14.17", "1.15.0"}:
+        pytest.skip("This research control describes OCR 1.14.12 through 1.15.0")
     compat = load_script()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
     repo, base, head = compat.execution._synthetic_repo(
@@ -475,7 +475,11 @@ def test_native_background_reaches_both_stages(tmp_path, qualified_native_ocr):
     background.write_text(marker)
     seen = set()
     observations = []
-    bounds = {"start_line": "2", "end_line": "2"} if version in {"1.14.15", "1.14.16"} else {}
+    bounds = (
+        {"start_line": "2", "end_line": "2"}
+        if version in {"1.14.15", "1.14.16", "1.14.17", "1.15.0"}
+        else {}
+    )
     probe = source_probe("example.py", observations, "Check the change.", **bounds)
 
     def primary(request):

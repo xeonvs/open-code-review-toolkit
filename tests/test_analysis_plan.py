@@ -249,8 +249,8 @@ def test_reported_requires_each_category_and_delivery():
 @pytest.mark.parametrize("protocol", ["openai", "anthropic", "openai-responses"])
 def test_qualified_plan_transport_requires_native_version_and_api_key(protocol):
     provider = provider_config_from_environment({"OCR_LLM_PROTOCOL": protocol})
-    plan_requests.qualify_plan_transport(provider, version="1.14.12", auth_mode="api-key")
-    for mode, version in (("chatgpt", "1.14.12"), ("api-key", "1.14.11")):
+    plan_requests.qualify_plan_transport(provider, version="1.15.0", auth_mode="api-key")
+    for mode, version in (("chatgpt", "1.15.0"), ("api-key", "1.14.11")):
         with pytest.raises(ValueError, match="qualified"):
             plan_requests.qualify_plan_transport(provider, version=version, auth_mode=mode)
 
@@ -271,7 +271,7 @@ def test_qualified_plan_transport_requires_native_version_and_api_key(protocol):
 def test_controlled_request_fields_cannot_be_overridden(key):
     provider = provider_config_from_environment({"OCR_LLM_EXTRA_BODY": json.dumps({key: True})})
     with pytest.raises(ValueError, match="override"):
-        plan_requests.qualify_plan_transport(provider, version="1.14.12", auth_mode="api-key")
+        plan_requests.qualify_plan_transport(provider, version="1.15.0", auth_mode="api-key")
 
 
 @pytest.mark.parametrize(

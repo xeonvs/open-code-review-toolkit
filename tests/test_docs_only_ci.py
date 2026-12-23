@@ -752,3 +752,143 @@ def test_advisory_runner_skip_requires_positive_same_repository_evidence(
         f"docs_only={str(docs).lower()}",
         f"skip_macos={str(skipped).lower()}",
     ]
+
+
+def _pin_selector(step):
+    selector, boundary, _ = step["run"].partition("# End of offline pin selection.")
+    assert boundary and "curl" not in selector and "chmod" not in selector
+    return selector + 'echo "$version:$digest:$size"'
+
+
+def _check_native_pin(pin: str, name: str) -> None:
+    from ocr_toolkit.native_capabilities import qualified_local_review_assets
+    from ocr_toolkit.preflight import SUPPORTED_OCR_VERSIONS
+
+    version, digest, size = pin.split(":")
+    assert version in SUPPORTED_OCR_VERSIONS, (
+        f"{name}: CI selected OCR {version}, candidate accepts {SUPPORTED_OCR_VERSIONS}. "
+        "Check the target-base pin before starting the matrix."
+    )
+    inventory = json.loads((ROOT / "src/ocr_toolkit/_qualified_handoffs.json").read_bytes())
+    assets = inventory[version]["local_review_assets"]
+    assert [(a["size"], a["sha256"]) for a in assets if a["name"] == name] == [
+        (int(size), digest)
+    ], f"{name}: selected OCR asset differs from the candidate inventory"
+    for capability in ("local_review_continuation", "local_review_incremental"):
+        assert (int(size), digest) in qualified_local_review_assets(version, capability), (
+            f"{name}: missing {capability} qualification"
+        )
+
+
+@pytest.mark.parametrize("runner_os", ["Linux", "macOS"])
+def test_pr_native_pins(tmp_path, runner_os):
+    """Run the actual matrix selector on a PR or a standalone candidate fixture."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    install = next(s for s in jobs["test-matrix"]["steps"] if s.get("id") == "native-ocr")
+    check = next(s for s in jobs["quality"]["steps"] if "::test_pr_native_pins" in s.get("run", ""))
+    assert (
+        check["if"]
+        == "github.event_name == 'pull_request' && needs.classify.outputs.docs_only != 'true'"
+    )
+    assert check["env"] == {k: v for k, v in install["env"].items() if k != "TEST_PYTHON"}
+    env = {**os.environ, "RUNNER_OS": runner_os, "TEST_PYTHON": "3.14"}
+    if "PR_BASE" in env:
+        assert env["GITHUB_EVENT_NAME"] == "pull_request" and env["PR_BASE"]
+        directory = ROOT
+    else:
+        directory = tmp_path
+        _git(directory, "init", "-q")
+        for file in ("compatibility/ocr-support.json", "src/ocr_toolkit/_qualified_handoffs.json"):
+            (directory / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / file, directory / file)
+        _git(directory, "add", ".")
+        _git(
+            directory,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "candidate",
+        )
+        env.update(GITHUB_EVENT_NAME="pull_request", PR_BASE=_git(directory, "rev-parse", "HEAD"))
+    pin = subprocess.check_output(
+        ["bash", "-eo", "pipefail", "-c", _pin_selector(install)],
+        cwd=directory,
+        env=env,
+        text=True,
+        timeout=10,
+    ).strip()
+    platform = "linux-amd64" if runner_os == "Linux" else "darwin-arm64"
+    _check_native_pin(pin, f"opencodereview-{platform}")
+
+
+def test_native_pin_rejects_old_floor_and_wrong_asset():
+    from ocr_toolkit.preflight import SUPPORTED_OCR_VERSIONS
+
+    name = "opencodereview-linux-amd64"
+    with pytest.raises(AssertionError, match="target-base pin"):
+        _check_native_pin("0.0.0:" + "a" * 64 + ":1", name)
+    with pytest.raises(AssertionError, match="differs"):
+        _check_native_pin(SUPPORTED_OCR_VERSIONS[-1] + ":" + "a" * 64 + ":1", name)
+
+
+@pytest.mark.parametrize("runner_os", ["Linux", "macOS"])
+@pytest.mark.parametrize(
+    "case", ["feature", "promotion", "support", "handoffs", "fork", "other", "base", "branch"]
+)
+def test_ocr_floor_transition_uses_only_reviewed_inventories(tmp_path, runner_os, case):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["test-matrix"]["steps"]
+    step = next(s for s in steps if s.get("id") == "native-ocr")
+    assert step["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
+    assert step["env"]["PR_REPOSITORY"] == "${{ github.event.pull_request.head.repo.full_name }}"
+    # Exercise selection before the download, with an old base that has no usable pin.
+    script = _pin_selector(step)
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    for key, file in (
+        ("support", "compatibility/ocr-support.json"),
+        ("handoffs", "src/ocr_toolkit/_qualified_handoffs.json"),
+    ):
+        target = tmp_path / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / file).read_bytes() + (b"\n" if case == key else b""))
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "inventories")
+    repo = "xeonvs/open-code-review-toolkit"
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env={
+            **os.environ,
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_SHA": _git(tmp_path, "rev-parse", "HEAD"),
+            "PR_BASE": "a" * 40 if case == "base" else "b2beda8d0b43b5043e13344d9de7907b233a7d11",
+            "GITHUB_REPOSITORY": repo,
+            "PR_REPOSITORY": "example/fork" if case == "fork" else repo,
+            "PR_NUMBER": "467" if case not in {"other", "promotion"} else "999",
+            "GITHUB_BASE_REF": "main" if case == "promotion" else "dev",
+            "GITHUB_HEAD_REF": "dev"
+            if case == "promotion"
+            else "other"
+            if case == "branch"
+            else "codex/0.19.0-review-preview",
+            "RUNNER_OS": runner_os,
+            "TEST_PYTHON": "3.14",
+        },
+    )
+    if case not in {"feature", "promotion"}:
+        assert result.returncode != 0 and not result.stdout
+        return
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((ROOT / "compatibility/ocr-support.json").read_text())
+    release = next(r for r in manifest["releases"] if r["version"] == "1.15.0")
+    platform = "linux-amd64" if runner_os == "Linux" else "darwin-arm64"
+    asset = next(a for a in release["assets"] if a["name"] == f"opencodereview-{platform}")
+    assert result.stdout.strip() == f"1.15.0:{asset['sha256']}:{asset['size']}"

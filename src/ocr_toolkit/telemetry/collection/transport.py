@@ -70,6 +70,20 @@ GLAB_ENVIRONMENT = frozenset(
 )
 ENDPOINT = re.compile(r"[a-z0-9][A-Za-z0-9_./%~-]{0,1023}")
 HTTP_STATUS = re.compile(rb"(?i)\bHTTP(?: status)?[ :]+([45][0-9][0-9])\b")
+MR_AWARDS_QUERY = """
+query($fullPath: ID!, $iid: String!, $after: String) {
+  project(fullPath: $fullPath) {
+    fullPath
+    mergeRequest(iid: $iid) {
+      iid
+      notes(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id awardEmoji(first: 1) { nodes { name } pageInfo { hasNextPage } } }
+      }
+    }
+  }
+}
+"""
 MR_PROCESS_QUERY = """
 query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
@@ -312,6 +326,12 @@ class GitLabClient:
     def process_graphql(self, path: str, iid: int) -> Any:
         """Run the fixed query using literal variables on the active GitLab host."""
 
+        return self._graphql(MR_PROCESS_QUERY, path, iid)
+
+    def awards_graphql(self, path: str, iid: int, after: str | None) -> Any:
+        return self._graphql(MR_AWARDS_QUERY, path, iid, after)
+
+    def _graphql(self, query: str, path: str, iid: int, after: str | None = None) -> Any:
         command = [
             self.executable,
             "api",
@@ -319,12 +339,14 @@ class GitLabClient:
             "POST",
             "graphql",
             "--raw-field",
-            f"query={MR_PROCESS_QUERY}",
+            f"query={query}",
             "--raw-field",
             f"fullPath={path}",
             "--raw-field",
             f"iid={iid}",
         ]
+        if after is not None:
+            command.extend(("--raw-field", f"after={after}"))
         return self._request(command, pages=False)
 
     def trace(self, project_id: int, job_id: int) -> bytes | None:

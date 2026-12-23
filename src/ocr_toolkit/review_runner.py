@@ -276,6 +276,7 @@ from ocr_toolkit.reporting.model import (
     failed_report,
     report_from_result,
 )
+from ocr_toolkit.reporting.preview import Preview
 from ocr_toolkit.reporting.reuse_decision import ReuseRefused
 from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_projection
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
@@ -484,6 +485,8 @@ class ReviewRunState:
     """Track the actual execution owner reached and its admitted report."""
 
     local: bool = False
+    preview_only: bool = False
+    preview_result: Preview | None = None
     workspace: WorkspaceRange | None = None
     plan: AnalysisPlan | None = None
     plan_version: str = ""
@@ -2897,6 +2900,52 @@ def _plan_execution(state: ReviewRunState | None, child_options: dict[str, Any])
             }
 
 
+def _history_arguments(artifacts: EvidenceArtifacts, args: list[str]) -> list[str]:
+    """Recover the logical filenames used for real dispatch, only for scope hashing."""
+    original = repository_artifacts(artifacts.root)
+    logical = list(args)
+    if logical[-2:] != ["--background-file", str(artifacts.bootstrap)]:
+        raise ReviewRunnerError("Preview background differs from the prepared input")
+    logical[-1] = str(original.bootstrap)
+    if _option_values(logical, "--rule") == [str(artifacts.policy_rules)]:
+        logical = _replace_rule_argument(
+            logical, str(artifacts.policy_rules), str(original.policy_rules)
+        )
+    return logical
+
+
+def _preview_result(
+    state: ReviewRunState, args: list[str], qualification: BackgroundQualification
+) -> Preview:
+    session = state.incremental_session
+    if session is not None and session.reuse is not None:
+        work = session.verify_assignment()
+        session.reuse.check_capacity()
+    elif state.reuse:
+        raise ReuseRefused("settings")
+    else:
+        work = local_incremental.fresh_workload(qualification.preview_stdout)
+    values = _option_values(args, "--max-tokens-budget")
+    budget = None
+    if values:
+        if len(values) != 1 or not re.fullmatch(r"0|[1-9][0-9]{0,18}", values[0]):
+            raise ReviewRunnerError("Ambiguous review budget")
+        budget = int(values[0])
+    efforts = _option_values(args, "--effort")
+    if len(efforts) > 1 or (efforts and efforts[0] not in configure.REVIEW_EFFORTS):
+        raise ReviewRunnerError("Ambiguous review effort")
+    analysis = state.analysis
+    return Preview(
+        work=work,
+        effort=efforts[0] if efforts else configure.review_effort(),
+        review_budget=budget,
+        analysis_mode=analysis.policy or ("on" if analysis.enabled else "off"),
+        analysis_enabled=analysis.enabled,
+        analysis_budget=analysis.budget,
+        plan=state.plan is not None,
+    )
+
+
 def _run_background_qualified_review(
     result_path: Path,
     stderr_path: Path,
@@ -2966,7 +3015,9 @@ def _run_background_qualified_review(
             **({"projection": projection} if projection is not None else {}),
             **(
                 {"retain_preview": True}
-                if incremental is not None or isolate_analysis or (state and state.plan_projection)
+                if incremental is not None
+                or isolate_analysis
+                or (state and (state.plan_projection or state.preview_only))
                 else {}
             ),
             **(
@@ -2994,7 +3045,7 @@ def _run_background_qualified_review(
                     )
                 ):
                     incremental.resumed = completed
-                    incremental.reason = report_labels()["reuse_continuation"]
+                    incremental.reason_code = "reuse_continuation"
                     narrowed_args = None
                 else:
                     continuation.prior = None
@@ -3010,7 +3061,7 @@ def _run_background_qualified_review(
                         child_environment=incremental.child_environment,
                     )
                 except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
-                    incremental.reason = report_labels()["reuse_preview_rejected"]
+                    incremental.reason_code = "reuse_preview_rejected"
                 else:
                     if incremental.confirm(narrowed.preview_stdout):
                         production_args = narrowed_args
@@ -3181,7 +3232,7 @@ def _run_background_qualified_review(
         projected = projection.child_environment()
     elif incremental is not None:
         projected = incremental.child_environment
-    if composition is not None:
+    if composition is not None and not (state and state.preview_only):
         if state is not None:
             state.enter("mcp-preflight")
         probe_environment = _ocr_child_environment(projected)
@@ -3215,11 +3266,16 @@ def _run_background_qualified_review(
             continuation.prior = None
             if incremental is not None:
                 incremental.resumed.clear()
-                incremental.reason = report_labels()["reuse_continuation_input"]
+                incremental.reason_code = "reuse_continuation_input"
             print(
                 "Local continuation could not prepare native input. Starting a full review.",
                 file=sys.stderr,
             )
+    if state is not None and state.preview_only:
+        # Return through private-session cleanup without entering native dispatch,
+        # result admission, history invalidation, or delivery.
+        state.preview_result = _preview_result(state, production_args, qualification)
+        return 2, qualification
     code = 2
     try:
         native_args = [
@@ -3250,7 +3306,7 @@ def _run_background_qualified_review(
                 continuation.prior = None
                 if incremental is not None:
                     incremental.resumed.clear()
-                    incremental.reason = report_labels()["reuse_continuation_changed"]
+                    incremental.reason_code = "reuse_continuation_changed"
                     incremental.begin_review()
                 print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
                 session_id = None
@@ -4086,9 +4142,14 @@ def run_evidence_review(
     workspace: WorkspaceRange | None = None,
     plan_path: str | None = None,
     delivery: FreshLocalOutputs | None = None,
+    preview: list[Preview] | None = None,
 ) -> int:
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
+    if preview is not None and (
+        not local or debug_dir or delivery or continue_local or incremental or report_path
+    ):
+        raise ReviewRunnerError("Preview requires a standalone local source")
     if workspace is not None and (not local or reuse or continue_local or incremental):
         raise ReviewRunnerError("Workspace review is local and does not support reuse")
     if reuse and not local:
@@ -4099,6 +4160,7 @@ def run_evidence_review(
         raise ReviewRunnerError("local continuation and incremental review are separate modes")
     state = ReviewRunState(
         local=local,
+        preview_only=preview is not None,
         workspace=workspace,
         continue_local=continue_local,
         incremental=incremental or reuse,
@@ -4168,7 +4230,12 @@ def run_evidence_review(
             raise ReviewRunnerNoHandoff("OCR outputs must be outside private working artifacts")
         try:
             review_lock.enter_context(locked_review_run(artifacts))
-            remove_private_artifact(artifacts.pre_execution_status)
+            if state.preview_only:
+                scratch = review_lock.enter_context(_analysis_directory()).resolve(strict=True)
+                artifacts = replace(repository_artifacts(scratch), root=artifacts.root)
+                result_path, stderr_path = scratch / "result.json", scratch / "stderr"
+            else:
+                remove_private_artifact(artifacts.pre_execution_status)
         except ReviewRunBusy as exc:
             # This process owns no review artifacts. A failure report at the
             # caller's shared destination could preempt the active review.
@@ -4195,7 +4262,10 @@ def run_evidence_review(
             try:
                 ocr_args = _local_review_options(ocr_args)
                 try:
-                    prepare_local_report_path(destination, other_outputs=(result_path, stderr_path))
+                    if not state.preview_only:
+                        prepare_local_report_path(
+                            destination, other_outputs=(result_path, stderr_path)
+                        )
                 except (OSError, ValueError, RuntimeError) as exc:
                     raise ReviewRunnerError(
                         "local report destination is unavailable or unsafe"
@@ -4259,7 +4329,7 @@ def run_evidence_review(
             enabled = progress_enabled(os.environ.get("OCR_REVIEW_PROGRESS", ""))
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
-        if enabled:
+        if enabled and not state.preview_only:
             state.progress = ReviewProgress(sys.stderr)
             state.progress.start()
         if report_path is not None and not local:
@@ -4309,6 +4379,11 @@ def run_evidence_review(
                 state=state,
                 dlp_enabled=dlp_enabled,
             )
+        if preview is not None:
+            if state.preview_result is None:
+                raise ReviewRunnerError("No verified workload")
+            preview.append(state.preview_result)
+            return 0
         admitted: bytes | None = None
         if (
             state.analysis.enabled or state.analysis.label or workspace is not None
@@ -4447,6 +4522,8 @@ def run_evidence_review(
                     )
         return code
     except Exception as exc:
+        if state.preview_only:
+            raise
         budget = exc.__cause__
         facts = (
             {
@@ -4644,6 +4721,7 @@ def _run_evidence_review(
             local_chatgpt.provider_entry(os.environ)
         if (
             chatgpt
+            or state.preview_only
             or state.analysis.enabled
             or state.analysis.label
             or state.continue_local
@@ -4757,7 +4835,9 @@ def _run_evidence_review(
                 **({"debug": state.debug} if state.debug is not None else {}),
                 **({"local": True} if native_store is not None else {}),
             )
-            if native_store is not None:
+            if state.preview_only and read_ocr_config().get("telemetry", {}).get("enabled"):
+                raise ReviewRunnerError("Preview does not allow external telemetry")
+            if native_store is not None and not state.preview_only:
                 try:
                     local_chatgpt.link_native_store(native_store, session_home)
                 except local_chatgpt.LocalChatGPTError as exc:
@@ -4938,6 +5018,8 @@ def _run_evidence_review(
                 state.debug.capture_diagram_definition()
             profile = "gitlab_mr" if identity.mr_author_id is not None else "local"
             servers = mcp_config.parse_mcp_servers(profile=profile)
+            if servers and state.preview_only:
+                raise ReuseRefused("federation")
             if servers and identity.limited_unprotected:
                 raise mcp_config.MCPConfigError(
                     "unprotected-target reviews do not allow external MCP"
@@ -5108,7 +5190,9 @@ def _run_evidence_review(
                         checkout=reader.root,
                         review_range=effective_range,
                         native_version=native_version,
-                        args=production_args,
+                        args=_history_arguments(artifacts, production_args)
+                        if state.preview_only
+                        else production_args,
                         bootstrap=bootstrap,
                         runtime=read_ocr_config(),
                         auth_scope=local_continuation.operator_auth_scope(native_store),
@@ -5178,6 +5262,14 @@ def _run_evidence_review(
                     auth_scope=auth_scope,
                     allow_reuse=not state.analysis.enabled,
                     track_files=state.reuse and file_asset is not None,
+                    **(
+                        {
+                            "read_only": True,
+                            "logical_args": _history_arguments(artifacts, production_args),
+                        }
+                        if state.preview_only
+                        else {}
+                    ),
                     native_asset=file_asset,
                     diagram_run_id=diagram_run_id,
                     file_only_bootstrap=file_only_bootstrap,

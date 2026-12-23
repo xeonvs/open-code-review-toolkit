@@ -71,7 +71,7 @@ from ocr_toolkit.local_incremental_state import (
     write_cache,
     write_checkpoint,
 )
-from ocr_toolkit.local_reuse import LocalReuse, exclusion_patterns
+from ocr_toolkit.local_reuse import ExclusionError, LocalReuse, exclusion_patterns
 from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
 from ocr_toolkit.native_capabilities import (
     qualified_local_review_assets,
@@ -89,7 +89,7 @@ from ocr_toolkit.reporting.incremental import (
     ReusedFile,
 )
 from ocr_toolkit.reporting.model import ReviewReport
-from ocr_toolkit.reporting.reuse_decision import Reason, ReuseRefused
+from ocr_toolkit.reporting.reuse_decision import Reason, ReuseRefused, Workload, WorkReason
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_limits import (
     EXCLUSION_ARGUMENT_BYTES,
@@ -189,6 +189,15 @@ class PreviewLimit(IncrementalError):
     def __init__(self, code: Reason, actual: int, limit: int) -> None:
         self.code, self.actual, self.limit = code, actual, limit
         super().__init__(code)
+
+
+def fresh_workload(raw: bytes) -> Workload:
+    """Count ordinary local selection without requiring a history-eligible path."""
+    try:
+        rows = _preview(raw, extended_paths=True)
+    except PreviewLimit as exc:
+        raise ReuseRefused(exc.code, exc.actual, exc.limit) from exc
+    return Workload(len(rows), sum(row.selected for row in rows.values()), 0, 0, 0, None)
 
 
 def _preview(raw: bytes, *, extended_paths: bool = False) -> dict[str, PreviewFile]:
@@ -829,7 +838,8 @@ class IncrementalSession:
     checkpoint: ReviewCache | None = None
     signing_key: bytes = field(default=b"", repr=False)
     allow_reuse: bool = True
-    reason: str = field(default_factory=lambda: report_labels()["reuse_no_prior"])
+    reason_code: WorkReason = "reuse_no_prior"
+    diagram_detail: str = ""
     _preview_changed: bool = field(default=False, init=False)
     full: dict[str, PreviewFile] | None = None
     current: dict[str, RepositoryObject] | None = None
@@ -852,6 +862,7 @@ class IncrementalSession:
     store: EvidenceStore | None = field(default=None, repr=False)
 
     reuse: LocalReuse | None = None
+    assignment: Workload | None = None
     proposed_skips: set[str] = field(default_factory=set)
     skipped: set[str] = field(default_factory=set)
     resumed: set[str] = field(default_factory=set)
@@ -899,69 +910,92 @@ class IncrementalSession:
         self.proposed_skips = set(matches) - self.proposed.keys()
         if not matches:
             if self.reuse.settings_changed:
-                self.reason = report_labels()["reuse_settings"]
+                self.reason_code = "reuse_settings"
             elif self._preview_changed or not self.reuse.known:
-                self.reason = report_labels()["reuse_no_prior"]
+                self.reason_code = "reuse_no_prior"
             return None
         if (
             self._preview_changed
             and self.prior is not None
             and self.reuse.counts_only(self.prior.preview_digest)
         ):
-            self.reason = report_labels()["reuse_line_counts"]
+            self.reason_code = "reuse_line_counts"
         try:
             args, previous = _option(self.args, "--exclude")
         except IncrementalError:
-            self.reason = report_labels()["reuse_arguments"]
+            self.reason_code = "reuse_arguments"
             return None
         try:
             patterns = exclusion_patterns(self.full, set(matches), previous)
-        except IncrementalError as exc:
-            self.reason = str(exc)
+        except ExclusionError as exc:
+            self.reason_code = exc.code
             self.proposed_skips.clear()
             return None
         return [*args, "--exclude", patterns]
 
+    @property
+    def reason(self) -> str:
+        if self.reason_code == "reuse_match":
+            return ""
+        labels = report_labels()
+        reason = labels[self.reason_code]
+        if self.reason_code == "reuse_diagram" and self.diagram_detail:
+            reason += " " + labels[self.diagram_detail]
+        return reason
+
+    def workload(self) -> Workload:
+        """Partition only confirmed selection identities, without touching saved state."""
+        tracker = self.reuse
+        if tracker is None or self.full is None:
+            raise ReuseRefused("preview")
+        selected = {path for path, row in self.full.items() if row.selected}
+        carried = set(self.carried or {})
+        retained = carried | self.skipped | self.resumed
+        if (
+            selected != tracker.keys.keys()
+            or len(self.full) != len(tracker.counts)
+            or len(retained) != len(carried) + len(self.skipped) + len(self.resumed)
+            or not retained <= tracker.matching.keys()
+            or not retained <= selected
+            or (self.fresh is not None and self.fresh != selected - retained)
+        ):
+            raise ReuseRefused("comparison")
+        return Workload(
+            len(self.full),
+            len(selected),
+            len(carried),
+            len(self.skipped),
+            len(self.resumed),
+            self.reason_code,
+        )
+
+    def verify_assignment(self) -> Workload:
+        """Recheck mutable authorities immediately before preview or dispatch."""
+        try:
+            if tuple(map(_rule_layer, self.rule_paths)) != self.rules or (
+                self.checkout_scope is not None
+                and GitRepositoryReader(self.root, local_only=True).checkout_scope(
+                    self.review_range.head
+                )
+                != self.checkout_scope
+            ):
+                raise ReuseRefused("inputs")
+        except (ValueError, OSError, TimeoutExpired, RecursionError) as exc:
+            raise ReuseRefused("inputs") from exc
+        return self.workload()
+
     def begin_review(self) -> None:
         """Invalidate assigned files before the native process can be interrupted."""
-        if self.reuse is not None:
-            try:
-                if tuple(map(_rule_layer, self.rule_paths)) != self.rules or (
-                    self.checkout_scope is not None
-                    and GitRepositoryReader(self.root, local_only=True).checkout_scope(
-                        self.review_range.head
-                    )
-                    != self.checkout_scope
-                ):
-                    raise ReuseRefused("inputs")
-            except (ValueError, OSError, TimeoutExpired, RecursionError) as exc:
-                raise ReuseRefused("inputs") from exc
-            retained = set(self.carried or {}) | self.skipped | self.resumed
-            try:
-                self.reuse.begin(
-                    retained,
-                    resuming=bool(self.resumed),
-                )
-            except (OSError, ValueError) as exc:
-                raise ReuseRefused("storage") from exc
-            labels = report_labels()
-            print(
-                labels["reuse_dispatch"]
-                .format(
-                    total=len(self.reuse.counts),
-                    selected=len(self.reuse.keys),
-                    fresh=len(self.reuse.keys) - len(retained),
-                    carried=len(self.carried or {}),
-                    skipped=len(self.skipped),
-                    resumed=len(self.resumed),
-                    reason=self.reason
-                    if retained
-                    else labels["reuse_full"].format(reason=self.reason),
-                )
-                .rstrip(),
-                file=sys.stderr,
-                flush=True,
-            )
+        if self.reuse is None:
+            return
+        work = self.verify_assignment()
+        retained = set(self.carried or {}) | self.skipped | self.resumed
+        try:
+            self.reuse.begin(retained, resuming=bool(self.resumed))
+        except (OSError, ValueError) as exc:
+            raise ReuseRefused("storage") from exc
+        self.assignment = work
+        print(work.render(report_labels()), file=sys.stderr, flush=True)
 
     def _select_proven(self, preview_stdout: bytes) -> list[str] | None:
         """Qualify immutable selected paths, then propose literal native exclusions."""
@@ -985,7 +1019,7 @@ class IncrementalSession:
                 for path in selected
             ):
                 self.full = None
-                self.reason = report_labels()["reuse_paths"]
+                self.reason_code = "reuse_paths"
                 return None
             if not self.allow_reuse:
                 return None
@@ -1011,32 +1045,32 @@ class IncrementalSession:
                 or self.prior.inputs_digest != self.digest
                 or self.prior.files.keys() != selected
             ):
-                self.reason = report_labels()["reuse_inputs"]
+                self.reason_code = "reuse_inputs"
                 return None
             if not any(file.scope is not None for file in self.prior.files.values()):
-                self.reason = report_labels()["reuse_unverified"]
+                self.reason_code = "reuse_unverified"
                 return None
             if self.prior.preview_digest != _preview_digest(self.full):
                 self._preview_changed = True
-                self.reason = report_labels()["reuse_preview"]
+                self.reason_code = "reuse_preview"
                 return None
             if prior_range == self.review_range:
                 baseline_groups = self.prior.baseline_groups
                 if self.reuse is None and (
                     baseline_groups is None or "diagram" not in dict(baseline_groups.reasons)
                 ):
-                    self.reason = report_labels()["reuse_same_head"]
+                    self.reason_code = "reuse_same_head"
                     return None
                 if not _verify_origins(reader, self.prior, self.current):
-                    self.reason = report_labels()["reuse_identities"]
+                    self.reason_code = "reuse_identities"
                     return None
                 candidates = self._replay_candidates(reader, self.prior, selected, set())
                 if candidates and (self.reuse is not None or candidates < selected):
                     return self._exclude(self.prior, candidates)
-                self.reason = report_labels()["reuse_partial"]
+                self.reason_code = "reuse_partial"
                 return None
             if not reader.is_ancestor(prior_range.head, self.review_range.head):
-                self.reason = report_labels()["reuse_ancestry"]
+                self.reason_code = "reuse_ancestry"
                 return None
             previous = {item.path: item for item in reader.list_objects(prior_range.head)}
             changes = _changed_paths(previous, self.current)
@@ -1050,10 +1084,10 @@ class IncrementalSession:
                     for path in changes
                 )
             ):
-                self.reason = report_labels()["reuse_outside_change"]
+                self.reason_code = "reuse_outside_change"
                 return None
             if not _verify_origins(reader, self.prior, previous):
-                self.reason = report_labels()["reuse_identities"]
+                self.reason_code = "reuse_identities"
                 return None
             candidates = _independent_paths(
                 reader,
@@ -1064,15 +1098,15 @@ class IncrementalSession:
                 current_tree=self.current,
             )
             if not candidates:
-                self.reason = report_labels()["reuse_dependent"]
+                self.reason_code = "reuse_dependent"
                 return None
             candidates = self._replay_candidates(reader, self.prior, candidates, changes)
             if not candidates:
-                self.reason = report_labels()["reuse_groups_changed"]
+                self.reason_code = "reuse_groups_changed"
                 return None
             return self._exclude(self.prior, candidates)
         except (ValueError, OSError, SyntaxError, TimeoutExpired, RecursionError):
-            self.reason = report_labels()["reuse_dependencies"]
+            self.reason_code = "reuse_dependencies"
             return None
 
     def _replay_candidates(
@@ -1096,7 +1130,7 @@ class IncrementalSession:
         args, excluded = _option(self.args, "--exclude")
         patterns = ",".join(([excluded] if excluded else []) + sorted(candidates))
         if len(patterns.encode()) > EXCLUSION_ARGUMENT_BYTES:
-            self.reason = report_labels()["reuse_exclusion_limit"]
+            self.reason_code = "reuse_exclusion_limit"
             return None
         self.proposed = {path: prior.files[path] for path in sorted(candidates)}
         return [*args, "--exclude", patterns]
@@ -1121,11 +1155,11 @@ class IncrementalSession:
                 self.carried = self.proposed
                 self.fresh = {path for path, item in expected.items() if item.selected}
                 if not self.skipped:
-                    self.reason = ""
+                    self.reason_code = "reuse_match"
                 return True
         except (ValueError, OSError, RecursionError):
             pass
-        self.reason = report_labels()["reuse_selection"]
+        self.reason_code = "reuse_selection"
         return False
 
     def observe_rule_inputs(self) -> None:
@@ -1503,19 +1537,19 @@ class IncrementalSession:
                 history = "eligible"
             else:
                 history = "empty"
+            verified = report.outcome.manifest_present and bool(self.native_run)
             incremental = replace(
                 incremental,
+                assignment=self.assignment,
                 history_reason=history,
                 history_eligible=eligible,
                 skipped_files=skipped_files,
                 resumed_files=tuple(
                     (path, *self.reuse.matching[path]) for path in sorted(self.resumed)
                 ),
-                reviewed_now=report.outcome.completed_count
-                if report.outcome.manifest_present
-                else None,
+                reviewed_now=report.outcome.completed_count if verified else None,
                 unfinished=report.outcome.failed_count + report.outcome.waived_count
-                if report.outcome.manifest_present
+                if verified
                 else None,
                 skip_reason=report_labels()["reuse_match"] if self.skipped else "",
                 carry_reason=self.reason if self.skipped else "",
@@ -1779,6 +1813,8 @@ def prepare(
     auth_scope: object = None,
     allow_reuse: bool = True,
     track_files: bool = False,
+    read_only: bool = False,
+    logical_args: list[str] | None = None,
     native_asset: tuple[int, str] | None = None,
     diagram_run_id: str | None = None,
     file_only_bootstrap: str | None = None,
@@ -1828,7 +1864,7 @@ def prepare(
         reason = "private baseline directory or identity key"
         refusal = "storage"
         cache_path = cache_path_for(operator_home, root)
-        signing_key = identity_key(cache_path)
+        signing_key = identity_key(cache_path, read_only=read_only)
         reason = "native configuration and rules"
         refusal = "settings"
         raw_config = read_ocr_config()
@@ -1861,7 +1897,9 @@ def prepare(
                 raise IncrementalError("incremental reuse requires immutable custom rules")
             rule_paths.append(artifacts.policy_rules)
         rules = tuple(map(_rule_layer, rule_paths))
-        normalized_args, _ = _option(args, "--to")
+        normalized_args, _ = _option(
+            logical_args if read_only and logical_args is not None else args, "--to"
+        )
         normalized_args, _ = _option(normalized_args, "--background-file")
         normalized_bootstrap = bootstrap.replace(
             f"- head: `{review_range.head}`\n", "- head: <review head>\n", 1
@@ -1943,13 +1981,13 @@ def prepare(
             reuse=tracker,
         )
         if diagram:
-            session.reason = report_labels()["reuse_diagram"]
+            session.reason_code = "reuse_diagram"
             if not matching_bootstrap:
-                session.reason += " " + report_labels()["reuse_background"]
+                session.diagram_detail = "reuse_background"
             elif not equivalent:
-                session.reason += " " + report_labels()["reuse_guidance"]
+                session.diagram_detail = "reuse_guidance"
         elif not allow_reuse:
-            session.reason = report_labels()["reuse_analysis"]
+            session.reason_code = "reuse_analysis"
         return session
     except CheckoutScopeError as exc:
         if track_files:

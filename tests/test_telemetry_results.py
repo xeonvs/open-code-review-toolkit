@@ -73,7 +73,7 @@ def test_results_prioritize_actionable_findings_and_preserve_distinct_signals() 
         _mr([_finding(1, severity="critical")], state="merged", draft=True),
         _mr(
             [
-                _finding(2, severity="critical", resolved=True),
+                _finding(2, severity="critical", resolved=True, positive=1),
                 _finding(3, severity="high", category="security"),
                 _finding(4, severity=None, resolved=None),
                 _finding(5, severity="low", category="test"),
@@ -116,7 +116,7 @@ def test_results_prioritize_actionable_findings_and_preserve_distinct_signals() 
     assert all("hidden" not in row for row in markup.items)
     for key, observed in [
         ("author_reply", ui.label("yes")),
-        ("positive", "—"),
+        ("positive", "1"),
         ("negative", "0"),
         ("applied", "1"),
         ("proposals", "2"),

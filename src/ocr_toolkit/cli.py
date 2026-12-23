@@ -121,6 +121,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments = arguments[:separator]
         # A bare Analysis switch must never consume the following revision.
         arguments = ["--analysis=on" if token == "--analysis" else token for token in arguments]
+        if any(token.partition("=")[0] == "--preview" for token in arguments):
+            from ocr_toolkit import local_cli
+
+            return local_cli.preview_command(parser, arguments, native)
     try:
         args, remaining = parser.parse_known_args(arguments)
     except (argparse.ArgumentError, AuditError) as exc:

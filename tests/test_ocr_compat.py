@@ -191,8 +191,8 @@ def test_committed_manifest_is_valid_and_has_recommended_tested_baseline() -> No
     assert manifest["schema_version"] == 2
     assert manifest["recommended_version"] == preflight.RECOMMENDED_OCR_VERSION
     assert manifest["monitoring_floor"] == preflight.RECOMMENDED_OCR_VERSION
-    assert manifest["runtime_support"]["rejected_before"] == "1.14.12"
-    assert preflight.SUPPORTED_OCR_VERSIONS[0] == "1.14.12"
+    assert manifest["runtime_support"]["rejected_before"] == "1.15.0"
+    assert preflight.SUPPORTED_OCR_VERSIONS[0] == "1.15.0"
     assert "1.14.11" in {row["version"] for row in manifest["releases"]}
     assert "1.14.11" not in preflight.SUPPORTED_OCR_VERSIONS
     assert module.contracts.qualified_runtime_versions(manifest) == (
@@ -796,6 +796,7 @@ def test_large_qualification_queue_starts_with_oldest_ten() -> None:
         "fix(llm): allow unlisted OpenRouter model overrides",
         "fix: correct OpenRouter routing",
         "fix: change model overrides",
+        "perf(review): make review planning opt-in",
         "fix: change providers selection",
         "fix(llm): clarify independent timeouts and deadline diagnostics",
         "fix: distinguish request timeout diagnostics",

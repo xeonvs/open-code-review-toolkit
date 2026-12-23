@@ -210,7 +210,7 @@ def test_promotion_preserves_minimum_and_requires_plan_before_writing(tmp_path):
     promoted = module.core.load_json(manifest_path)
     module.contracts.validate_manifest(promoted, tmp_path)
     supported, deprecated = module.contracts.qualified_runtime_versions(promoted)
-    assert supported[0] == "1.14.12" and supported[-1] == candidate and not deprecated
+    assert supported[0] == "1.15.0" and supported[-1] == candidate and not deprecated
     inventory = module.core.load_json(package / "_qualified_handoffs.json")
     assert set(inventory) == set(supported)
     assert "analysis_plan" in inventory[candidate]["capabilities"]
@@ -739,8 +739,8 @@ def test_refresh_requires_same_asset_and_checkout_before_replacing_receipts(tmp_
     original = manifest_path.read_bytes()
     manifest = json.loads(original)
     # Use an already-tested patch, preserving recommendation and other receipts.
-    version = "1.14.12"
-    previous = "1.14.11"
+    version = "1.15.0"
+    previous = "1.14.17"
     head = "a" * 40
     artifacts = tmp_path / "artifacts"
     candidate = artifacts / ("ocr-compatibility-v" + version)
@@ -751,11 +751,6 @@ def test_refresh_requires_same_asset_and_checkout_before_replacing_receipts(tmp_
         schema_version=5,
         tested_baseline_version=manifest["recommended_version"],
         comparison_version=previous,
-    )
-    evidence["contracts"]["native_handoffs"].append("analysis_plan")
-    evidence["contracts"]["native_handoffs"].sort()
-    evidence["contracts"]["observations"]["native_handoffs"]["analysis_plan"] = (
-        module.settings.ANALYSIS_PLAN_HANDOFF
     )
     status = module.contracts.qualification_status(
         tag=f"v{version}",

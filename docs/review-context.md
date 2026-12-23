@@ -77,6 +77,26 @@ only committed records through fixed `context_list` and `context_get` tools on
 the mandatory internal MCP; neither tool has network, subprocess, arbitrary URL,
 arbitrary identifier, search, traversal, or write authority.
 
+## GitHub Actions references
+
+When a direct `.github/workflows/*.yml` or `*.yaml` file changes, the
+collector compares external `uses` references across the two Git trees.
+For example, updating `example/build/check@v1` to `@v2` in one job still
+shows a peer using `@v1` outside the patch. Compare the `ci.action` facts
+for component `github-actions` on BASE and HEAD. Each fact groups the pins
+by workflow path, job, target including subpath, and step action versus
+reusable workflow. Repetitions count. Reordering steps alone changes nothing.
+A 40-digit hexadecimal ref only describes its syntax. Mixed refs may be intentional.
+
+Coverage scope `changed-targets` only covers targets whose use changed.
+Local references, Docker images and scripts are outside this comparison.
+The parser uses only previously admitted blobs. It never follows remote refs.
+Each tree allows 48 workflows, 512 KiB and 256 external uses in total.
+Each file allows one document, 128 KiB, 8,192 events, 24 nesting levels,
+32,768 characters per scalar and 128 external uses. Missing sources, ambiguous
+keys, anchors, unsupported expressions or limits can make the comparison
+unknown. In that case do not infer deletion or consistent versions.
+
 ## Static .NET evidence
 
 The `dotnet` pack uses the existing immutable collector, store and evidence MCP.

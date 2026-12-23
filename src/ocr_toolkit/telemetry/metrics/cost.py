@@ -69,14 +69,19 @@ def observe_cost(
         return CostObservation(source, usage is not None, gap="model_unavailable")
     if usage is None:
         return CostObservation(source, usage_available=False, gap="usage_unavailable")
-    input_tokens, output_tokens, cached, complete = usage
+    input_tokens, output_tokens, cached, written, complete = usage
     if not complete:
         return CostObservation(source, usage_available=True, gap="usage_unavailable")
     pricing = rates(prices.get(model))
-    if pricing is None or (cached and "input_cache_read" not in pricing):
+    if (
+        pricing is None
+        or (cached and "input_cache_read" not in pricing)
+        or (written and "input_cache_write" not in pricing)
+    ):
         return CostObservation(source, usage_available=True, gap="rates_unavailable")
     estimate = (
-        (input_tokens - cached) * pricing["prompt"]
+        (input_tokens - cached - written) * pricing["prompt"]
+        + (written * pricing["input_cache_write"] if written else 0)
         + output_tokens * pricing["completion"]
         + (cached * pricing["input_cache_read"] if cached else 0)
     )

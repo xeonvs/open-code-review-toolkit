@@ -95,7 +95,7 @@ def review_peer(tmp_path, monkeypatch) -> _ReviewPeer:
         "        print('Error: background content is 81 characters, exceeding the hard "
         "limit of 80 (aborting)', file=sys.stderr)\n"
         "        raise SystemExit(2)\n"
-        "    print(json.dumps({'files': [], 'excluded': excluded}))\n"
+        "    print(os.environ.get('SYNTHETIC_OCR_FILES') or json.dumps({'files': [], 'excluded': excluded}))\n"
         "    raise SystemExit(0)\n"
         "scenario = os.environ.get('SYNTHETIC_OCR_RESUME', '')\n"
         "if '--resume' in args and scenario in {'refused', 'partial', 'other'}:\n"
@@ -347,7 +347,7 @@ def test_incremental_model_executes_only_the_confirmed_selection(
             raise review_runner.IncrementalError("could not mark assigned files unfinished")
 
     incremental = SimpleNamespace(
-        reason="",
+        reason_code="reuse_no_prior",
         child_environment=dict(os.environ),
         select=select,
         confirm=confirm,
@@ -380,8 +380,8 @@ def test_incremental_model_executes_only_the_confirmed_selection(
     ]
     assert json.loads(preview.preview_stdout)["excluded"] is (selection == "confirmed")
     assert confirmed == ([] if selection == "refused" else [{"files": [], "excluded": True}])
-    assert ("narrowed native preview did not accept" in incremental.reason) is (
-        selection == "refused"
+    assert incremental.reason_code == (
+        "reuse_preview_rejected" if selection == "refused" else "reuse_no_prior"
     )
     assert not list(session_home.iterdir())
 
@@ -416,3 +416,146 @@ scenario = os.environ.get""",
     assert "server-start-failed cause=init-deadline" in log
     assert "private continuation" not in log + peer.report.read_text()
     assert "OCR evidence MCP startup:" not in log
+
+
+@pytest.mark.parametrize("mode", ["off", "auto", "advice", "on"])
+def test_local_preview_preserves_live_artifacts(review_peer, monkeypatch, capsys, mode):
+    from ocr_toolkit import cli
+    from tests.test_local_incremental import _review_preview
+
+    peer = review_peer
+    monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
+    raw = _review_preview({"ordinary.unknown": True}).decode()
+    monkeypatch.setenv("SYNTHETIC_OCR_FILES", raw)
+    artifacts = repository_artifacts(peer.root)
+    artifacts.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    protected = (
+        artifacts.store,
+        artifacts.pre_execution_status,
+        artifacts.bootstrap,
+        artifacts.policy_rules,
+        artifacts.action_receipt,
+        artifacts.diagram,
+    )
+    for path in protected:
+        path.write_text("original")
+        path.chmod(0o600)
+    before = [(p.stat().st_ino, p.stat().st_ctime_ns) for p in protected]
+    flags = [] if mode == "off" else [f"--analysis={mode}"]
+    code = cli.main(
+        [
+            "local",
+            "range",
+            peer.base,
+            peer.head,
+            "--preview=json",
+            *flags,
+            "--",
+            "--max-tokens-budget=12345",
+            "--effort=low",
+        ]
+    )
+    output = capsys.readouterr()
+    assert code == 0, output
+    info = json.loads(output.out)
+    assert not output.err and info["files"]["fresh"] == 1
+    assert info["review"] == {"effort": "low", "soft_token_budget": 12345}
+    assert info["analysis"]["mode"] == mode
+    assert len(peer.invocations()) == 1 and peer.invocations()[0]["args"][-1] == "--preview"
+    assert all(p.read_text() == "original" for p in protected)
+    assert [(p.stat().st_ino, p.stat().st_ctime_ns) for p in protected] == before
+    for home in (peer.home, peer.native_home):
+        assert [p.name for p in home.iterdir()] == ["untouched"]
+    assert not any(p.exists() for p in (peer.report, peer.result, peer.stderr))
+
+
+@pytest.mark.parametrize("fault", ["none", "failed", "changed"])
+def test_plan_config_restored_and_credentials_isolated(review_peer, fault):
+    from ocr_toolkit.analysis_plan import capture_plan
+
+    path = review_peer.root / "plan.md"
+    path.write_text("Verify the change to the public interface.")
+    state = review_runner.ReviewRunState(
+        local=True,
+        plan=capture_plan(str(path), explicit_analysis=True),
+        plan_version=review_runner.preflight.RECOMMENDED_OCR_VERSION,
+        debug=SimpleNamespace(case={}),
+    )
+    settings = review_runner.configure.api_settings(
+        review_runner.provider_config_from_environment()
+    )
+    original = {"provider": "", "llm": settings}
+    if fault == "changed":
+        original["provider"] = "other"
+    review_runner.write_ocr_config(original)
+    options = {}
+    if fault == "changed":
+        with pytest.raises(review_runner.ReviewRunnerError, match="isolated Analysis"):
+            with review_runner._plan_execution(state, options):
+                pytest.fail("changed provider opened relay")
+        assert not options and not state.debug.case
+    else:
+
+        def execute():
+            with review_runner._plan_execution(state, options):
+                assert review_runner.read_ocr_config()["llm"] != settings
+                assert not {"OCR_LLM_URL", "OCR_LLM_TOKEN"} & options["child_environment"].keys()
+                if fault == "failed":
+                    raise RuntimeError("interrupted")
+
+        if fault == "failed":
+            with pytest.raises(RuntimeError, match="interrupted"):
+                execute()
+        else:
+            execute()
+        assert state.debug.case["plan_transport"]["exchanges"] == []
+        assert not state.plan_delivered
+    assert review_runner.read_ocr_config() == original
+
+
+@pytest.mark.parametrize("arg", ["--rule", "--rule="])
+def test_preview_history_binds_only_staged_inputs(review_peer, tmp_path, arg):
+    peer = review_peer
+    original = repository_artifacts(peer.root)
+    scratch = replace(repository_artifacts(tmp_path), root=peer.root)
+
+    def args_for(artifacts, rule):
+        rules = [arg, str(rule)] if arg == "--rule" else [arg + str(rule)]
+        return [*peer.args, *rules, "--background-file", str(artifacts.bootstrap)]
+
+    args = args_for(scratch, scratch.policy_rules)
+    assert review_runner._history_arguments(scratch, args) == args_for(
+        original, original.policy_rules
+    )
+    assert args == args_for(scratch, scratch.policy_rules)
+    external = tmp_path / "external.json"
+    assert review_runner._history_arguments(scratch, args_for(scratch, external)) == args_for(
+        original, external
+    )
+    with pytest.raises(review_runner.ReviewRunnerError, match="background differs"):
+        review_runner._history_arguments(scratch, args_for(original, original.policy_rules))
+
+
+@pytest.mark.parametrize(
+    "flags,expected",
+    [
+        (["--effort=low", "--effort=high"], "effort"),
+        (["--effort=unknown"], "effort"),
+        (["--max-tokens-budget=-1"], "budget"),
+        (["--max-tokens-budget=0", "--max-tokens-budget=1"], "budget"),
+    ],
+)
+def test_preview_ambiguous_controls_never_dispatch(review_peer, monkeypatch, flags, expected):
+    from tests.test_local_incremental import _review_preview
+
+    peer = review_peer
+    monkeypatch.setenv("SYNTHETIC_OCR_FILES", _review_preview({"ordinary.unknown": True}).decode())
+    projected = []
+    with pytest.raises(review_runner.ReviewRunnerError, match=expected):
+        review_runner.run_evidence_review(
+            peer.result, peer.stderr, [*peer.args, *flags], local=True, preview=projected
+        )
+    assert not projected and not peer.report.exists()
+    assert not peer.events.exists() or all(
+        call["args"][-1] == "--preview" for call in peer.invocations()
+    )

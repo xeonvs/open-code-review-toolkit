@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -51,6 +52,28 @@ def _author_reply(notes: list[dict[str, Any]], author: int | None) -> bool | Non
             return True
         known &= note.get("system") is False and account is not None
     return False if known else None
+
+
+def _fenced_proposals(body: str) -> dict[str, int | None]:
+    """Count complete top-level suggestion blocks without retaining their contents."""
+    fence = ""
+    candidate = False
+    proposals = 0
+    for line in body.split("\n"):
+        line = line.rstrip(" \t\r")
+        if fence:
+            if len(line) >= len(fence) and not line.strip(fence[0]):
+                proposals += candidate
+                fence = ""
+            continue
+        if match := re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line):
+            fence = match[1]
+            candidate = fence.startswith("`") and bool(
+                re.fullmatch(r"suggestion(?::-\d{1,3}\+\d{1,3})?", match[2].strip())
+            )
+    if 0 < proposals <= MAX_SUGGESTIONS:
+        return {"proposals": proposals, "proposals_known": 0, "applied": None}
+    return {"proposals": None, "applied": None}
 
 
 def _suggestion_counts(value: object) -> dict[str, int | None]:
@@ -173,7 +196,11 @@ def read_note_observations(
                     "author_reply": _author_reply(notes[1:], author),
                     "positive": None,
                     "negative": None,
-                    **_suggestion_counts(note.get("suggestions")),
+                    **(
+                        _suggestion_counts(note["suggestions"])
+                        if "suggestions" in note
+                        else _fenced_proposals(body)
+                    ),
                     "created_at": created,
                     "repeated": None,
                 },

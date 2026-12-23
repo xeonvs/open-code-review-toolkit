@@ -95,6 +95,8 @@ if method == "POST":
     assert fields["fullPath"] in {"example/service", "example/second"}
     assert fields["iid"] == "1"
     key = f"graphql/{fields['fullPath']}"
+    if "awardEmoji" in fields["query"] and "awards" in peer["responses"]:
+        key = "awards"
 else:
     assert method == "GET" and len(args) == 1
     key = url.path
@@ -1279,3 +1281,66 @@ def test_saved_posting_groups_must_reconcile(key, value):
     else:
         timings[key] = value
     assert not valid_timings(run)
+
+
+def test_quiet_refresh_and_awards_with_real_transport(forge, capsys):
+    config, log = forge
+    data = _responses()
+    endpoint = "projects/5/merge_requests/1"
+    data[endpoint].update(state="merged", merged_at=PUBLISHED)
+    data[endpoint + "/discussions"] = [
+        {"notes": [_note(i, data[endpoint + "/discussions"][0]["notes"][0]["body"])]}
+        for i in range(1, 31)
+    ]
+    note_types = ("Note", "DiscussionNote", "DiffNote")
+    data["awards"] = {
+        "data": {
+            "project": {
+                "fullPath": "example/service",
+                "mergeRequest": {
+                    "iid": "1",
+                    "notes": {
+                        "nodes": [
+                            {
+                                "id": f"gid://gitlab/{note_types[i % 3]}/{i}",
+                                "awardEmoji": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+                            }
+                            for i in range(1, 31)
+                        ],
+                        "pageInfo": {"hasNextPage": False},
+                    },
+                },
+            }
+        }
+    }
+    _write(config, data)
+    previous = _collect()
+    assert "award_emoji" not in log.read_text()
+    assert '"awards"' in log.read_text()
+    previous["scope"]["updated_at"] = "2026-12-10T00:00:00Z"
+    assert len(previous["records"][0]["reviews"]) == 30
+    data["projects/5/merge_requests"] = []
+    data["projects/5/pipelines"] = []
+    _write(config, data)
+    log.write_text("")
+    kept = collect(
+        previous=previous,
+        projects=[],
+        bot=BOT,
+        job_names=["review"],
+        start=START,
+        end=END,
+        collect_model=False,
+        quiet_after=14,
+    )
+    assert kept["scope"]["quiet_kept"] == 1, kept["records"][0]["completeness"]
+    assert kept["records"] == previous["records"]
+    assert endpoint not in log.read_text()
+    assert "Kept 1" in capsys.readouterr().err
+    data["awards"]["data"]["project"]["mergeRequest"]["notes"]["nodes"].pop()
+    data[endpoint + "/notes/30/award_emoji"] = [{"user": {"id": 40}, "name": "thumbsup", "id": 13}]
+    _write(config, data)
+    fresh = _collect(kept)
+    assert "quiet_kept" not in fresh["scope"]
+    assert fresh["records"][0]["reactions"]["author_reactions"] == 1
+    assert log.read_text().count("award_emoji") == 1

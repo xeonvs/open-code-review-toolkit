@@ -25,7 +25,7 @@ from ocr_toolkit.local_incremental_state import (
     read_reuse_record,
     write_reuse_record,
 )
-from ocr_toolkit.reporting.reuse_decision import ReuseRefused
+from ocr_toolkit.reporting.reuse_decision import ReuseRefused, WorkReason
 from ocr_toolkit.review_limits import (
     EXCLUSION_ARGUMENT_BYTES,
     MAX_FILES,
@@ -50,16 +50,22 @@ def _digest(value: object) -> str:
     return hashlib.sha256(canonical_json(value)).hexdigest()
 
 
+class ExclusionError(IncrementalError):
+    def __init__(self, code: WorkReason) -> None:
+        self.code = code
+        super().__init__(report_labels()[code])
+
+
 def exclusion_patterns(preview: Collection[str], matches: set[str], previous: str | None) -> str:
     """Encode literal candidate paths for the subsequent exact native preview."""
     if any("," in path for path in preview) or len({path.casefold() for path in preview}) != len(
         preview
     ):
-        raise IncrementalError(report_labels()["reuse_patterns"])
+        raise ExclusionError("reuse_patterns")
     escaped = [re.sub(r"([][*?{}])", r"\\\1", path) for path in sorted(matches)]
     patterns = ",".join(([previous] if previous else []) + escaped)
     if len(patterns.encode()) > EXCLUSION_ARGUMENT_BYTES:
-        raise IncrementalError(report_labels()["reuse_exclusion_limit"])
+        raise ExclusionError("reuse_exclusion_limit")
     return patterns
 
 
@@ -215,8 +221,8 @@ class LocalReuse:
             and changed <= {_digest(path) for path in self.keys.keys() - self.matching.keys()}
         )
 
-    def begin(self, excluded: set[str], *, resuming: bool = False) -> None:
-        """Mark assigned work unfinished before dispatch, including on abrupt interruption."""
+    def check_capacity(self) -> None:
+        """Check the largest possible result without invalidating existing history."""
         # All authenticated identities and origins have fixed encoded lengths.
         # Size a complete result before replacing even one prior completion.
         all_files = dict.fromkeys(self.keys.values(), ("0" * 40, "0" * 36))
@@ -224,6 +230,10 @@ class LocalReuse:
         size = len(canonical_json({"record": record, "mac": "0" * 64}))
         if size > MAX_STATE_BYTES:
             raise ReuseRefused("state_bytes", size, MAX_STATE_BYTES)
+
+    def begin(self, excluded: set[str], *, resuming: bool = False) -> None:
+        """Mark assigned work unfinished before dispatch, including on abrupt interruption."""
+        self.check_capacity()
         self.retained = {path: self.matching[path] for path in excluded}
         self.persist({}, checkpoint_digest=self.checkpoint_digest if resuming else "")
 

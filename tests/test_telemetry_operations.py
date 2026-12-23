@@ -206,15 +206,15 @@ def test_operations_uses_distinct_dates_and_populations_for_jobs_and_publication
     assert publications == [jobs[0], [[0, 2, 0], [0, 1, 0]]]
     assert 'class="level4"' in operations and "2026-01-07" in operations
     assert operations.index("<code>script_failure</code>") < operations.index(
-        "<code>runner_system_failure</code>"
+        "<code>canceled_unknown</code>"
     )
     assert f"2 · {_label('ops_cumulative')} 67%" in operations
     assert f"1 · {_label('ops_cumulative')} 100%" in operations
     assert "<code>authentication</code>" in operations
-    assert f"{_label('ops_median')} 10 {_label('ops_seconds')}" in operations
+    assert f"{_label('ops_median')} 10.00 {_label('ops_seconds')}" in operations
     assert f"{_label('ops_known_timings')} 1 / 1" in operations
     assert _card("ops_dlp_omitted_comments", "1") in operations
-    assert _card("ops_estimated_usd", "0.08") in operations
+    assert _card("ops_estimated_usd", "$0.08") in operations
     assert report["technical"]["cost"]["pricing_coverage"] == ratio(1, 2)
     assert '<h3 id="details">' in operations
     assert "<details><summary>synthetic/widget</summary>" in operations

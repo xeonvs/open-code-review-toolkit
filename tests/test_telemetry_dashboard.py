@@ -9,7 +9,7 @@ import pytest
 from ocr_toolkit.telemetry.collection.discussions import MAX_NOTES
 from ocr_toolkit.telemetry.presentation import build_report
 from ocr_toolkit.telemetry.presentation.markup import ReportMarkup
-from ocr_toolkit.telemetry.presentation.overview import _money, _preview, _time
+from ocr_toolkit.telemetry.presentation.overview import _preview, _time
 from ocr_toolkit.telemetry.snapshot import TelemetryError, read_document
 
 
@@ -144,8 +144,8 @@ def test_legacy_or_empty_snapshot_has_no_invented_outcomes(demo_bytes, size):
 
 def test_summary_rounding_and_extra_projects_remain_visible():
     ui = ReportMarkup("en", anonymize=True)
-    assert _money(0.001) == "&lt; $0.01"
-    assert _money(None) == _time(ui, None) == "—"
+    assert ui.money(0.001) == "&lt; $0.01"
+    assert ui.money(None) == _time(ui, None) == "—"
     assert _time(ui, 12) == ui.label("brief_mins")
     assert _time(ui, 86400) == "1 " + ui.label("unit_days")
     rendered = _preview(ui, [str(i) for i in range(9)])
@@ -169,3 +169,20 @@ def test_review_identities_are_unique_and_bounded(demo_bytes, identities):
     source["records"][0]["reviews"] = [{"source_note_id": value} for value in identities]
     with pytest.raises(TelemetryError, match="Duplicate" if len(identities) > 1 else "identity"):
         _read(source)
+
+
+@pytest.mark.parametrize(
+    ("lang", "count", "amount"),
+    [("en", "1,000", "$1,234.50"), ("ru", "1\u202f000", "$1\u202f234,50")],
+)
+def test_localized_table_keys_keep_numeric_order_without_reinterpreting_text(lang, count, amount):
+    ui = ReportMarkup(lang, anonymize=False)
+    cells = [ui.scalar(n) for n in (2, 999, 1000, -1000, 1000000, 2.001)]
+    cells.extend([ui.money(1234.5), ui.money(0.001), ui.scalar(None), ui.scalar(count)])
+    table = ui.table(["value"], [[v] for v in cells])
+    assert f'<td><span data-sort="1000">{count}</span></td>' in table
+    assert f'<td><span data-sort="1234.5">{amount}</span></td>' in table
+    for raw in ("-1000", "1000000", "0.001", "2.001"):
+        assert f'data-sort="{raw}"' in table
+    assert f"<td>{count}</td>" in table and "<td>—</td>" in table
+    assert ui.cell(ui.scalar(1000) + " / 2000") == f"<td>{count} / 2000</td>"

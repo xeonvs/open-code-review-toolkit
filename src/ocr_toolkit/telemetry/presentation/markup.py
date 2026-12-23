@@ -3,6 +3,7 @@
 import html
 from typing import Any
 
+from ..collection.facts import instant
 from .labels import catalog
 
 REPORT_CSS = """
@@ -25,6 +26,17 @@ thead th{background:var(--fill)}td,th{overflow-wrap:anywhere}td{font-variant-num
 """
 
 
+class _NumericText(str):
+    """Keep the original number until a standalone table cell needs its key."""
+
+    number: int | float
+
+    def __new__(cls, text: str, number: int | float) -> "_NumericText":
+        instance = super().__new__(cls, text)
+        instance.number = number
+        return instance
+
+
 class ReportMarkup:
     def __init__(self, lang: str, *, anonymize: bool) -> None:
         self.lang = lang
@@ -37,15 +49,39 @@ class ReportMarkup:
         text = self.labels.get(key)
         return html.escape(text if text else key.replace("_", " ").capitalize())
 
+    def decimal(self, value: float, places: int = 2) -> str:
+        text = f"{value:,.{places}f}"
+        return text.replace(",", "\u202f").replace(".", ",") if self.lang == "ru" else text
+
+    def money(self, value: float | None) -> str:
+        if value is None:
+            return "—"
+        prefix = "&lt; " if 0 < value < 0.01 else ""
+        return _NumericText(prefix + "$" + self.decimal(0.01 if prefix else value), value)
+
     def scalar(self, value: Any, *, field: str | None = None) -> str:
         if value is None:
             return "—"
         if type(value) is bool:
             return self.label("yes" if value else "no")
+        if type(value) in (float, int) and field:
+            if (
+                field.endswith("_usd")
+                or field == "estimated_cost_per_100_priced_successful_results"
+            ):
+                return self.money(value)
+            if field.endswith("_seconds") or field == "opening_to_completion_median":
+                return self.elapsed(value)
         if type(value) is int:
-            return f"{value:,}".replace(",", "\u202f")
+            return _NumericText(self.decimal(value, 0), value)
         if type(value) is float:
-            return f"{value:.6g}"
+            if field in {"pooled_delta", "project_equal_delta"}:
+                return _NumericText(
+                    self.decimal(value * 100, 1) + " " + self.label("percentage_points"), value
+                )
+            return _NumericText(self.decimal(value), value)
+        if isinstance(value, str) and (moment := instant(value)):
+            return moment.strftime("%Y-%m-%d %H:%M UTC")
         if self.anonymous and field in {"project", "person", "model"} and isinstance(value, str):
             _, _, index = value.rpartition(" ")
             if index.isascii() and index.isdecimal():
@@ -61,6 +97,8 @@ class ReportMarkup:
     def elapsed(self, seconds: int | float | None) -> str:
         if seconds is None:
             return "—"
+        if seconds < 60:
+            return f'<span data-sort="{seconds}">{self.decimal(seconds)} {self.label("ops_seconds")}</span>'
         value, unit = (
             (seconds / 86400, "unit_days")
             if seconds >= 86400
@@ -70,15 +108,23 @@ class ReportMarkup:
                 else (seconds / 60, "unit_minutes")
             )
         )
-        return f'<span data-sort="{seconds}">{value:.1f} {self.label(unit)}</span>'
+        return f'<span data-sort="{seconds}">{self.decimal(value, 1)} {self.label(unit)}</span>'
 
     def folded(self, title: str, body: str) -> str:
         return f"<details><summary>{title}</summary>{body}</details>"
 
+    @staticmethod
+    def cell(text: str) -> str:
+        # Plain integers already sort numerically. Composite labels and nested
+        # percentages retain their own semantics instead of inheriting a key.
+        if isinstance(text, _NumericText) and str(text.number) != text:
+            return f'<td><span data-sort="{html.escape(str(text.number))}">{text}</span></td>'
+        return f"<td>{text}</td>"
+
     def table(self, headers: list[str], contents: list[list[str]]) -> str:
         heading = "".join(f'<th scope="col">{value}</th>' for value in headers)
         body = "".join(
-            "<tr>" + "".join(f"<td>{value}</td>" for value in row) + "</tr>" for row in contents
+            "<tr>" + "".join(self.cell(value) for value in row) + "</tr>" for row in contents
         )
         return f'<div class="table-wrap"><table><thead><tr>{heading}</tr></thead><tbody>{body}</tbody></table></div>'
 

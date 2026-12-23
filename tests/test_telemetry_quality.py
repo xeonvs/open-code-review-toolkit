@@ -190,7 +190,7 @@ def test_adoption_sensitivity_preserves_project_rows_inside_details():
     rendered = workflow_section(ui, report)
     assert "team/balanced" in rendered
     details = rendered.split("<summary>Sensitivity to change size and project mix</summary>", 1)[1]
-    assert "team/sensitivity" in details and ">0.125<" in details
+    assert "team/sensitivity" in details and ">12.5 pp<" in details
 
 
 def test_no_dead_links_for_truncated_or_empty_worklists():

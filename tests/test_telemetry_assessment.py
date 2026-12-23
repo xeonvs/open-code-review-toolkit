@@ -14,7 +14,7 @@ _REPORT = {
         "anonymized": False,
     }
 }
-_CANDIDATES = re.compile(r'<li class="assess-row"><div><strong>([^<]+)</strong>')
+_CANDIDATES = re.compile(r'<li class="assess-row"[^>]*><div><strong>([^<]+)</strong>')
 _BINDING = re.compile(r'data-assess-sample="([0-9a-f]{64})"')
 
 
