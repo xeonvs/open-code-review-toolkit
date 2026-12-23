@@ -1,3 +1,29 @@
+## 0.19.0 - 2026-12-23
+
+### 🚀 Features
+
+- The telemetry report shows daily spend and the average, median and 90th percentile cost of priced reviews. Check the number of unpriced results alongside these estimates. Named reports also list the most expensive reviews. ([#464](https://github.com/xeonvs/open-code-review-toolkit/issues/464))
+- Telemetry now groups manually assessed false positives by MR and distinguishes severity, missing feedback and canceled jobs. Collection batches empty reaction checks. Use `ocr-ci telemetry collect --update --quiet-after 14` to skip optional refreshes for older closed or merged changes. Omit the option to refresh late feedback. ([#465](https://github.com/xeonvs/open-code-review-toolkit/issues/465))
+- Inspect review scope and workflow changes before acting on findings.
+
+  - Added `ocr-ci local range main HEAD --reuse --preview` and `--preview=json` to estimate fresh work without calling the model. The resulting review reports how much work was actually reused.
+  - Added `ci.action` evidence to compare changed external GitHub Actions references with other workflows in the same revision.
+
+  ([#467](https://github.com/xeonvs/open-code-review-toolkit/issues/467))
+
+### 🐛 Bug Fixes
+
+- GitLab review summaries retain separate cache read and write counts for telemetry. The report applies their respective rates and excludes results with missing required rates from estimated spend. ([#464](https://github.com/xeonvs/open-code-review-toolkit/issues/464))
+
+### 🛠 Maintenance
+
+- Target checksum-verified Open Code Review 1.15.0 after qualifying 1.14.17 through 1.15.0. ([#463](https://github.com/xeonvs/open-code-review-toolkit/issues/463))
+
+### Removals
+
+- Toolkit 0.19.0 raises the minimum Open Code Review version from 1.14.12 to 1.15.0. Local and GitLab reviews reject all 1.14.x binaries, including runs without Analysis. Upgrade the Toolkit wheel and OCR binary together before running preflight. ([#463](https://github.com/xeonvs/open-code-review-toolkit/issues/463))
+
+
 ## 0.18.4 - 2026-12-20
 
 ### 🚀 Features
