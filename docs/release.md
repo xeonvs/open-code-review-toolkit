@@ -127,6 +127,28 @@ The release authorizer requires each strict main ruleset check's successful
 conclusion from its configured app at the reviewed head, then reconciles the
 squash parent and tree against the reviewed pair.
 
+Finalize the title and body before opening the ready release PR. Editing the
+body can start another suite on the same head. Even when the PR shows green,
+GitHub can return multiple runs for a required name and app under `filter=latest`.
+Before merging, use the protected base checkout and the reviewed full head
+SHA to check the same response as the release authorizer.
+
+```sh
+repo=xeonvs/open-code-review-toolkit
+checks=$(gh api "repos/$repo/commits/${HEAD_SHA:?}/check-runs?filter=latest&per_page=100") &&
+rules=$(gh api "repos/$repo/rules/branches/main") &&
+printf '[%s,%s]\n' "$checks" "$rules" | python3 -c '
+import json, sys
+from scripts.release_authorization import _validate_check_runs
+checks, rules = json.load(sys.stdin)
+_validate_check_runs(checks, {"rules": rules}, sys.argv[1])
+' "$HEAD_SHA"
+```
+
+A duplicate blocks merge. Preserve the runs and validate a fresh signed head.
+After a merged authorization failure, first rule out any build, publication,
+tag or draft before preparing a replacement PR for the same version.
+
 The focused release set includes `tests/test_release_authorization.py`,
 `tests/test_release_receipt.py`, `tests/test_release_notes.py`,
 `tests/test_environment_contract.py` and `tests/test_operations_docs.py`.
