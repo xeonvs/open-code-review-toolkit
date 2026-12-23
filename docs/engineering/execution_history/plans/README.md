@@ -33,4 +33,5 @@ Each new repository plan archived through the engineering-workflow lifecycle is 
 - [2026-12-19-toolkit-0-18-3-analysis-evidence-performance-gitlab-reviews-and-telemetry.md](2026-12-19-toolkit-0-18-3-analysis-evidence-performance-gitlab-reviews-and-telemetry.md)
 - [2026-12-20-toolkit-0-18-4-review-limits-cost-warnings-and-reliable-local-history.md](2026-12-20-toolkit-0-18-4-review-limits-cost-warnings-and-reliable-local-history.md)
 - [2026-12-23-toolkit-0-19-0-ocr-compatibility-telemetry-local-workload-and-actions-evidence.md](2026-12-23-toolkit-0-19-0-ocr-compatibility-telemetry-local-workload-and-actions-evidence.md)
+- [2026-12-23-toolkit-0-19-1-gitlab-review-freshness-and-telemetry.md](2026-12-23-toolkit-0-19-1-gitlab-review-freshness-and-telemetry.md)
 <!-- engineering-workflow:index:end -->

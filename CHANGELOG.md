@@ -1,3 +1,15 @@
+## 0.19.1 - 2026-12-23
+
+### 🚀 Features
+
+- GitLab reviews now check every 60 seconds whether they can still be published. Set `OCR_REVIEW_FRESHNESS_SECONDS` to change the interval or use zero to disable polling. Exit 77 allows an optional GitLab retry when only the target head moved before publication. Logs and offline telemetry report stopped and refused work with token totals when available. ([#471](https://github.com/xeonvs/open-code-review-toolkit/issues/471))
+- `ocr-ci telemetry` distinguishes partly confirmed findings from disputed findings and shows fully confirmed, at least partly confirmed and disputed shares overall and by category and severity. Older snapshots still load. Keep a private copy before updating if you need to reopen the snapshot with Toolkit 0.19.0. ([#472](https://github.com/xeonvs/open-code-review-toolkit/issues/472))
+
+### 🛠 Maintenance
+
+- Recommend checksum-verified Open Code Review 1.15.1. Open Code Review 1.15.0 remains supported. ([#473](https://github.com/xeonvs/open-code-review-toolkit/issues/473))
+
+
 ## 0.19.0 - 2026-12-23
 
 ### 🚀 Features
