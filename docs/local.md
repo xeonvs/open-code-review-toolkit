@@ -238,6 +238,15 @@ They scan selected files or immutable Git blobs, produce private reports and
 compare exact runs. They require only the toolkit, without OCR or an LLM, and
 operate independently of the local review/provider configuration.
 
+If publication reports a secret in a sentence about test results, use the
+private DLP audit or the [debug journal](#read-capture-and-dlp-metadata) to
+check the detector. A credential name in a code span followed by a colon and
+a count can be interpreted as a credential assignment after Markdown is
+rendered. For a test summary, write the count as a complete sentence. For
+example, use "12 tests passed without the `EXAMPLE_TOKEN` variable." Keep DLP
+enabled. If the text contains credential material, remove that material before
+sharing the finding.
+
 <!-- ew:invariant id="local-review.preparation" -->
 ## Review preparation
 

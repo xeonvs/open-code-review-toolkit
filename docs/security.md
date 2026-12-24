@@ -530,6 +530,11 @@ Unicode, configured secret values, credential literals, contacts and forbidden
 source text. Configured values are checked before whitespace/NFC normalization
 as well as afterwards. An exact code match does not exempt sensitive material.
 
+A code-spanned credential identifier followed by a colon and a small integer
+can become an assignment in the rendered security view. A test-count phrase
+after that integer gives no proof about the value's origin. Publication keeps
+this case subject to the same credential checks in prose and literal source.
+
 Publication prose has a separate safe presentation step that remains mandatory when
 semantic DLP is disabled. HTTP/HTTPS, relative and anchor Markdown links remain links
 after destination validation;

@@ -90,6 +90,25 @@ def test_source_proof_does_not_waive_mandatory_finding_prose() -> None:
 
 
 @pytest.mark.parametrize(
+    ("prose", "expected"),
+    (
+        ("12 tests passed without the `EXAMPLE_TOKEN` variable.", "passed"),
+        ("Tests without `EXAMPLE_TOKEN`: 12 passed.", "publication-filtered"),
+    ),
+)
+def test_test_count_finding_requires_unambiguous_prose_even_with_source_proof(
+    prose, expected
+) -> None:
+    result, publication, _ = projected_source(
+        "def parse(parts):\n    return parts[0]\n", prose=prose
+    )
+    assert publication["state"] == expected
+    assert [finding["content"] for finding in result["comments"]] == (
+        [prose] if expected == "passed" else []
+    )
+
+
+@pytest.mark.parametrize(
     "path", ["src/script", "src/example.txt", "src/example.py", "src/example.pyi"]
 )
 @pytest.mark.parametrize(
