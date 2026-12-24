@@ -36,7 +36,8 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-003 | Group warnings and preserve admitted unfinished-file diagnostics (#477). | WQ-03 | done |
 | REQ-004 | Clarify single-path reads in Review and Analysis (#482). | WQ-03 | done |
 | REQ-006 | Record version and input-size provenance and compare comparable token use (#480). | WQ-04 | done |
-| REQ-007 | Improve report layout and add accessible offline charts (#479). | WQ-05 | pending |
+| REQ-007 | Improve report layout and add accessible offline charts (#479). | WQ-05 | done |
+| REQ-010 | Audit library and Actions versions and keep dependency and CI pins consistent. | WQ-05 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -89,7 +90,7 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-02 `done` — REQ-005 and REQ-009 verified publishable test-count wording and corrected the network benchmark interval. Ambiguous credential input remains denied and the #478 admission request remains open. Toolkit self-review passed on the original stage. The benchmark follow-up enters the final aggregate self-review.
 - WQ-03 `done` — REQ-002, REQ-003 and REQ-004 verified local completion, warning counts, filtered coverage display and read diagnostics.
 - WQ-04 `done` — REQ-006 record verified version and byte counts, recover attributable historical versions, and compute normalized estimates and common-basis prices.
-- WQ-05 `in_progress` — REQ-007 fix layout and render charts against the verified report metrics. Run the final toolkit self-review over the combined implementation before pushing the complete draft.
+- WQ-05 `in_progress` — REQ-007 render and verify the offline charts. REQ-010 refresh the dependency lock and verify Actions and uv pins. Run the final toolkit self-review before pushing the complete draft.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
@@ -163,12 +164,31 @@ behavior before changing any persisted schema.
   anonymized mode. Run one final private toolkit self-review with the installed
   stable toolkit over the full dev-to-draft range before pushing it. Verify the
   same status, coverage and admission conditions.
+- WQ-05 compare published release tags and commits for all external Actions,
+  check the locked dependency tree against its registry, and verify the
+  same-series uv update with official per-platform archive digests. Audit the
+  resolved dependencies and exercise installed packages with the updated lock.
 - WQ-06 required CI, dependency and secret gates, TestPyPI dev, stable
   TestPyPI/PyPI readback and immutable release asset verification. Close issues
   on evidence, restore aligned protected branches, verify site drafts and
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+2026-12-24: The final report and dependency candidate passed 172 focused
+tests on the refreshed lock, including both installed package forms and CI
+workflow contracts. Chrome passed the wheel report checks in English and
+Russian at 375, 1024 and 1440 px, with named and anonymous data. Additional
+priced and rated fixtures checked plotted counts, spend totals and scale.
+The synthetic demo also passed navigation, assessment and print at five
+widths across three report variants.
+
+2026-12-24: Verified the tag and commit of all ten external Actions against
+their official repositories. Updated ten locked packages within current
+constraints and checked that the registry shows no remaining updates.
+Updated uv to 0.13.17 across hosted jobs and the local dependency audit with
+official SHA-256 digests for every selected platform. The audit passed.
+Defer uv 0.14 because it changes cache and TLS defaults.
 
 2026-12-24: The telemetry collection and metrics stage passed 984 scoped
 tests, including collection, refresh and report generation from the wheel and
@@ -235,8 +255,8 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-05 render and verify the offline report, then run the combined Toolkit
-self-review before the final draft push to #483.
+WQ-05 run the aggregate quality gate and the combined Toolkit self-review,
+then verify the final push to draft #483.
 
 ### Plan Fidelity Check
 
@@ -247,9 +267,9 @@ rollout and cleanup have explicit steps.
 
 ### Reconciliation Check
 
-Milestone 44 contains exactly #477–#482. Verify the plan-only draft targets
-dev from the checked release branch and carries the same milestone. Keep the
-cleanup-only commit separate until delivery.
+Milestone 44 contains #477–#482. Draft #483 targets dev from the checked
+release branch and carries the same milestone. Keep the cleanup-only commit
+separate until delivery.
 
 ### Closure Gate
 
@@ -263,9 +283,9 @@ branch protection. Complete website rollout and verify release cleanup.
 
 ### Handoff Notes
 
-Open this revision as a plan-only draft and verify its refs and milestone.
-Start with #478 after plan review, then follow the approved stage order and
-draft checkpoints.
+Keep #483 in draft for owner review after publishing the implementation
+and its validation evidence. Stable release, site rollout and cleanup are
+delivery steps in WQ-06.
 
 ## Recently Completed
 

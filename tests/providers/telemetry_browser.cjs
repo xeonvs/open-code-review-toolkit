@@ -5,6 +5,20 @@ const path = require("node:path");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require("playwright-core");
 
+// Price dots and rating arcs are tested against the exact cohort in report.json.
+async function inspectSpend(page, spend) {
+  const cost = page.locator(".panel").filter({has: page.locator(".ops-cost-total")}).last();
+  assert.equal(await cost.locator(".ops-cost-total + p").count(), 1);
+  assert.equal(await cost.locator(".dot-strip circle").count(), spend.reviews.length);
+  assert(spend.total_usd === null || Math.abs(
+    spend.daily.reduce((sum, day) => sum + day.estimated_usd, 0) - spend.total_usd
+  ) < 1e-8);
+  for (const x of await cost.locator(".dot-strip circle").evaluateAll(nodes =>
+    nodes.map(node => Number(node.getAttribute("cx"))))) {
+    assert(x >= 6 && x <= 634);
+  }
+}
+
 async function inspect(browser, directory, width) {
   const report = JSON.parse(fs.readFileSync(path.join(directory, "report.json")));
   const page = await browser.newPage({offline: true, viewport: {width, height: 900}});
@@ -16,6 +30,9 @@ async function inspect(browser, directory, width) {
     await page.locator('nav [href="#process"]').click();
     assert.equal(new URL(page.url()).hash, "#process");
     await page.locator('nav [href="#technical"]').click();
+    const kpis = await page.locator(".ops-kpis dd").evaluateAll(nodes =>
+      nodes.every(node => getComputedStyle(node).whiteSpace === "nowrap"));
+    assert(kpis);
     const day = page.locator(".activity-grid rect.level4").first();
     const out = page.locator(".activity-readout");
     await day.hover();
@@ -38,6 +55,14 @@ async function inspect(browser, directory, width) {
       assert(await details.locator('a[rel="noreferrer"]').first().isVisible());
     }
     await page.locator('nav [href="#process"]').click();
+    const ratingCounts = Object.entries(report.quality.verdicts)
+      .filter(([name, count]) => count > 0 && !["unknown", "unrated"].includes(name));
+    assert.equal(await page.locator(".rating-ring circle").count(), ratingCounts.length);
+    if (report.quality.findings) {
+      const matrix = page.locator(".quality-matrix");
+      assert.equal(await matrix.getAttribute("tabindex"), "0");
+      assert(await page.locator(".matrix-scroll-note").isVisible());
+    }
     const timeline = page.locator("#process .quality-process").first();
     await timeline.locator("summary").first().click();
     const table = timeline.locator("table").first();
@@ -52,8 +77,36 @@ async function inspect(browser, directory, width) {
     await button.click();
     assert.deepEqual(await stages.allTextContents(), ascending.reverse());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.locator('nav [href="#technical"]').click();
+    await page.locator("#technical .ops-trace-timings").waitFor({state:"visible"});
+    await page.emulateMedia({media:"print"});
+    assert(await page.locator("#technical .ops-trace-timings").isVisible());
+    assert(await page.locator("#overview").isHidden());
     assert.deepEqual(errors, []);
     console.log(width, await page.locator("html").getAttribute("lang"), report.scope.anonymized, "passed");
+  } finally { await page.close(); }
+}
+
+// The installed harness writes separate priced and rated fixture states.
+async function inspectCharts(browser, directory) {
+  const report = JSON.parse(fs.readFileSync(path.join(directory, "report.json")));
+  const page = await browser.newPage({offline: true, viewport: {width: 375, height: 900}});
+  try {
+    await page.goto(pathToFileURL(path.join(directory, "report.html")).href);
+    if (report.technical.cost) {
+      await page.locator('nav [href="#technical"]').click();
+      await inspectSpend(page, report.technical.cost.comparison);
+    } else {
+      await page.locator('nav [href="#process"]').click();
+      const {verdicts, by_category, by_severity} = report.quality;
+      const rated = ["confirmed", "partly_confirmed", "wrong", "disputed", "legacy_mixed"];
+      const segments = group => rated.filter(key => group[key] > 0).length;
+      assert.equal(await page.locator(".rating-ring circle").count(), segments(verdicts));
+      assert.equal(await page.locator(".rating-row .segment").count(),
+        [...Object.values(by_category), ...Object.values(by_severity)]
+          .reduce((sum, group) => sum + segments(group.verdicts), 0));
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   } finally { await page.close(); }
 }
 
@@ -64,6 +117,12 @@ async function inspect(browser, directory, width) {
   const browser = await chromium.launch({channel: "chrome"});
   try {
     for (const name of reports)
-      for (const width of [1024, 1280, 1440]) await inspect(browser, path.join(root,name), width);
+      for (const width of [375, 1024, 1440]) await inspect(browser, path.join(root,name), width);
+    for (const subdir of ["priced-state", "rating-state"]) {
+      const sibling = path.join(path.dirname(root), subdir);
+      if (fs.existsSync(sibling))
+        for (const name of fs.readdirSync(sibling).filter(name => /^report-(en|ru)-[a-f0-9]{32}$/.test(name)))
+          await inspectCharts(browser, path.join(sibling, name));
+    }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

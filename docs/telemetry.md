@@ -100,8 +100,8 @@ The share of total spending covered is unknown. A change with several delivered 
 reach. A partial result still counts as delivery. For the typical time,
 half of the merged changes with known dates took this long or less.
 
-**Print summary** prints Impact from any view. It shows the first six
-projects in each list and indicates when more are available on screen.
+**Print current section** prints the open view and any expanded details.
+Open **Impact** to print the summary with the first six projects in each list.
 Blue marks activity, green marks confirmed success, amber marks constraints
 and red marks failures. Text, counts and line styles also carry meaning.
 

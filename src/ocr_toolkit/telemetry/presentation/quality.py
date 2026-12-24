@@ -8,7 +8,7 @@ from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDI
 from ocr_toolkit.telemetry.metrics.common import count, data
 from ocr_toolkit.telemetry.metrics.insights import VERDICTS
 
-from .chart import bars, trend
+from .chart import bars, segments, trend
 from .markup import ReportMarkup
 from .results import MAX_RESULT_ROWS
 
@@ -52,6 +52,15 @@ STYLE = """
 .quality-labels{display:flex;flex-wrap:wrap;gap:.35rem .85rem;margin:.75rem 0;padding:0;list-style:none}
 .quality-labels li{border:1px solid var(--line);padding:.25rem .4rem;border-radius:.35rem;font-size:.85rem}
 .quality-labels b{margin-inline-end:.28rem}
+.rating-hero{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.rating-ring{width:7.5rem;height:7.5rem;flex:0 0 auto}
+.rating-ring circle{fill:none;stroke-width:11;stroke:var(--segment)}
+.rating-ring text{fill:var(--ink);font-weight:700;font-size:17px}
+.rating-row{margin:.65rem 0}.rating-row .segments{margin:.22rem 0}
+.rating-row[data-sparse=true] .segments{opacity:.72}
+.rating-row small{color:var(--muted)}
+.rating-counts{display:flex;flex-wrap:wrap;gap:.22rem .7rem;margin:.24rem 0;font-size:.81rem}
+.matrix-scroll-note{font-size:.8rem}
 .quality-projects td:first-child{min-width:11ch}
 @media (max-width:560px){
   .quality-matrix th,.quality-matrix td{font-size:.78rem}
@@ -62,6 +71,7 @@ STYLE = """
 _SEVERITIES = (*OCR_FINDING_SEVERITY_ORDER, "unknown")
 _CATEGORIES = (*OCR_FINDING_CATEGORY_ORDER, "unknown")
 RATING_SHARES = ("fully_confirmed_rating", "at_least_partly_confirmed_rating", "disputed_rating")
+_RATED = tuple(key for key in VERDICTS if key not in {"unrated", "unknown"})
 _MERGE_BANDS = ("same_day", "days_1_3", "days_4_7", "days_8_14", "days_15_plus")
 
 
@@ -116,12 +126,57 @@ def _heatmap(ui: ReportMarkup, quality: dict[str, Any], *, link_results: bool) -
             cells.append(f"<td{heat}>{cell}</td>")
         matrix_rows.append(f'<tr><th scope="row">{ui.label(kind)}</th>{"".join(cells)}</tr>')
     table = (
-        '<div class="table-wrap quality-matrix"><table>'
+        f'<div class="table-wrap quality-matrix" tabindex="0" role="region" '
+        f'aria-label="{ui.label("team_finding_mix")}"><table>'
         f'<thead><tr><th scope="col">{ui.label("team_category")}</th>{headings}</tr></thead>'
         f"<tbody>{''.join(matrix_rows)}</tbody></table></div>"
     )
     note = ui.label("team_matrix_note").format(count=ui.scalar(quality["findings"]))
-    return f'<p class="muted">{note}</p>' + table
+    return f'<p class="muted">{note}</p>' + table + ui.note("matrix_scroll_note")
+
+
+def _rating_donut(ui: ReportMarkup, verdicts: dict[str, int], rated: int) -> str:
+    """Render the distribution across rated findings with the confirmed share at center."""
+    arcs = []
+    start = 0.0
+    for index, key in enumerate(_RATED):
+        length = 100 * verdicts[key] / rated
+        if length:
+            arcs.append(
+                f'<circle class="tone-{index}" cx="50" cy="50" r="39" pathLength="100" '
+                f'stroke-dasharray="{length:.6f} {100 - length:.6f}" '
+                f'stroke-dashoffset="{-start:.6f}"/>'
+            )
+        start += length
+    share = ui.decimal(100 * verdicts["confirmed"] / rated, 0)
+    return (
+        '<svg class="rating-ring" aria-hidden="true" viewBox="0 0 100 100">'
+        f'<g transform="rotate(-90 50 50)">{"".join(arcs)}</g>'
+        f'<text x="50" y="55" text-anchor="middle">{share}%</text></svg>'
+    )
+
+
+def _rating_bar(ui: ReportMarkup, key: str, group: dict[str, Any]) -> str:
+    """Show ratings as shares of rated findings and state the total sample separately."""
+    rated = group["rated_coverage"]["numerator"]
+    total = group["rated_coverage"]["denominator"]
+    labels = [ui.label("team_rating_" + verdict) for verdict in _RATED]
+    values = [group["verdicts"][verdict] for verdict in _RATED]
+    descriptions = " ".join(
+        f"<span>{label} {ui.scalar(value)}</span>"
+        for value, label in zip(values, labels, strict=True)
+        if value
+    )
+    coverage = ui.label("rating_sample").format(rated=ui.scalar(rated), total=ui.scalar(total))
+    sparse = 0 < rated < 10
+    sample = " · " + ui.label("rating_small_sample") if sparse else ""
+    return (
+        f'<div class="rating-row" data-sparse="{str(sparse).lower()}">'
+        f"<b>{ui.label(key)}</b> <small>{coverage}{sample}</small>"
+        + segments(values, labels, counts=True)
+        + (f'<p class="rating-counts">{descriptions}</p>' if descriptions else "")
+        + "</div>"
+    )
 
 
 def _outcomes(
@@ -132,12 +187,14 @@ def _outcomes(
     groups: dict[str, Any],
     order: tuple[str, ...],
 ) -> str:
+    """Render each rating group and retain exact coverage and proposal figures."""
     columns = ["brief_rated", *RATING_SHARES]
     show_legacy = quality["verdicts"]["legacy_mixed"]
     if show_legacy:
         columns.append("team_rating_legacy_mixed")
     columns.append("team_proposal_application")
     rows = []
+    shares = []
     for key in order:
         if (group := groups.get(key)) is not None:
             row = [
@@ -149,8 +206,9 @@ def _outcomes(
                 row.append(ui.scalar(group["verdicts"]["legacy_mixed"]))
             row.append(ui.value(group["proposal_application"]))
             rows.append(row)
+            shares.append(_rating_bar(ui, key, group))
     table = ui.table([ui.label(key) for key in (heading, *columns)], rows)
-    return ui.folded(ui.label(title), table)
+    return _panel(ui, heading, "".join(shares) + ui.folded(ui.label(title), table))
 
 
 def _signals(ui: ReportMarkup, quality: dict[str, Any]) -> str:
@@ -159,8 +217,8 @@ def _signals(ui: ReportMarkup, quality: dict[str, Any]) -> str:
     rating_counts = quality["verdicts"]
     ratings = "".join(
         f"<li><b>{ui.scalar(rating_counts.get(key))}</b>{ui.label('team_rating_' + key)}</li>"
-        for key in VERDICTS
-        if key != "legacy_mixed" or rating_counts[key]
+        for key in _RATED
+        if rating_counts[key]
     )
     signals = {
         **{key: quality[key] for key in RATING_SHARES},
@@ -184,7 +242,10 @@ def _signals(ui: ReportMarkup, quality: dict[str, Any]) -> str:
     )
     rated = quality["rated_coverage"]["numerator"]
     feedback = (
-        f'<ul class="quality-labels" aria-label="{ui.label("team_rating_counts")}">{ratings}</ul>'
+        '<div class="rating-hero">'
+        + _rating_donut(ui, rating_counts, rated)
+        + f'<ul class="quality-labels" aria-label="{ui.label("team_rating_counts")}">{ratings}</ul>'
+        + "</div>"
         + ui.note("team_rating_method")
         if rated
         else ui.note("no_ratings" if rating_counts.get("unrated") else "no_rating_data")
@@ -278,18 +339,26 @@ def quality_panels(ui: ReportMarkup, report: dict[str, Any]) -> str:
     link_results = not ui.anonymous and not truncated
     hint = ui.note("team_truncated") if truncated and not ui.anonymous else ""
     breakdowns = ""
-    if quality.get("findings") and (
-        quality["rated_coverage"]["numerator"] or quality["proposal_application"]["denominator"]
-    ):
-        breakdowns = _outcomes(
-            ui,
-            quality,
-            "team_category_outcomes",
-            "team_category",
-            quality["by_category"],
-            _CATEGORIES,
-        ) + _outcomes(
-            ui, quality, "team_severity_outcomes", "severity", quality["by_severity"], _SEVERITIES
+    if quality.get("findings"):
+        breakdowns = (
+            '<div class="duo quality-grid">'
+            + _outcomes(
+                ui,
+                quality,
+                "team_category_outcomes",
+                "team_category",
+                quality["by_category"],
+                _CATEGORIES,
+            )
+            + _outcomes(
+                ui,
+                quality,
+                "team_severity_outcomes",
+                "severity",
+                quality["by_severity"],
+                _SEVERITIES,
+            )
+            + "</div>"
         )
     return (
         hint

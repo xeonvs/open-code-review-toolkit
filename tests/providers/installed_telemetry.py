@@ -30,6 +30,13 @@ RUN_MODEL = "openai/synthetic-run-model"
 MASKED_MODEL = "private-fixture-model-canary"
 AUTHOR = {"id": 9773, "username": "synthetic-mr-author"}
 BOT = {"id": 3692, "username": "mr.bot"}
+FIXTURE_RUNTIME = {
+    "toolkit": "0.19.2",
+    "ocr": "1.15.1",
+    "instructions_bytes": 2048,
+    "context_bytes": 0,
+    "tool_reply_bytes": 512,
+}
 
 
 class ReportLinks(HTMLParser):
@@ -100,6 +107,7 @@ def publisher_note(model: str | None = None) -> str:
         0,
         token_usage_summary=usage,
         review_model=model,
+        review_runtime=FIXTURE_RUNTIME,
         reviewed_sha=SHA,
         outcome_status="complete",
         coverage_summary=parse_result_outcome(result).coverage_summary,
@@ -455,6 +463,8 @@ def main(cli: Path) -> None:
         assert record["state"] == ("merged" if updated else "opened")
         assert len(record["runs"]) == 2
         assert [len(r["reviews"]) for r in (record, partial, failed, no_note)] == [1, 1, 1, 0]
+        assert record["reviews"][0]["review_runtime"] == FIXTURE_RUNTIME
+        assert "review_runtime" not in partial["reviews"][0]
         assert partial["reviews"][0]["outcome"] == "incomplete"
         assert failed["reviews"][0]["outcome"] == "failed"
     reads = Path("project-variable-reads")
@@ -632,6 +642,20 @@ def main(cli: Path) -> None:
                     for i in range(4)
                 )
             reports.append(json.loads(raw))
+            samples = reports[-1]["version_usage"]["input_sizes"]
+            assert samples == [
+                {
+                    "toolkit": FIXTURE_RUNTIME["toolkit"],
+                    "ocr": FIXTURE_RUNTIME["ocr"],
+                    "samples": [
+                        {
+                            key: value
+                            for key, value in FIXTURE_RUNTIME.items()
+                            if key.endswith("_bytes")
+                        }
+                    ],
+                }
+            ]
             assert (
                 reports[-1]["delivery"]["job_timings"]["durations"]["store_read"]["p50_seconds"]
                 == 25

@@ -21,7 +21,8 @@ figure{margin:0;padding:1rem;border:1px solid var(--line);border-radius:8px;min-
 meter{display:block;width:100%;height:1.1rem;accent-color:var(--accent)}.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 details{margin:.65rem 0;border:1px solid var(--line);border-radius:7px;padding:.4rem .7rem}summary{font-weight:600;cursor:pointer}
 .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{text-align:left;padding:.45rem .65rem;border-bottom:1px solid var(--line);vertical-align:top}
-thead th{background:var(--fill)}td,th{overflow-wrap:anywhere}td{font-variant-numeric:tabular-nums}tbody th{width:44%}thead th{width:auto}
+thead th{background:var(--fill)}td{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+th{overflow-wrap:normal;hyphens:auto}tbody th{width:44%}thead th{width:auto}
 .muted,footer{color:var(--muted)}footer{margin-top:1.6rem}.archive{font-size:.84rem;color:var(--muted);font-weight:400}
 """
 

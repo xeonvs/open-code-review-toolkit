@@ -3,9 +3,12 @@
 import html
 from typing import Any
 
+from ocr_toolkit.telemetry.collection.timings import INTERVALS, POST_PHASES
+
 from .calendar import activity_calendar
-from .chart import bars, trend
+from .chart import bars, segments, trend
 from .markup import ReportMarkup
+from .usage import spend_charts, version_charts
 
 STYLE = """
 .ops{display:grid;gap:1rem;min-width:0}.ops .panel{min-width:0;margin:0}.ops .duo{row-gap:1rem}
@@ -14,13 +17,13 @@ STYLE = """
 .ops .panel figure{border:0;padding:0}.ops .panel figure+figure{margin-top:1rem}
 .ops .panel .legend{margin:.3rem 0 .75rem}.ops .panel .trend svg{height:clamp(6rem,10vw,9rem)}
 .ops .s0{color:var(--accent)}.ops .s1{color:var(--good)}.ops .s2{color:var(--warn)}
-.ops-usage .s1,.ops-cost-chart .s0{color:var(--muted)}
-.ops-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.6rem),1fr));
- gap:.65rem;margin:.9rem 0 0}.ops-kpis>div{background:var(--fill);min-width:0;padding:.65rem .75rem;
+.ops-usage .s1{color:var(--muted)}
+.ops-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+ gap:.65rem;margin:.9rem 0 .75rem}.ops-kpis>div{background:var(--fill);min-width:0;padding:.65rem .75rem;
  border-radius:10px;border-block-start:2px solid var(--line);display:flex;flex-direction:column}
 .ops-kpis>div[data-tone=good]{border-color:var(--good)}.ops-kpis>div[data-tone=warn]{border-color:var(--warn)}
 .ops-kpis>div[data-tone=bad]{border-color:var(--bad)}.ops-kpis dd{order:-1;margin:0;
- color:var(--ink);font-weight:700;font-size:clamp(1.05rem,2vw,1.55rem);overflow-wrap:anywhere;
+ color:var(--ink);font-weight:700;font-size:clamp(1rem,1.6vw,1.4rem);white-space:nowrap;
  font-variant-numeric:tabular-nums}.ops-kpis dt{color:var(--muted);font-size:.82rem;line-height:1.35}
 .ops-kpis [data-sort]{font-size:.9em}.ops-kpis+.muted{margin-top:.75rem}
 .ops-trend-grid{margin-top:1rem}.ops .ops-trend-grid figure+figure{margin-top:0}
@@ -45,6 +48,14 @@ STYLE = """
 .ops .ops-technical-bars .distribution{grid-template-columns:minmax(5rem,1fr) minmax(2rem,2fr) auto}
 .ops .ops-technical-bars .distribution svg{background:var(--fill)}
 .ops .ops-technical-bars .distribution rect{fill:var(--accent)}
+.ops-stage-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));
+ gap:.5rem 1rem;margin:.6rem 0 1rem;padding:0;list-style:none;font-size:.86rem}
+.ops-stage-list span{white-space:nowrap}.ops-stage-list b{display:block}
+.ops-cost-total{font-weight:730;font-size:clamp(1.7rem,4vw,2.7rem);white-space:nowrap}
+.cost-columns{display:block;width:100%;height:8rem;border-bottom:1px solid var(--line)}
+.cost-models{display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin:.5rem 0 1rem;font-size:.83rem}
+.swatch{display:inline-block;width:.7rem;height:.7rem;margin-inline-end:.3rem;
+ background:var(--segment);border-radius:.13rem}
 """
 
 
@@ -231,7 +242,29 @@ def _latency(ui: ReportMarkup, delivery: dict[str, Any]) -> str:
     return ui.note("ops_latency_note") + f'<div class="ops-latency">{"".join(entries)}</div>'
 
 
+def _stage_timings(
+    ui: ReportMarkup, title: str, keys: tuple[str, ...], durations: dict[str, Any]
+) -> str:
+    """Draw known median durations and list every segment's observed percentiles."""
+    medians = [durations.get(key, {}).get("p50_seconds") for key in keys]
+    labels = [ui.label(key) for key in keys]
+    entries = []
+    for key, label in zip(keys, labels, strict=True):
+        data = durations.get(key, {})
+        values = " · ".join(
+            f"{ui.label(name)} {_elapsed(ui, data.get(field))}"
+            for name, field in (("ops_median", "p50_seconds"), ("ops_p90", "p90_seconds"))
+        )
+        entries.append(f"<li><b>{label}</b>{values}</li>")
+    return (
+        f"<figure><figcaption>{ui.label(title)}</figcaption>"
+        + segments(medians, labels)
+        + f'<ul class="ops-stage-list">{"".join(entries)}</ul></figure>'
+    )
+
+
 def _job_timings(ui: ReportMarkup, timings: dict[str, Any]) -> str:
+    """Display exclusive stages separately from waits and overlapping diagnostics."""
     population = timings["coverage"]["denominator"]
     return (
         ui.note("ops_job_timings_note")
@@ -246,20 +279,33 @@ def _job_timings(ui: ReportMarkup, timings: dict[str, Any]) -> str:
                 },
             },
         )
-        + ui.table(
-            [
-                ui.label(key)
-                for key in ("ops_job_interval", "ops_known_timings", "ops_median", "ops_p90")
-            ],
-            [
+        + _stage_timings(
+            ui, "job_stage_medians", (*INTERVALS.values(), "post_total"), timings["durations"]
+        )
+        + _stage_timings(
+            ui,
+            "posting_stage_medians",
+            tuple("post_" + key for key in POST_PHASES),
+            timings["durations"],
+        )
+        + ui.note("stage_medians_note")
+        + ui.folded(
+            ui.label("job_timing_details"),
+            ui.table(
                 [
-                    ui.label(key),
-                    f"{ui.scalar(values['count'])} / {ui.scalar(population)}",
-                    _elapsed(ui, values["p50_seconds"]),
-                    _elapsed(ui, values["p90_seconds"]),
-                ]
-                for key, values in timings["durations"].items()
-            ],
+                    ui.label(key)
+                    for key in ("ops_job_interval", "ops_known_timings", "ops_median", "ops_p90")
+                ],
+                [
+                    [
+                        ui.label(key),
+                        f"{ui.scalar(values['count'])} / {ui.scalar(population)}",
+                        _elapsed(ui, values["p50_seconds"]),
+                        _elapsed(ui, values["p90_seconds"]),
+                    ]
+                    for key, values in timings["durations"].items()
+                ],
+            ),
         )
     )
 
@@ -391,9 +437,9 @@ def _usage(ui: ReportMarkup, technical: dict[str, Any], weekly: list[dict[str, A
 def _cost(
     ui: ReportMarkup,
     cost: dict[str, Any],
-    weekly: list[dict[str, Any]],
     details: list[dict[str, Any]],
 ) -> str:
+    """Keep pricing coverage and large examples available beneath the comparison."""
     candidates = [
         (amount, date, row) for row in details for amount, date in row.get("priced_reviews", ())
     ]
@@ -421,35 +467,23 @@ def _cost(
         if cost["assumable_results"]
         else ""
     )
+    coverage = cost["pricing_coverage"]
+    explanation = ui.label("cost_summary").format(
+        priced=ui.scalar(coverage["numerator"]),
+        total=ui.scalar(coverage["denominator"]),
+        unknown=ui.scalar(cost["cache_unknown"]),
+    )
     return (
-        _cards(
-            ui,
-            {
-                "ops_estimated_usd": cost["estimated_usd"],
-                **{
-                    key: cost[key]
-                    for key in (
-                        "mean_usd",
-                        "median_usd",
-                        "p90_usd",
-                        "budget_stops",
-                        "incomplete_results",
-                        "unpriced_results",
-                        "cache_unknown",
-                        "writes_unknown",
-                    )
-                },
-                "pricing_coverage": cost["pricing_coverage"],
-                "usage_coverage": cost["usage_coverage"],
-            },
-        )
-        + ui.note("cost_note")
+        f'<strong class="ops-cost-total">{ui.money(cost["estimated_usd"])}</strong>'
+        f'<p class="muted">{explanation}</p>'
         + hint
+        + spend_charts(ui, cost["comparison"])
+        + ui.folded(
+            ui.label("ops_cost_details"),
+            ui.note("cost_note")
+            + ui.mapping({key: value for key, value in cost.items() if key != "comparison"}),
+        )
         + ranking
-        + '<div class="ops-trend-grid ops-cost-chart">'
-        + trend(ui, "cost_chart", weekly, ["estimated_usd"])
-        + "</div>"
-        + ui.folded(ui.label("ops_cost_details"), ui.mapping(cost))
     )
 
 
@@ -658,7 +692,7 @@ def technical_section(
         resources = (
             '<div class="duo">'
             + resources
-            + _panel(ui, "ops_review_cost", _cost(ui, technical["cost"], weekly, details))
+            + _panel(ui, "ops_review_cost", _cost(ui, technical["cost"], details))
             + "</div>"
         )
     diagnostics = _technical_details(ui, report)
@@ -684,6 +718,13 @@ def technical_section(
         + activity_calendar(ui, report)
         + "</div>"
         + resources
+        + _panel(
+            ui,
+            "version_usage",
+            version_charts(
+                ui, report["version_usage"], technical.get("cost", {}).get("comparison", {})
+            ),
+        )
         + _panel(
             ui,
             "ops_analysis",
