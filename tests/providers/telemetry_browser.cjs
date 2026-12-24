@@ -82,6 +82,8 @@ async function inspect(browser, directory, width) {
     await page.emulateMedia({media:"print"});
     assert(await page.locator("#technical .ops-trace-timings").isVisible());
     assert(await page.locator("#overview").isHidden());
+    assert(await page.locator("#technical .table-wrap:visible").evaluateAll(nodes =>
+      nodes.every(node => node.scrollWidth <= node.clientWidth + 1)));
     assert.deepEqual(errors, []);
     console.log(width, await page.locator("html").getAttribute("lang"), report.scope.anonymized, "passed");
   } finally { await page.close(); }

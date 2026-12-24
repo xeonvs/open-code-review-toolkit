@@ -96,6 +96,7 @@ from ocr_toolkit.diagrams.persistence import diagram_payload
 from ocr_toolkit.diagrams.sources import DiagramSourceReader
 from ocr_toolkit.evidence.actions import (
     PROBE_DIRECTORY_ENV,
+    measured_tool_reply_bytes,
     read_execution_receipt,
     read_receipt_snapshot,
 )
@@ -5464,11 +5465,7 @@ def _run_evidence_review(
                                 if enrichment is not None
                                 else 0
                             ),
-                            tool_reply_bytes=(
-                                action_snapshot.get("usage", {}).get("tool_reply_bytes")
-                                if protocol is not None
-                                else None
-                            ),
+                            tool_reply_bytes=measured_tool_reply_bytes(action_snapshot, protocol),
                         )
                     evidence_cause = evidence_rejection_cause(
                         warnings, protocol, evidence_action_counts

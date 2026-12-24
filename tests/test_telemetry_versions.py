@@ -10,6 +10,8 @@ from ocr_toolkit.telemetry.collection.attempts import correlate_runtime
 from ocr_toolkit.telemetry.collection.timings import parse_trace
 from ocr_toolkit.telemetry.metrics.technical import technical_summary
 from ocr_toolkit.telemetry.metrics.versions import version_usage
+from ocr_toolkit.telemetry.presentation.markup import ReportMarkup
+from ocr_toolkit.telemetry.presentation.usage import spend_charts
 from ocr_toolkit.telemetry.publications import parse_publication
 
 
@@ -51,18 +53,18 @@ def test_historical_versions_require_one_matching_authenticated_job_window():
     }
     note = {
         "recognized": True,
-        "matches_head": True,
+        "source_note_id": 1,
         "result_kind": "model",
         "created_at": "2026-01-01T10:01:00Z",
         "updated_at": "2026-01-01T10:01:00Z",
     }
-    correlate_runtime([(run, "head")], [note], "head")
+    correlate_runtime([(run, "head")], [note], "head", {1})
     assert note["review_runtime"] == {
         "toolkit": "0.19.1",
         "ocr": "1.15.0",
         **dict.fromkeys(BYTE_FIELDS),
     }
-    correlate_runtime([(run, "head"), ({**run, "timing_job_id": 2}, "head")], [note], "head")
+    correlate_runtime([(run, "head"), ({**run, "timing_job_id": 2}, "head")], [note], "head", {1})
     assert "review_runtime" not in note
 
 
@@ -82,7 +84,7 @@ def test_version_comparison_normalizes_different_merge_request_sizes(multiplier)
                     "iid": len(records) + 1,
                     "reviews": [
                         {
-                            "outcome": "complete",
+                            "outcome": "complete_publication_filtered" if size == 5 else "complete",
                             "model": "synthetic-model",
                             "coverage": {"selected": size, "completed": size},
                             "tokens": {"total": scale * size * 200},
@@ -127,3 +129,19 @@ def test_price_comparisons_share_one_cache_basis():
     assert comparison["total_usd"] == 200
     assert [row["estimated_usd"] for row in comparison["daily"]] == [100, 100]
     assert [row["estimated_usd"] for row in comparison["versions"]] == [100, 100]
+
+
+def test_zero_prices_keep_positive_median_on_plot():
+    """Keep the median visible when it falls below every positive observation."""
+    prices = (0, 0, 10, 11)
+    html = spend_charts(
+        ReportMarkup("en", anonymize=True),
+        {
+            "basis": "full_input_price",
+            "total_usd": 21,
+            "daily": [{"date": "2026-01-01", "model": "unknown", "estimated_usd": 21}],
+            "reviews": [{"model": "unknown", "usd": price} for price in prices],
+        },
+    )
+    assert 'class="dot-marker" d="M48.00 2V48"' in html
+    assert html.count('cx="6.00"') == 2

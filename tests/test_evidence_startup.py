@@ -111,6 +111,33 @@ def test_discovery_precedes_read_and_first_call_loads_once(tmp_path, monkeypatch
     assert set(counts) == {"attempted", "completed"}
 
 
+def test_failed_reply_measurement_keeps_verified_protocol_and_counts(tmp_path, monkeypatch):
+    """Keep usage unknown when its write fails after a valid evidence action."""
+    write_receipt = actions._write_receipt
+
+    def fail_usage_only(path, counts):
+        """Fail only the diagnostic write after the completed tool reply."""
+        if "usage" in counts:
+            raise OSError("synthetic usage write failure")
+        write_receipt(path, counts)
+
+    monkeypatch.setattr(actions, "_write_receipt", fail_usage_only)
+    monkeypatch.setattr(mcp.EvidenceStore, "read", lambda _: _store())
+    receipt = tmp_path / "receipt"
+    output = io.StringIO()
+    assert (
+        mcp.serve(
+            tmp_path / "store", io.StringIO(HELLO + SUMMARY), output, action_receipt_path=receipt
+        )
+        == 0
+    )
+    counts, protocol = actions.read_execution_receipt(receipt)
+    assert protocol is not None and counts["completed"]["summary"] == 1
+    assert (
+        actions.measured_tool_reply_bytes(actions.read_receipt_snapshot(receipt), protocol) is None
+    )
+
+
 @pytest.mark.parametrize("kind", ["evidence", "context"])
 @pytest.mark.parametrize("failure", ["io", "invalid"])
 def test_failed_first_read_is_closed_and_cannot_prove_use(

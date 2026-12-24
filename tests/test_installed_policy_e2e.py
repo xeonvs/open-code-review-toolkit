@@ -670,6 +670,10 @@ PY
                 assert coverage["exclusion_reasons"]["binary"] == 1
                 assert artifact["status"] == ("skipped" if only_binary else "complete")
                 assert "binary-sentinel" not in result.read_text()
+                if native and not only_binary:
+                    runtime = artifact["_ocr_toolkit"]["review_runtime"]
+                    assert runtime["instructions_bytes"] > 0
+                    assert runtime["tool_reply_bytes"] > 0
                 if read_miss_expected and not only_binary:
                     execution = artifact["_ocr_toolkit"]["tool_execution"]
                     assert execution == {
@@ -737,6 +741,8 @@ PY
                     parsed = parse_publication(summary)
                     assert parsed and parsed["coverage"]["excluded"] == 1
                     assert parsed["coverage"]["completed"] == 1
+                    if native:
+                        assert parsed["review_runtime"] == runtime
                     if read_miss_expected:
                         assert (
                             "- Пропуски чтения OCR: 1" if russian else "- OCR read misses: 1"
@@ -2074,6 +2080,7 @@ def test_installed_local_selection_only_exclusions(tmp_path, installed_wheel, qu
         )
     reviewed = json.loads(result.read_text())
     assert reviewed["status"] == "complete"
+    assert len(reviewed["manifest"]["coverage"]["completed"]) == 1
     assert reviewed["manifest"]["execution"]["ocr_version"] == f"v{version}"
     assert report.read_text().splitlines()[2].startswith("**Ревью завершено")
     assert "исключён при отборе 1 файл" in report.read_text()

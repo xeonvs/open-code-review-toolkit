@@ -30,7 +30,7 @@ from ocr_toolkit.diagrams.mcp import (
     diagram_status,
     optional_diagram_tool_definition,
 )
-from ocr_toolkit.evidence.actions import UNATTRIBUTED_ACTION, record_action, record_tool_reply
+from ocr_toolkit.evidence.actions import UNATTRIBUTED_ACTION, record_action, record_tool_reply_usage
 from ocr_toolkit.evidence.coverage import coverage_domains, record_in_coverage
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceDelta, EvidenceRecord, RefRole
 from ocr_toolkit.evidence.policy.schema import is_legacy_policy_value
@@ -993,11 +993,15 @@ def serve(
     diagram_collector = None
     initialized = listed = False
     observed_no_calls = True
+    receipt_started = False
+    tool_reply_bytes = 0
     if action_receipt_path is not None:
         try:
             record_action(action_receipt_path, "sessions_started")
         except (OSError, ValueError):
             observed_no_calls = False
+        else:
+            receipt_started = True
     for line in _bounded_lines(stdin):
         protocol_event = ""
         has_request_id = True
@@ -1073,12 +1077,8 @@ def serve(
                 reply_bytes = len(serialized.encode("utf-8"))
         stdout.write(serialized + "\n")
         stdout.flush()
-        if tool_reply and action_receipt_path is not None:
-            try:
-                record_tool_reply(action_receipt_path, reply_bytes)
-            except (OSError, ValueError):
-                # Action proof is independent of this diagnostic counter.
-                pass
+        if tool_reply:
+            tool_reply_bytes += reply_bytes
         if protocol_event and action_receipt_path is not None and "result" in response:
             try:
                 elapsed = (time.monotonic_ns() - started) // 1_000_000
@@ -1096,5 +1096,11 @@ def serve(
         try:
             record_action(action_receipt_path, "closed_without_calls")
         except (OSError, ValueError):
+            pass
+    if receipt_started and action_receipt_path is not None:
+        try:
+            record_tool_reply_usage(action_receipt_path, tool_reply_bytes)
+        except (OSError, ValueError):
+            # The missing measurement stays unknown for the whole invocation.
             pass
     return 0

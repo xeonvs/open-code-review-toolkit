@@ -35,6 +35,7 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     labels = labels or report_labels()
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
+    history_skipped = bool(report.incremental and report.incremental.skipped_files)
     reused_paths = {file.path for file in report.incremental.files} if report.incremental else set()
     reused_exclusions = sum(
         entry.path in reused_paths and entry.reason == "user_exclude"
@@ -46,8 +47,14 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     selection_only = (
         effective.status == "complete"
         and effective.manifest_present
-        and effective.selected_count == effective.completed_count > 0
-        and not (effective.failed_count or effective.waived_count or incomplete or unconfirmed)
+        and effective.selected_count == effective.completed_count + effective.reused_count > 0
+        and not (
+            effective.failed_count
+            or effective.waived_count
+            or incomplete
+            or unconfirmed
+            or history_skipped
+        )
     )
     unreviewed = report.diagnostics.unreviewed_file_count(effective)
     if unconfirmed:

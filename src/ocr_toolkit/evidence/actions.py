@@ -43,7 +43,7 @@ def _locked_receipt_path(path: Path) -> Path:
 
 
 @contextmanager
-def _serialized_receipt_update(path: Path) -> Iterator[None]:
+def _serialized_receipt_update(path: Path, *, authoritative: bool = True) -> Iterator[None]:
     """Serialize sibling receipt updates through one private regular lock file."""
 
     lock_path = _locked_receipt_path(path)
@@ -61,7 +61,8 @@ def _serialized_receipt_update(path: Path) -> Iterator[None]:
             yield
         except OSError:
             # A prior snapshot can no longer establish absence of calls.
-            os.ftruncate(descriptor, 1)
+            if authoritative:
+                os.ftruncate(descriptor, 1)
             raise
     finally:
         os.close(descriptor)
@@ -84,9 +85,11 @@ def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
                 usage = value["usage"]
                 if (
                     not isinstance(usage, dict)
-                    or set(usage) != {"tool_reply_bytes"}
+                    or set(usage) != {"tool_reply_bytes", "sessions_measured"}
                     or type(usage["tool_reply_bytes"]) is not int
-                    or not 1 <= usage["tool_reply_bytes"] <= MAX_REPLY_BYTES
+                    or not 0 <= usage["tool_reply_bytes"] <= MAX_REPLY_BYTES
+                    or type(usage["sessions_measured"]) is not int
+                    or not 1 <= usage["sessions_measured"] <= MAX_ACTION_CALLS
                 ):
                     return None
             if any(type(n) is not int or not 0 <= n <= MAX_ACTION_CALLS for n in startup.values()):
@@ -218,20 +221,32 @@ def _write_receipt(path: Path, counts: dict[str, dict[str, int]]) -> None:
     atomic_write(path, lambda: json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
 
 
-def record_tool_reply(path: Path, size_bytes: int) -> None:
-    """Count bytes written by the built-in server without retaining reply content."""
-    if type(size_bytes) is not int or not 1 <= size_bytes <= MAX_REPLY_BYTES:
+def record_tool_reply_usage(path: Path, size_bytes: int) -> None:
+    """Record all reply bytes at successful session exit without changing action proof."""
+    if type(size_bytes) is not int or not 0 <= size_bytes <= MAX_REPLY_BYTES:
         raise ValueError("invalid evidence tool reply size")
-    with _serialized_receipt_update(path):
+    with _serialized_receipt_update(path, authoritative=False):
         counts = read_receipt_snapshot(path)
         if counts is None or "startup" not in counts:
             raise ValueError("tool reply has no evidence startup receipt")
         usage = counts.setdefault("usage", {})
         total = usage.get("tool_reply_bytes", 0) + size_bytes
-        if total > MAX_REPLY_BYTES:
+        sessions = usage.get("sessions_measured", 0) + 1
+        if total > MAX_REPLY_BYTES or sessions > counts["protocol"]["sessions_started"]:
             raise ValueError("evidence reply size exceeds the receipt bound")
         usage["tool_reply_bytes"] = total
+        usage["sessions_measured"] = sessions
         _write_receipt(path, counts)
+
+
+def measured_tool_reply_bytes(
+    snapshot: dict[str, dict[str, int]], protocol: dict[str, int] | None
+) -> int | None:
+    """Require one completed measurement for every started protocol session."""
+    usage = snapshot.get("usage")
+    if protocol and usage and usage["sessions_measured"] == protocol["sessions_started"]:
+        return usage["tool_reply_bytes"]
+    return None
 
 
 def record_action(

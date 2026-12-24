@@ -80,6 +80,11 @@ def collect_mr(
         timeline = None
         notes = None
     matches = [review.pop("matches_head", False) for review in current]
+    current_head_notes = {
+        review["source_note_id"]
+        for review, matches_head in zip(current, matches, strict=True)
+        if matches_head is True
+    }
     history = merge_review_history(previous["reviews"] if previous else [], current)
     findings_state = notes.findings_state if notes else "unavailable"
     analyses_state = notes.analyses_state if notes else "unavailable"
@@ -152,7 +157,7 @@ def collect_mr(
                 raise
             pipeline_state = revision_state = "unavailable"
         else:
-            correlate_runtime(raw_attempts, history, head)
+            correlate_runtime(raw_attempts, history, head, current_head_notes)
             runs, correlated, counts = correlate(
                 raw_attempts, history, state, merged_at if state == "merged" else closed_at
             )

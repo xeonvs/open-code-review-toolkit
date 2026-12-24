@@ -1,6 +1,7 @@
 """Render comparable spend and workload-normalized usage with readable chart values."""
 
 from collections import defaultdict
+from datetime import date
 from statistics import median
 from typing import Any
 
@@ -10,7 +11,13 @@ from .markup import ReportMarkup
 
 def _model(ui: ReportMarkup, name: str) -> str:
     """Use the report alias and translate the unknown model bucket."""
-    return ui.label("unknown") if name == "unknown" else ui.scalar(name, field="model")
+    if name == "unknown":
+        return ui.label("unknown")
+    if name == "Operator price":
+        return ui.label("operator_price")
+    if name.startswith("Configuration price "):
+        return ui.label("configuration_price").format(id=ui.scalar(name.split()[-1]))
+    return ui.scalar(name, field="model")
 
 
 def _dates(ui: ReportMarkup, value: str) -> str:
@@ -28,22 +35,29 @@ def _daily_columns(ui: ReportMarkup, daily: list[dict[str, Any]], labels: list[s
     days: dict[str, dict[str, float]] = defaultdict(dict)
     for row in daily:
         days[row["date"]][row["model"]] = row["estimated_usd"]
-    high = max(sum(values.values()) for values in days.values())
-    step = 640 / len(days)
+    dated = [
+        (date.fromisoformat(day), values)
+        for day, values in sorted(days.items())
+        if day != "unknown"
+    ]
+    first, last = (dated[0][0], dated[-1][0]) if dated else (None, None)
+    high = max((sum(values.values()) for _, values in dated), default=0.0)
     rectangles = []
-    for index, (day, values) in enumerate(sorted(days.items())):
-        bottom = 98.0
-        for color, name in enumerate(labels):
-            if (value := values.get(name, 0)) > 0 and high:
-                height = 94 * value / high
-                bottom -= height
-                x = (index + 0.12) * step
-                rectangles.append(
-                    f'<rect class="plot-mark tone-{color % 8}" x="{x:.3f}" y="{bottom:.3f}" '
-                    f'width="{step * 0.76:.3f}" height="{height:.3f}">'
-                    f"<title>{_dates(ui, day)} · {_model(ui, name)} · {_price(ui, value)}</title>"
-                    "</rect>"
-                )
+    if first is not None and last is not None:
+        step = 640 / ((last - first).days + 1)
+        for day, values in dated:
+            x = ((day - first).days + 0.12) * step
+            bottom = 98.0
+            for color, name in enumerate(labels):
+                if (value := values.get(name, 0)) > 0:
+                    height = 94 * value / high
+                    bottom -= height
+                    rectangles.append(
+                        f'<rect class="plot-mark tone-{color % 8}" x="{x:.3f}" y="{bottom:.3f}" '
+                        f'width="{step * 0.76:.3f}" height="{height:.3f}">'
+                        f"<title>{day.isoformat()} · {_model(ui, name)} · {_price(ui, value)}</title>"
+                        "</rect>"
+                    )
     table = ui.table(
         [ui.label("date"), *(_model(ui, name) for name in labels)],
         [
@@ -54,11 +68,22 @@ def _daily_columns(ui: ReportMarkup, daily: list[dict[str, Any]], labels: list[s
             for day, values in sorted(days.items())
         ],
     )
+    plot = (
+        f'<svg class="cost-columns" aria-hidden="true" viewBox="0 0 640 100" preserveAspectRatio="none">'
+        f'{"".join(rectangles)}</svg><div class="plot-axis"><span>{first.isoformat()}</span>'
+        f"<span>{_price(ui, high)}</span><span>{last.isoformat()}</span></div>"
+        if first is not None and last is not None
+        else ""
+    )
+    undated = (
+        ui.note("cost_undated").format(amount=_price(ui, sum(days["unknown"].values())))
+        if "unknown" in days
+        else ""
+    )
     return (
         f"<figure><figcaption>{ui.label('daily_cost_by_model')}</figcaption>"
-        f'<svg class="cost-columns" aria-hidden="true" viewBox="0 0 640 100" preserveAspectRatio="none">'
-        f'{"".join(rectangles)}</svg><div class="plot-axis"><span>{_dates(ui, min(days))}</span>'
-        f"<span>{_price(ui, high)}</span><span>{_dates(ui, max(days))}</span></div>"
+        + plot
+        + undated
         + ui.folded(ui.label("chart_data"), table)
         + "</figure>"
     )
@@ -73,8 +98,9 @@ def spend_charts(ui: ReportMarkup, comparison: dict[str, Any]) -> str:
     colors = {name: index for index, name in enumerate(models)}
     prices = [item["usd"] for item in reviews]
     positive = [price for price in prices if price > 0]
-    low, high = (min(positive), max(positive)) if positive else (1.0, 1.0)
     middle = median(prices)
+    lower = [*positive, middle] if middle > 0 else positive
+    low, high = (min(lower), max(positive)) if positive else (1.0, 1.0)
     points = [
         (
             item["usd"],

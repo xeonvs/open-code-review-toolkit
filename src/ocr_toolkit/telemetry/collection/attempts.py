@@ -185,13 +185,23 @@ def read_attempts(
             run.update(
                 {
                     key: older[key]
-                    for key in ("timings", "review_spend", "review_runtime")
+                    for key in (
+                        "timings",
+                        "review_spend",
+                        "review_runtime",
+                        "version_trace_checked",
+                    )
                     if key in older
                 }
             )
-        elif collect_timings and (raw := client.trace(project_id, job_id)) is not None:
+        if (
+            collect_timings
+            and run.get("version_trace_checked") is not True
+            and (raw := client.trace(project_id, job_id)) is not None
+        ):
             # An attempted read consumes the job's turn even when its log has expired.
             run["timing_job_id"] = job_id
+            run["version_trace_checked"] = True
             run.update(parse_trace(raw))
     return sorted(
         attempts,
@@ -217,7 +227,10 @@ def _execution(run: dict[str, Any]) -> tuple[str, str] | None:
 
 
 def correlate_runtime(
-    attempts: list[tuple[dict[str, Any], str]], reviews: list[dict[str, Any]], head: str
+    attempts: list[tuple[dict[str, Any], str]],
+    reviews: list[dict[str, Any]],
+    head: str,
+    current_head_notes: set[int],
 ) -> None:
     """Recover versions only for an unedited note and one matching finished job."""
     for review in reviews:
@@ -228,7 +241,7 @@ def correlate_runtime(
             "review_runtime" in review
             or review.get("result_kind") != "model"
             or review.get("recognized") is not True
-            or review.get("matches_head") is not True
+            or review.get("source_note_id") not in current_head_notes
             or not (created := review.get("created_at"))
             or created != review.get("updated_at")
         ):

@@ -195,7 +195,7 @@ def project_failed_coverage(
         "records": records,
         "invalid": invalid,
         "omitted": omitted,
-        "budget_limited": sum(item.classification == "budget" for item in outcome.failed_items),
+        "budget_limited": _budget_path_count(outcome),
     }
 
 
@@ -243,7 +243,9 @@ def read_failed_coverage(value: Any, failed_count: int) -> CoverageDiagnostics |
         or not shown_budget <= budget <= shown_budget + invalid + omitted
     ):
         return None
-    return CoverageDiagnostics(tuple(records), omitted, invalid, failed_count, len(records), budget)
+    return CoverageDiagnostics(
+        tuple(records), omitted, invalid, failed_count, len(records) + omitted, budget
+    )
 
 
 def normalize_coverage_diagnostics(
@@ -291,13 +293,25 @@ def normalize_coverage_diagnostics(
         if size + row_size > MAX_COVERAGE_DIAGNOSTIC_BYTES:
             break
         bounded.append(record)
+        size += row_size
     return CoverageDiagnostics(
         records=tuple(bounded),
         omitted=len(records) - len(bounded),
         invalid=invalid,
         failed_total=len(seen) + invalid,
         unique_file_count=unique_file_count,
-        budget_limited=sum(item.classification == "budget" for item in outcome.failed_items),
+        budget_limited=_budget_path_count(outcome),
+    )
+
+
+def _budget_path_count(outcome: ReviewOutcome) -> int:
+    """Count distinct budget-affected files with usable paths."""
+    return len(
+        {
+            path
+            for item in outcome.failed_items
+            if item.classification == "budget" and (path := _safe_repository_path(item.path))
+        }
     )
 
 

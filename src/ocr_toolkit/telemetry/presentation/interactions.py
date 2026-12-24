@@ -20,7 +20,7 @@ background:repeating-linear-gradient(to top,#dde6ec 0 1px,transparent 1px 25%)}
 .dot-strip .plot-mark{opacity:.75}.dot-marker{stroke:var(--ink);stroke-dasharray:3 2}
 .plot-axis{display:flex;justify-content:space-between;gap:.45rem;flex-wrap:wrap;font-size:.81rem}
 @media(max-width:1100px){.trend-ticks .extra-tick{visibility:hidden}}
-@media(max-width:560px){.trend-ticks time:nth-child(2n){visibility:hidden}}
+@media(max-width:560px){.trend-ticks .mobile-extra-tick{visibility:hidden}}
 output{display:block;background:#edf4fa;padding:.4rem}output[hidden]{display:none}
 thead button{font:inherit;font-weight:600;text-align:left;color:inherit;background:none;border:0;cursor:pointer}
 th[aria-sort=ascending] button::after{content:" ↑"}th[aria-sort=descending] button::after{content:" ↓"}

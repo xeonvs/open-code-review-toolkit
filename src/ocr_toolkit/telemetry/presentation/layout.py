@@ -156,6 +156,8 @@ section[id],section [id]{scroll-margin-top:var(--nav-height,7rem)}
  .pair{break-inside:avoid}.print-only{display:block}
  .ops .panel,.quality-panel{break-inside:auto}
  figure,.rating-row{break-inside:avoid}
+ .table-wrap{overflow:visible}.table-wrap table{table-layout:fixed}
+ .table-wrap td,.table-wrap th{min-width:0;white-space:normal;overflow-wrap:anywhere;padding:.25rem}
  .rail,.rail i,.mark,.segments,svg{print-color-adjust:exact}
 }
 """

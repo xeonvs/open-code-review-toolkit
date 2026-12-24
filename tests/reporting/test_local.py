@@ -164,6 +164,47 @@ def test_local_completion_describes_unsupported_extension_as_selection(language,
     assert title in local_summary(report, labels=catalog("reporting", language)).splitlines()[2]
 
 
+@pytest.mark.parametrize("history_skipped", (False, True))
+def test_local_completion_distinguishes_native_reuse_from_history_only_skips(history_skipped):
+    """Treat verified native reuse as coverage and retain unreviewed history-only paths."""
+    result = manifest_result(
+        "complete", selected=["fresh", "recovered"], completed=["fresh"], reused=["recovered"]
+    )
+    result["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "extra", "path": "asset.bin", "exclude_reason": "binary"}
+    ]
+    report = report_from_result(result, execution=execution_facts())
+    if history_skipped:
+        report = replace(
+            report,
+            incremental=IncrementalReport(
+                (), 0, skipped_files=(("asset.bin", "a" * 40, "synthetic"),)
+            ),
+        )
+    expected = "Review incomplete" if history_skipped else "Review complete"
+    assert expected in local_summary(report).splitlines()[2]
+
+
+def test_coverage_detail_limit_is_cumulative():
+    """Bound the combined details and retain the known count of distinct files."""
+    directory = "synthetic-coverage-directory/" * 7
+    names = [f"{directory}file-{index}.py" for index in range(150)]
+    result = manifest_result(
+        "partial",
+        selected=[*names, "finished"],
+        completed=["finished"],
+        failed=[(name, "timeout") for name in names],
+    )
+    for row in result["manifest"]["coverage"]["selected"]:
+        row["path"] = row["item_id"]
+    for row in result["manifest"]["coverage"]["failed"]:
+        row["reason"] = "Read timed out while processing a review response. " * 7
+    diagnostics = report_from_result(result, execution=execution_facts()).diagnostics
+    assert diagnostics.unique_file_count == len(names)
+    assert diagnostics.omitted > 0
+    assert len(diagnostics.records) + diagnostics.omitted == len(names)
+
+
 def test_filtered_budget_report_keeps_only_admitted_paths_from_manifest():
     """Show retained paths and count denied paths without disclosing them."""
     failed = [f"file-{index}.py" for index in range(156)] + ["owner@example.invalid.py"]

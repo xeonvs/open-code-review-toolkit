@@ -385,7 +385,7 @@ def approval_metadata_reasons(toolkit_metadata: Any) -> tuple[str, ...]:
         )
         | (
             {"review_runtime"}
-            if receipt_version in _REVIEW_COVERAGE_RECEIPT_VERSIONS
+            if receipt_version in _REVIEW_COVERAGE_RECEIPT_VERSIONS | {RECEIPT_V14}
             and valid_runtime(toolkit_metadata.get("review_runtime"))
             else set()
         )

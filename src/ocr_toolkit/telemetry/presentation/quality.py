@@ -132,7 +132,11 @@ def _heatmap(ui: ReportMarkup, quality: dict[str, Any], *, link_results: bool) -
         f"<tbody>{''.join(matrix_rows)}</tbody></table></div>"
     )
     note = ui.label("team_matrix_note").format(count=ui.scalar(quality["findings"]))
-    return f'<p class="muted">{note}</p>' + table + ui.note("matrix_scroll_note")
+    return (
+        f'<p class="muted">{note}</p>'
+        + table
+        + f'<p class="muted matrix-scroll-note">{ui.label("matrix_scroll_note")}</p>'
+    )
 
 
 def _rating_donut(ui: ReportMarkup, verdicts: dict[str, int], rated: int) -> str:

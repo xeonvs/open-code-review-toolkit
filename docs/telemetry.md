@@ -336,6 +336,10 @@ Older snapshots remain readable. Optional job-trace collection recovers
 historical versions when one authenticated job with matching setup lines and
 revision covers the creation time of an unchanged review summary.
 
+Upgrade Review and Post together. The Post command from 0.19.1 rejects
+receipts containing the new runtime observation. Use the updated collector
+for summaries with grouped warning counts.
+
 The version comparison groups complete reviews by observed model and version
 pair. It fits log tokens against log completed files with a common slope
 within each model and reports the estimate for five files. It resamples merge

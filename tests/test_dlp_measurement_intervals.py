@@ -27,7 +27,7 @@ _TRANSCRIPT = (
         "Transfer 0.00 - 1.00 s 32 KiB 260 kbit/s",
     ],
 )
-def test_stream_interval_is_admitted_with_its_measurement_units(sink, text):
+def test_elapsed_interval_is_admitted_with_its_measurement_units(sink, text):
     """Allow typed ranges in several measurement formats regardless of tool name."""
     result = check_text(text, budgets=_BUDGETS, publication=True, sink=sink, enabled=True)
     assert result.admitted
@@ -40,6 +40,7 @@ def test_stream_interval_is_admitted_with_its_measurement_units(sink, text):
         _ROW.replace("0.00-1.00", "1.00-0.00"),
         _ROW.replace("Mbits/sec", "unknown"),
         "phone: " + _ROW,
+        "phone:" + _ROW,
         "phone: " + _ROW.removeprefix("[ 5] "),
         _ROW.replace("[ 5]", "[telephone]"),
         _ROW + " Call +1 202 555 0142",
@@ -47,7 +48,7 @@ def test_stream_interval_is_admitted_with_its_measurement_units(sink, text):
         _TRANSCRIPT + "\nPASSWORD=synthetic-value",
     ],
 )
-def test_stream_interval_does_not_clear_contacts_or_arbitrary_numeric_ranges(sink, text):
+def test_elapsed_interval_does_not_clear_contacts_or_arbitrary_numeric_ranges(sink, text):
     """Keep malformed rows, explicit contacts and nearby secrets subject to DLP."""
     result = check_text(text, budgets=_BUDGETS, publication=True, sink=sink, enabled=True)
     assert not result.admitted and result.reason in {"pii", "secret"}

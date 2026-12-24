@@ -121,6 +121,23 @@ Mandatory evidence and usage metadata are composed once and applied across skipp
 
 ## Workflow Execution
 
+<!-- ew:invariant id="workflow.implementation-design" -->
+### Before implementing
+
+After triaging an issue, locate the owner of the behavior and follow the data
+from its producer to the result the user sees. Identify which existing contract,
+helper and nearby implementation to reuse. Before editing, work out what a
+valid value, an unknown value and a failed operation mean at each changed
+boundary. Model a reported example using the general behavior it demonstrates.
+Choose the smallest change that preserves existing callers and stored data.
+Record material design choices in the active plan before editing. For a small
+direct change, make the same check in the task context.
+
+Write one complete behavior at a time. Follow the naming and structure of the
+owning module. Write or update docstrings alongside the code to explain the
+function's contract, including limits and failure behavior where they matter.
+Preserve that information when moving or simplifying existing logic.
+
 <!-- ew:invariant id="workflow.efficient-execution" -->
 ### Efficient execution
 

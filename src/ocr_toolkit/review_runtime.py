@@ -7,8 +7,10 @@ from typing import Any
 
 from ocr_toolkit import __version__
 
-_RELEASE = r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}"
-_PACKAGE = _RELEASE + r"(?:\.dev(?:0|[1-9][0-9]{0,8}))?"
+_COMPONENT = r"(?:0|[1-9][0-9]{0,5})"
+_RELEASE = rf"{_COMPONENT}(?:\.{_COMPONENT}){{2}}"
+_DEV = r"(?:0|[1-9][0-9]{0,8})"
+_PACKAGE = rf"{_COMPONENT}(?:\.{_COMPONENT}){{1,2}}(?:\.dev{_DEV})?"
 _LIMIT = 2**53 - 1
 BYTE_FIELDS = ("instructions_bytes", "context_bytes", "tool_reply_bytes")
 _COUNT = r"unknown|[0-9]{1,16}"

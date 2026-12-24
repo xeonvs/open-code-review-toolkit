@@ -79,7 +79,7 @@ _BARE_TECHNICAL_NETWORKS = tuple(
 
 _TECHNICAL_SEPARATOR = r"(?:[ \t]+|[ \t]*(?:[<>]=?|[=!]=|=|[≤≥≠])[ \t]*)"
 
-_MEASUREMENT_TAG = re.compile(r"(?<!\S)\[[ \t]{0,8}([A-Za-z0-9_-]{1,24})[ \t]{0,8}\][ \t]{1,8}\Z")
+_MEASUREMENT_TAG = re.compile(r"\[[ \t]{0,8}([A-Za-z0-9_-]{1,24})[ \t]{0,8}\][ \t]{1,8}\Z")
 _ELAPSED_INTERVAL = re.compile(
     r"(?P<start>[0-9]{1,7}\.[0-9]{1,6})[ \t]{0,4}-[ \t]{0,4}(?P<end>[0-9]{1,7}\.[0-9]{1,6})"
 )

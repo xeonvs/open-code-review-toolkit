@@ -1566,9 +1566,7 @@ class IncrementalSession:
                 history_reason=history,
                 history_eligible=eligible,
                 history_constraint=(
-                    self.filtered_history_constraint
-                    if admitted == "publication-filtered" and not eligible
-                    else ""
+                    self.filtered_history_constraint if history == "findings" else ""
                 ),
                 skipped_files=skipped_files,
                 resumed_files=tuple(

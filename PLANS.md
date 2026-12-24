@@ -175,6 +175,18 @@ behavior before changing any persisted schema.
 
 ### Latest Validation Results
 
+2026-12-24: Ran the one final Toolkit self-review with maximum token budget
+disabled on 1575d32..9110f4e. Toolkit 0.19.1 with qualified OCR 1.15.1
+completed all 76 selected paths with no tool failures or warnings and DLP
+admission passed. Triaged 30 observations. Applied confirmed corrections
+to runtime receipt compatibility and byte accounting, historical trace
+recovery, filtered coverage bounds and counts, continuation and history
+rendering, contact context and offline charts. The installed mixed selection
+fixture intentionally includes a supported Python change and an unsupported
+extension. Preserve that scenario and assert its native completed count.
+The fixes use focused regression and installed checks. The final model
+review runs once under the owner's instruction.
+
 2026-12-24: The final report and dependency candidate passed 172 focused
 tests on the refreshed lock, including both installed package forms and CI
 workflow contracts. Chrome passed the wheel report checks in English and

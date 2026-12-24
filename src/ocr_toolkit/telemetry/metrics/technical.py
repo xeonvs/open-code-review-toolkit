@@ -97,6 +97,12 @@ def technical_summary(
     amounts: list[float] = []
     daily: dict[str, Decimal] = defaultdict(Decimal)
     daily_models: list[tuple[str, str, str, str, Decimal, Decimal]] = []
+    configured_models = {
+        model: f"Configuration price {index:02d}"
+        for index, model in enumerate(
+            sorted({model for model in project_model_hints or [] if model}), 1
+        )
+    }
     missing_cache = missing_writes = assumable = 0
     for row in recognized:
         if row.get("approval_state") == "not eligible":
@@ -282,10 +288,15 @@ def technical_summary(
                             "unknown",
                         )
                     )
+                    comparison_label = label
+                    if observation.source == "operator_assumed_model":
+                        comparison_label = "Operator price"
+                    elif observation.source == "current_project_configuration" and project_model:
+                        comparison_label = configured_models[project_model]
                     daily_models.append(
                         (
                             day_label,
-                            label,
+                            comparison_label,
                             toolkit,
                             ocr,
                             observation.estimate,

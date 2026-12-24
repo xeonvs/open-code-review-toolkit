@@ -15,6 +15,7 @@ from ocr_toolkit.review_runtime import BYTE_FIELDS, valid_runtime
 from ocr_toolkit.telemetry.rates import publication_model
 
 from .common import count, data, quantile, review_rows
+from .delivery import SUCCESS_OUTCOMES
 
 REFERENCE_FILES = 5
 MIN_MERGE_REQUESTS = 5
@@ -57,7 +58,8 @@ def _population(
             tokens = data(review.get("tokens"))
             token_total = count(tokens.get("total"))
             model = publication_model(review)
-            if review.get("outcome") not in {"complete", "complete_with_warnings"}:
+            outcome = review.get("outcome")
+            if not isinstance(outcome, str) or outcome not in SUCCESS_OUTCOMES:
                 exclusions["unfinished"] += 1
             elif model is None:
                 exclusions["unknown_model"] += 1

@@ -79,7 +79,7 @@ def eligible_trace(run: dict[str, Any]) -> bool:
 
 
 def needs_trace(runs: list[dict[str, Any]]) -> bool:
-    return any(eligible_trace(run) and "timing_job_id" not in run for run in runs)
+    return any(eligible_trace(run) and run.get("version_trace_checked") is not True for run in runs)
 
 
 def _review(lines: list[str]) -> dict[str, float]:
@@ -198,12 +198,12 @@ def parse_trace(raw: bytes) -> TraceObservations:
             spend.add(observed.decode("ascii", errors="replace"))
         elif line.startswith((b"Successfully installed ", b"Open Code Review binary validated:")):
             installed, validated = trace_versions(observed.decode("ascii", errors="replace"))
-            toolkit_versions.update(installed)
-            if validated:
+            if len(toolkit_versions) < 2:
+                # Two distinct candidates are enough to reject version attribution.
+                toolkit_versions.update(sorted(installed)[:2])
+            if validated and len(ocr_versions) < 2:
                 ocr_versions.add(validated)
         if len(progress) + len(startup) + len(posting) + len(spend) > _MAX_OBSERVATIONS:
-            return {}
-        if len(toolkit_versions) > _MAX_OBSERVATIONS or len(ocr_versions) > _MAX_OBSERVATIONS:
             return {}
     timings = {
         **_review(progress),
@@ -266,7 +266,10 @@ def _valid_review_spend(event: object) -> bool:
 
 
 def valid_trace(run: dict[str, Any]) -> bool:
-    if not {"timings", "timing_job_id", "review_spend", "review_runtime"} & run.keys():
+    if (
+        not {"timings", "timing_job_id", "review_spend", "review_runtime", "version_trace_checked"}
+        & run.keys()
+    ):
         return True
     return bool(
         eligible_trace(run)
@@ -274,4 +277,5 @@ def valid_trace(run: dict[str, Any]) -> bool:
         and ("timings" not in run or _valid_timings(run["timings"]))
         and ("review_spend" not in run or _valid_review_spend(run["review_spend"]))
         and ("review_runtime" not in run or valid_runtime(run["review_runtime"]))
+        and ("version_trace_checked" not in run or run["version_trace_checked"] is True)
     )

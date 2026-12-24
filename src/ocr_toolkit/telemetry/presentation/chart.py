@@ -79,19 +79,27 @@ def trend(
         ],
     )
     interval = max(1, ceil(len(dates) / 28))
-    ticks = "".join(
-        f'<time class="{"extra-tick" if index % (interval * 2) else ""}" '
-        f'style="left:{100 * index / max(1, len(dates) - 1):.2f}%" '
-        f'datetime="{ui.scalar(day)}" title="{ui.scalar(day)}">{ui.scalar(day[5:])}</time>'
-        for index, day in enumerate(dates)
-        if index % interval == 0
-    )
+    ticks = []
+    for index, day in enumerate(dates):
+        endpoint = index in {0, len(dates) - 1}
+        if not endpoint and index % interval:
+            continue
+        classes = []
+        if not endpoint and index % (interval * 2):
+            classes.append("extra-tick")
+        if not endpoint and index % (interval * 4):
+            classes.append("mobile-extra-tick")
+        ticks.append(
+            f'<time class="{" ".join(classes)}" '
+            f'style="left:{100 * index / max(1, len(dates) - 1):.2f}%" '
+            f'datetime="{ui.scalar(day)}" title="{ui.scalar(day)}">{ui.scalar(day[5:])}</time>'
+        )
     return (
         f'<figure class="trend" data-points="{points}"><figcaption>{ui.label(title)}</figcaption>'
         f'<p class="legend" data-units="{html.escape(json.dumps(units), quote=True)}">{legend}</p><small>{ui.scalar(ceiling, field=fields[0])}</small>'
         f'<svg tabindex="0" role="img" data-plot-width="{width}" aria-label="{ui.label(title)}" viewBox="-2 -3 644 156" preserveAspectRatio="none">'
         + "".join(partial + paths)
-        + f'</svg><small class="origin">0</small><div class="trend-ticks">{ticks}</div>'
+        + f'</svg><small class="origin">0</small><div class="trend-ticks">{"".join(ticks)}</div>'
         + (ui.note("partial_period_note") if partial else "")
         + '<output aria-live="polite" hidden></output>'
         + ui.folded(ui.label("chart_data"), table)
