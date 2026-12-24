@@ -6,6 +6,7 @@ import ipaddress
 import re
 import unicodedata
 import uuid
+from decimal import Decimal
 
 import regex
 
@@ -77,6 +78,33 @@ _BARE_TECHNICAL_NETWORKS = tuple(
 
 
 _TECHNICAL_SEPARATOR = r"(?:[ \t]+|[ \t]*(?:[<>]=?|[=!]=|=|[≤≥≠])[ \t]*)"
+
+_MEASUREMENT_TAG = re.compile(r"(?<!\S)\[[ \t]{0,8}([A-Za-z0-9_-]{1,24})[ \t]{0,8}\][ \t]{1,8}\Z")
+_ELAPSED_INTERVAL = re.compile(
+    r"(?P<start>[0-9]{1,7}\.[0-9]{1,6})[ \t]{0,4}-[ \t]{0,4}(?P<end>[0-9]{1,7}\.[0-9]{1,6})"
+)
+_TIME_UNIT = r"(?:ns|us|µs|μs|ms|s|secs?|min|h)"
+_MEASUREMENT_VALUE = r"[0-9]{1,12}(?:\.[0-9]{1,6})?"
+_MEASUREMENT_UNIT = rf"(?:[KMGT]?(?:i?B|bytes?|bits?)(?:/(?:s|sec))?|{_TIME_UNIT}|[kMG]?Hz)"
+_MEASUREMENT_COLUMNS = re.compile(
+    rf"[ \t]{{1,8}}{_TIME_UNIT}(?:[ \t]{{1,8}}{_MEASUREMENT_VALUE}"
+    rf"[ \t]{{0,8}}{_MEASUREMENT_UNIT}){{2}}(?=\s|$)",
+    re.I | re.ASCII,
+)
+
+
+def _measurement_interval(value: str, match: re.Match[str]) -> bool:
+    """Keep a closed elapsed interval with two independently typed quantities."""
+    interval = _ELAPSED_INTERVAL.fullmatch(match[0])
+    if interval is None:
+        return False
+    tag = _MEASUREMENT_TAG.search(value, max(0, match.start() - 48), match.start())
+    if tag and (_contact_context(tag[1]) or _explicit_context(value, tag.start())):
+        return False
+    return bool(
+        Decimal(interval["end"]) > Decimal(interval["start"])
+        and _MEASUREMENT_COLUMNS.match(value, match.end(), match.end() + 128)
+    )
 
 
 VERSION_CONTEXT_RE = re.compile(
@@ -296,6 +324,7 @@ def _technical_number(value: str, match: re.Match[str], *, publication: bool = F
                 complete_date_range(value, *match.span())
                 or complete_count_day(value, *match.span())
                 or _package_version(value, match)
+                or _measurement_interval(value, match)
             )
         )
         or _complete_technical_block(value, *match.span())

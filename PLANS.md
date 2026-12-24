@@ -31,6 +31,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | --- | --- | --- | --- |
 | REQ-001 | Verify scope, release lineage, milestone and local OCR. | WQ-01 | done |
 | REQ-005 | Assess the DLP false positive and document a safe way to report test counts (#478). | WQ-02 | done |
+| REQ-009 | Recognize the supplied synthetic network benchmark interval without weakening contact detection. | WQ-02 | done |
 | REQ-002 | Report truthful local completion and explain selection exclusions (#481). | WQ-03 | done |
 | REQ-003 | Group warnings and preserve admitted unfinished-file diagnostics (#477). | WQ-03 | done |
 | REQ-004 | Clarify single-path reads in Review and Analysis (#482). | WQ-03 | done |
@@ -68,6 +69,9 @@ Push checkpoints to the same draft after each stage. Run a private self-review
 using this toolkit for the #478 stage and one final aggregate self-review
 before pushing the complete draft. Codex Security is deferred pending owner
 confirmation. Keep the existing dependency, secret and protected CI gates.
+Include the additional DLP cases supplied during this release, including the
+network benchmark false positive. Give each a synthetic reproduction and
+negative control before adjusting admission.
 
 ### Completed Baseline State
 
@@ -82,7 +86,7 @@ branch. Bring it into the delivery after approval or verify it has landed.
 ### Current Work Queue
 
 - WQ-01 `done` — REQ-001 confirm live refs and issues, assign milestone 44 and update the local OCR.
-- WQ-02 `done` — REQ-005 publishable test-count wording and regression coverage verified. Ambiguous input remains denied and the admission request remains open. Toolkit self-review passed on the stage change.
+- WQ-02 `done` — REQ-005 and REQ-009 verified publishable test-count wording and corrected the network benchmark interval. Ambiguous credential input remains denied and the #478 admission request remains open. Toolkit self-review passed on the original stage. The benchmark follow-up enters the final aggregate self-review.
 - WQ-03 `done` — REQ-002, REQ-003 and REQ-004 verified local completion, warning counts, filtered coverage display and read diagnostics.
 - WQ-04 `in_progress` — REQ-006 establish version and byte-count sources, historical parsing, normalized estimates and compatibility checks. Push the telemetry data stage after focused checks.
 - WQ-05 `pending` — REQ-007 fix layout and render charts against the verified report metrics. Run the final toolkit self-review over the combined implementation before pushing the complete draft.
@@ -172,9 +176,14 @@ selection and native read-miss controls passed on OCR 1.15.0 and 1.15.1.
 The controlled GitLab posting flow retained verified unfinished paths through
 filtering and rejected an injected path outside selection. The publication
 remained filtered and could not approve. Reuse now explains the missing proof
-without changing eligibility. A separate synthetic network transcript produced
-four DLP rejections in the stable audit. It is independent of #478 and remains
-outside the six-issue implementation scope.
+without changing eligibility.
+
+2026-12-24: The owner included the supplied network benchmark DLP case in this
+release. The stable audit found four phone rejections in five synthetic units.
+The changed toolkit audit completed the same five units with no rejections.
+The owner asked for a general interpretation. Qualify an elapsed interval
+with complete units and two typed measurements regardless of the emitting
+command or optional row identifier. Preserve explicit contact labels.
 
 2026-12-24: Approved scope and draft #483 confirmed. In #478 the original
 sentence is ambiguous even with authentic source text. The narrower change
