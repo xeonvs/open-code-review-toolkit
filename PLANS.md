@@ -90,7 +90,7 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-02 `done` — REQ-005 and REQ-009 verified publishable test-count wording and corrected the network benchmark interval. Ambiguous credential input remains denied and the #478 admission request remains open. Toolkit self-review passed on the original stage. The benchmark follow-up enters the final aggregate self-review.
 - WQ-03 `done` — REQ-002, REQ-003 and REQ-004 verified local completion, warning counts, filtered coverage display and read diagnostics.
 - WQ-04 `done` — REQ-006 record verified version and byte counts, recover attributable historical versions, and compute normalized estimates and common-basis prices.
-- WQ-05 `in_progress` — REQ-007 render and verify the offline charts. REQ-010 refresh the dependency lock and verify Actions and uv pins. Run the final toolkit self-review before pushing the complete draft.
+- WQ-05 `done` — REQ-007 and REQ-010 verified offline charts and dependency pins. Completed the single final Toolkit self-review and checked the corrected draft.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
@@ -174,6 +174,15 @@ behavior before changing any persisted schema.
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+2026-12-24: The aggregate check at 4cf2d80 ran 9,120 cases (8,913 passed,
+202 skipped, five failed) and measured 91.01% coverage. The five failures
+were old expectations for the runtime receipt and the cost total's HTML.
+Updated those tests, reran 22 focused cases with coverage appended from the
+unchanged runtime tree, and passed all boundary coverage thresholds.
+The installed GitLab pipeline confirmed actual instruction, context and
+tool reply sizes through publication. The instruction contract and route
+tests passed, and the changed Python declarations have docstrings.
 
 2026-12-24: Ran the one final Toolkit self-review with maximum token budget
 disabled on 1575d32..9110f4e. Toolkit 0.19.1 with qualified OCR 1.15.1
@@ -267,8 +276,8 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-05 run the aggregate quality gate and the combined Toolkit self-review,
-then verify the final push to draft #483.
+WQ-06 after draft #483 is accepted for promotion, proceed with protected
+delivery, website verification and release cleanup.
 
 ### Plan Fidelity Check
 

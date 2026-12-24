@@ -214,7 +214,7 @@ def test_operations_uses_distinct_dates_and_populations_for_jobs_and_publication
     assert f"{_label('ops_median')} 10.00 {_label('ops_seconds')}" in operations
     assert f"{_label('ops_known_timings')} 1 / 1" in operations
     assert _card("ops_dlp_omitted_comments", "1") in operations
-    assert _card("ops_estimated_usd", "$0.08") in operations
+    assert '<strong class="ops-cost-total">$0.08</strong>' in operations
     assert report["technical"]["cost"]["pricing_coverage"] == ratio(1, 2)
     assert '<h3 id="details">' in operations
     assert "<details><summary>synthetic/widget</summary>" in operations
@@ -256,8 +256,9 @@ def test_operations_distinguishes_unavailable_history_from_observed_zero(
         "ops_analysis_unknown",
     ):
         assert _card(key, visible_count) in operations
-    for key in ("ops_review_tokens", "ops_analysis_tokens", "ops_estimated_usd", "ops_ocr_calls"):
+    for key in ("ops_review_tokens", "ops_analysis_tokens", "ops_ocr_calls"):
         assert _card(key, "—") in operations
+    assert '<strong class="ops-cost-total">—</strong>' in operations
     assert _label("activity_unavailable") in operations
     assert report["delivery"]["attempts"] == 0
     assert report["technical"]["cost"]["estimated_usd"] is None
