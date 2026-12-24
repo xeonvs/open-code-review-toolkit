@@ -343,6 +343,35 @@ def test_diagnostics_distinguish_omitted_files_invalid_paths_and_empty_warnings(
     assert "- " not in lines
 
 
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_grouped_budget_warnings_preserve_telemetry_and_distinct_messages(language):
+    from ocr_toolkit.reporting.result import CoverageDiagnostics
+    from ocr_toolkit.reporting.sections import report_sections
+    from ocr_toolkit.telemetry.publications.metrics import presentation_signals
+
+    labels = catalog("reporting", language)
+    prefix = "reached the aggregate token budget before finishing; the grace round "
+    warnings = [
+        {
+            "type": "review_limit_reached",
+            "message": prefix + "completed the task",
+            "file": f"file-{i}.py",
+        }
+        for i in range(12)
+    ]
+    warnings.append(
+        {
+            "type": "review_limit_reached",
+            "message": prefix + "did not complete the task",
+            "file": "other.py",
+        }
+    )
+    lines = report_sections((), CoverageDiagnostics((), 0, 0, 0, 0), warnings, labels=labels)
+    assert len([line for line in lines if line.startswith("- ")]) == 2
+    assert "\\n" not in "\n".join(lines)
+    assert presentation_signals("", "\n".join(lines))["warning_count"] == 13
+
+
 def test_translated_and_legacy_metrics_ignore_unknown_finding_tags():
     from ocr_toolkit.telemetry.publications.metrics import finding_counts
 

@@ -279,6 +279,7 @@ from ocr_toolkit.reporting.model import (
     report_from_result,
 )
 from ocr_toolkit.reporting.preview import Preview
+from ocr_toolkit.reporting.result import project_failed_coverage
 from ocr_toolkit.reporting.reuse_decision import ReuseRefused
 from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_projection
 from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
@@ -1596,6 +1597,8 @@ def _render_tool_failure_diagnostics(telemetry: ToolFailureTelemetry) -> tuple[s
                 past_end=telemetry.past_end,
             )
         )
+    if telemetry.missing_file:
+        lines.append(report_labels()["ocr_file_read_path_hint"])
     for detail in telemetry.details[:MAX_TOOL_FAILURE_DETAILS_LOGGED]:
         tool = _safe_tool_failure_log_field(detail.tool)
         path = (
@@ -2036,6 +2039,8 @@ def _publication_projection(
             "excluded": outcome.excluded_count,
         },
     }
+    if (diagnostics := project_failed_coverage(outcome, matcher)) is not None:
+        publication["coverage_diagnostics"] = diagnostics
     return projected, publication, True
 
 

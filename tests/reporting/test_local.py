@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 from tests.test_result_contract import manifest_result
 
+from ocr_toolkit import review_runner
+from ocr_toolkit.common.catalogs import catalog
 from ocr_toolkit.evidence.actions import EVIDENCE_ACTIONS
 from ocr_toolkit.providers.local import local_summary, write_local_report
 from ocr_toolkit.reporting.incremental import IncrementalReport, ReusedFile
@@ -126,9 +128,13 @@ def test_local_incremental_coverage_reconciles_matching_native_exclusions(
     stream = io.StringIO()
     write_local_report(report, stream)
     summary = stream.getvalue()
-    expected = "Review incomplete" if additional_exclusion else "Review complete"
+    partial = additional_exclusion and native_status == "skipped"
+    expected = "Review incomplete" if partial else "Review complete"
     assert expected in summary
-    assert ("1 file not reviewed" in summary) is additional_exclusion
+    assert ("1 file not reviewed" in summary) is partial
+    assert ("1 file excluded at selection" in summary) is (
+        additional_exclusion and native_status == "complete"
+    )
     assert f"; excluded {len(exclusions)}." in summary
     assert "Toolkit coverage: reused 1." in summary
 
@@ -143,6 +149,47 @@ def test_local_native_skipped_review_retains_excluded_coverage_details() -> None
     assert "Review skipped — no supported files changed" in summary
     assert "Review incomplete" not in summary
     assert "; excluded 1." in summary
+
+
+@pytest.mark.parametrize(
+    ("language", "title"), [("en", "Review complete"), ("ru", "Ревью завершено")]
+)
+def test_local_completion_describes_unsupported_extension_as_selection(language, title):
+    result = manifest_result("complete", selected=["source"], completed=["source"])
+    result["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "extra", "path": "sample.unknown", "exclude_reason": "unsupported_ext"}
+    ]
+    report = report_from_result(result, execution=execution_facts())
+    assert title in local_summary(report, labels=catalog("reporting", language)).splitlines()[2]
+
+
+def test_filtered_budget_report_keeps_only_admitted_paths_from_manifest():
+    failed = [f"file-{index}.py" for index in range(156)] + ["owner@example.invalid.py"]
+    result = manifest_result(
+        "partial",
+        selected=["reviewed", *failed],
+        completed=["reviewed"],
+        failed=[(name, "budget") for name in failed],
+        budget_exceeded=True,
+    )
+    for row in result["manifest"]["coverage"]["selected"]:
+        row["path"] = row["item_id"]
+    result["comments"] = [{"path": "reviewed", "content": "Contact reviewer@example.invalid."}]
+    projected, publication, filtered = review_runner._publication_projection(
+        result, forbidden=(), allowed_tools=frozenset()
+    )
+    assert filtered and "manifest" not in projected
+    assert publication["original"]["failed"] == 157
+    diagnostics = publication["coverage_diagnostics"]
+    assert len(diagnostics["records"]) == 156 and diagnostics["invalid"] == 1
+    report = report_from_result(
+        projected, execution=replace(execution_facts(), publication=publication)
+    )
+    summary = local_summary(report)
+    assert "Selected files left unfinished at the token limit — 157." in summary
+    assert "<summary>More unreviewed files (146)</summary>" in summary
+    assert all(f"`{name}`" in summary for name in failed[:-1])
+    assert "@example.invalid" not in summary
 
 
 def test_all_findings_ignore_posting_environment(monkeypatch: pytest.MonkeyPatch) -> None:

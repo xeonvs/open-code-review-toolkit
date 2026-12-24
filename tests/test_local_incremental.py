@@ -166,6 +166,21 @@ def _review_preview(paths):
     ).encode()
 
 
+def test_preview_exports_only_closed_exclusion_counts():
+    from ocr_toolkit.reporting.preview import Preview
+
+    control = json.loads(
+        _review_preview({"sample.py": True, "extra.ext": False, "private.py": False})
+    )
+    control["files"][1]["exclude_reason"] = "unsupported_ext"
+    control["files"][2]["exclude_reason"] = "unrecognized detail"
+    work = local_incremental.fresh_workload(json.dumps(control).encode())
+    report = Preview(work, "medium", 0, "off", False, 0, False).payload()
+    assert report["exclusion_reasons"] == {"unsupported_ext": 1, "other": 1}
+    assert "private.py" not in json.dumps(report)
+    assert "unrecognized detail" not in json.dumps(report)
+
+
 def test_private_cache_rejects_injected_shape_and_link(tmp_path):
     path = tmp_path / "incremental.json"
     cache = ReviewCache(

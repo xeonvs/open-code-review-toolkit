@@ -185,6 +185,7 @@ from ocr_toolkit.providers.gitlab import (
     parse_merge_request_lifecycle,
 )
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
+from ocr_toolkit.reporting.result import read_failed_coverage
 from ocr_toolkit.reporting.sections import coverage_description
 from ocr_toolkit.reporting.setup import missing_rules_body
 from ocr_toolkit.repository_coverage import (
@@ -1185,6 +1186,16 @@ def verified_review_coverage(
                 raise RepositoryEvidenceError("ordinary review coverage is invalid") from exc
             if claimed != actual:
                 raise RepositoryEvidenceError("ordinary review coverage disagrees with Git and OCR")
+            if filtered and "coverage_diagnostics" in publication:
+                details = read_failed_coverage(
+                    publication["coverage_diagnostics"], publication["original"]["failed"]
+                )
+                if details is None or not {record.path for record in details.records} <= {
+                    entry.path for entry in selection.selected
+                }:
+                    raise RepositoryEvidenceError(
+                        "OCR coverage diagnostics are outside the verified selection"
+                    )
             verify_gitlink_projection(reader, projection)
             return actual
     except OSError as exc:
@@ -1459,7 +1470,12 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         return invalid_ocr_schema_exit(config, str(exc))
     if ordinary_coverage is not None:
         summary_outcome = replace(summary_outcome, excluded_count=ordinary_coverage.excluded)
-    coverage_diagnostics = normalize_coverage_diagnostics(
+    filtered_diagnostics = (
+        read_failed_coverage(publication.get("coverage_diagnostics"), summary_outcome.failed_count)
+        if ordinary_coverage is not None and isinstance(publication, dict)
+        else None
+    )
+    coverage_diagnostics = filtered_diagnostics or normalize_coverage_diagnostics(
         summary_outcome,
         warnings,
         legacy_warning_fallback=publication_state != "publication-filtered",

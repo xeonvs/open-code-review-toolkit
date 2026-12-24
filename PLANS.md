@@ -31,9 +31,9 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | --- | --- | --- | --- |
 | REQ-001 | Verify scope, release lineage, milestone and local OCR. | WQ-01 | done |
 | REQ-005 | Assess the DLP false positive and document a safe way to report test counts (#478). | WQ-02 | done |
-| REQ-002 | Report truthful local completion and explain selection exclusions (#481). | WQ-03 | pending |
-| REQ-003 | Group warnings and preserve admitted unfinished-file diagnostics (#477). | WQ-03 | pending |
-| REQ-004 | Clarify single-path reads in Review and Analysis (#482). | WQ-03 | pending |
+| REQ-002 | Report truthful local completion and explain selection exclusions (#481). | WQ-03 | done |
+| REQ-003 | Group warnings and preserve admitted unfinished-file diagnostics (#477). | WQ-03 | done |
+| REQ-004 | Clarify single-path reads in Review and Analysis (#482). | WQ-03 | done |
 | REQ-006 | Record version and input-size provenance and compare comparable token use (#480). | WQ-04 | pending |
 | REQ-007 | Improve report layout and add accessible offline charts (#479). | WQ-05 | pending |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
@@ -83,8 +83,8 @@ branch. Bring it into the delivery after approval or verify it has landed.
 
 - WQ-01 `done` — REQ-001 confirm live refs and issues, assign milestone 44 and update the local OCR.
 - WQ-02 `done` — REQ-005 publishable test-count wording and regression coverage verified. Ambiguous input remains denied and the admission request remains open. Toolkit self-review passed on the stage change.
-- WQ-03 `in_progress` — REQ-002, REQ-003 and REQ-004 align completion, coverage and read diagnostics in shared reports while preserving adapter-specific admission and publication behavior. Push the diagnostics stage after focused checks.
-- WQ-04 `pending` — REQ-006 establish version and byte-count sources, historical parsing, normalized estimates and compatibility checks. Push the telemetry data stage after focused checks.
+- WQ-03 `done` — REQ-002, REQ-003 and REQ-004 verified local completion, warning counts, filtered coverage display and read diagnostics.
+- WQ-04 `in_progress` — REQ-006 establish version and byte-count sources, historical parsing, normalized estimates and compatibility checks. Push the telemetry data stage after focused checks.
 - WQ-05 `pending` — REQ-007 fix layout and render charts against the verified report metrics. Run the final toolkit self-review over the combined implementation before pushing the complete draft.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
@@ -166,6 +166,16 @@ behavior before changing any persisted schema.
 
 ### Latest Validation Results
 
+2026-12-24: The diagnostics stage passed 715 scoped tests with 18 optional
+native skips, followed by 106 focused assertions. The installed mixed
+selection and native read-miss controls passed on OCR 1.15.0 and 1.15.1.
+The controlled GitLab posting flow retained verified unfinished paths through
+filtering and rejected an injected path outside selection. The publication
+remained filtered and could not approve. Reuse now explains the missing proof
+without changing eligibility. A separate synthetic network transcript produced
+four DLP rejections in the stable audit. It is independent of #478 and remains
+outside the six-issue implementation scope.
+
 2026-12-24: Approved scope and draft #483 confirmed. In #478 the original
 sentence is ambiguous even with authentic source text. The narrower change
 documents publishable wording and tests both sinks and the real projection,
@@ -208,8 +218,8 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-03 after pushing the #478 stage to draft #483, correct local review
-completion and preserve bounded diagnostics through the posting boundary.
+WQ-04 after pushing the diagnostics stage to draft #483, implement closed
+runtime observations and telemetry comparisons.
 
 ### Plan Fidelity Check
 

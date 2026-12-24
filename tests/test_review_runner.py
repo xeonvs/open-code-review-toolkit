@@ -1375,6 +1375,10 @@ def test_read_miss_counts_require_consistent_additive_telemetry(problem: str, mo
             "- OCR read misses: 2 (missing file 1, past end 1)"
             in review_runner._render_tool_failure_diagnostics(failures)
         )
+        assert any(
+            "one exact repository-relative path" in line
+            for line in review_runner._render_tool_failure_diagnostics(failures)
+        )
         monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "Russian")
         assert any(
             "Пропуски чтения OCR: 2" in line

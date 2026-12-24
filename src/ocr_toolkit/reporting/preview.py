@@ -28,6 +28,11 @@ class Preview:
             "decision": self.work.decision,
             "reason": self.work.reason,
             "files": self.work.counts(),
+            **(
+                {"exclusion_reasons": dict(self.work.exclusion_reasons)}
+                if self.work.exclusion_reasons
+                else {}
+            ),
             "review": {"effort": self.effort, "soft_token_budget": self.review_budget},
             "analysis": {
                 "mode": self.analysis_mode,

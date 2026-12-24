@@ -43,6 +43,12 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     effective = replace(
         report.outcome, excluded_count=report.outcome.excluded_count - reused_exclusions
     )
+    selection_only = (
+        effective.status == "complete"
+        and effective.manifest_present
+        and effective.selected_count == effective.completed_count > 0
+        and not (effective.failed_count or effective.waived_count or incomplete or unconfirmed)
+    )
     unreviewed = report.diagnostics.unreviewed_file_count(effective)
     if unconfirmed:
         # Show native and incremental counts separately when paths can overlap.
@@ -66,7 +72,9 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
                 else "budget_exceeded"
                 if effective.budget_exceeded
                 else "partial"
-                if effective.excluded_count or effective.waived_count or incomplete
+                if (effective.excluded_count and not selection_only)
+                or effective.waived_count
+                or incomplete
                 else "admission-filtered"
                 if admission_dlp_state(report.publication) == "publication-filtered"
                 and effective.kind in {"clean", "warning"}
@@ -76,6 +84,7 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
             ),
             outcome_message=report.outcome_message,
             unreviewed_file_count=unreviewed,
+            selection_excluded_count=effective.excluded_count if selection_only else 0,
         ),
     ]
     if (
@@ -193,6 +202,8 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
             lines.append(
                 labels["history_" + reuse.history_reason].format(count=reuse.history_eligible)
             )
+        if reuse.history_constraint:
+            lines.append(labels["history_constraint_" + reuse.history_constraint])
         if reuse.full_reason and not reuse.resumed_files:
             lines.append(labels["reuse_full"].format(reason=reuse.full_reason))
         if reuse.baseline_qualified_files is not None:

@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-from ocr_toolkit.common.markdown import neutralize_quick_actions
+from ocr_toolkit.common.markdown import inline_code, neutralize_quick_actions
 from ocr_toolkit.common.redaction import redact_sensitive
+from ocr_toolkit.context.contracts import TextBudgets
+from ocr_toolkit.context.dlp import ForbiddenMatcher, check_text
 from ocr_toolkit.ocr_result import (
     OcrResultMalformed,
     OcrResultMissing,
@@ -40,8 +42,10 @@ LLM_BILLING_FAILURE_RE = re.compile(
     r")\b"
 )
 
-MAX_COVERAGE_DIAGNOSTICS = 10
+MAX_COVERAGE_DIAGNOSTICS = 160
+MAX_COVERAGE_DIAGNOSTIC_BYTES = 24_000
 MAX_COVERAGE_DETAIL_CHARS = 240
+_COVERAGE_PATH_BUDGET = TextBudgets(4096, 12_000, 1)
 FAILURE_REASON_LABELS = {
     "timeout": "review timed out",
     "provider": "provider request failed",
@@ -72,6 +76,7 @@ class CoverageDiagnostics:
     invalid: int
     failed_total: int
     unique_file_count: int
+    budget_limited: int = 0
 
     @property
     def file_count(self) -> int | None:
@@ -140,6 +145,105 @@ def _safe_detail(value: object, reason: str) -> str:
     return "" if not text or text.casefold() == reason.casefold() else text
 
 
+def _coverage_size(path: str, reason: str, detail: str = "") -> int:
+    return len((inline_code(path, escape_controls=True) + reason + detail).encode()) + 16
+
+
+def _admitted_coverage_path(value: object, matcher: ForbiddenMatcher | None = None) -> str:
+    path = _safe_repository_path(value)
+    if path and all(
+        check_text(
+            text,
+            budgets=_COVERAGE_PATH_BUDGET,
+            publication=True,
+            forbidden_matcher=matcher,
+            enabled=True,
+        ).admitted
+        for text in (path, inline_code(path, escape_controls=True))
+    ):
+        return path
+    return ""
+
+
+def project_failed_coverage(
+    outcome: ReviewOutcome, matcher: ForbiddenMatcher
+) -> dict[str, object] | None:
+    """Keep only closed failures and independently admitted paths from the manifest."""
+    if not outcome.failed_items or len(outcome.failed_items) != outcome.failed_count:
+        return None
+    records: list[dict[str, str]] = []
+    seen: set[str] = set()
+    invalid = omitted = size = 0
+    for failure in sorted(outcome.failed_items, key=lambda item: (str(item.path), item.item_id)):
+        path = _admitted_coverage_path(failure.path, matcher)
+        if not path or path in seen:
+            invalid += 1
+            continue
+        seen.add(path)
+        row_size = _coverage_size(path, FAILURE_REASON_LABELS[failure.classification])
+        if (
+            len(records) >= MAX_COVERAGE_DIAGNOSTICS
+            or size + row_size > MAX_COVERAGE_DIAGNOSTIC_BYTES
+        ):
+            omitted += 1
+            continue
+        records.append({"path": path, "classification": failure.classification})
+        size += row_size
+    return {
+        "records": records,
+        "invalid": invalid,
+        "omitted": omitted,
+        "budget_limited": sum(item.classification == "budget" for item in outcome.failed_items),
+    }
+
+
+def read_failed_coverage(value: Any, failed_count: int) -> CoverageDiagnostics | None:
+    """Validate the bounded manifest projection carried by a filtered receipt."""
+    if not isinstance(value, dict) or set(value) != {
+        "records",
+        "invalid",
+        "omitted",
+        "budget_limited",
+    }:
+        return None
+    invalid, omitted, budget = (value[key] for key in ("invalid", "omitted", "budget_limited"))
+    if any(type(n) is not int or not 0 <= n <= failed_count for n in (invalid, omitted, budget)):
+        return None
+    rows = value["records"]
+    if (
+        not isinstance(rows, list)
+        or len(rows) > MAX_COVERAGE_DIAGNOSTICS
+        or len(rows) + invalid + omitted != failed_count
+    ):
+        return None
+    seen: set[str] = set()
+    records = []
+    size = shown_budget = 0
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"path", "classification"}:
+            return None
+        path = _admitted_coverage_path(row["path"])
+        classification = row["classification"]
+        if (
+            not path
+            or path in seen
+            or not isinstance(classification, str)
+            or classification not in FAILURE_REASON_LABELS
+        ):
+            return None
+        reason = FAILURE_REASON_LABELS[classification]
+        seen.add(path)
+        records.append(CoverageDiagnostic(path, reason))
+        size += _coverage_size(path, reason)
+        shown_budget += classification == "budget"
+    if (
+        size > MAX_COVERAGE_DIAGNOSTIC_BYTES
+        or not shown_budget <= budget <= shown_budget + invalid + omitted
+    ):
+        return None
+    return CoverageDiagnostics(tuple(records), omitted, invalid, failed_count, len(records), budget)
+
+
 def normalize_coverage_diagnostics(
     outcome: ReviewOutcome,
     warnings: Sequence[Any],
@@ -177,14 +281,21 @@ def normalize_coverage_diagnostics(
         seen.add(key)
         records.append(CoverageDiagnostic(path, reason, _safe_detail(raw_detail, reason)))
     records.sort(key=lambda item: (item.path, item.reason, item.detail))
-    omitted = max(0, len(records) - MAX_COVERAGE_DIAGNOSTICS)
     unique_file_count = len({record.path for record in records})
+    bounded: list[CoverageDiagnostic] = []
+    size = 0
+    for record in records[:MAX_COVERAGE_DIAGNOSTICS]:
+        row_size = _coverage_size(record.path, record.reason, record.detail)
+        if size + row_size > MAX_COVERAGE_DIAGNOSTIC_BYTES:
+            break
+        bounded.append(record)
     return CoverageDiagnostics(
-        records=tuple(records[:MAX_COVERAGE_DIAGNOSTICS]),
-        omitted=omitted,
+        records=tuple(bounded),
+        omitted=len(records) - len(bounded),
         invalid=invalid,
         failed_total=len(seen) + invalid,
         unique_file_count=unique_file_count,
+        budget_limited=sum(item.classification == "budget" for item in outcome.failed_items),
     )
 
 

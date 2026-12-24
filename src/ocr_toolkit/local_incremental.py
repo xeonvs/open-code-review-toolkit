@@ -90,7 +90,7 @@ from ocr_toolkit.reporting.incremental import (
 )
 from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.reporting.reuse_decision import Reason, ReuseRefused, Workload, WorkReason
-from ocr_toolkit.result_contract import parse_result_outcome
+from ocr_toolkit.result_contract import EXCLUSION_REASONS, parse_result_outcome
 from ocr_toolkit.review_limits import (
     EXCLUSION_ARGUMENT_BYTES,
     MAX_FILES,
@@ -197,7 +197,24 @@ def fresh_workload(raw: bytes) -> Workload:
         rows = _preview(raw, extended_paths=True)
     except PreviewLimit as exc:
         raise ReuseRefused(exc.code, exc.actual, exc.limit) from exc
-    return Workload(len(rows), sum(row.selected for row in rows.values()), 0, 0, 0, None)
+    return Workload(
+        len(rows),
+        sum(row.selected for row in rows.values()),
+        0,
+        0,
+        0,
+        None,
+        _exclusion_reasons(rows),
+    )
+
+
+def _exclusion_reasons(rows: dict[str, PreviewFile]) -> tuple[tuple[str, int], ...]:
+    reasons = Counter(
+        row.reason if row.reason in EXCLUSION_REASONS else "other"
+        for row in rows.values()
+        if not row.selected
+    )
+    return tuple(sorted(reasons.items()))
 
 
 def _preview(raw: bytes, *, extended_paths: bool = False) -> dict[str, PreviewFile]:
@@ -868,6 +885,7 @@ class IncrementalSession:
     resumed: set[str] = field(default_factory=set)
     history_files: frozenset[str] | None = field(default=None, repr=False)
     filtered_files: set[str] = field(default_factory=set, repr=False)
+    filtered_history_constraint: str = "loss_unattributed"
     strict_selection: bool = True
     allows_gitignore_omission: bool = False
 
@@ -967,6 +985,7 @@ class IncrementalSession:
             len(self.skipped),
             len(self.resumed),
             self.reason_code,
+            _exclusion_reasons(self.full),
         )
 
     def verify_assignment(self) -> Workload:
@@ -1373,6 +1392,7 @@ class IncrementalSession:
     def qualify_filtered_files(self, payload: dict[str, object], indices: set[int]) -> None:
         """File-only credit for independent, trace-verified groups after finding loss."""
         self.filtered_files.clear()
+        self.filtered_history_constraint = "proof_unavailable"
         comments = payload.get("comments")
         if (
             self.reuse is None
@@ -1421,6 +1441,7 @@ class IncrementalSession:
             if len(blocked) == size:
                 break
         self.filtered_files = completed - blocked
+        self.filtered_history_constraint = "" if self.filtered_files else "no_independent_groups"
 
     def admit(
         self,
@@ -1543,6 +1564,11 @@ class IncrementalSession:
                 assignment=self.assignment,
                 history_reason=history,
                 history_eligible=eligible,
+                history_constraint=(
+                    self.filtered_history_constraint
+                    if admitted == "publication-filtered" and not eligible
+                    else ""
+                ),
                 skipped_files=skipped_files,
                 resumed_files=tuple(
                     (path, *self.reuse.matching[path]) for path in sorted(self.resumed)

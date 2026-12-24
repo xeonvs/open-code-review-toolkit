@@ -2015,6 +2015,69 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         assert not seen and third["reviewed_now"] == 0
 
 
+def test_installed_local_selection_only_exclusions(tmp_path, installed_wheel, qualified_native_ocr):
+    """Keep local completion and path-free preview aligned with the real selector."""
+    from tests.test_ocr_compat import load_script
+
+    binary, version = qualified_native_ocr("OCR_READ_MISS_QUALIFY_BINARY")
+    python, cli = installed_wheel
+    compat = load_script()
+    env = compat.execution._isolated_probe_environment(tmp_path / "home")
+    repo, base, _ = compat.execution._synthetic_repo(tmp_path, env)
+    sample = repo / "sample.unknown"
+    sample.write_text("synthetic\n")
+    compat.execution._run(["git", "add", sample.name], cwd=repo, env=env)
+    compat.execution._run(["git", "commit", "-m", "Add unsupported file"], cwd=repo, env=env)
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    env.update(
+        PATH=os.pathsep.join((str(tmp_path), str(cli.parent), env["PATH"])),
+        OCR_LLM_MODEL="synthetic-model",
+        OCR_LLM_TOKEN="synthetic-token",
+        OCR_LLM_PROTOCOL="openai",
+        OCR_REVIEW_LANGUAGE="ru-RU",
+        OCR_REVIEW_DIAGRAM_MODE="off",
+        OCR_TELEMETRY_ENABLED="false",
+    )
+
+    def finish(request):
+        if not any(item.get("tool_calls") for item in request["messages"]):
+            return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
+        return {"name": "task_done", "arguments": "{}"}, "done"
+
+    result, report, stderr = (
+        tmp_path / name for name in ("review.json", "review.md", "review.stderr")
+    )
+    command = [str(python), "-I", "-c", _LOOPBACK_ENTRY, "local", "range", base, "HEAD"]
+    with compat.peer._stub_gateway(tool_script=finish) as url:
+        env["OCR_LLM_URL"] = url
+        preview = json.loads(compat.execution._run([*command, "--preview=json"], cwd=repo, env=env))
+        assert preview["exclusion_reasons"] == {"unsupported_ext": 1}
+        assert "sample.unknown" not in json.dumps(preview)
+        assert compat.peer._StubHandler.request_count == 0
+        compat.execution._run(
+            [
+                *command,
+                "--result",
+                str(result),
+                "--report",
+                str(report),
+                "--stderr",
+                str(stderr),
+                "--",
+                "--no-filter",
+                "--concurrency",
+                "1",
+            ],
+            cwd=repo,
+            env=env,
+        )
+    reviewed = json.loads(result.read_text())
+    assert reviewed["status"] == "complete"
+    assert reviewed["manifest"]["execution"]["ocr_version"] == f"v{version}"
+    assert report.read_text().splitlines()[2].startswith("**Ревью завершено")
+    assert "исключён при отборе 1 файл" in report.read_text()
+
+
 def test_installed_reuse_capacity(tmp_path, installed_wheel, qualified_native_ocr):
     """Observe the cost boundary in separate installed processes with a loopback model."""
     import re

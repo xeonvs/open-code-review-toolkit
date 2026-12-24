@@ -40,7 +40,11 @@ The fresh percentage measures files. It cannot predict token use or cost.
   budget. Analysis and diagrams can require a full pass. Advice alone still
   runs Review unless you include the preview switch.
 - `ocr-ci local range BASE HEAD --reuse --preview=json -- --exclude 'docs/**'`
-  prints one path-free `ocr-preview/v1` object. Use exit 0 only for a verified
+  prints one path-free `ocr-preview/v1` object. When some files are excluded,
+  `exclusion_reasons` counts them by known reason, with unknown reasons counted
+  under `other`. Inspect the individual paths privately with native
+  `ocr review --from BASE --to HEAD --preview --format json` using the matching
+  selection options. Use exit 0 only for a verified
   selection. Read `files.total`, `excluded`, `selected`, `fresh`, `carried`,
   `skipped` and `resumed` within `files`. A `resume` decision identifies
   candidates that native execution can still reject. `no_fresh_work` means

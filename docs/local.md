@@ -288,7 +288,11 @@ compare selected/completed/reused/failed/waived coverage, inspect DLP admission 
 every admitted finding, and inspect stderr for failed auxiliary tool reads that
 could limit the conclusion. For each failed `file_read`, compare its path and
 range with the reviewed tree and decide whether the missed context bears on
-the changed code or a finding. A native complete manifest proves selected-file
+the changed code or a finding. Review and Analysis accept one exact
+repository-relative path per `file_read` call. If the model supplied several
+paths in one string, retry them one at a time. A comma can be part of a valid
+filename, so treat the original argument as a literal path when checking it.
+A native complete manifest proves selected-file
 completion, not that every auxiliary read succeeded; resolve a material gap
 before accepting the local review. Native tools can also return an error as
 ordinary text without incrementing the failed-call counter, so inspect the

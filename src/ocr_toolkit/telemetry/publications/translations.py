@@ -54,6 +54,14 @@ def warning_overflow(line: str) -> int | None:
     return None
 
 
+def warning_multiplicity(line: str) -> int:
+    for code in LANGUAGES:
+        prefix, _, _ = catalog("reporting", code)["section_warning_group"].partition("{warning}")
+        if match := _template("- " + prefix).match(line):
+            return int(match[1])
+    return 1
+
+
 @cache
 def _phrases(code: str) -> tuple[tuple[re.Pattern[str], str], ...]:
     default = catalog("reporting", DEFAULT_LANGUAGE)

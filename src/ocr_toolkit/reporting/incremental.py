@@ -127,6 +127,7 @@ class IncrementalReport:
     carry_reason: str = ""
     history_reason: str = ""
     history_eligible: int = 0
+    history_constraint: str = ""
     assignment: Workload | None = None
 
     def assignment_counts(self) -> dict[str, object]:
@@ -169,7 +170,14 @@ class IncrementalReport:
     def _history(self) -> dict[str, object]:
         if not self.history_reason:
             return {}
-        return {"file_history": {"reason": self.history_reason, "eligible": self.history_eligible}}
+        return {
+            "file_history": {"reason": self.history_reason, "eligible": self.history_eligible},
+            **(
+                {"file_history_constraint": self.history_constraint}
+                if self.history_constraint
+                else {}
+            ),
+        }
 
     def compact_payload(self, *, native_findings_omitted: int = 0) -> dict[str, object]:
         return {

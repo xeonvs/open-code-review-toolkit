@@ -2007,6 +2007,11 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     tampered = deepcopy(projected)
     del tampered[TOOLKIT_REVIEW_SELECTION_KEY]
     assert workflow.post_results(gitlab_config(), tampered) == 1
+    tampered = deepcopy(projected)
+    tampered["_ocr_toolkit"]["publication"]["coverage_diagnostics"]["records"][0]["path"] = (
+        "ignored.py"
+    )
+    assert workflow.post_results(gitlab_config(), tampered) == 1
     assert findings == summaries == []
     assert workflow.post_ocr_failure(gitlab_config(), tmp_path / "stderr", 1, path) == 1
     assert len(findings) == len(summaries) == 1
@@ -2020,6 +2025,10 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     signal, invalid = parse_ocr_publication_dlp_signal(marker)
     assert "operational_partial" not in marker and signal is not None and not invalid
     assert "; excluded 1." in summaries[0]
+    assert "`worker.py` — provider request failed" in summaries[0]
+    if budget:
+        assert "`budget.py` — token limit reached" in summaries[0]
+        assert "Selected files left unfinished at the token limit — 1." in summaries[0]
     if private_manifest:
         assert "Private manifest fields were sanitized." in summaries[0]
         assert "ignored.py" not in summaries[0]
