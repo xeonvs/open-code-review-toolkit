@@ -30,7 +30,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | Requirement | Outcome | Queue | State |
 | --- | --- | --- | --- |
 | REQ-001 | Verify scope, release lineage, milestone and local OCR. | WQ-01 | done |
-| REQ-005 | Resolve the DLP false-positive report within the existing trust boundary (#478). | WQ-02 | in_progress |
+| REQ-005 | Assess the DLP false positive and document a safe way to report test counts (#478). | WQ-02 | done |
 | REQ-002 | Report truthful local completion and explain selection exclusions (#481). | WQ-03 | pending |
 | REQ-003 | Group warnings and preserve admitted unfinished-file diagnostics (#477). | WQ-03 | pending |
 | REQ-004 | Clarify single-path reads in Review and Analysis (#482). | WQ-03 | pending |
@@ -82,8 +82,8 @@ branch. Bring it into the delivery after approval or verify it has landed.
 ### Current Work Queue
 
 - WQ-01 `done` — REQ-001 confirm live refs and issues, assign milestone 44 and update the local OCR.
-- WQ-02 `in_progress` — REQ-005 publishable test-count wording and regression coverage verified. Keep ambiguous input denied and leave the admission request open. Run toolkit self-review before pushing the stage to the draft.
-- WQ-03 `pending` — REQ-002, REQ-003 and REQ-004 align completion, coverage and read diagnostics in shared reports while preserving adapter-specific admission and publication behavior. Push the diagnostics stage after focused checks.
+- WQ-02 `done` — REQ-005 publishable test-count wording and regression coverage verified. Ambiguous input remains denied and the admission request remains open. Toolkit self-review passed on the stage change.
+- WQ-03 `in_progress` — REQ-002, REQ-003 and REQ-004 align completion, coverage and read diagnostics in shared reports while preserving adapter-specific admission and publication behavior. Push the diagnostics stage after focused checks.
 - WQ-04 `pending` — REQ-006 establish version and byte-count sources, historical parsing, normalized estimates and compatibility checks. Push the telemetry data stage after focused checks.
 - WQ-05 `pending` — REQ-007 fix layout and render charts against the verified report metrics. Run the final toolkit self-review over the combined implementation before pushing the complete draft.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
@@ -172,6 +172,9 @@ documents publishable wording and tests both sinks and the real projection,
 including an independently verified source excerpt. 510 focused tests passed.
 This does not fulfill the issue's original request to admit the ambiguous
 shape. Keep the issue open unless the owner accepts the revised disposition.
+The installed Toolkit 0.19.1 with OCR 1.15.1 reviewed the five changed
+paths in 2d6afdf. With explicit include rules, all five were selected and
+completed, zero findings, zero failed tool calls, and DLP admission passed.
 
 2026-12-24: Reconciled all six milestone issues with the active code paths.
 The synthetic #478 count is rejected in both English and Russian in both
@@ -205,8 +208,8 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-02 run the private Toolkit self-review of the #478 stage commit before
-pushing it to draft #483.
+WQ-03 after pushing the #478 stage to draft #483, correct local review
+completion and preserve bounded diagnostics through the posting boundary.
 
 ### Plan Fidelity Check
 
