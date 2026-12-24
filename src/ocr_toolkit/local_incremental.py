@@ -198,17 +198,18 @@ def fresh_workload(raw: bytes) -> Workload:
     except PreviewLimit as exc:
         raise ReuseRefused(exc.code, exc.actual, exc.limit) from exc
     return Workload(
-        len(rows),
-        sum(row.selected for row in rows.values()),
-        0,
-        0,
-        0,
-        None,
-        _exclusion_reasons(rows),
+        total=len(rows),
+        selected=sum(row.selected for row in rows.values()),
+        carried=0,
+        skipped=0,
+        resumed=0,
+        reason=None,
+        exclusion_reasons=_exclusion_reasons(rows),
     )
 
 
 def _exclusion_reasons(rows: dict[str, PreviewFile]) -> tuple[tuple[str, int], ...]:
+    """Count only closed selection reasons and hide native text for unknown ones."""
     reasons = Counter(
         row.reason if row.reason in EXCLUSION_REASONS else "other"
         for row in rows.values()
@@ -985,7 +986,7 @@ class IncrementalSession:
             len(self.skipped),
             len(self.resumed),
             self.reason_code,
-            _exclusion_reasons(self.full),
+            exclusion_reasons=_exclusion_reasons(self.full),
         )
 
     def verify_assignment(self) -> Workload:

@@ -1186,7 +1186,7 @@ def verified_review_coverage(
                 raise RepositoryEvidenceError("ordinary review coverage is invalid") from exc
             if claimed != actual:
                 raise RepositoryEvidenceError("ordinary review coverage disagrees with Git and OCR")
-            if filtered and "coverage_diagnostics" in publication:
+            if filtered and isinstance(publication, dict) and "coverage_diagnostics" in publication:
                 details = read_failed_coverage(
                     publication["coverage_diagnostics"], publication["original"]["failed"]
                 )
@@ -1413,6 +1413,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     mcp_usage_summary = format_mcp_usage_summary(result.get(TOOLKIT_RESULT_KEY))
     token_usage_summary = format_token_usage_summary(result)
     review_model = toolkit_metadata.get("review_model") if toolkit_metadata is not None else None
+    review_runtime = (
+        toolkit_metadata.get("review_runtime") if toolkit_metadata is not None else None
+    )
     analysis = None
     if (
         receipt_identity is not None
@@ -1713,6 +1716,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 mcp_usage_summary=mcp_usage_summary,
                 token_usage_summary=token_usage_summary,
                 review_model=review_model,
+                review_runtime=review_runtime,
                 ocr_core_advisory_summary=ocr_core_advisory_summary,
                 publication_dlp_details=dlp_details,
                 reviewer_guide=reviewer_guide,
@@ -2014,6 +2018,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             mcp_usage_summary=mcp_usage_summary,
             token_usage_summary=token_usage_summary,
             review_model=review_model,
+            review_runtime=review_runtime,
             ocr_core_advisory_summary=ocr_core_advisory_summary,
             publication_dlp_details=dlp_details,
             reviewer_guide=reviewer_guide,

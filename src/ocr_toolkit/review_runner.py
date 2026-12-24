@@ -307,6 +307,7 @@ from ocr_toolkit.review_receipt import (
     toolkit_receipt_is_valid,
     verified_evidence_actions,
 )
+from ocr_toolkit.review_runtime import runtime_observation
 from ocr_toolkit.review_signals import (
     ReviewRunnerError as ReviewRunnerError,
 )
@@ -2086,6 +2087,7 @@ def _finalize_ocr_result(
     analysis_requested: bool = False,
     configured_model: str | None = None,
     native_version: str | None = None,
+    review_runtime: dict[str, Any] | None = None,
 ) -> tuple[dict[str, int], bool, dict[str, object]]:
     """Validate, DLP-project, and receipt-bind one result in one atomic read/replace."""
 
@@ -2386,6 +2388,8 @@ def _finalize_ocr_result(
             # Historical receipts carry no proof of the complete changed-path set.
             metadata["schema_version"] = 13
         if provider_receipt:
+            if review_runtime is not None and projection is not None:
+                metadata["review_runtime"] = review_runtime
             if analysis_result is not None and (
                 signature := review_analysis.publication_digest(analysis_result, metadata["review"])
             ):
@@ -2647,6 +2651,17 @@ class _ArtifactTooLarge(ReviewRunnerError):
     def __init__(self, label: str, actual: int, limit: int) -> None:
         self.label, self.actual, self.limit = label, actual, limit
         super().__init__(f"OCR {label} exceeds its byte limit")
+
+
+def _private_artifact_size(path: Path) -> int | None:
+    """Observe bytes of a private session artifact without reading its contents."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077:
+        return None
+    return info.st_size
 
 
 def _read_bounded_artifact(path: Path, *, limit: int, label: str) -> bytes:
@@ -4863,6 +4878,7 @@ def _run_evidence_review(
     publication_filtered = False
     publication: dict[str, object] = {"state": "passed"}
     evidence_action_counts: dict[str, dict[str, int]] | None = None
+    review_runtime: dict[str, Any] | None = None
     background_qualification = BackgroundQualification()
     gateway = None
     federation_forbidden: tuple[ForbiddenValue, ...] = ()
@@ -5421,7 +5437,8 @@ def _run_evidence_review(
                         if warning == "server-start-failed":
                             warning += f" cause={evidence_start_cause(native_stderr)}"
                         print(f"OCR evidence MCP warning: {warning}", file=sys.stderr)
-                    startup = (read_receipt_snapshot(artifacts.action_receipt) or {}).get("startup")
+                    action_snapshot = read_receipt_snapshot(artifacts.action_receipt) or {}
+                    startup = action_snapshot.get("startup")
                     if startup:
                         print(
                             "OCR evidence MCP startup: "
@@ -5429,7 +5446,7 @@ def _run_evidence_review(
                             file=sys.stderr,
                         )
                 except (OSError, ValueError):
-                    pass
+                    action_snapshot = {}
                 if exit_code == 0 or partial:
                     if state.incremental_session is not None:
                         state.incremental_session.observe_native_dependencies(
@@ -5438,6 +5455,21 @@ def _run_evidence_review(
                     evidence_action_counts, protocol = read_execution_receipt(
                         artifacts.action_receipt
                     )
+                    if native_version is not None and not state.local:
+                        review_runtime = runtime_observation(
+                            native_version,
+                            instructions_bytes=_private_artifact_size(artifacts.bootstrap),
+                            context_bytes=(
+                                _private_artifact_size(artifacts.context_store)
+                                if enrichment is not None
+                                else 0
+                            ),
+                            tool_reply_bytes=(
+                                action_snapshot.get("usage", {}).get("tool_reply_bytes")
+                                if protocol is not None
+                                else None
+                            ),
+                        )
                     evidence_cause = evidence_rejection_cause(
                         warnings, protocol, evidence_action_counts
                     )
@@ -5510,6 +5542,7 @@ def _run_evidence_review(
                     evidence_cause=evidence_cause,
                     ocr_exit_code=exit_code,
                     native_version=read_miss_version,
+                    **({"review_runtime": review_runtime} if review_runtime is not None else {}),
                     **({"configured_model": configured_model} if configured_model else {}),
                     **({"analysis_requested": True} if state.analysis.enabled else {}),
                     **(

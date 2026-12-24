@@ -155,6 +155,7 @@ def test_local_native_skipped_review_retains_excluded_coverage_details() -> None
     ("language", "title"), [("en", "Review complete"), ("ru", "Ревью завершено")]
 )
 def test_local_completion_describes_unsupported_extension_as_selection(language, title):
+    """Keep the rendered outcome complete when only selection excluded a file."""
     result = manifest_result("complete", selected=["source"], completed=["source"])
     result["manifest"]["coverage"]["excluded"] = [
         {"item_id": "extra", "path": "sample.unknown", "exclude_reason": "unsupported_ext"}
@@ -164,6 +165,7 @@ def test_local_completion_describes_unsupported_extension_as_selection(language,
 
 
 def test_filtered_budget_report_keeps_only_admitted_paths_from_manifest():
+    """Show retained paths and count denied paths without disclosing them."""
     failed = [f"file-{index}.py" for index in range(156)] + ["owner@example.invalid.py"]
     result = manifest_result(
         "partial",

@@ -13,6 +13,7 @@ from ocr_toolkit.common.review_spend import (
 )
 from ocr_toolkit.evidence.actions import MAX_ACTION_CALLS, STARTUP_EVENTS, STARTUP_TIMES
 from ocr_toolkit.reporting.model import FailureStage
+from ocr_toolkit.review_runtime import BYTE_FIELDS, trace_versions, valid_runtime
 
 from .facts import identity, instant, seconds
 
@@ -67,6 +68,7 @@ class ReviewSpend(TypedDict):
 
 
 class TraceObservations(TypedDict, total=False):
+    review_runtime: dict[str, Any]
     timings: dict[str, float | int]
     review_spend: ReviewSpend
 
@@ -180,6 +182,8 @@ def parse_trace(raw: bytes) -> TraceObservations:
     startup: set[str] = set()
     posting: set[str] = set()
     spend: set[str] = set()
+    toolkit_versions: set[str] = set()
+    ocr_versions: set[str] = set()
     for wire in io.BytesIO(raw):
         line = _TRACE_COLOR.sub(b"", wire[:1024]).rstrip(b"\r\n")
         line = _RUNNER_PREFIX.sub(b"", line)
@@ -192,7 +196,14 @@ def parse_trace(raw: bytes) -> TraceObservations:
             posting.add(observed.decode("ascii", errors="replace"))
         elif line == _SPEND_PREFIX or line.startswith(_SPEND_PREFIX + b" "):
             spend.add(observed.decode("ascii", errors="replace"))
+        elif line.startswith((b"Successfully installed ", b"Open Code Review binary validated:")):
+            installed, validated = trace_versions(observed.decode("ascii", errors="replace"))
+            toolkit_versions.update(installed)
+            if validated:
+                ocr_versions.add(validated)
         if len(progress) + len(startup) + len(posting) + len(spend) > _MAX_OBSERVATIONS:
+            return {}
+        if len(toolkit_versions) > _MAX_OBSERVATIONS or len(ocr_versions) > _MAX_OBSERVATIONS:
             return {}
     timings = {
         **_review(progress),
@@ -204,6 +215,12 @@ def parse_trace(raw: bytes) -> TraceObservations:
         observations["timings"] = timings
     if len(spend) == 1 and (event := _review_spend(next(iter(spend)))) is not None:
         observations["review_spend"] = event
+    if len(toolkit_versions) == len(ocr_versions) == 1:
+        observations["review_runtime"] = {
+            "toolkit": next(iter(toolkit_versions)),
+            "ocr": next(iter(ocr_versions)),
+            **dict.fromkeys(BYTE_FIELDS),
+        }
     return observations
 
 
@@ -249,11 +266,12 @@ def _valid_review_spend(event: object) -> bool:
 
 
 def valid_trace(run: dict[str, Any]) -> bool:
-    if not {"timings", "timing_job_id", "review_spend"} & run.keys():
+    if not {"timings", "timing_job_id", "review_spend", "review_runtime"} & run.keys():
         return True
     return bool(
         eligible_trace(run)
         and identity(run.get("timing_job_id"))
         and ("timings" not in run or _valid_timings(run["timings"]))
         and ("review_spend" not in run or _valid_review_spend(run["review_spend"]))
+        and ("review_runtime" not in run or valid_runtime(run["review_runtime"]))
     )

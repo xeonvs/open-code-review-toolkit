@@ -8,6 +8,7 @@ from typing import Any
 from ocr_toolkit.ocr_result import PUBLIC_REVIEW_TOOL_CALL_NAMES
 from ocr_toolkit.posting.fallback import FALLBACK_REASONS
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDING_SEVERITY_ORDER
+from ocr_toolkit.review_runtime import valid_runtime
 from ocr_toolkit.telemetry.assumptions import ModelAssumption
 from ocr_toolkit.telemetry.publications.approval import PRIMARY_REFUSAL_CODES
 from ocr_toolkit.telemetry.publications.grammar import (
@@ -95,6 +96,7 @@ def technical_summary(
     source_costs: dict[str, Decimal] = defaultdict(Decimal)
     amounts: list[float] = []
     daily: dict[str, Decimal] = defaultdict(Decimal)
+    daily_models: list[tuple[str, str, str, str, Decimal, Decimal]] = []
     missing_cache = missing_writes = assumable = 0
     for row in recognized:
         if row.get("approval_state") == "not eligible":
@@ -268,7 +270,28 @@ def technical_summary(
             if observation.estimate is not None:
                 amounts.append(float(observation.estimate))
                 day = timestamp(row.get("created_at"))
-                daily[day.date().isoformat() if day else "unknown"] += observation.estimate
+                day_label = day.date().isoformat() if day else "unknown"
+                daily[day_label] += observation.estimate
+                if observation.undiscounted is not None:
+                    runtime = row.get("review_runtime")
+                    toolkit, ocr = (
+                        (runtime["toolkit"], runtime["ocr"])
+                        if valid_runtime(runtime)
+                        else (
+                            "unknown",
+                            "unknown",
+                        )
+                    )
+                    daily_models.append(
+                        (
+                            day_label,
+                            label,
+                            toolkit,
+                            ocr,
+                            observation.estimate,
+                            observation.undiscounted,
+                        )
+                    )
                 missing_cache += "cached" not in row["tokens"]
                 missing_writes += "cache_write" not in row["tokens"]
                 if closed(row.get("outcome"), SUCCESS_OUTCOMES) in SUCCESS_OUTCOMES:
@@ -353,6 +376,14 @@ def technical_summary(
         priced = sum(values["priced_results"] for values in by_cost_source.values())
         with_usage = sum(values["usage_available"] for values in by_cost_source.values())
         amounts.sort()
+        common_daily: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+        common_versions: dict[tuple[str, str, str], Decimal] = defaultdict(Decimal)
+        review_prices = []
+        for day, model, toolkit, ocr, estimate, undiscounted in daily_models:
+            price = undiscounted if missing_cache else estimate
+            common_daily[day, model] += price
+            common_versions[model, toolkit, ocr] += price
+            review_prices.append({"model": model, "usd": float(price)})
         result["cost"] = {
             "cache_unknown": missing_cache,
             "writes_unknown": missing_writes,
@@ -366,6 +397,19 @@ def technical_summary(
             "daily_spend": [
                 {"date": day, "estimated_usd": float(value)} for day, value in sorted(daily.items())
             ],
+            "comparison": {
+                "basis": "full_input_price" if missing_cache else "observed_cache",
+                "total_usd": float(sum(common_daily.values())) if common_daily else None,
+                "daily": [
+                    {"date": day, "model": model, "estimated_usd": float(value)}
+                    for (day, model), value in sorted(common_daily.items())
+                ],
+                "versions": [
+                    {"model": model, "toolkit": toolkit, "ocr": ocr, "estimated_usd": float(value)}
+                    for (model, toolkit, ocr), value in sorted(common_versions.items())
+                ],
+                "reviews": review_prices,
+            },
             "priced_successful_results": priced_successful,
             "estimated_cost_per_100_priced_successful_results": float(
                 successful_cost * 100 / priced_successful

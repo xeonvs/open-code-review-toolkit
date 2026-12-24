@@ -324,6 +324,31 @@ overestimate costs because all unclassified input uses the prompt price.
 Check the coverage alongside daily totals and the most expensive reviews.
 An estimate excludes unpriced results.
 
+### Compare review versions
+
+New review summaries record the running toolkit release and the verified OCR
+version. They also report UTF-8 bytes for the prepared instructions, the
+prepared context store and the serialized built-in evidence MCP tool replies.
+The last counter excludes line delimiters and is kept separately from the
+size of the static inputs. These measurements do not measure how many tokens
+the provider receives. Unknown sizes remain distinct from observed zeros.
+Older snapshots remain readable. Optional job-trace collection recovers
+historical versions when one authenticated job with matching setup lines and
+revision covers the creation time of an unchanged review summary.
+
+The version comparison groups complete reviews by observed model and version
+pair. It fits log tokens against log completed files with a common slope
+within each model and reports the estimate for five files. It resamples merge
+requests for the 90% interval. A group needs five distinct merge requests and
+observations covering the reference size. Tool calls use the same reference
+size with a log-plus-one transform. The change estimate describes the selected
+reviews. A controlled comparison requires the same changes reviewed by both
+versions.
+
+When any priced review lacks cache-read counts, comparison totals by day,
+model and version use full input prices for every priced review. The observed
+cost estimate and its coverage remain available separately.
+
 ## Private files and access
 
 The default directory is `$XDG_STATE_HOME/ocr-toolkit/telemetry` or `~/.local/state/ocr-toolkit/telemetry`. Supply the same `--state-dir` after `collect` or `report` to use another physical directory outside Git worktrees. A snapshot contains private project and MR data required for updates. Keep it, every HTML/JSON output and their directories out of repositories and CI artifacts. Directories require mode `0700` and files `0600`. For offline use, copy `snapshot.json` through an approved private channel, preserving permissions, to a private state directory on the recipient's machine.

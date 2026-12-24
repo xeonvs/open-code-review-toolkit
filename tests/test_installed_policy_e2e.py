@@ -2040,6 +2040,7 @@ def test_installed_local_selection_only_exclusions(tmp_path, installed_wheel, qu
     )
 
     def finish(request):
+        """Use the mandatory evidence summary before returning a clean review."""
         if not any(item.get("tool_calls") for item in request["messages"]):
             return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
         return {"name": "task_done", "arguments": "{}"}, "done"

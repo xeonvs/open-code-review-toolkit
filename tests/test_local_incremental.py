@@ -167,6 +167,7 @@ def _review_preview(paths):
 
 
 def test_preview_exports_only_closed_exclusion_counts():
+    """Keep private paths and unknown native reasons out of preview JSON."""
     from ocr_toolkit.reporting.preview import Preview
 
     control = json.loads(

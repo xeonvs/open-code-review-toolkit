@@ -31,6 +31,7 @@ from .observations import (
 from .process import adoption_comparison, inactive_days, process_summary
 from .technical import technical_summary
 from .trends import calendar_trends
+from .versions import version_usage
 
 
 def _limits(scope: dict[str, Any], captured_at: datetime | None) -> tuple[datetime, datetime]:
@@ -383,6 +384,7 @@ def aggregate_report(
             project_model_hints=project_model_hints if costs else None,
             assumption=assumption,
         ),
+        "version_usage": version_usage(records, model_labels),
         "quality": quality,
         "analysis": analysis_summary(all_analyses, start, horizon),
         "process": {

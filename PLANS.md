@@ -31,11 +31,11 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | --- | --- | --- | --- |
 | REQ-001 | Verify scope, release lineage, milestone and local OCR. | WQ-01 | done |
 | REQ-005 | Assess the DLP false positive and document a safe way to report test counts (#478). | WQ-02 | done |
-| REQ-009 | Recognize the supplied synthetic network benchmark interval without weakening contact detection. | WQ-02 | done |
+| REQ-009 | Recognize a typed measurement interval in the supplied network-output fixture. | WQ-02 | done |
 | REQ-002 | Report truthful local completion and explain selection exclusions (#481). | WQ-03 | done |
 | REQ-003 | Group warnings and preserve admitted unfinished-file diagnostics (#477). | WQ-03 | done |
 | REQ-004 | Clarify single-path reads in Review and Analysis (#482). | WQ-03 | done |
-| REQ-006 | Record version and input-size provenance and compare comparable token use (#480). | WQ-04 | pending |
+| REQ-006 | Record version and input-size provenance and compare comparable token use (#480). | WQ-04 | done |
 | REQ-007 | Improve report layout and add accessible offline charts (#479). | WQ-05 | pending |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
@@ -88,8 +88,8 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-01 `done` — REQ-001 confirm live refs and issues, assign milestone 44 and update the local OCR.
 - WQ-02 `done` — REQ-005 and REQ-009 verified publishable test-count wording and corrected the network benchmark interval. Ambiguous credential input remains denied and the #478 admission request remains open. Toolkit self-review passed on the original stage. The benchmark follow-up enters the final aggregate self-review.
 - WQ-03 `done` — REQ-002, REQ-003 and REQ-004 verified local completion, warning counts, filtered coverage display and read diagnostics.
-- WQ-04 `in_progress` — REQ-006 establish version and byte-count sources, historical parsing, normalized estimates and compatibility checks. Push the telemetry data stage after focused checks.
-- WQ-05 `pending` — REQ-007 fix layout and render charts against the verified report metrics. Run the final toolkit self-review over the combined implementation before pushing the complete draft.
+- WQ-04 `done` — REQ-006 record verified version and byte counts, recover attributable historical versions, and compute normalized estimates and common-basis prices.
+- WQ-05 `in_progress` — REQ-007 fix layout and render charts against the verified report metrics. Run the final toolkit self-review over the combined implementation before pushing the complete draft.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
@@ -170,6 +170,14 @@ behavior before changing any persisted schema.
 
 ### Latest Validation Results
 
+2026-12-24: The telemetry collection and metrics stage passed 984 scoped
+tests, including collection, refresh and report generation from the wheel and
+rebuilt sdist. Verified UTF-8 reply counts independently of action receipts,
+version note readback, provenance of historical versions, equal and doubled
+synthetic token cohorts, sparse cohorts and a common cache-free price basis.
+Ruff and mypy passed. The candidate corrects the draft job's mypy failure
+in the filtered coverage path.
+
 2026-12-24: The diagnostics stage passed 715 scoped tests with 18 optional
 native skips, followed by 106 focused assertions. The installed mixed
 selection and native read-miss controls passed on OCR 1.15.0 and 1.15.1.
@@ -227,8 +235,8 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-04 after pushing the diagnostics stage to draft #483, implement closed
-runtime observations and telemetry comparisons.
+WQ-05 render and verify the offline report, then run the combined Toolkit
+self-review before the final draft push to #483.
 
 ### Plan Fidelity Check
 

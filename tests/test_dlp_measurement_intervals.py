@@ -28,6 +28,7 @@ _TRANSCRIPT = (
     ],
 )
 def test_stream_interval_is_admitted_with_its_measurement_units(sink, text):
+    """Allow typed ranges in several measurement formats regardless of tool name."""
     result = check_text(text, budgets=_BUDGETS, publication=True, sink=sink, enabled=True)
     assert result.admitted
 
@@ -47,5 +48,6 @@ def test_stream_interval_is_admitted_with_its_measurement_units(sink, text):
     ],
 )
 def test_stream_interval_does_not_clear_contacts_or_arbitrary_numeric_ranges(sink, text):
+    """Keep malformed rows, explicit contacts and nearby secrets subject to DLP."""
     result = check_text(text, budgets=_BUDGETS, publication=True, sink=sink, enabled=True)
     assert not result.admitted and result.reason in {"pii", "secret"}

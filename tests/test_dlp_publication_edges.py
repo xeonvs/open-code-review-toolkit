@@ -25,6 +25,7 @@ _BUDGETS = TextBudgets(10_000, 40_000, 100)
     ],
 )
 def test_test_counts_remain_publishable_without_ambiguous_value_bindings(sink, text, admitted):
+    """Exercise the recommended wording and its credential-shaped controls."""
     result = check_text(text, budgets=_BUDGETS, publication=True, sink=sink, enabled=True)
     assert result.admitted is admitted
     assert result.text == (text if admitted else None)

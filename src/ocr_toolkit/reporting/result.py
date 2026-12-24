@@ -146,10 +146,12 @@ def _safe_detail(value: object, reason: str) -> str:
 
 
 def _coverage_size(path: str, reason: str, detail: str = "") -> int:
+    """Reserve UTF-8 bytes for an escaped coverage row and its delimiters."""
     return len((inline_code(path, escape_controls=True) + reason + detail).encode()) + 16
 
 
 def _admitted_coverage_path(value: object, matcher: ForbiddenMatcher | None = None) -> str:
+    """Check the repository path and its exact inline Markdown representation."""
     path = _safe_repository_path(value)
     if path and all(
         check_text(

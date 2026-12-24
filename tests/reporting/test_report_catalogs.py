@@ -345,6 +345,7 @@ def test_diagnostics_distinguish_omitted_files_invalid_paths_and_empty_warnings(
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_grouped_budget_warnings_preserve_telemetry_and_distinct_messages(language):
+    """Group identical warnings without changing their count in telemetry."""
     from ocr_toolkit.reporting.result import CoverageDiagnostics
     from ocr_toolkit.reporting.sections import report_sections
     from ocr_toolkit.telemetry.publications.metrics import presentation_signals

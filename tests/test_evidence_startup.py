@@ -68,6 +68,7 @@ def test_probe_uses_real_builtin_without_loading_stores_or_claiming_ocr_actions(
 
 
 def test_discovery_precedes_read_and_first_call_loads_once(tmp_path, monkeypatch):
+    """Count only the serialized tool replies, independently of action proof."""
     output = io.StringIO()
     path = tmp_path / "receipt"
     reads = []
@@ -88,6 +89,10 @@ def test_discovery_precedes_read_and_first_call_loads_once(tmp_path, monkeypatch
     assert mcp.serve(source, data, output, action_receipt_path=path) == 0
     assert reads == [source]
     snapshot = actions.read_receipt_snapshot(path)
+    replies = output.getvalue().split("\n")[2:4]
+    assert snapshot["usage"]["tool_reply_bytes"] == sum(
+        len(reply.encode("utf-8")) for reply in replies
+    )
     assert snapshot["startup"] == {
         "process_started": 1,
         "store_loaded": 1,

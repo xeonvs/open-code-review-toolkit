@@ -30,7 +30,7 @@ from ocr_toolkit.diagrams.mcp import (
     diagram_status,
     optional_diagram_tool_definition,
 )
-from ocr_toolkit.evidence.actions import UNATTRIBUTED_ACTION, record_action
+from ocr_toolkit.evidence.actions import UNATTRIBUTED_ACTION, record_action, record_tool_reply
 from ocr_toolkit.evidence.coverage import coverage_domains, record_in_coverage
 from ocr_toolkit.evidence.model import CoverageRecord, EvidenceDelta, EvidenceRecord, RefRole
 from ocr_toolkit.evidence.policy.schema import is_legacy_policy_value
@@ -1001,6 +1001,7 @@ def serve(
     for line in _bounded_lines(stdin):
         protocol_event = ""
         has_request_id = True
+        tool_reply = False
         if not line or len(line.encode("utf-8")) > MAX_REQUEST_BYTES:
             observed_no_calls = False
             response = _error(None, -32700, "Request exceeds the byte limit")
@@ -1016,6 +1017,7 @@ def serve(
                     method = request.get("method")
                     if method in ("initialize", "tools/list"):
                         protocol_event = method
+                    tool_reply = method == "tools/call" and _valid_envelope(request)
                     if (
                         method == "tools/call"
                         and store is None
@@ -1058,16 +1060,25 @@ def serve(
         if response is None or not has_request_id:
             continue
         serialized = json.dumps(response, separators=(",", ":"), ensure_ascii=False)
-        if len(serialized.encode("utf-8")) > MAX_RESPONSE_BYTES:
+        reply_bytes = len(serialized.encode("utf-8"))
+        if reply_bytes > MAX_RESPONSE_BYTES:
             protocol_event = ""
             safe_id = response.get("id")
             if not isinstance(safe_id, (str, int)) or isinstance(safe_id, bool):
                 safe_id = None
             serialized = json.dumps(_error(safe_id, -32603, "Response exceeds the byte limit"))
-            if len(serialized.encode("utf-8")) > MAX_RESPONSE_BYTES:
+            reply_bytes = len(serialized.encode("utf-8"))
+            if reply_bytes > MAX_RESPONSE_BYTES:
                 serialized = json.dumps(_error(None, -32603, "Response exceeds the byte limit"))
+                reply_bytes = len(serialized.encode("utf-8"))
         stdout.write(serialized + "\n")
         stdout.flush()
+        if tool_reply and action_receipt_path is not None:
+            try:
+                record_tool_reply(action_receipt_path, reply_bytes)
+            except (OSError, ValueError):
+                # Action proof is independent of this diagnostic counter.
+                pass
         if protocol_event and action_receipt_path is not None and "result" in response:
             try:
                 elapsed = (time.monotonic_ns() - started) // 1_000_000

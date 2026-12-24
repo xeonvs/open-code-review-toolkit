@@ -88,6 +88,7 @@ from ocr_toolkit.result_contract import EXCLUSION_REASONS, ReviewOutcome
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
+from ocr_toolkit.review_runtime import format_runtime
 
 SHIELDS_BADGE_BASE_URL = "https://img.shields.io/badge"
 SHIELDS_SEVERITY_COLORS = {
@@ -794,6 +795,7 @@ def summarize_result(
     mcp_usage_summary: str = "",
     token_usage_summary: str = "",
     review_model: str | None = None,
+    review_runtime: dict[str, Any] | None = None,
     ocr_core_advisory_summary: str = "",
     publication_dlp_details: str = "",
     reviewer_guide: str = "",
@@ -953,6 +955,8 @@ def summarize_result(
         )
     if (model := admitted_model(review_model)) is not None:
         technical.append(f"- Review model v1: `{model}`")
+    if runtime := format_runtime(review_runtime):
+        technical.append(runtime)
     technical.append(f"- Review mode: `{post_mode()}`")
 
     def technical_lines() -> list[str]:

@@ -55,6 +55,7 @@ def warning_overflow(line: str) -> int | None:
 
 
 def warning_multiplicity(line: str) -> int:
+    """Read an explicit producer count or count one historical warning bullet."""
     for code in LANGUAGES:
         prefix, _, _ = catalog("reporting", code)["section_warning_group"].partition("{warning}")
         if match := _template("- " + prefix).match(line):

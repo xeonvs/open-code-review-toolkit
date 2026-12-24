@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .attempts import correlate, read_attempts, read_intervals
+from .attempts import correlate, correlate_runtime, read_attempts, read_intervals
 from .discussions import MAX_NOTES, merge_review_history, read_discussions
 from .facts import identity, revision_sha, timestamp
 from .observations import merge_note_history
@@ -152,6 +152,7 @@ def collect_mr(
                 raise
             pipeline_state = revision_state = "unavailable"
         else:
+            correlate_runtime(raw_attempts, history, head)
             runs, correlated, counts = correlate(
                 raw_attempts, history, state, merged_at if state == "merged" else closed_at
             )

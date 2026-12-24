@@ -99,6 +99,7 @@ def test_source_proof_does_not_waive_mandatory_finding_prose() -> None:
 def test_test_count_finding_requires_unambiguous_prose_even_with_source_proof(
     prose, expected
 ) -> None:
+    """Require the prose check independently of a verified source excerpt."""
     result, publication, _ = projected_source(
         "def parse(parts):\n    return parts[0]\n", prose=prose
     )

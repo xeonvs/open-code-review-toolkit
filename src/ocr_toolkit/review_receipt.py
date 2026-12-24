@@ -28,6 +28,7 @@ from ocr_toolkit.result_contract import OcrResultContractError
 from ocr_toolkit.review_coverage import ReviewCoverageError, parse_review_coverage
 from ocr_toolkit.review_model import model_slug
 from ocr_toolkit.review_range import parse_range_payload
+from ocr_toolkit.review_runtime import valid_runtime
 
 INVALID_APPROVAL_RECEIPT_REASON = "the review-time approval receipt is missing or invalid"
 EXCLUDED_PATHS_APPROVAL_REASON = "one or more immutable changed paths were excluded from review"
@@ -380,6 +381,12 @@ def approval_metadata_reasons(toolkit_metadata: Any) -> tuple[str, ...]:
             {"analysis_hmac_sha256"}
             if receipt_version in _RANGE_RECEIPT_VERSIONS
             and _sha256(toolkit_metadata.get("analysis_hmac_sha256"))
+            else set()
+        )
+        | (
+            {"review_runtime"}
+            if receipt_version in _REVIEW_COVERAGE_RECEIPT_VERSIONS
+            and valid_runtime(toolkit_metadata.get("review_runtime"))
             else set()
         )
         | ({"repository_coverage"} if receipt_version in {RECEIPT_V12, RECEIPT_V14} else set())

@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
+from ocr_toolkit.review_runtime import parse_runtime
 
 from .approval import primary_approval
 from .metrics import (
@@ -148,6 +149,9 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         if current_summary and technical is not None and outcome != "skipped"
         else {}
     )
+    runtime = (
+        parse_runtime(technical) if current_summary and technical and outcome != "skipped" else None
+    )
     publication_filter, invalid_publication_filter = parse_ocr_publication_dlp_signal(signal_lines)
     federation, invalid_federation = parse_ocr_federation(metrics_text)
     operational, invalid_operations = operational_signals(metrics_text, status_text)
@@ -239,6 +243,7 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "repository_coverage": repository_coverage,
         "repository_coverage_invalid": repository_coverage_invalid,
         **model_identity,
+        **({"review_runtime": runtime} if runtime is not None else {}),
         **parse_usage(metrics_text),
         **operational,
         **presentation_signals(metrics_text, visible),

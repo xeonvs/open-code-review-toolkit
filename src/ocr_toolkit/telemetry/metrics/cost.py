@@ -40,6 +40,7 @@ class CostObservation:
     usage_available: bool
     estimate: Decimal | None = None
     gap: CostGap | None = None
+    undiscounted: Decimal | None = None
 
 
 def observe_cost(
@@ -85,7 +86,10 @@ def observe_cost(
         + output_tokens * pricing["completion"]
         + (cached * pricing["input_cache_read"] if cached else 0)
     )
-    return CostObservation(source, usage_available=True, estimate=estimate)
+    undiscounted = input_tokens * pricing["prompt"] + output_tokens * pricing["completion"]
+    return CostObservation(
+        source, usage_available=True, estimate=estimate, undiscounted=undiscounted
+    )
 
 
 def estimated_cost(row: dict[str, Any], prices: dict[str, Any]) -> Decimal | None:

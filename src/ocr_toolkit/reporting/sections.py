@@ -34,6 +34,7 @@ _GRACE_ROUND = {
 
 
 def _warning_groups(warnings: Sequence[Any]) -> list[tuple[Any, int]]:
+    """Group identical warning fields except their private file lists."""
     groups: list[tuple[Any, int]] = []
     positions: dict[str, int] = {}
     for warning in warnings:
@@ -57,6 +58,7 @@ def _warning_groups(warnings: Sequence[Any]) -> list[tuple[Any, int]]:
 
 
 def _warning_line(warning: Any, labels: dict[str, str]) -> str:
+    """Localize closed messages and escape all other warning text for one line."""
     if isinstance(warning, dict) and warning.get("type") == "review_limit_reached":
         message = warning.get("message")
         if isinstance(message, str) and message in _GRACE_ROUND:
