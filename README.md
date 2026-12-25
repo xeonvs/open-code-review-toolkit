@@ -7,12 +7,32 @@
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/xeonvs/open-code-review-toolkit/badge)](https://securityscorecards.dev/viewer/?uri=github.com/xeonvs/open-code-review-toolkit)
 [![CodeQL](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml)
 
-**Review local edits before you commit, check a branch or bring inline feedback to a GitLab merge request.**
-The toolkit gives [Alibaba Open Code Review](https://github.com/alibaba/open-code-review)
-(OCR) the exact Git revisions, project rules and repository context for each review.
-You get a report showing what was checked, what needs attention and where coverage fell short.
+**AI wrote the code? Get a second opinion.**
+
+Review your agent’s edits locally before you commit or check a GitLab merge
+request before you merge. The toolkit starts a separate
+[Alibaba Open Code Review](https://github.com/alibaba/open-code-review) (OCR)
+run with your Git changes, project rules and repository context.
+
+> **The retry test passed. Could the customer still pay twice?**
+>
+> Your agent tested a request that never reached the payment provider.
+> A reviewer asks what happens if the payment went through and only the
+> reply got lost. Simulate that timeout and count the charges after retrying.
+> [Follow the example from finding to regression test](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#turn-a-finding-into-a-test).
 
 [Watch the demo](https://open-code-review-toolkit.pages.dev/) · [Install](#install) · [Local review](#standalone-local-quick-start) · [Compare GitLab options](#compare-gitlab-options) · [GitLab CI](#gitlab-ci-quick-start) · [Documentation](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/README.md)
+
+## Choose who reviews the code
+
+A fresh review starts without your coding chat. The same model can still
+miss the same edge case. **For high-risk changes, prefer a different model**
+and have a person check disputed findings against the code and tests.
+
+Choose a model your team permits to receive the code. Set `OCR_LLM_MODEL`
+in your [local environment](#standalone-local-quick-start) or [GitLab job](#gitlab-ci-quick-start).
+See [how to switch reviewers](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#choose-the-reviewer)
+or copy the [instructions for a coding agent](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#instructions-for-a-coding-agent).
 
 | Your next step | What you get |
 | --- | --- |
@@ -89,11 +109,14 @@ ocr-ci local workspace
 Open the printed `review.md` path. Each run gets a private folder under
 `~/.ocr-toolkit/reports/` with the report, JSON and diagnostics. Check
 coverage first. A review with unfinished files can have zero findings.
+If the agent created a new test, check that it was included. Reproduce
+the finding, run the test after the fix and review the updated change.
 
 | What to review | Command |
 | --- | --- |
 | Tracked edits plus one new file | `ocr-ci local workspace --include-untracked src/new.py` |
 | The latest commit | `ocr-ci local commit HEAD` |
+| A fresh review of the branch | `ocr-ci local range BASE HEAD` |
 | Successive fixes against the same ancestor | `ocr-ci local range BASE HEAD --reuse` |
 | Whether a deeper investigation would help | `ocr-ci local workspace --analysis=advice` |
 | Investigate only when recommended | `ocr-ci local range BASE HEAD --analysis=auto` |

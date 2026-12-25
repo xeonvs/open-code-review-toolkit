@@ -7,6 +7,7 @@ then configure the LLM environment described in [configuration.md](configuration
 
 | What you want to do | Where to start |
 | --- | --- |
+| Check a coding agent’s changes | [Get a second opinion and verify a finding](ai-assisted-development.md) |
 | Check edits before committing | [Review the workspace](#review-the-workspace) |
 | Check a commit or compare two revisions | [Prepare the review](#review-preparation) |
 | Check a fix without repeating eligible work | [Use `--reuse` from the first review](#review-a-fix-after-an-earlier-review) |
@@ -383,7 +384,12 @@ completions qualify for file history. The same decision appears in
 other publication loss or changed inputs can prevent new entries. Filtering
 only private fields or the separate Analysis report does not by itself
 invalidate primary findings. The eligibility count precedes delivery. Check
-stderr for confirmation of the subsequent write. A write failure leaves the
+stderr for confirmation of the subsequent write. Before saving, the toolkit
+rechecks the native account binding. If it changed during review or cannot
+be verified, stderr explains why new results and checkpoints were not saved.
+Even an identical replacement of the registration file changes its metadata.
+A replacement after saving can invalidate reuse on the next run.
+A write failure leaves the
 delivered report available. Rerun with fresh output paths to retry review.
 Previously retained entries and an interruption checkpoint have separate
 checks. If no compatible history remains, expect a full review.

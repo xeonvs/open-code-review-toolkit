@@ -3,6 +3,7 @@
 This page routes readers to the canonical document for each topic. It does not replace the contracts linked below.
 
 <!-- engineering-workflow:index:start -->
+- [ai-assisted-development.md](ai-assisted-development.md)
 - [codex/README.md](codex/README.md)
 - [compatibility-archive.md](compatibility-archive.md)
 - [compatibility.md](compatibility.md)
@@ -25,6 +26,8 @@ This page routes readers to the canonical document for each topic. It does not r
 <!-- engineering-workflow:index:end -->
 
 ## Use and operate the toolkit
+
+- [Get a second opinion on AI-generated code](ai-assisted-development.md) — choose a reviewer, reproduce a finding and adapt instructions for your coding agent.
 
 - [Standalone local review](local.md) — review workspace edits or commits, check a fix, resume interrupted work or compare against a plan.
 - [GitLab integration](gitlab.md) — installation, operating modes, bot setup, and provider behavior.

@@ -64,6 +64,8 @@ def test_readme_and_gitlab_guide_link_to_operations() -> None:
 
 
 def test_local_quick_start_commands_select_the_documented_source(monkeypatch) -> None:
+    """Exercise each README example through the CLI parser, including fresh and reuse ranges."""
+
     from ocr_toolkit import cli, local_cli
 
     readme = README.read_text(encoding="utf-8")
@@ -75,6 +77,7 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
         "ocr-ci local workspace": ("workspace",),
         "ocr-ci local workspace --include-untracked src/new.py": ("workspace", "src/new.py"),
         "ocr-ci local commit HEAD": ("commit", "HEAD"),
+        "ocr-ci local range BASE HEAD": ("range", "BASE", "HEAD"),
         "ocr-ci local range BASE HEAD --reuse": ("range", "BASE", "HEAD", True),
         "ocr-ci local range main HEAD --reuse --preview": ("range", "main", "HEAD", True, "text"),
         "ocr-ci local workspace --analysis=advice": ("workspace", "advice"),

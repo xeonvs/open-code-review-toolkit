@@ -137,3 +137,18 @@ The [signal-ownership audit](../engineering/review_signal_ownership.md) remains 
 - **Exclusions:** Learned online routing, per-tool models, multiple agents, or silent policy changes.
 - **Validation:** Offline replay, adversarial boundaries, fallback tests, and quality thresholds.
 - **Release classification expectation:** `release-required`.
+
+## Review evaluation
+
+### BL-026: Compare review approaches on reproducible synthetic changes
+
+- **Status:** parked
+- **Priority:** unassigned
+- **Roadmap theme:** Review quality and evidence
+- **Dependencies:** Synthetic repositories, a hidden defect inventory, agreed model access and cost limits.
+- **Activation trigger:** Only a separate, explicit owner request for this experiment. Excluded from 0.19.2.
+- **Next safe action:** After activation, agree on the protocol and budget before running any models.
+- **Goal:** Separate the effects of author context, review tooling and model choice.
+- **Scoped deliverables:** Compare author self-review, a fresh session with the same model, standalone OCR, Toolkit with that model and Toolkit with another model. Hold revisions and budgets constant, record available context and settings, repeat runs and include clean controls.
+- **Acceptance criteria:** Publish reproducible synthetic fixtures, scoring rules and limitations. Report verified defects found and missed, false positives, time, cost and run-to-run variation, including unsuccessful runs. Keep the answer key out of reviewer inputs.
+- **Exclusions:** Private examples, customer data, anecdotal scores and claims of universal superiority.

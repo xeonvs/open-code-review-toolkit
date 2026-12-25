@@ -1,5 +1,9 @@
 # Environment configuration
 
+For [AI-assisted development](ai-assisted-development.md#choose-the-reviewer),
+choose the review model independently of the coding agent. Set `OCR_LLM_MODEL`
+in the review environment and check provider access before sending code.
+
 See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
 
 For [standalone local review](local.md), run `ocr-ci preflight --local`

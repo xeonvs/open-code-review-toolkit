@@ -6,7 +6,7 @@ plan_schema_version: 2
 
 Status: active
 Owner: root
-Last Updated: 2026-12-24
+Last Updated: 2026-12-25
 Release classification: release-required
 Target release: 0.19.2
 
@@ -20,6 +20,9 @@ through publication filtering. Make telemetry easier to read and compare across 
 direct_execution
 
 ### Requested Scope
+
+Include a second opinion on agent-written code as the central message of
+the README, practical guide and companion landing. Keep the experiment in BL-026.
 
 Reconcile all open issues for 0.19.2 and put them in the matching milestone.
 Update and clean the local OCR installation. Submit the plan for review before
@@ -38,6 +41,8 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-006 | Record version and input-size provenance and compare comparable token use (#480). | WQ-04 | done |
 | REQ-007 | Improve report layout and add accessible offline charts (#479). | WQ-05 | done |
 | REQ-010 | Audit library and Actions versions and keep dependency and CI pins consistent. | WQ-05 | done |
+| REQ-011 | Lead with a second opinion on AI-assisted changes in the guide, README and companion site. Park the comparison in BL-026. | WQ-07 | done |
+| REQ-012 | Verify the original registration before saving local recovery state and warn on changes or failed verification. | WQ-08 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -91,9 +96,22 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-03 `done` — REQ-002, REQ-003 and REQ-004 verified local completion, warning counts, filtered coverage display and read diagnostics.
 - WQ-04 `done` — REQ-006 record verified version and byte counts, recover attributable historical versions, and compute normalized estimates and common-basis prices.
 - WQ-05 `done` — REQ-007 and REQ-010 verified offline charts and dependency pins. Completed the single final Toolkit self-review and checked the corrected draft.
+- WQ-07 `done` — REQ-011 prepare the guide and companion site for separate draft review. No experiment.
+- WQ-08 `done` — REQ-012 protect history and checkpoint updates after report delivery.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
+
+Lead with a separate review of Git changes. Reuse the payment retry illustration
+to explain a missed assumption, a concrete test and human verification. Model
+choice is optional. Recommend another model for high-risk changes without promising independence. Keep comparison work
+out of this release and require a separate owner request.
+
+For the local 0.19.2 follow-up, bind recovery and incremental history to the
+same initial native registration metadata. Recheck it after report delivery,
+before any history update. On change or failed verification, preserve the
+report, skip final history writes and explain the outcome on stderr.
+Keep the pre-delivery eligibility count separate from write confirmation.
 
 Separate selection exclusions, unfinished selected work and filtered publication.
 Keep the path-free preview contract and add only closed reason counts if verified.
@@ -168,12 +186,27 @@ behavior before changing any persisted schema.
   check the locked dependency tree against its registry, and verify the
   same-series uv update with official per-platform archive digests. Audit the
   resolved dependencies and exercise installed packages with the updated lock.
+- WQ-07 check documented options, navigation and examples against the CLI. Inspect the companion landing at desktop and 375 px. Publish its guide link only after the guide reaches main.
+- WQ-08 compare unchanged, replaced and unverifiable registration metadata at save time. Verify replacement after delivery still invalidates later reuse.
 - WQ-06 required CI, dependency and secret gates, TestPyPI dev, stable
   TestPyPI/PyPI readback and immutable release asset verification. Close issues
   on evidence, restore aligned protected branches, verify site drafts and
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+2026-12-25: Draft follow-up checks covered 402 passing cases. Of 25 optional
+native cases skipped in that run, eight targeted continuation, reuse and
+Analysis cases passed separately with verified OCR 1.15.1. The other 17
+were not rerun. Updated Hypothesis and rpds-py within the lock constraints.
+The ten Toolkit Action pins still matched upstream stable releases.
+
+2026-12-25: WQ-07 guide, README and companion site prepared locally. Checked
+navigation, workspace options and the strict site build at 1440 and 375 px.
+BL-026 remains parked. Publish the guide before the companion landing.
+The fresh branch command is covered by CLI parsing tests. All 60 focused
+documentation and environment checks passed. Site command highlighting,
+clipboard and saved theme checks passed locally.
 
 2026-12-24: The aggregate check at 4cf2d80 ran 9,120 cases (8,913 passed,
 202 skipped, five failed) and measured 91.01% coverage. The five failures
@@ -275,6 +308,14 @@ cohorts. Mark unavailable results explicitly. Revalidate exact refs before
 protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
+
+The owner authorized updating draft #483 and a separate companion site draft.
+Keep both in draft. With a synthetic store and
+OCR 1.15.1, unchanged registration reused both files. Identical and different
+replacements during review warned and skipped both writes. Replacement after
+saving invalidated reuse on the next preview. Focused checks passed.
+Run a fresh full gate before promotion. Earlier aggregate coverage and the
+single final model review predate the follow-up.
 
 WQ-06 after draft #483 is accepted for promotion, proceed with protected
 delivery, website verification and release cleanup.
