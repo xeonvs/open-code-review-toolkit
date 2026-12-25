@@ -340,6 +340,10 @@ def test_inference_404_catalog_request(
         "retryable",
         "partial",
         "pagination",
+        "repeated-link",
+        "NaN",
+        "Infinity",
+        "-Infinity",
         "invalid",
         "duplicate",
         "oversize",
@@ -361,11 +365,15 @@ def test_failed_catalog_is_one_private_request(api_environment, tmp_path, monkey
             "duplicate": b'{"data":[],"data":[]}',
             "oversize": b" " * 256 + b"[]",
         }.get(case, b'{"data":[{"id":"private-marker"}]}')
+        if case in {"NaN", "Infinity", "-Infinity"}:
+            body = b'{"data":[{"id":"private-marker","created":' + case.encode() + b"}]}"
         peer.send_response(status)
         peer.send_header("Content-Length", str(len(body) + int(case == "truncated")))
         if case == "redirect":
             peer.send_header("Location", "/elsewhere")
-        if case == "pagination":
+        if case == "repeated-link":
+            peer.send_header("Link", "")
+        if case in {"pagination", "repeated-link"}:
             peer.send_header("Link", '</second>; rel="next"')
         peer.end_headers()
         peer.wfile.write(body)

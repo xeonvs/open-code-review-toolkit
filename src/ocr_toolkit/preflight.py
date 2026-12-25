@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, BinaryIO, Literal
+from typing import Any, BinaryIO, Literal, NoReturn
 
 from ocr_toolkit.common.provider_http import (
     resolve_forge_api_user_agent,
@@ -148,8 +148,9 @@ def _request_json(url: str, headers: dict[str, str], *, diagnostic: bool = False
                 if diagnostic and (
                     response.status != 200
                     or any(
-                        response.headers.get(key)
+                        value.strip()
                         for key in ("Link", "X-Next-Page", "Content-Range")
+                        for value in response.headers.get_all(key, [])
                     )
                 ):
                     raise PreflightError("Incomplete model metadata")
@@ -219,10 +220,20 @@ def _request_json(url: str, headers: dict[str, str], *, diagnostic: bool = False
 
     try:
         if diagnostic:
-            return json.loads(raw_body.decode("utf-8"), object_pairs_hook=_unique_metadata)
+            return json.loads(
+                raw_body.decode("utf-8"),
+                object_pairs_hook=_unique_metadata,
+                parse_constant=_reject_metadata_constant,
+            )
         return json.loads(raw_body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise PreflightError(f"GET {_safe_url(url)} returned non-JSON metadata") from exc
+
+
+def _reject_metadata_constant(_value: str) -> NoReturn:
+    """Reject non-JSON numeric constants anywhere in the diagnostic catalog."""
+
+    raise PreflightError("Invalid metadata number")
 
 
 def _unique_metadata(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

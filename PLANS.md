@@ -137,7 +137,8 @@ branch. Bring it into the delivery after approval or verify it has landed.
 
 ### Locked Decisions
 
-Run WQ-20 then WQ-21 locally without pushing. For #487 reuse the existing
+Deliver WQ-19 through WQ-22 to draft #483 after Toolkit review and fixes.
+For #487 reuse the existing
 OCR_LLM_VALIDATE_MODEL setting. Keep false offline. Limit displayed IDs to
 admitted configured names under validation or a matching allowlist. Inspect
 an override for membership without disclosing it. Keep the neutral 404 category.
@@ -311,6 +312,15 @@ behavior before changing any persisted schema.
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+#### Draft checkpoint follow-up
+
+One Toolkit review with --reuse on e558323..f02b10b completed all 11
+selected files fresh and saved their history. OCR excluded 25 paths.
+Both catalog findings reproduced against a synthetic HTTPS peer. Repeated
+pagination headers and non-JSON numeric constants now yield unknown.
+Four regression cases failed before the fix. The focused run passed 502
+tests with seven Linux-only skips on macOS. Ruff and mypy passed.
 
 #### WQ-21 catalog checks and posting behavior
 
@@ -665,7 +675,8 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22 remain local.
+WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22
+and their review corrections are part of the Toolkit draft checkpoint.
 Resume WQ-06 after draft #483 is approved for promotion. Verify the guide
 anchor on main before the site goes live. Run a fresh full gate before
 promotion. Advance the GitLab example with its matching wheel in WQ-06.
