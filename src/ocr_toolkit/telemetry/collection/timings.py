@@ -68,6 +68,8 @@ class ReviewSpend(TypedDict):
 
 
 class TraceObservations(TypedDict, total=False):
+    """Store independently verified job observations without retaining trace text."""
+
     review_runtime: dict[str, Any]
     timings: dict[str, float | int]
     review_spend: ReviewSpend
@@ -79,6 +81,8 @@ def eligible_trace(run: dict[str, Any]) -> bool:
 
 
 def needs_trace(runs: list[dict[str, Any]]) -> bool:
+    """Include eligible historical jobs whose earlier scan did not check versions."""
+
     return any(eligible_trace(run) and run.get("version_trace_checked") is not True for run in runs)
 
 
@@ -176,6 +180,8 @@ def _review_spend(line: str) -> ReviewSpend | None:
 
 
 def parse_trace(raw: bytes) -> TraceObservations:
+    """Extract bounded observations from complete traces and omit ambiguous versions."""
+
     if not raw.endswith(b"\n"):
         return {}
     progress: list[str] = []
@@ -266,6 +272,8 @@ def _valid_review_spend(event: object) -> bool:
 
 
 def valid_trace(run: dict[str, Any]) -> bool:
+    """Require a terminal job identity for saved observations while accepting unscanned jobs."""
+
     if (
         not {"timings", "timing_job_id", "review_spend", "review_runtime", "version_trace_checked"}
         & run.keys()

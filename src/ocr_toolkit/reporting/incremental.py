@@ -109,6 +109,8 @@ class CheckpointReport:
 
 @dataclass(frozen=True, slots=True)
 class IncrementalReport:
+    """Separate work completed now from reused findings and future history eligibility."""
+
     files: tuple[ReusedFile, ...]
     dropped_findings: int
     full_reason: str = ""
@@ -168,6 +170,8 @@ class IncrementalReport:
         return self.dropped_findings > 0
 
     def _history(self) -> dict[str, object]:
+        """Include a constraint only when the history decision supplies one."""
+
         if not self.history_reason:
             return {}
         return {

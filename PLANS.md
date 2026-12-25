@@ -44,6 +44,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-011 | Lead with a second opinion on AI-assisted changes in the guide, README and companion site. Park the comparison in BL-026. | WQ-07 | done |
 | REQ-012 | Verify the original registration before saving local recovery state and warn on changes or failed verification. | WQ-08 | done |
 | REQ-013 | Explain model selection using the reported case in #484, with limits and a repeatable local recipe. | WQ-09 | done |
+| REQ-014 | Verify OCR cache counters, compare matched review costs and coverage, extend #484 and coordinate site navigation. | WQ-10 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -61,7 +62,7 @@ approved paths and closed diagnostic classifications. Keep reports offline.
 
 ### Inputs And Sources
 
-Open issues #477–#482, related #445, #447 and #451, the v0.19.1 immutable tag,
+Open issues #477–#482 and #484, related #445, #447 and #451, the v0.19.1 immutable tag,
 the compatibility manifest, docs/release.md, docs/local.md, docs/security.md,
 docs/review-decision-flow.md and docs/telemetry.md.
 
@@ -93,16 +94,21 @@ branch. Bring it into the delivery after approval or verify it has landed.
 ### Current Work Queue
 
 - WQ-01 `done` — REQ-001 confirm live refs and issues, assign milestone 44 and update the local OCR.
-- WQ-02 `done` — REQ-005 and REQ-009 verified publishable test-count wording and corrected the network benchmark interval. Ambiguous credential input remains denied and the #478 admission request remains open. Toolkit self-review passed on the original stage. The benchmark follow-up enters the final aggregate self-review.
+- WQ-02 `done` — REQ-005 and REQ-009 verified publishable test-count wording and corrected the network benchmark interval. Ambiguous credential input remains denied and the #478 admission request remains open. Toolkit self-review passed on the original stage. The aggregate review included the measurement change.
 - WQ-03 `done` — REQ-002, REQ-003 and REQ-004 verified local completion, warning counts, filtered coverage display and read diagnostics.
 - WQ-04 `done` — REQ-006 record verified version and byte counts, recover attributable historical versions, and compute normalized estimates and common-basis prices.
 - WQ-05 `done` — REQ-007 and REQ-010 verified offline charts and dependency pins. Completed the single final Toolkit self-review and checked the corrected draft.
 - WQ-07 `done` — REQ-011 prepare the guide and companion site for separate draft review. No experiment.
 - WQ-08 `done` — REQ-012 protect history and checkpoint updates after report delivery.
 - WQ-09 `done` — REQ-013 document #484 and link the case from the README and companion site.
+- WQ-10 `done` — REQ-014 verified native usage and delivered local cache comparisons, #484 estimates and companion llms.txt.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
+
+Keep OCR prompt construction, scheduling and read policy upstream. Reuse the
+existing pricing path. Distinguish missing counters from measured zero and
+compare the same usage at catalog rates. Update draft #483 only. Stable promotion needs separate approval.
 
 BL-026 stays parked for a specific Toolkit decision that needs matched runs.
 The case study already supports model selection guidance. Omit project stack
@@ -114,7 +120,7 @@ run the independent BL-026 experiment.
 
 Lead with a separate review of Git changes. Reuse the payment retry illustration
 to explain a missed assumption, a concrete test and human verification. Model
-choice is optional. Recommend another model for high-risk changes without promising independence. Keep comparison work
+choice is optional. Recommend another model for high-risk changes without promising independence. Keep new benchmark runs
 out of this release and require a separate owner request.
 
 For the local 0.19.2 follow-up, bind recovery and incremental history to the
@@ -199,12 +205,32 @@ behavior before changing any persisted schema.
 - WQ-07 check documented options, navigation and examples against the CLI. Inspect the companion landing at desktop and 375 px. Publish its guide link only after the guide reaches main.
 - WQ-08 compare unchanged, replaced and unverifiable registration metadata at save time. Verify replacement after delivery still invalidates later reuse.
 - WQ-09 check table totals, conditions, local command syntax and both links to the study. Hold the site until both guides reach main.
+- WQ-10 test native reads, writes, zero and omission through three protocols. Compare JSON and localized reports with mixed coverage, missing rates and write premiums. Check #484 calculations and built agent links.
 - WQ-06 required CI, dependency and secret gates, TestPyPI dev, stable
   TestPyPI/PyPI readback and immutable release asset verification. Close issues
   on evidence, restore aligned protected branches, verify site drafts and
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+Draft reconciliation covered all 14 requirements and their companion site
+work. Added missing contracts to changed definitions. All 155 changed Python
+functions and classes have docstrings. Passed 1042 focused tests with the
+qualified OCR 1.15.1 and nine additional loopback cases through native JSON,
+GitLab note rendering, readback and pricing. No live model call was needed.
+The full release gate remains due before promotion.
+
+WQ-10 passed 503 tests including nine native cases and installed wheel and
+rebuilt sdist checks. Offline demo reports passed 15 browser configurations.
+After refining negative sub-cent formatting, 97 focused tests passed, including
+three premium cases. Six runs from #484 priced at $59.19 versus $25.22
+using reported reads. The difference is a rate comparison on identical usage.
+
+Loopback OCR 1.15.1 preserved 4096 input and 503 output on all three protocols.
+Anthropic input included 1800 reads and 248 writes. Missing and zero cache
+counts produced the same absent fields. Keep native normalization unchanged.
+Compare priced reviews reporting reads or writes against their own full input
+price, disclose separate counter coverage and preserve negative differences.
 
 Reconciled the historical M0–M8 definitions against the release index,
 current implementation and eight remaining backlog entries. Compared
@@ -328,7 +354,7 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-The owner authorized updating draft #483 and a separate companion site draft.
+The owner authorized updating both drafts after a range and style review.
 Keep both in draft. With a synthetic store and
 OCR 1.15.1, unchanged registration reused both files. Identical and different
 replacements during review warned and skipped both writes. Replacement after
@@ -364,8 +390,8 @@ branch protection. Complete website rollout and verify release cleanup.
 
 ### Handoff Notes
 
-Keep #483 in draft for owner review after publishing the implementation
-and its validation evidence. Stable release, site rollout and cleanup are
+Keep #483 in draft with WQ-10
+and the companion site PR. Stable release, site rollout and cleanup are
 delivery steps in WQ-06.
 
 ## Recently Completed

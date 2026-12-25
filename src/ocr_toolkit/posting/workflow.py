@@ -1288,6 +1288,8 @@ def post_results(
 
 
 def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analysis: bool) -> int:
+    """Validate publication evidence before writing findings and return the posting exit code."""
+
     if INCREMENTAL_RESULT_KEY in result:
         return invalid_ocr_schema_exit(config, "incremental local review is private")
     try:

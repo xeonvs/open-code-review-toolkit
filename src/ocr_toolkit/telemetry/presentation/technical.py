@@ -434,6 +434,15 @@ def _usage(ui: ReportMarkup, technical: dict[str, Any], weekly: list[dict[str, A
     )
 
 
+def _cache_effect(ui: ReportMarkup, effect: dict[str, Any]) -> str:
+    """Show the matched subset beside its coverage, separate from total spend."""
+
+    title = f"<h4>{ui.label('cache_effect')}</h4>"
+    if not effect["cache_coverage"]["numerator"]:
+        return title + ui.note("cache_no_data")
+    return title + ui.mapping(effect) + ui.note("cache_effect_note")
+
+
 def _cost(
     ui: ReportMarkup,
     cost: dict[str, Any],
@@ -477,11 +486,18 @@ def _cost(
         f'<strong class="ops-cost-total">{ui.money(cost["estimated_usd"])}</strong>'
         f'<p class="muted">{explanation}</p>'
         + hint
+        + _cache_effect(ui, cost["cache_effect"])
         + spend_charts(ui, cost["comparison"])
         + ui.folded(
             ui.label("ops_cost_details"),
             ui.note("cost_note")
-            + ui.mapping({key: value for key, value in cost.items() if key != "comparison"}),
+            + ui.mapping(
+                {
+                    key: value
+                    for key, value in cost.items()
+                    if key not in {"comparison", "cache_effect"}
+                }
+            ),
         )
         + ranking
     )
@@ -685,6 +701,8 @@ def _technical_details(ui: ReportMarkup, report: dict[str, Any]) -> str:
 def technical_section(
     ui: ReportMarkup, report: dict[str, Any], details: list[dict[str, Any]], *, costs: bool
 ) -> str:
+    """Render operations and usage panels, omitting all pricing when disabled."""
+
     delivery, technical = report["delivery"], report["technical"]
     weekly = report["trends"]["weekly"]
     resources = _panel(ui, "ops_review_usage", _usage(ui, technical, weekly), kind="ops-usage")

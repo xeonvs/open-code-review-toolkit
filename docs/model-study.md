@@ -54,7 +54,8 @@ other five reviewers completed them.
 **Compare the total cost.** At the reported December 2026 gateway rates,
 Gemini's input and output rates were lower than GPT's, yet its partial review
 cost about 4.7 times as much. Token use, cache hits and completion all matter.
-Claude's reported costs are upper bounds because cached usage was unavailable.
+The contributor treated Claude's full-input estimate as an upper bound under
+the quoted read discounts. No separate cache write fees were reported.
 
 ## What did the review buy?
 
@@ -97,6 +98,36 @@ For your budget, start with the Toolkit's [cost and pricing coverage](telemetry.
 Check unpriced runs and failed work. Add any separate Analysis fees and
 measure time spent checking findings. The ratios above required manual
 verification of defects. The dashboard cannot infer that from token totals.
+
+### How much did caching change the estimate?
+
+Six of the seven reviews disclosed cached input. At the reported rates,
+those six cost an estimated **$25.22**. Pricing the same tokens at the full
+input rate gives **$59.19**. The difference is **57.4%** of the full price.³
+
+| Reviewer | Input read from cache | Full input rate, including output | With reported cache reads |
+| --- | ---: | ---: | ---: |
+| GPT 6.2 Sol | 77.0% | $6.36 | $1.85 |
+| GLM 5.4 | 81.9% | $13.88 | $6.57 |
+| Grok 4.7 | 84.6% | $10.25 | $4.52 |
+| Kimi K3 | 88.2% | $2.01 | $1.99 |
+| DeepSeek V4 Pro | 80.9% | $5.62 | $1.55 |
+| Gemini 4 Hydrogen | 69.4% | $21.08 | $8.73 |
+
+³ *One change at the contributor’s December 2026 gateway rates. Prices and
+findings vary with the provider, code, model and settings. The calculation
+includes partial runs and excludes Claude because its read count was missing.
+Totals use the reported token counts before rounding individual prices.*
+
+Kimi had the largest cached share. Its input rate fell from $0.19 to $0.18
+per million cached tokens, worth about two cents here. GPT's rate fell from
+$2.50 to $0.10, worth about $4.51. Check the price difference as well as
+the token share.
+
+This comparison holds output and token volume fixed. It does not measure a
+second run with caching disabled or attribute the discount to Toolkit.
+The [offline report](telemetry.md#how-caching-affects-estimated-spend)
+also accounts for cache writes when reported and priced.
 
 ### For review leads
 

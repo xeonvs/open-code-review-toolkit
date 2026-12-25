@@ -284,7 +284,7 @@ The collector verifies the configured bot's identity before interpreting its mes
 
 ### Cost and model coverage
 
-Collection uses the configured provider's model catalog and headers, including `OCR_LLM_MODELS_URL` or the catalog derived from `OCR_LLM_URL`, and `OCR_LLM_TOKEN`. Catalogs can publish per-token `prompt`, `completion` and `input_cache_read` prices. The snapshot stores normalized rates and capture time. Existing rates carry their original timestamp when an update cannot refresh them. Prices can change and are estimates for the recorded usage, not invoices.
+Collection uses the configured provider's model catalog and headers, including `OCR_LLM_MODELS_URL` or the catalog derived from `OCR_LLM_URL`, and `OCR_LLM_TOKEN`. Catalogs can publish per-token `prompt`, `completion`, `input_cache_read` and `input_cache_write` prices. The snapshot stores normalized rates and capture time. Existing rates carry their original timestamp when an update cannot refresh them. Prices can change and are estimates for the recorded usage, not invoices.
 
 New GitLab review summaries can include the model selected for that run alongside token usage in Technical details. The toolkit publishes the model name when the native result agrees with the run's configured model and the field passes DLP. Some legitimate IDs, including certain dated identifiers, can resemble protected values. In that case the review continues with the model field omitted. A provider may route a model alias internally. The report uses the published name for pricing and preserves it in the private snapshot.
 
@@ -323,6 +323,31 @@ the result stays unpriced. Old summaries without cache counters may
 overestimate costs because all unclassified input uses the prompt price.
 Check the coverage alongside daily totals and the most expensive reviews.
 An estimate excludes unpriced results.
+
+### How caching affects estimated spend
+
+In the cost panel, first check how many priced reviews report reads, writes
+or either counter. The comparison uses only reviews reporting at least one.
+For example, if 12 reviews have prices and eight report cache activity, both
+amounts cover the same eight. The total above the panel still covers all 12.
+
+- **Full price** charges every input token at the standard rate.
+- **With cache** applies the recorded read and write rates to those tokens.
+  Both estimates charge the same output. Unclassified input uses the standard rate.
+- **Estimated savings** subtracts the second amount from the first. A write
+  premium can make this negative. The percentage uses the full price as its
+  denominator and stays blank when that price is zero.
+
+The cached input share divides reported reads by all input tokens on reviews
+with a read counter. It measures tokens, not the share of requests hitting
+the cache. See the [six-run example](model-study.md#how-much-did-caching-change-the-estimate).
+
+In loopback checks with OCR 1.15.1, the native summary omitted both absent
+and zero cache counters for Chat Completions, Responses and Anthropic Messages.
+An omitted counter cannot confirm zero usage. An explicit zero in a stored
+summary counts as reported. If neither counter is available anywhere, the
+report leaves savings unknown. Use `technical.cost.cache_effect` in the
+offline JSON. The calculation uses existing snapshots and needs no provider calls.
 
 ### Compare review versions
 

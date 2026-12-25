@@ -113,6 +113,8 @@ def test_local_waived_files_join_exclusions_only_with_known_paths(waived_path) -
 def test_local_incremental_coverage_reconciles_matching_native_exclusions(
     native_status, additional_exclusion
 ) -> None:
+    """Count a reused file once while preserving unrelated native exclusions."""
+
     fresh = ["fresh"] if native_status == "complete" else []
     result = manifest_result(native_status, selected=fresh, completed=fresh)
     exclusions = [{"item_id": "prior", "path": "prior.py", "exclude_reason": "user_exclude"}]

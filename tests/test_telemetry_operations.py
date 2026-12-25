@@ -193,6 +193,8 @@ def test_operations_counts_each_known_or_other_refusal_once(lang):
 
 
 def test_operations_uses_distinct_dates_and_populations_for_jobs_and_publications() -> None:
+    """Keep pipeline attempts and published reviews on their own weekly timelines."""
+
     document, report = build_report(_snapshot(), anonymize=False, costs=True, lang="en")
     operations = _operations(document)
     assert _card("ops_attempts", "4") in operations
@@ -241,6 +243,8 @@ def test_operations_keeps_analysis_and_review_usage_separate_in_anonymized_no_co
 def test_operations_distinguishes_unavailable_history_from_observed_zero(
     state: str, visible_count: str
 ) -> None:
+    """Show zero only when the collector could observe the empty history."""
+
     snapshot = _snapshot()
     snapshot.pop("account_activity")
     record = snapshot["records"][0]

@@ -39,6 +39,8 @@ class _NumericText(str):
 
 
 class ReportMarkup:
+    """Render localized offline report values with escaping and optional anonymization."""
+
     def __init__(self, lang: str, *, anonymize: bool) -> None:
         self.lang = lang
         self.labels = catalog(lang)
@@ -55,8 +57,15 @@ class ReportMarkup:
         return text.replace(",", "\u202f").replace(".", ",") if self.lang == "ru" else text
 
     def money(self, value: float | None) -> str:
+        """Preserve the sign of a cache premium even below one cent."""
+
         if value is None:
             return "—"
+        if value < 0:
+            amount = self.decimal(-value) if value <= -0.01 else f"{-value:.3g}"
+            if self.lang == "ru" and value > -0.01:
+                amount = amount.replace(".", ",")
+            return _NumericText("-$" + amount, value)
         prefix = "&lt; " if 0 < value < 0.01 else ""
         return _NumericText(prefix + "$" + self.decimal(0.01 if prefix else value), value)
 

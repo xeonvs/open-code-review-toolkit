@@ -36,11 +36,55 @@ _REPEAT_ATTEMPTS = (
 
 @dataclass(frozen=True, slots=True)
 class CostObservation:
+    """Keep both prices for the same validated usage and model source."""
+
     source: CostSource
     usage_available: bool
     estimate: Decimal | None = None
     gap: CostGap | None = None
     undiscounted: Decimal | None = None
+
+
+@dataclass(slots=True)
+class CacheCosts:
+    """Compare only priced results with at least one reported cache counter."""
+
+    results: int = 0
+    reads: int = 0
+    writes: int = 0
+    read_input: int = 0
+    cached: int = 0
+    full: Decimal = Decimal(0)
+    observed: Decimal = Decimal(0)
+
+    def add(self, tokens: dict[str, int], estimate: Decimal, full_price: Decimal) -> None:
+        """Include explicit zeros and keep the read share on its own denominator."""
+
+        if "cached" not in tokens and "cache_write" not in tokens:
+            return
+        self.results += 1
+        self.full += full_price
+        self.observed += estimate
+        self.writes += "cache_write" in tokens
+        if "cached" in tokens:
+            self.reads += 1
+            self.read_input += tokens["input"]
+            self.cached += tokens["cached"]
+
+    def summary(self, priced: int) -> dict[str, Any]:
+        """Preserve write premiums, missing observations and a zero price baseline."""
+
+        difference = self.full - self.observed
+        return {
+            "cache_coverage": ratio(self.results, priced),
+            "cache_read_coverage": ratio(self.reads, priced),
+            "cache_write_coverage": ratio(self.writes, priced),
+            "cached_input_share": ratio(self.cached, self.read_input),
+            "full_price_usd": float(self.full) if self.results else None,
+            "cache_price_usd": float(self.observed) if self.results else None,
+            "cache_difference_usd": float(difference) if self.results else None,
+            "cache_difference_percent": float(100 * difference / self.full) if self.full else None,
+        }
 
 
 def observe_cost(

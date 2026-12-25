@@ -14,6 +14,8 @@ UNCHECKED = ("authentication", "provider", "mcp_startup", "execution", "delivery
 
 @dataclass(frozen=True, slots=True)
 class Preview:
+    """Describe planned review work before authentication or execution."""
+
     work: Workload
     effort: str
     review_budget: int | None
@@ -23,6 +25,8 @@ class Preview:
     plan: bool
 
     def payload(self) -> dict[str, object]:
+        """Expose counts and known exclusion reasons without paths or native messages."""
+
         return {
             "schema": "ocr-preview/v1",
             "decision": self.work.decision,

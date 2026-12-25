@@ -1835,6 +1835,8 @@ def test_formatting_only_displays_validated_policy_sha_without_branch_name() -> 
 def test_operational_partial_retains_safe_finding_after_publication_filter(
     tmp_path, monkeypatch, isolate_git_coverage, scenario
 ):
+    """Retain admitted partial diagnostics but reject a substituted coverage path."""
+
     from ocr_toolkit import review_runner
     from ocr_toolkit.evidence.gitlink_projection import (
         PreviewExclusion,

@@ -1341,6 +1341,8 @@ def test_valid_failure_details_are_console_only_and_keep_the_review_postable(
 
 @pytest.mark.parametrize("problem", ("none", "wrong-total", "duplicate-failure"))
 def test_read_miss_counts_require_consistent_additive_telemetry(problem: str, monkeypatch) -> None:
+    """Reject contradictory tool counts before attributing a native read miss."""
+
     head = "b" * 40
     counts = {
         "total": 4 if problem == "wrong-total" else 3,

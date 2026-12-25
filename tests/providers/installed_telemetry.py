@@ -422,6 +422,8 @@ sys.addaudithook(guard)
 
 
 def main(cli: Path) -> None:
+    """Exercise installed collection and offline reporting against synthetic GitLab data."""
+
     state = Path.cwd() / "telemetry-state"
     launcher = Path.cwd() / "glab"
     launcher.write_text(

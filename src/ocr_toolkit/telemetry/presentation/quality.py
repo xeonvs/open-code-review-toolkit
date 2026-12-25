@@ -90,6 +90,8 @@ def _matrix_count(matrix: dict[str, Any], severity: str, category: str) -> int:
 
 
 def _heatmap(ui: ReportMarkup, quality: dict[str, Any], *, link_results: bool) -> str:
+    """Show reported categories by severity and link cells only to available results."""
+
     matrix = data(quality.get("severity_category"))
     peak = max(_matrix_count(matrix, level, kind) for level in _SEVERITIES for kind in _CATEGORIES)
     if not peak:
@@ -216,6 +218,8 @@ def _outcomes(
 
 
 def _signals(ui: ReportMarkup, quality: dict[str, Any]) -> str:
+    """Present observed reactions alongside their coverage and finding population."""
+
     if not quality.get("findings"):
         return ui.note("team_no_findings")
     rating_counts = quality["verdicts"]
@@ -338,6 +342,8 @@ def _projects(ui: ReportMarkup, report: dict[str, Any], *, link_results: bool) -
 
 
 def quality_panels(ui: ReportMarkup, report: dict[str, Any]) -> str:
+    """Disable finding links when results are truncated or the report is anonymous."""
+
     quality = data(report.get("quality"))
     truncated = (count(quality.get("findings")) or 0) > MAX_RESULT_ROWS
     link_results = not ui.anonymous and not truncated

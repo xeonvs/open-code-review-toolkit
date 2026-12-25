@@ -24,7 +24,7 @@ from ocr_toolkit.telemetry.publications.grammar import (
 from ocr_toolkit.telemetry.rates import cost_token_counts, publication_model
 
 from .common import closed, count, data, distribution, quantile, ratio, sum_fields, timestamp
-from .cost import COST_SOURCES, observe_cost
+from .cost import COST_SOURCES, CacheCosts, observe_cost
 from .delivery import OUTCOMES, PARTIAL_OUTCOMES, SUCCESS_OUTCOMES
 
 _GROUPS = {
@@ -77,6 +77,8 @@ def technical_summary(
     project_model_hints: list[str | None] | None = None,
     assumption: ModelAssumption | None = None,
 ) -> dict[str, Any]:
+    """Aggregate review signals and keep pricing coverage separate from cache coverage."""
+
     recognized = [row for row in reviews if row.get("recognized", True) is True]
     hints = project_model_hints if project_model_hints is not None else repeat(None, len(reviews))
     model_entries = [
@@ -103,7 +105,8 @@ def technical_summary(
             sorted({model for model in project_model_hints or [] if model}), 1
         )
     }
-    missing_cache = missing_writes = assumable = 0
+    cache_costs = CacheCosts()
+    assumable = 0
     for row in recognized:
         if row.get("approval_state") == "not eligible":
             observed["recognized_refusals"] += 1
@@ -279,6 +282,7 @@ def technical_summary(
                 day_label = day.date().isoformat() if day else "unknown"
                 daily[day_label] += observation.estimate
                 if observation.undiscounted is not None:
+                    cache_costs.add(row["tokens"], observation.estimate, observation.undiscounted)
                     runtime = row.get("review_runtime")
                     toolkit, ocr = (
                         (runtime["toolkit"], runtime["ocr"])
@@ -303,8 +307,6 @@ def technical_summary(
                             observation.undiscounted,
                         )
                     )
-                missing_cache += "cached" not in row["tokens"]
-                missing_writes += "cache_write" not in row["tokens"]
                 if closed(row.get("outcome"), SUCCESS_OUTCOMES) in SUCCESS_OUTCOMES:
                     priced_successful += 1
                     successful_cost += observation.estimate
@@ -385,6 +387,7 @@ def technical_summary(
     }
     if costs:
         priced = sum(values["priced_results"] for values in by_cost_source.values())
+        missing_cache = priced - cache_costs.reads
         with_usage = sum(values["usage_available"] for values in by_cost_source.values())
         amounts.sort()
         common_daily: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
@@ -397,7 +400,8 @@ def technical_summary(
             review_prices.append({"model": model, "usd": float(price)})
         result["cost"] = {
             "cache_unknown": missing_cache,
-            "writes_unknown": missing_writes,
+            "writes_unknown": priced - cache_costs.writes,
+            "cache_effect": cache_costs.summary(priced),
             "unpriced_results": len(model_rows) - priced,
             "assumable_results": assumable,
             "budget_stops": sum(row.get("outcome") == "budget_exceeded" for row in model_rows),

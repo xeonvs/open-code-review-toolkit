@@ -69,6 +69,8 @@ def _serialized_receipt_update(path: Path, *, authoritative: bool = True) -> Ite
 
 
 def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
+    """Reject the entire receipt if any counter violates its schema or bounds."""
+
     if not isinstance(value, dict):
         return None
     schema = value.get("schema_version")
@@ -199,6 +201,8 @@ def read_execution_receipt(
 
 
 def read_action_receipt(path: Path) -> dict[str, dict[str, int]] | None:
+    """Return action counts without session diagnostics, or None for an unsafe receipt."""
+
     snapshot = read_receipt_snapshot(path)
     if snapshot is not None:
         snapshot.pop("protocol", None)

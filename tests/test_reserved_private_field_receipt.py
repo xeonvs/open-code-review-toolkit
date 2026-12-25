@@ -138,6 +138,8 @@ def _finalize(
     forbidden: tuple[str, ...],
     runtime: dict | None = None,
 ) -> tuple[bool, dict[str, object]]:
+    """Finalize the native result with a controlled runtime and private field set."""
+
     projection, selected = projection_and_selection
     composition = MCPComposition(
         payload={},
