@@ -36,14 +36,30 @@ _PLAN_QUOTE = "Keep the private quartz orchard sequence in the designated releas
 
 
 _LOOPBACK_ENTRY = """
+import io
 import os
 from urllib.parse import urlsplit
-from ocr_toolkit import cli, provider_config
+from ocr_toolkit import cli, provider_config, review_runner
 original = provider_config._parse_https_url
 provider_config._parse_https_url = lambda value, name: (
     urlsplit(value) if value == os.environ["OCR_LLM_URL"] else original(value, name)
 )
-raise SystemExit(cli.main())
+if os.environ.get("CHECK_FILE_PROGRESS"):
+    sink = io.StringIO()
+    class SampledProgress(review_runner.ReviewProgress):
+        '''Sample the installed observer before the disposable CI home is removed.'''
+
+        def phase(self, stage, *, native=None):
+            '''Make short synthetic jobs observable without a timer race.'''
+            if stage == "cleanup":
+                self._tick()
+            super().phase(stage, native=native)
+
+    review_runner.ReviewProgress = lambda stream: SampledProgress(sink)
+status = cli.main()
+if os.environ.get("CHECK_FILE_PROGRESS"):
+    assert "OCR file checkpoints: selected=1 done=1 reused=0 failed=0" in sink.getvalue(), sink.getvalue()
+raise SystemExit(status)
 """
 
 
@@ -593,6 +609,8 @@ PY
                 # as in the local reuse probe. Native execution is unchanged.
 
                 environment["OCR_TELEMETRY_ENABLED"] = "false"
+                if not only_binary and not freshness and analysis in (False, True):
+                    environment["CHECK_FILE_PROGRESS"] = "1"
                 environment["OCR_STRICT_POSTING"] = "false"
                 if analysis:
                     environment.update(

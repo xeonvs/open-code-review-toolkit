@@ -43,7 +43,10 @@ views.
 and elapsed time. The native step may also expose the verified preview size
 and the sum of completed built-in evidence actions in a validated, bounded
 receipt. These provisional counts grant no coverage or publication authority.
-The observer cannot read OCR results, session text or native diagnostics.
+The observer can count distinct file checkpoints in a stable prefix of this
+run's private session. It checks repository, range, record chain and membership
+in the dispatched selection. This does not satisfy the terminal trace check
+for reuse. The observer never forwards native text or reads the review result.
 
 ```mermaid
 flowchart TD

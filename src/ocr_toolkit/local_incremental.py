@@ -191,6 +191,13 @@ class PreviewLimit(IncrementalError):
         super().__init__(code)
 
 
+def selected_preview_paths(raw: bytes) -> frozenset[str]:
+    """Validate the dispatch preview and return only paths selected by OCR."""
+
+    rows = _preview(raw, extended_paths=True)
+    return frozenset(path for path, row in rows.items() if row.selected)
+
+
 def fresh_workload(raw: bytes) -> Workload:
     """Count ordinary local selection without requiring a history-eligible path."""
     try:

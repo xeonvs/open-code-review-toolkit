@@ -53,6 +53,9 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-020 | Retire six proposals, narrow BL-025 to a declared nested stack and assess consistent local and CI limits for 0.19.2. | WQ-16 | done |
 | REQ-021 | Apply shared Review limits locally and in CI, including older templates. Keep local. | WQ-17 | done |
 | REQ-022 | Define how AI agents submit issues and PRs, including human authorization, evidence, privacy and disclosure. | WQ-18 | done |
+| REQ-023 | Show observed file checkpoints during local and CI reviews, without ETA. | WQ-19 | done |
+| REQ-024 | Preserve provider failure guidance through GitLab Analysis label recovery (#486). | WQ-20 | pending |
+| REQ-025 | Help operators investigate inference 404s without leaking model identifiers or silently changing network behavior (#487). | WQ-21 | pending |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -70,7 +73,7 @@ approved paths and closed diagnostic classifications. Keep reports offline.
 
 ### Inputs And Sources
 
-Open issues #477–#482, #484 and #485, related #445, #447 and #451, the v0.19.1 immutable tag,
+Open issues #477–#482 and #484–#487, related #129, #149, #307, #445, #447 and #451, the v0.19.1 immutable tag,
 the compatibility manifest, docs/release.md, docs/local.md, docs/security.md,
 docs/review-decision-flow.md and docs/telemetry.md. See the [hosted qualification](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/51817289921) and [OCR changes](https://github.com/alibaba/open-code-review/compare/v1.15.1...v1.15.2).
 The preliminary assessment also used [OCR 1.15.2 session comparison](https://github.com/alibaba/open-code-review/blob/v1.15.2/internal/session/compare.go),
@@ -125,6 +128,9 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-16 `done` — REQ-020 reconciled backlog, roadmap, strategy, signal audit and documentation checks. Evaluated limit precedence without changing runtime behavior.
 - WQ-17 `done` — REQ-021 unified Review limits and verified the legacy GitLab flag forms locally.
 - WQ-18 `done` — REQ-022 aligned contributor guidance, agent routing, PR template and both public issue forms for 0.19.2.
+- WQ-19 `done` — REQ-023 uses the verified dispatch preview and a bounded snapshot of this run's private native session. Count distinct done, reused and failed checkpoints separately. Skip ambiguous input. Preserve the existing timing grammar, output cap and opt-out. Neither Analysis completion nor final coverage follows from checkpoints.
+- WQ-20 `pending` — REQ-024. Without a matching label, include label mode in the closed failure path. For a reserved label, bind an optional closed reason inside the signed recovery envelope. Verify it before printing guidance in post. Keep old envelopes readable and preserve recovery, previous findings and exit status.
+- WQ-21 `pending` — REQ-025. Keep the 404 classification and distinguish list membership from inference access. Verify an explicit opt-in for one bounded metadata GET after uniform terminal 404s. Keep validation off free of implicit traffic. Separate permission to show a safe configured model ID from lookup consent. Resolve overrides or return unknown. Keep metadata out of post, notes and telemetry.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
@@ -214,6 +220,9 @@ behavior before changing any persisted schema.
 
 ### Verification
 
+- WQ-19 check live transitions, privacy, invalid snapshots and unchanged telemetry parsing. Exercise local and CI dispatch with Analysis and narrowed local reuse against synthetic peers.
+- WQ-20 drive both review and post with a synthetic GitLab job and supported OCR. Cover off, on, label absent and label matched, including direct and draft recovery. Check closed reasons, tampered signatures, missing and legacy reasons, operational partials, label consumption, no new approval, no private text and unchanged failure exits. The issue's local stub stops at reading the artifact.
+- WQ-21 use a counting synthetic peer. Test validation off, on and auto, allowlists, preflight refusal, exact model override, provider override, ambiguous models, missing URL, unsupported auth, mixed failures, pagination, redirects, malformed or oversized responses, timeout and hostile identifiers. Assert zero extra inference calls and at most one opted-in metadata request. Only a complete valid list can support a negative hint. Keep unknown on ambiguity and verify job log redaction and unchanged post behavior. Confirm the opt-in and ID disclosure contract before enabling either.
 - WQ-18 parse both YAML forms and check required fields, private reporting,
   optional AI disclosure and links to the shared policy. Walk through an
   unverified bug, a proposal, a human-authorized draft awaiting review and
@@ -293,6 +302,25 @@ behavior before changing any persisted schema.
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+#### WQ-19 file progress and incoming provider issues
+
+OCR 1.15.2 with synthetic peers recorded 3 done and 14 failed on a partial
+run, then 14 done and 3 reused on continuation. Creating each disposable
+session directory privately fixed the missing resume sample. Local mixed
+files and Analysis scenarios passed (2 tests with multiple runs), including
+narrowed selection and zero fresh work. The installed GitLab mixed and
+Analysis jobs ran with simulated peers in the 195-test CI, cleanup and
+telemetry group. Short jobs forced a heartbeat before cleanup. Growing
+sessions, malformed tails, legacy timing parity, workspace, continuation,
+Analysis, limits, environment and documentation passed in the final
+474-test group. Hosted checks on earlier commits do not cover WQ-19.
+
+Both new issues are in milestone 44. For #486 the label fallback and the
+early recovery return in post need separate checks. For #487 preflight
+currently allows three HTTP attempts and can include error text. Verify a
+single-attempt, text-free metadata lookup separately before reuse. These
+two issues have been inspected in source only and remain pending.
 
 #### WQ-18 contribution policy and local review
 
@@ -614,7 +642,8 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-Keep WQ-12 through WQ-18 in local commits until push is authorized. Verify the guide
+WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 remains local.
+Next reproduce #486 through post in WQ-20, then verify the #487 opt-in design in WQ-21. Verify the guide
 anchor on main before the site goes live. Run a fresh full gate before
 promotion. Advance the GitLab example with its matching wheel in WQ-06.
 
@@ -630,7 +659,7 @@ rollout and cleanup have explicit steps.
 
 ### Reconciliation Check
 
-Milestone 44 contains #477–#482, #484 and #485. Draft #483 targets dev from the checked
+Milestone 44 contains #477–#482 and #484–#487. Draft #483 targets dev from the checked
 release branch and carries the same milestone. Keep the cleanup-only commit
 separate until delivery.
 

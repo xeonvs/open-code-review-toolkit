@@ -31,7 +31,9 @@ that differ only in case or Unicode normalization. See
 options. Put native OCR options such as `--no-filter` after `--`.
 
 During a long review, look for [progress updates](configuration.md#review-progress)
-on the terminal every 30 seconds. To silence them for one run, use
+on the terminal every 30 seconds. With `--reuse`, file checkpoints cover
+only the work sent to OCR. The final report also accounts for files carried
+from local history. To silence progress for one run, use
 `OCR_REVIEW_PROGRESS=false ocr-ci local workspace`. The report still goes
 to its usual destination.
 

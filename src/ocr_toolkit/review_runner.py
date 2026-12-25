@@ -306,7 +306,12 @@ from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
 from ocr_toolkit.review_limits import MAX_PREVIEW_BYTES
 from ocr_toolkit.review_model import admitted_model
-from ocr_toolkit.review_progress import NativeProgress, ReviewProgress, progress_enabled
+from ocr_toolkit.review_progress import (
+    FileProgress,
+    NativeProgress,
+    ReviewProgress,
+    progress_enabled,
+)
 from ocr_toolkit.review_range import ReviewRange, admit_native_range, range_payload
 from ocr_toolkit.review_receipt import (
     receipt_review_identity,
@@ -3074,7 +3079,14 @@ def _run_background_qualified_review(
                 {"retain_preview": True}
                 if incremental is not None
                 or isolate_analysis
-                or (state and (state.plan_projection or state.preview_only))
+                or (
+                    state
+                    and (
+                        state.plan_projection
+                        or state.preview_only
+                        or (state.local and state.progress is not None)
+                    )
+                )
                 else {}
             ),
             **(
@@ -3306,12 +3318,31 @@ def _run_background_qualified_review(
             raise ReviewRunnerError(f"OCR evidence preflight failed: {exc}") from exc
         print(f"OCR evidence preflight: ready handshake_ms={elapsed}", file=sys.stderr)
     if state is not None:
+        # Narrowed reuse has its own final preview. Ordinary local reviews can
+        # lack the Git projection used by CI, even with a complete preview.
+        selected = None
+        if projection is not None:
+            selected = frozenset(entry.path for entry in qualification.selected_diff)
+        elif state.local and state.progress is not None:
+            try:
+                selected = local_incremental.selected_preview_paths(qualification.preview_stdout)
+            except (ValueError, RecursionError):
+                pass
+        files = None
+        if state.progress is not None and selected:
+            files = FileProgress(
+                session_home,
+                state.native_root or Path.cwd(),
+                ReviewRange(refs.base, refs.head),
+                selected,
+            )
         state.enter(
             "subprocess",
             native=NativeProgress(
                 artifacts.action_receipt,
-                len(qualification.selected_diff) if projection is not None else None,
+                len(selected) if selected is not None else None,
                 state.analysis.enabled,
+                files,
             ),
         )
     continuation = state.continuation if state is not None else None

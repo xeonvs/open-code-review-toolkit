@@ -104,6 +104,7 @@ def test_checkpoint_reconstructs_only_admitted_work(tmp_path, capsys):
     native_home = tmp_path / "native"
     assert reloaded.native_session(native_home)
     [bridge] = list(native_home.rglob("*.jsonl"))
+    assert stat_mode(bridge.parent.parent) == 0o700
     assert stat_mode(bridge) == 0o600
     start, checkpoint, end = [json.loads(line) for line in bridge.read_text().splitlines()]
     assert start["reviewMode"] == "range"
@@ -467,6 +468,7 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
     qualified_native_ocr,
     change_rules,
     check_darwin_recovery_launches,
+    checkpoint_output,
 ):
     _native_partial_retry(
         tmp_path,
@@ -476,6 +478,12 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
         "rules" if change_rules else "same",
         check_darwin_recovery_launches,
     )
+    if not os.environ.get("OCR_QUALIFY_CANDIDATE"):
+        expected = 0 if change_rules else 3
+        assert "OCR file checkpoints: selected=17 done=3 reused=0 failed=14" in checkpoint_output
+        assert checkpoint_output[-1:] == [
+            f"OCR file checkpoints: selected=17 done={17 - expected} reused={expected} failed=0"
+        ]
 
 
 def test_native_reuse_retries_unfinished_work_after_an_edit(

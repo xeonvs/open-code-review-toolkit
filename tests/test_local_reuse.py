@@ -21,7 +21,14 @@ from tests.test_local_incremental import _edit, load_script
 )
 @pytest.mark.parametrize("filtered", [False, True])
 def test_native_mixed_files_preserve_last_actual_review(
-    tmp_path, monkeypatch, qualified_native_ocr, language, explanation, filtered, capsys
+    tmp_path,
+    monkeypatch,
+    qualified_native_ocr,
+    language,
+    explanation,
+    filtered,
+    capsys,
+    checkpoint_output,
 ):
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
@@ -112,6 +119,7 @@ def test_native_mixed_files_preserve_last_actual_review(
 
         def review(head, expected, *, start=base, check_reason=False):
             seen.clear()
+            checkpoint_output.clear()
             if language == "English" and not filtered:
                 capsys.readouterr()
                 requests = compat.peer._StubHandler.request_count
@@ -173,6 +181,13 @@ def test_native_mixed_files_preserve_last_actual_review(
             )
             payload = json.loads(result.read_text())
             assert seen == expected
+            if expected:
+                count = len(expected)
+                assert checkpoint_output[-1:] == [
+                    f"OCR file checkpoints: selected={count} done={count} reused=0 failed=0"
+                ]
+            else:
+                assert not checkpoint_output
             console = capsys.readouterr()
             if withhold:
                 assert payload["toolkit_incremental"]["file_history"] == {

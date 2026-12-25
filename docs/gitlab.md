@@ -33,6 +33,8 @@ Starting with 0.18.2, look for `OCR progress:` in the job log after
 preflight. A supported Linux runner shows major stages and a line every
 30 seconds during long waits. The [progress fields](configuration.md#review-progress)
 include elapsed time and, when available, completed evidence calls.
+From 0.19.2, `OCR file checkpoints:` shows how many selected files OCR has
+finished, reused or marked failed. Analysis can still be running.
 An unchanged count can be normal while OCR waits for a model response.
 No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
 silence these lines. Runners that cannot reopen the stderr pipe safely

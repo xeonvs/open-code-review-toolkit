@@ -488,8 +488,15 @@ class Continuation:
         identifier = "toolkit-" + secrets.token_hex(16)
         # The qualified POSIX native session path encoding replaces separators with hyphens.
         encoded = str(self.checkout).lstrip("/\\").replace("/", "-").replace("\\", "-")
-        parent = home / ".opencodereview" / "sessions" / encoded
-        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # mkdir(parents=True) applies its mode only to the leaf. The trace
+        # reader requires each session directory to be private on resume too.
+        home.mkdir(mode=0o700, exist_ok=True)
+        parent = home
+        for component in (".opencodereview", "sessions", encoded):
+            parent = parent / component
+            parent.mkdir(mode=0o700, exist_ok=True)
+            if parent.is_symlink() or parent.stat().st_mode & 0o077:
+                raise ContinuationError("unsafe native session directory")
         records: list[dict[str, object]] = [
             {
                 "type": "session_start",

@@ -195,6 +195,7 @@ The toolkit reports major phase changes and sends an update every
 ```text
 OCR progress: phase=subprocess elapsed=4s task=review+analysis selected_files=12
 OCR progress: waiting phase=subprocess elapsed=30s phase_elapsed=26s task=review+analysis selected_files=12 evidence_calls=3
+OCR file checkpoints: selected=12 done=5 reused=1 failed=0
 ```
 
 - `elapsed` measures time since progress started. `phase_elapsed` measures
@@ -205,13 +206,26 @@ OCR progress: waiting phase=subprocess elapsed=30s phase_elapsed=26s task=review
   tool observed so far. The count is provisional. It can stay unchanged
   while OCR waits for a provider, uses other tools or works through a
   review round. A missing or unreadable count is omitted.
+- From 0.19.2, a separate line shows changes in the file checkpoints OCR
+  has written so far. Here OCR finished five files and reused one through
+  native continuation. It has recorded no failures yet. The other six files
+  have no observed outcome. Groups can advance together. OCR may report
+  additional failures only in its final result.
+- `selected` counts files in the preview for this invocation. Local `--reuse`
+  can narrow that selection. Files carried by Toolkit outside this invocation
+  do not count as `done` or native `reused`. A run served entirely from history
+  has no new file checkpoints. Analysis can continue after all files finish.
+  Use the final report for coverage and the Analysis outcome.
 
 Progress uses an independent nonblocking writer on interactive terminals
 and Linux stderr pipes that can be reopened through `/proc/self/fd`.
 Existing nonblocking streams also work. A regular redirected file,
 unsupported pipe, unavailable writer or full channel can leave progress
 silent. The observer never changes the caller's descriptor flags. It adds
-no model calls and does not read native stderr, session text or results.
+no model calls. It reads a bounded snapshot of the current private OCR
+session and prints only counts. Missing, ambiguous, changing or oversized
+snapshots skip the file update. Short reviews may finish before the first
+update. Native stderr and result files are never used for progress.
 Switching it off leaves normal diagnostics and final reports intact.
 
 ## GitLab and provider variables

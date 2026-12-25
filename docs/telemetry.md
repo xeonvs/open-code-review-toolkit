@@ -241,6 +241,8 @@ Guide text and additional blockers do not contribute primary reasons.
 The Operations job trace panel shows median, p90 and sample coverage per
 observed timing. Review phase times are differences between observed
 milestones, and an unobserved endpoint leaves the interval unavailable.
+The timing reader ignores separate `OCR file checkpoints:` lines. Only
+final coverage contributes file outcomes.
 Periodic waits show the longest observed elapsed wait for that phase per
 job. They are separate from milestone intervals. Evidence MCP store read
 can include both stores, and time to readiness requires a successful store
