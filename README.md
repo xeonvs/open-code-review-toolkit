@@ -37,10 +37,13 @@ or copy the [instructions for a coding agent](https://github.com/xeonvs/open-cod
 
 ## What did the review buy?
 
-In that same case, two completed reviews cost an estimated **$1.55 and $1.85**.
+In that same case, two completed reviews cost an estimated **$1.55 and $1.85**¹.
 They found **3 and 28 distinct defects** across code, tests and documentation.
 A different pairing produced 32 comments each, yet only 14 were judged correct in one
 report and 30 in the other.
+
+¹ *Estimates use one provider’s rates for one merge request. Costs vary by provider.
+Both cost and findings depend on the code, model and settings.*
 
 [Budget for a complete review](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-budget-owners) · [Check feedback quality](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-review-leads) · [Verify a finding](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-developers)
 

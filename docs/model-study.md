@@ -25,7 +25,7 @@ unhelpful, then merged reports of the same defect. Together the reviewers
 identified **34 distinct defects**. This pool excludes anything every reviewer
 missed. A model can make several correct comments about one defect.
 
-| Reviewer | Files completed / 28 | Defects found / 34 | Correct comments | Serious defects / 2 | Time | Tokens | Estimated USD |
+| Reviewer | Files completed / 28 | Defects found / 34 | Correct comments | Serious defects / 2 | Time | Tokens | Estimated USD¹ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | OpenAI GPT 6.2 Sol | 28 | 28 | 30/32 | 2 | 1m 53s | 2.47M | 1.85 |
 | GLM 5.4 | 17 | 10 | 14/32 | 0 | 17m | 8.49M | 6.57 |
@@ -34,6 +34,10 @@ missed. A model can make several correct comments about one defect.
 | Kimi K3 | 28 | 5 | 6/19 | 1 | 11m | 2.82M | 1.99 |
 | DeepSeek V4 Pro | 28 | 3 | 3/5 | 0 | 5m | 4.05M | 1.55 |
 | Gemini 4 Hydrogen | 19 | 2 | 2/2 | 0 | 8m | 12.79M | 8.73 |
+
+¹ *All costs use the provider’s December 2026 rates for this one merge request.
+Your costs and findings will vary with the code, model and settings.
+Your provider’s rates may also differ.*
 
 The two serious defects affected test assurance. A script accepted a damaged
 result file without verifying a test result. GPT and Kimi flagged it. A CI job
@@ -52,11 +56,11 @@ Claude's reported costs are upper bounds because cached usage was unavailable.
 
 The least expensive run finished all 28 files for $1.55 and found three
 distinct defects. Another finished the same files for $1.85 and found 28.
-The estimated price difference was **30 cents**. A purchasing decision
+The estimated price difference was **30 cents**². A purchasing decision
 based only on the cheapest completed run would have missed that difference
 in results.
 
-| Reviewer | Estimated USD per distinct defect found | Files left unfinished | Comments judged wrong or unhelpful |
+| Reviewer | Estimated USD per distinct defect found² | Files left unfinished | Comments judged wrong or unhelpful |
 | --- | ---: | ---: | ---: |
 | GPT 6.2 Sol | 0.07 | 0 | 2 |
 | GLM 5.4 | 0.66 | 11 | 18 |
@@ -65,6 +69,9 @@ in results.
 | Kimi K3 | 0.40 | 0 | 13 |
 | DeepSeek V4 Pro | 0.52 | 0 | 2 |
 | Gemini 4 Hydrogen | 4.37 | 9 | 0 |
+
+² *These estimates use one provider’s rates for one merge request. Different
+changes, models and settings can change both the bill and the defects found.*
 
 Divide estimated run cost by distinct defects found, including partial runs.
 If a run finds none, report its spend and leave the ratio undefined.
