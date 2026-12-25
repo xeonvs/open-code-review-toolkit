@@ -25,10 +25,12 @@ run with your Git changes, project rules and repository context.
 
 ## Choosing a review model
 
-**The model that wrote the code missed both serious defects.** In one
-seven-model study, it found 3 of 16 reported defects in code and scripts.
-Another model found 15, including both serious defects. Both finished all
-28 selected files. [Read the case study and its limits](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md).
+**Nine of the author model’s ten review comments were correct. It missed
+both serious defects.** A model reviewing its own code may repeat the
+assumptions that led to a bug. In this [seven-model case study](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md),
+another model caught both. Across code and scripts, the author found 3 of
+16 reported defects and the other model found 15. Both finished all 28 selected
+files. The study cannot tell us why the author missed both serious defects.
 
 Test an approved model on a change with known defects. For high-risk changes,
 prefer a different model and ask a person to verify disputed findings.

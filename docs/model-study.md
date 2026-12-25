@@ -5,6 +5,12 @@ Nine of its ten comments were correct. But it found only 3 of the 16 defects
 reported in code and scripts. Another reviewer found 15, including both serious
 defects. Both finished all 28 selected files.
 
+**Why get a second opinion?** A model reviewing its own work may still take
+the same assumptions for granted, even in a fresh session. The nine correct
+comments tell you how often the reviewer was right when it spoke up.
+They tell you nothing about the defects it passed over. This case illustrates
+the risk but cannot establish whether bias caused either miss.
+
 The choice of reviewer mattered in this case. Switching models alone was no
 guarantee. Five other reviewers found only 2 to 5 of those 16 defects each.
 Try a model on a change with known defects before you rely on it.
