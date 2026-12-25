@@ -56,7 +56,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-023 | Show observed file checkpoints during local and CI reviews, without ETA. | WQ-19 | done |
 | REQ-024 | Preserve provider failure guidance through GitLab Analysis label recovery (#486). | WQ-20 | done |
 | REQ-026 | Distinguish reproduced steps from code inspection, link prior decisions and require feature safety notes. | WQ-22 | done |
-| REQ-025 | Help operators investigate inference 404s without leaking model identifiers or silently changing network behavior (#487). | WQ-21 | active |
+| REQ-025 | Help operators investigate inference 404s without leaking model identifiers or silently changing network behavior (#487). | WQ-21 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -132,14 +132,15 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-19 `done` — REQ-023 uses the verified dispatch preview and a bounded snapshot of this run's private native session. Count distinct done, reused and failed checkpoints separately. Skip ambiguous input. Preserve the existing timing grammar, output cap and opt-out. Neither Analysis completion nor final coverage follows from checkpoints.
 - WQ-22 `done` — REQ-026. Updated contribution rules, both issue forms and PR guidance in 3c39b8f. Six focused tests and instruction contract passed.
 - WQ-20 `done` — REQ-024. Without a matching label, include label mode in the closed failure path. For a reserved label, bind an optional closed reason inside the signed recovery envelope. Verify it before printing guidance in post even without publication permission. Keep old envelopes readable and preserve recovery, previous findings and exit status.
-- WQ-21 `active` — REQ-025. Keep the 404 classification and distinguish list membership from inference access. Verify an explicit opt-in for one bounded metadata GET after uniform terminal 404s. Keep validation off free of implicit traffic. Separate permission to show a safe configured model ID from lookup consent. Resolve overrides or return unknown. Keep metadata out of post, notes and telemetry.
+- WQ-21 `done` — REQ-025. Keep the 404 classification and distinguish list membership from inference access. Verify an explicit opt-in for one bounded metadata GET after uniform terminal 404s. Keep validation off free of implicit traffic. Use existing validation and allowlist settings for safe model display. Resolve overrides or return unknown. Keep metadata out of post, notes and telemetry.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
 
-Run WQ-20 then WQ-21 locally without pushing. For #487 use two independent
-default-off switches for a metadata request and model display. Preserve the
-existing preflight validation switch and the provider-neutral 404 category.
+Run WQ-20 then WQ-21 locally without pushing. For #487 reuse the existing
+OCR_LLM_VALIDATE_MODEL setting. Keep false offline. Limit displayed IDs to
+admitted configured names under validation or a matching allowlist. Inspect
+an override for membership without disclosing it. Keep the neutral 404 category.
 Exercise the installed review and post commands with a synthetic GitLab
 and a rejecting provider before relying on the transfer of diagnostics.
 
@@ -230,7 +231,7 @@ behavior before changing any persisted schema.
 
 - WQ-19 check live transitions, privacy, invalid snapshots and unchanged telemetry parsing. Exercise local and CI dispatch with Analysis and narrowed local reuse against synthetic peers.
 - WQ-20 drive both review and post with a synthetic GitLab job and supported OCR. Cover off, on, label absent and label matched, including direct and draft recovery. Check closed reasons, tampered signatures, missing and legacy reasons, operational partials, label consumption, no new approval, no private text and unchanged failure exits. The issue's local stub stops at reading the artifact.
-- WQ-21 use a counting synthetic peer. Test validation off, on and auto, allowlists, preflight refusal, exact model override, provider override, ambiguous models, missing URL, unsupported auth, mixed failures, pagination, redirects, malformed or oversized responses, timeout and hostile identifiers. Assert zero extra inference calls and at most one opted-in metadata request. Only a complete valid list can support a negative hint. Keep unknown on ambiguity and verify job log redaction and unchanged post behavior. Confirm the opt-in and ID disclosure contract before enabling either.
+- WQ-21 use a counting synthetic peer. Test validation off, on and auto, allowlists, preflight refusal, exact model override, provider override, ambiguous models, missing URL, unsupported auth, mixed failures, pagination, redirects, malformed or oversized responses, timeout and hostile identifiers. Assert zero extra inference calls and at most one opted-in metadata request. Only a complete valid list can support a negative hint. Keep unknown on ambiguity and verify job log redaction and unchanged post behavior. Check the existing validation setting and ID disclosure conditions.
 - WQ-18 parse both YAML forms and check required fields, private reporting,
   optional AI disclosure and links to the shared policy. Walk through an
   unverified bug, a proposal, a human-authorized draft awaiting review and
@@ -311,6 +312,17 @@ behavior before changing any persisted schema.
 
 ### Latest Validation Results
 
+#### WQ-21 catalog checks and posting behavior
+
+Reused OCR_LLM_VALIDATE_MODEL with its false default. A synthetic TLS peer
+verified catalog request counts. The focused run passed 737 tests and 47
+subtests. Seven separate native checks require Linux and skipped on macOS.
+The installed OCR 1.15.2 and posting checks passed 443 tests and 207 subtests
+including overlapping cases. Without --include-analysis the reserved draft
+and label remained intact. With it, confirmed status delivery allowed label
+removal. No production GitLab writes or changes to publication authority.
+The full gate remains due before promotion.
+
 #### WQ-20 provider failure recovery
 
 Both label cases lost guidance in installed post before the change. With OCR
@@ -332,11 +344,6 @@ sessions, malformed tails, legacy timing parity, workspace, continuation,
 Analysis, limits, environment and documentation passed in the final
 474-test group. Hosted checks on earlier commits do not cover WQ-19.
 
-Both new issues are in milestone 44. For #486 the label fallback and the
-early recovery return in post need separate checks. For #487 preflight
-currently allows three HTTP attempts and can include error text. Verify a
-single-attempt, text-free metadata lookup separately before reuse. These
-two issues have been inspected in source only and remain pending.
 
 #### WQ-18 contribution policy and local review
 
@@ -658,13 +665,12 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 remains local.
-Next verify the #487 opt-in design in WQ-21. Verify the guide
+WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22 remain local.
+Resume WQ-06 after draft #483 is approved for promotion. Verify the guide
 anchor on main before the site goes live. Run a fresh full gate before
 promotion. Advance the GitLab example with its matching wheel in WQ-06.
 
-WQ-06 after draft #483 is accepted for promotion, proceed with protected
-delivery, website verification and release cleanup.
+Then proceed with protected delivery, website verification and release cleanup.
 
 ### Plan Fidelity Check
 

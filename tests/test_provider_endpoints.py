@@ -283,3 +283,153 @@ def test_preflight_url_diagnostics_never_render_userinfo_query_or_fragment():
         == "https://gateway.example.invalid/catalog"
     )
     assert preflight._safe_url("https://[private-value") == "<invalid URL>"
+
+
+@pytest.mark.parametrize(
+    ("mode", "args", "expected"),
+    [
+        ("false", [], None),
+        ("true", [], "yes"),
+        ("auto", ["--model", "different"], "no"),
+        ("on", ["--model=other"], "yes"),
+    ],
+)
+def test_inference_404_catalog_request(
+    api_environment, tmp_path, monkeypatch, capsys, mode, args, expected
+):
+    """Count preflight and diagnostic GETs independently against a real TLS peer."""
+
+    requests = []
+
+    def respond(peer):
+        """Return the same model data before and after the simulated failure."""
+
+        requests.append(peer.path)
+        body = b'{"object":"list","data":[{"id":"synthetic-model"},{"id":"other"}]}'
+        peer.send_response(200)
+        peer.send_header("Content-Length", str(len(body)))
+        peer.end_headers()
+        peer.wfile.write(body)
+
+    monkeypatch.setattr(_GitLabHandler, "do_GET", respond)
+    with _https_gitlab(tmp_path) as root:
+        monkeypatch.setattr(
+            preflight, "URL_OPENER", urllib.request.build_opener(preflight._NoRedirectHandler)
+        )
+        monkeypatch.setenv("OCR_LLM_URL", root)
+        monkeypatch.setenv("OCR_LLM_VALIDATE_MODEL", mode)
+        provider = preflight.validate_llm_configuration()
+        preflight.validate_llm_model(provider)
+        fields, hint = review_runner._not_found_hint(args)
+    output = capsys.readouterr().out
+    if expected is None:
+        assert not requests and not fields and "synthetic-model" not in output
+        assert "OCR_LLM_VALIDATE_MODEL=true" in hint
+    else:
+        assert requests == ["/api/v4/models"] * 2
+        assert "model=synthetic-model" in output
+        assert f"model_listed={expected}" in fields
+        assert (" model=" in fields) == (not args)
+        assert ("ID first" in hint) == (expected == "no")
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "redirect",
+        "retryable",
+        "partial",
+        "pagination",
+        "invalid",
+        "duplicate",
+        "oversize",
+        "truncated",
+    ],
+)
+def test_failed_catalog_is_one_private_request(api_environment, tmp_path, monkeypatch, case):
+    """Redirects, HTTP failures and unusable lists cannot establish model absence."""
+
+    requests = []
+
+    def respond(peer):
+        """Emit an untrusted reply that must never appear in the guidance."""
+
+        requests.append(peer.path)
+        status = {"redirect": 302, "retryable": 503, "partial": 206}.get(case, 200)
+        body = {
+            "invalid": b'{"data":[{"id":"private-marker"},{}]}',
+            "duplicate": b'{"data":[],"data":[]}',
+            "oversize": b" " * 256 + b"[]",
+        }.get(case, b'{"data":[{"id":"private-marker"}]}')
+        peer.send_response(status)
+        peer.send_header("Content-Length", str(len(body) + int(case == "truncated")))
+        if case == "redirect":
+            peer.send_header("Location", "/elsewhere")
+        if case == "pagination":
+            peer.send_header("Link", '</second>; rel="next"')
+        peer.end_headers()
+        peer.wfile.write(body)
+
+    monkeypatch.setattr(_GitLabHandler, "do_GET", respond)
+    monkeypatch.setattr(preflight, "MAX_RESPONSE_BODY_BYTES", 128)
+    with _https_gitlab(tmp_path) as root:
+        monkeypatch.setattr(
+            preflight, "URL_OPENER", urllib.request.build_opener(preflight._NoRedirectHandler)
+        )
+        monkeypatch.setenv("OCR_LLM_URL", root)
+        monkeypatch.setenv("OCR_LLM_VALIDATE_MODEL", "true")
+        fields, hint = review_runner._not_found_hint([])
+    assert requests == ["/api/v4/models"]
+    assert fields.endswith(" model_listed=unknown")
+    assert "private-marker" not in fields + hint
+
+
+@pytest.mark.parametrize(
+    ("args", "settings"),
+    [
+        (["--provider=other"], {}),
+        (["--model=a", "--model=b"], {}),
+        ([], {"OCR_LLM_AUTH_MODE": "chatgpt"}),
+        ([], {"OCR_LLM_EXTRA_BODY": '{"model":"other"}'}),
+        ([], {"OCR_LLM_URL": "https://model.example.invalid/v1?query=value"}),
+    ],
+)
+def test_unbound_catalog_is_not_requested(api_environment, monkeypatch, args, settings):
+    """Do not guess a credential destination or a model for ambiguous input."""
+
+    monkeypatch.setenv("OCR_LLM_VALIDATE_MODEL", "true")
+    for key, value in settings.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(preflight.URL_OPENER, "open", lambda *a, **k: pytest.fail("unexpected GET"))
+    fields, _ = review_runner._not_found_hint(args)
+    assert fields.endswith(" model_listed=unknown")
+
+
+@pytest.mark.parametrize("model", ["sk-sensitive", "synthetic-token", "unsafe\ncontrol", "a" * 129])
+def test_model_hint_omits_sensitive_names(api_environment, monkeypatch, capsys, model):
+    """A validation setting cannot authorize arbitrary model text in the endpoint line."""
+
+    monkeypatch.setenv("OCR_LLM_MODEL", model)
+    monkeypatch.setenv("OCR_LLM_VALIDATE_MODEL", "true")
+
+    def timeout(*args, **kwargs):
+        """Simulate unreachable metadata without contacting the configured host."""
+
+        raise TimeoutError
+
+    monkeypatch.setattr(preflight.URL_OPENER, "open", timeout)
+    provider = preflight.validate_llm_configuration()
+    assert " model=" not in capsys.readouterr().out
+    assert review_runner._not_found_hint([])[0] == " model_listed=unknown"
+    monkeypatch.setattr(preflight, "_request_json", lambda *_: [{"id": model}])
+    preflight.validate_llm_model(provider)
+    assert "[withheld]" in capsys.readouterr().out
+
+
+def test_offline_allowlist_names_the_configured_model_without_network(api_environment, monkeypatch):
+    """Keep the current allowlist visible without converting it into a catalog result."""
+
+    monkeypatch.delenv("OCR_LLM_VALIDATE_MODEL")
+    monkeypatch.setenv("OCR_LLM_ALLOWED_MODELS", "synthetic-model")
+    monkeypatch.setattr(preflight.URL_OPENER, "open", lambda *a, **k: pytest.fail("unexpected GET"))
+    assert review_runner._not_found_hint([])[0] == " model=synthetic-model"

@@ -498,6 +498,24 @@ in the signed same-job recovery record. Only the status reaches the MR.
 
 When OCR exits nonzero with a valid bounded `ocr.llm-retry-report/v1`, the toolkit reads only its closed error class, failure phase, terminal outcome, HTTP status, bounded retry delay, and schema counters. It maps those facts to `authentication`, `authorization`, `rate-or-spending-limit`, `overloaded`, `timeout`, `network`, `endpoint-or-model-not-found`, `request-rejected`, `provider-unavailable`, `invalid-response`, `cancelled`, `mixed`, or `unknown`, then reports the classification in the job. Provider diagnostics alone keep the failure in the job. With exit code 1, the runner must verify the native manifest shows an operational partial before publication DLP. Posting requires a current toolkit receipt and live MR freshness checks. If DLP removes the manifest, posting also requires valid evidence of that verified operational partial in the filtered handoff before it can deliver admitted findings. The job still exits 1 and previous findings remain visible. A runtime `404` remains `endpoint-or-model-not-found` because safely distinguishing the endpoint from the model would require trusting the raw response body.
 
+When every terminal request failure is HTTP 404, the review log adds one
+guidance line. The default `OCR_LLM_VALIDATE_MODEL=false` keeps catalog
+access off. With `true` or `auto`, the runner can make one authenticated
+GET to the configured models endpoint, with a five-second timeout and no
+retries, redirects or inference probe. It checks a single `--model` override
+when present. The endpoint and 404 lines can show a screened configured
+model ID when validation is enabled or the offline allowlist matches.
+Overrides stay private.
+
+- `model_listed=yes` means the catalog lists the ID. Check the inference
+  endpoint and access for this credential.
+- `model_listed=no` means the returned list omitted the ID. Check spelling
+  first. Providers can serve unlisted models.
+- `model_listed=unknown` covers ambiguous overrides, unavailable endpoints,
+  incomplete lists and lookup failures. Check both the endpoint and ID.
+
+The catalog hint stays in the job log and cannot change the exit status.
+
 The review step emits at most one closed line beginning `OCR provider diagnostics:`. It distinguishes HTTP `402` as `http-payment-required` and `429` as `http-rate-limited`, includes a shared bounded status only when every terminal failure has that status, and includes only non-zero failed, cancelled, retried, total-retry, and recovered request counters. Mixed terminal details are sorted and count-aggregated rather than emitted per request. These protocol facts do not prove ordinary throttling, a spending policy, or cost reservation from the requested output cap. The line is local operator feedback, not toolkit telemetry, a receipt field, a DLP input, a GitLab summary field, or an approval signal.
 
 A terminal HTTP 429 can include `retry_after_seconds`. This is the longest observed provider delay among terminal `http-rate-limited` attempts, rounded up to whole seconds. The toolkit accepts positive numeric hints of up to one day. Treat the value as a suggested interval before retrying. The native client owns retries during the run.

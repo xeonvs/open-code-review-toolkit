@@ -40,6 +40,23 @@ No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
 silence these lines. Runners that cannot reopen the stderr pipe safely
 still run the review without these updates.
 
+## When a failed job leaves no merge request note
+
+In the example job, a failed installation, preflight or configuration stops
+the script before posting. The review command saves a nonzero exit code in
+`OCR_EXIT_CODE` so the shell can still run `ocr-ci post`. Cancellation or a job
+timeout can interrupt either command. Look for `OCR posting timing:` to
+confirm the post command reached its timing summary.
+
+| Observed outcome | Where to look |
+| --- | --- |
+| Provider rejects the review, the result is missing or malformed, or the MR identity is stale | Job log. Earlier review notes stay in place. |
+| Some files completed and a verified operational partial is eligible for publication | MR summary and admitted findings. The job still fails. |
+| A verified setup or preview status permits a note | MR status note after a live identity check. |
+| A label request was reserved before failure | With `post --include-analysis`, recovery can publish an Analysis status. Without it, the request remains pending. Provider details stay in the job. |
+
+For HTTP 404, see [provider diagnostics](operations.md#ocr-diagnostics).
+
 ## Measure GitLab posting
 
 By default, draft and direct posting each allow 100 individual findings per
@@ -391,7 +408,7 @@ Remediation text is untrusted review history. It may locate a claim that OCR mus
 
 A protected CI pass is narrower than a general green-pipeline claim: it applies only to its exact reviewed head, exact protected job name, and declared path prefixes. It may challenge an unconditional claim about code that the job actually exercised, but it cannot suppress a finding, prove unrelated absence, change severity/lifecycle, or authorize approval. Stale, advisory, skipped, canceled, failed, unknown, incomplete, mutated, or ambiguous data cannot be treated as a required pass. The toolkit does not fetch job logs, artifacts, URLs, users, runners, variables, or raw IDs.
 
-Provider configuration is forge-neutral. Configure and preflight share one normalized absolute HTTPS API root, explicit protocol, headers, request-body controls, and optional models URL. A protocol-mismatched terminal endpoint, embedded credential, or fragment fails before OCR. A classified provider failure stays in the job because no completed review identity can authorize an MR note; raw provider/model fields, response bodies, request IDs, paths, warnings, and stderr remain private. The review log may contain one toolkit-authored line of closed HTTP detail and non-zero aggregate retry counts from a fully validated retry report. `rate-or-spending-limit` job guidance suggests lowering native concurrency (`ocr-ci review ... -- --concurrency N`) and/or `OCR_LLM_MAX_COMPLETION_TOKENS`, starting a new merge request pipeline, and then checking provider request/account limits without claiming either setting caused the failure. The previous successful review remains visible, no failed-result findings are posted, and approval is not attempted.
+Provider configuration is forge-neutral. Configure and preflight share one normalized absolute HTTPS API root, explicit protocol, headers, request-body controls, and optional models URL. A protocol-mismatched terminal endpoint, embedded credential, or fragment fails before OCR. A classified provider failure stays in the job because no completed review identity can authorize an MR note; raw provider/model fields, response bodies, request IDs, paths, warnings, and stderr remain private. The review log can include closed HTTP details and retry counts from a validated retry report. Uniform 404 failures may also show an admitted configured model ID and a catalog hint under the existing validation settings. `rate-or-spending-limit` job guidance suggests lowering native concurrency (`ocr-ci review ... -- --concurrency N`) and/or `OCR_LLM_MAX_COMPLETION_TOKENS`, starting a new merge request pipeline, and then checking provider request/account limits without claiming either setting caused the failure. The previous successful review remains visible, no failed-result findings are posted, and approval is not attempted.
 
 When a merge request introduces a repository-owned OCR rules path absent from both selected protected policy baselines, `review` stops before OCR and `post` may publish only the static setup-pending message after hostile identity validation. The source file never becomes policy evidence for its own merge request. Under explicit `unprotected` with an actually unprotected target, target Rules are still mandatory but remain untrusted guidance; a missing target blob fails before OCR without promoting the source copy.
 

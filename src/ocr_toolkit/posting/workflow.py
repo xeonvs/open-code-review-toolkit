@@ -2308,7 +2308,7 @@ def _print_provider_failure(reason: ProviderFailureReason, *, recovery: bool) ->
         ),
         ProviderFailureReason.ENDPOINT_OR_MODEL_NOT_FOUND: (
             "The LLM provider reported that the configured endpoint or model was not found.",
-            "Verify both the provider API root and model identifier; the safe diagnostic cannot distinguish which one was absent.",
+            "Verify both the provider API root and model identifier. If the review log includes model_listed, use it as a hint. A 404 alone cannot distinguish which one was absent.",
         ),
         ProviderFailureReason.REQUEST_REJECTED: (
             "The LLM provider rejected the review request.",

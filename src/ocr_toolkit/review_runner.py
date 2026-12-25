@@ -5878,6 +5878,39 @@ def _execute_native_review(
     ).returncode
 
 
+def _not_found_hint(args: list[str]) -> tuple[str, str | None]:
+    """Resolve one API model without treating a catalog result as a failure cause."""
+
+    lookup = preflight.metadata_enabled()
+    listed = "unknown"
+    visible = None
+    try:
+        if local_chatgpt.auth_mode(os.environ, local=True) == "api-key" and not _option_values(
+            args, "--provider"
+        ):
+            provider = provider_config_from_environment()
+            model = _one_option(args, "--model") or provider.model
+            body = provider.request_controls.extra_body or {}
+            if model and model.strip() == model and not {"model", "models"}.intersection(body):
+                visible = preflight.display_model(provider, model)
+                if lookup:
+                    listed = preflight.model_listing(provider, model)
+    except (ProviderConfigError, ReviewRunnerError, ValueError, RecursionError):
+        pass
+    fields = f" model={visible}" if visible else ""
+    if not lookup:
+        return (
+            fields,
+            "Check the API root and requested model ID. OCR_LLM_VALIDATE_MODEL=true enables catalog checks.",
+        )
+    guidance = {
+        "yes": "The provider lists the requested model. Check the inference endpoint and credential access.",
+        "no": "The provider did not list the requested model. Check the model ID first. Unlisted models may still work.",
+        "unknown": "Model listing could not be verified. Check both the API root and the model ID.",
+    }
+    return f"{fields} model_listed={listed}", guidance[listed]
+
+
 def run_review(
     result_path: Path,
     stderr_path: Path,
@@ -5929,7 +5962,13 @@ def run_review(
             result_path, provider_trace, native_root=native_root
         )
         if provider_projection is not None:
-            print(render_provider_diagnostics(provider_projection), file=sys.stderr)
+            diagnostic = render_provider_diagnostics(provider_projection)
+            hint, guidance_404 = (
+                _not_found_hint(ocr_args) if provider_projection.status_code == 404 else ("", None)
+            )
+            print(diagnostic + hint, file=sys.stderr)
+            if guidance_404:
+                print(guidance_404, file=sys.stderr)
             if any(
                 detail == ProviderFailureDetail.SPENDING_EXHAUSTED
                 for detail, _count in provider_projection.details

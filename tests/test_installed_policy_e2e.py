@@ -355,8 +355,14 @@ PY
         peer.end_headers()
         peer.wfile.write(data)
 
+    model_requests: list[str] = []
+
     def get(peer: _GitLabHandler) -> None:
         url = urlsplit(peer.path)
+        if provider_404 and url.path == "/api/v4/models":
+            model_requests.append(peer.path)
+            assert peer.headers["Authorization"] == "Bearer synthetic-provider-token"
+            return respond(peer, {"data": [{"id": "openai/synthetic-model"}]})
         assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
         if freshness and freshness.record_read(peer, url.path):
             return
@@ -688,6 +694,11 @@ PY
                         freshness.check_publication(delivered, retry)
                     return
                 if provider_404:
+                    check_catalog = analysis in ("label", "label-draft")
+                    environment.update(
+                        OCR_LLM_VALIDATE_MODEL="true" if check_catalog else "false",
+                        OCR_LLM_MODELS_URL=api_url + "/models",
+                    )
                     failed = subprocess.run(
                         review_command,
                         cwd=repository,
@@ -697,9 +708,31 @@ PY
                     )
                     assert failed.returncode == 1, failed.stderr
                     assert b"summary=endpoint-or-model-not-found" in failed.stderr, failed.stderr
+                    if check_catalog:
+                        assert b"model=openai/synthetic-model model_listed=yes" in failed.stderr, (
+                            failed.stderr
+                        )
+                    else:
+                        assert b"model_listed=" not in failed.stderr
+                    assert b"model_listed" not in result.read_bytes()
                     if one_shot:
                         assert b"retry_report" not in result.read_bytes()
                         assert b"private-404-marker" not in result.read_bytes()
+                    if analysis == "label":
+                        # The standard recipe omits Analysis publication. A diagnostic
+                        # must not consume the label or touch the reserved draft.
+                        reservation = dict(drafts)
+                        assert len(reservation) == 1
+                        private = subprocess.run(
+                            [str(cli), "post", *outputs],
+                            cwd=repository,
+                            env={**environment, "OCR_EXIT_CODE": "1"},
+                            capture_output=True,
+                            timeout=60,
+                        )
+                        assert private.returncode == 1
+                        assert b"provider failure (endpoint-or-model-not-found)" in private.stderr
+                        assert not notes and labels == ["ocr-analysis"] and drafts == reservation
                     posted = subprocess.run(
                         [str(cli), "post", *outputs, "--include-analysis"],
                         cwd=repository,
@@ -712,6 +745,8 @@ PY
                         posted.stderr
                     )
                     assert b"private-404-marker" not in failed.stderr + posted.stderr
+                    assert model_requests == (["/api/v4/models"] if check_catalog else [])
+                    assert b"model_listed=" not in posted.stderr
                     assert not drafts and not labels
                     assert len(notes) == int(bool(one_shot and investigate))
                     assert "endpoint-or-model-not-found" not in str(notes)
