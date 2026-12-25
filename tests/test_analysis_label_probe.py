@@ -822,3 +822,32 @@ def test_primary_survives_analysis_delivery_failures(
         assert updates == [
             workflow.summary_with_run_marker("Same summary", "a" * 32, analysis_note_id=note["id"])
         ]
+
+
+@pytest.mark.parametrize("tamper", ["reason", "signature", "unknown", "interrupted"])
+def test_recovery_rejects_untrusted_provider_reason(peer, job_review, tamper):
+    """Only a signed closed reason for the current failed attempt can enter job logs."""
+
+    from ocr_toolkit.posting.analysis_job import RECOVERY_KEY, LabelJob, verified_recovery
+    from ocr_toolkit.provider_failure import ProviderFailureReason
+    from ocr_toolkit.review_analysis import publication_digest
+
+    job = LabelJob.select(job_review)
+    job.reserve()
+    reason = ProviderFailureReason.ENDPOINT_OR_MODEL_NOT_FOUND
+    result = json.loads(job.handoff(reason))
+    assert verified_recovery(result)[2] == reason
+    envelope = result[RECOVERY_KEY]
+    if tamper == "reason":
+        envelope["provider_failure"] = "timeout"
+    elif tamper == "signature":
+        result["signature"] = None
+    else:
+        if tamper == "unknown":
+            envelope["provider_failure"] = "synthetic raw response"
+        else:
+            envelope["analysis"]["status"] = "interrupted"
+        result["signature"] = publication_digest(envelope, RECOVERY_KEY)
+    with pytest.raises(Unconfirmed):
+        verified_recovery(result)
+    assert not peer.notes

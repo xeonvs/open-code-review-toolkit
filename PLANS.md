@@ -54,8 +54,9 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-021 | Apply shared Review limits locally and in CI, including older templates. Keep local. | WQ-17 | done |
 | REQ-022 | Define how AI agents submit issues and PRs, including human authorization, evidence, privacy and disclosure. | WQ-18 | done |
 | REQ-023 | Show observed file checkpoints during local and CI reviews, without ETA. | WQ-19 | done |
-| REQ-024 | Preserve provider failure guidance through GitLab Analysis label recovery (#486). | WQ-20 | pending |
-| REQ-025 | Help operators investigate inference 404s without leaking model identifiers or silently changing network behavior (#487). | WQ-21 | pending |
+| REQ-024 | Preserve provider failure guidance through GitLab Analysis label recovery (#486). | WQ-20 | done |
+| REQ-026 | Distinguish reproduced steps from code inspection, link prior decisions and require feature safety notes. | WQ-22 | done |
+| REQ-025 | Help operators investigate inference 404s without leaking model identifiers or silently changing network behavior (#487). | WQ-21 | active |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -129,11 +130,18 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-17 `done` — REQ-021 unified Review limits and verified the legacy GitLab flag forms locally.
 - WQ-18 `done` — REQ-022 aligned contributor guidance, agent routing, PR template and both public issue forms for 0.19.2.
 - WQ-19 `done` — REQ-023 uses the verified dispatch preview and a bounded snapshot of this run's private native session. Count distinct done, reused and failed checkpoints separately. Skip ambiguous input. Preserve the existing timing grammar, output cap and opt-out. Neither Analysis completion nor final coverage follows from checkpoints.
-- WQ-20 `pending` — REQ-024. Without a matching label, include label mode in the closed failure path. For a reserved label, bind an optional closed reason inside the signed recovery envelope. Verify it before printing guidance in post. Keep old envelopes readable and preserve recovery, previous findings and exit status.
-- WQ-21 `pending` — REQ-025. Keep the 404 classification and distinguish list membership from inference access. Verify an explicit opt-in for one bounded metadata GET after uniform terminal 404s. Keep validation off free of implicit traffic. Separate permission to show a safe configured model ID from lookup consent. Resolve overrides or return unknown. Keep metadata out of post, notes and telemetry.
+- WQ-22 `done` — REQ-026. Updated contribution rules, both issue forms and PR guidance in 3c39b8f. Six focused tests and instruction contract passed.
+- WQ-20 `done` — REQ-024. Without a matching label, include label mode in the closed failure path. For a reserved label, bind an optional closed reason inside the signed recovery envelope. Verify it before printing guidance in post even without publication permission. Keep old envelopes readable and preserve recovery, previous findings and exit status.
+- WQ-21 `active` — REQ-025. Keep the 404 classification and distinguish list membership from inference access. Verify an explicit opt-in for one bounded metadata GET after uniform terminal 404s. Keep validation off free of implicit traffic. Separate permission to show a safe configured model ID from lookup consent. Resolve overrides or return unknown. Keep metadata out of post, notes and telemetry.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
+
+Run WQ-20 then WQ-21 locally without pushing. For #487 use two independent
+default-off switches for a metadata request and model display. Preserve the
+existing preflight validation switch and the provider-neutral 404 category.
+Exercise the installed review and post commands with a synthetic GitLab
+and a rejecting provider before relying on the transfer of diagnostics.
 
 CONTRIBUTING.md owns the AI submission policy. Apply it to drafts and
 CLI/API submissions as well as web forms. Distinguish permission to post
@@ -302,6 +310,14 @@ behavior before changing any persisted schema.
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+#### WQ-20 provider failure recovery
+
+Both label cases lost guidance in installed post before the change. With OCR
+1.15.2 and synthetic GitLab and provider peers, all five installed failure
+cases preserved exit 1 and showed the closed reason, including draft recovery.
+The focused group passed 497 tests. WQ-22 also treats incoming content as
+untrusted and routes suspected vulnerabilities to private reporting.
 
 #### WQ-19 file progress and incoming provider issues
 
@@ -643,7 +659,7 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 ### Resume Point
 
 WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 remains local.
-Next reproduce #486 through post in WQ-20, then verify the #487 opt-in design in WQ-21. Verify the guide
+Next verify the #487 opt-in design in WQ-21. Verify the guide
 anchor on main before the site goes live. Run a fresh full gate before
 promotion. Advance the GitLab example with its matching wheel in WQ-06.
 

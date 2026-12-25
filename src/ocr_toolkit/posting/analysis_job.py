@@ -13,6 +13,7 @@ from ocr_toolkit.posting import gitlab
 from ocr_toolkit.posting.analysis import Channel, Delivery, Revision, Unconfirmed
 from ocr_toolkit.posting.analysis_report import render
 from ocr_toolkit.posting.freshness import ReviewFreshnessError, validate_review_freshness
+from ocr_toolkit.provider_failure import ProviderFailureReason
 from ocr_toolkit.providers.gitlab import GitLabProviderError
 from ocr_toolkit.review_receipt import ReceiptReviewIdentity, receipt_review_identity
 
@@ -91,11 +92,13 @@ class LabelJob:
     def bind(self, value: dict[str, object]) -> None:
         value["request"] = {"event": self.channel.event, "reservation": self.reservation}
 
-    def handoff(self) -> bytes:
+    def handoff(self, reason: ProviderFailureReason | None = None) -> bytes:
         """A status-only retry cannot carry a review, authorize approval or erase findings."""
         value: dict[str, object] = {"status": "interrupted" if self.recovery else "failed"}
         self.bind(value)
-        envelope = {"review": self.review, "analysis": value}
+        envelope: dict[str, object] = {"review": self.review, "analysis": value}
+        if reason is not None and not self.recovery:
+            envelope["provider_failure"] = reason.value
         digest = review_analysis.publication_digest(envelope, RECOVERY_KEY)
         return json.dumps({RECOVERY_KEY: envelope, "signature": digest}).encode()
 
@@ -147,13 +150,16 @@ def _stage(
     return channel.stage(text, reservation=held, draft=draft, recovery=recovery)
 
 
-def recover(
-    config: gitlab.GitLabConfig, result: dict[str, object], *, draft: bool, emoji: bool
-) -> None:
+def verified_recovery(
+    result: dict[str, object],
+) -> tuple[dict[str, object], object, ProviderFailureReason | None]:
+    """Authenticate the job-only reason separately from the publishable Analysis value."""
+
     envelope = result.get(RECOVERY_KEY)
     if (
         set(result) != {RECOVERY_KEY, "signature"}
         or not isinstance(envelope, dict)
+        or set(envelope) not in ({"review", "analysis"}, {"review", "analysis", "provider_failure"})
         or not review_analysis.publication_verified(envelope, result.get("signature"), RECOVERY_KEY)
     ):
         raise Unconfirmed()
@@ -165,5 +171,22 @@ def recover(
         or value["status"] not in ("failed", "interrupted")
     ):
         raise Unconfirmed()
+    reason = None
+    if "provider_failure" in envelope:
+        if value["status"] != "failed":
+            raise Unconfirmed()
+        try:
+            reason = ProviderFailureReason(envelope["provider_failure"])
+        except (ValueError, TypeError) as exc:
+            raise Unconfirmed() from exc
+    return value, review, reason
+
+
+def recover(
+    config: gitlab.GitLabConfig, result: dict[str, object], *, draft: bool, emoji: bool
+) -> None:
+    """Recheck live authority before publishing a status-only recovery."""
+
+    value, review, _ = verified_recovery(result)
     delivery = _stage(config, value, review, draft=draft, emoji=emoji, recovery=True)
     delivery.consume(delivery.publish())

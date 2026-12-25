@@ -352,6 +352,11 @@ without a posting-eligible full identity remain in the job. A current result who
 MR becomes terminal before posting does not publish a new normal review; the
 pre-execution terminal-status note is a separate path.
 
+On provider failure in label mode, a job without a matching label passes
+only the closed failure reason to post. A reserved request binds the reason
+inside its signed recovery envelope. Post verifies it before printing guidance
+in the job. Only the Analysis status can reach the MR through recovery.
+
 Evidence keeps the reviewed `B..H` delta, the actual target T, and the selected
 policy commit P distinct. The optional bounded `ref=target` snapshot exposes
 untrusted file metadata and dependency facts for relevant changed paths at T;

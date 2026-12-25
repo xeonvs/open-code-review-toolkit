@@ -76,6 +76,7 @@ def _check_installed_ci_selector_dlp(
     read_miss_expected: bool = False,
     freshness: FreshnessCase | None = None,
     freshness_mode: str = "direct",
+    provider_404: bool = False,
 ) -> None:
     """Compare the delivered GitLab review on one range with and without CI context."""
 
@@ -523,7 +524,7 @@ PY
         data = json.loads(peer.rfile.read(int(peer.headers.get("Content-Length", "0"))) or b"{}")
         if peer.path == mr:
             assert data == {"remove_labels": "ocr-analysis"}
-            if analysis != "recovery":
+            if analysis != "recovery" and not provider_404:
                 assert any(f"[{link_title}](#note_" in n["body"] for n in notes.values())
             labels.remove("ocr-analysis")
             events.append(
@@ -609,7 +610,12 @@ PY
                 # as in the local reuse probe. Native execution is unchanged.
 
                 environment["OCR_TELEMETRY_ENABLED"] = "false"
-                if not only_binary and not freshness and analysis in (False, True):
+                if (
+                    not only_binary
+                    and not freshness
+                    and not provider_404
+                    and analysis in (False, True)
+                ):
                     environment["CHECK_FILE_PROGRESS"] = "1"
                 environment["OCR_STRICT_POSTING"] = "false"
                 if analysis:
@@ -680,6 +686,35 @@ PY
                         assert fresh["status"] == "complete"
                         _run(post_args, cwd=repository, env={**retry, "OCR_EXIT_CODE": "0"})
                         freshness.check_publication(delivered, retry)
+                    return
+                if provider_404:
+                    failed = subprocess.run(
+                        review_command,
+                        cwd=repository,
+                        env=environment,
+                        capture_output=True,
+                        timeout=60,
+                    )
+                    assert failed.returncode == 1, failed.stderr
+                    assert b"summary=endpoint-or-model-not-found" in failed.stderr, failed.stderr
+                    if one_shot:
+                        assert b"retry_report" not in result.read_bytes()
+                        assert b"private-404-marker" not in result.read_bytes()
+                    posted = subprocess.run(
+                        [str(cli), "post", *outputs, "--include-analysis"],
+                        cwd=repository,
+                        env={**environment, "OCR_EXIT_CODE": "1"},
+                        capture_output=True,
+                        timeout=60,
+                    )
+                    assert posted.returncode == 1, posted.stderr
+                    assert b"provider failure (endpoint-or-model-not-found)" in posted.stderr, (
+                        posted.stderr
+                    )
+                    assert b"private-404-marker" not in failed.stderr + posted.stderr
+                    assert not drafts and not labels
+                    assert len(notes) == int(bool(one_shot and investigate))
+                    assert "endpoint-or-model-not-found" not in str(notes)
                     return
                 _run(review_command, cwd=repository, env=environment)
                 artifact = json.loads(result.read_text())
@@ -1531,6 +1566,33 @@ def test_installed_native_binary_gitlab(
         assert "VALUE = 99999" not in str(requests)
         assert "Untrusted live rule marker." not in str(requests)
         assert "Check the protected value contract." in str(requests)
+
+
+@pytest.mark.parametrize("analysis", [False, True, "no-label", "label", "label-draft"])
+def test_installed_provider_failure_reaches_post(
+    tmp_path, installed_wheel, monkeypatch, qualified_native_ocr, analysis
+):
+    """Keep 404 guidance in the job through native failure and signed label recovery."""
+
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
+    from ocr_qualification import peer
+
+    def reject(handler):
+        """Return a synthetic terminal provider failure without an inference result."""
+
+        handler.send_error(404, "private-404-marker")
+
+    monkeypatch.setattr(peer._StubHandler, "do_POST", reject)
+    with peer._stub_gateway() as gateway:
+        _check_installed_ci_selector_dlp(
+            tmp_path / "failure",
+            *installed_wheel,
+            monkeypatch,
+            native=(binary, gateway),
+            analysis=analysis,
+            provider_404=True,
+        )
 
 
 def test_installed_post_refuses_workspace_without_mr_access(installed_wheel, tmp_path, monkeypatch):

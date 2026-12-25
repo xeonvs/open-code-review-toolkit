@@ -2274,6 +2274,13 @@ def post_llm_provider_failure(
 ) -> int:
     """Keep an unbound provider failure in the job, with a closed reason."""
 
+    _print_provider_failure(reason, recovery=False)
+    return 1
+
+
+def _print_provider_failure(reason: ProviderFailureReason, *, recovery: bool) -> None:
+    """Keep operator guidance accurate even when Analysis may publish a status note."""
+
     summary, remediation = {
         ProviderFailureReason.AUTHENTICATION: (
             "The LLM provider did not accept the configured credential.",
@@ -2329,12 +2336,15 @@ def post_llm_provider_failure(
         ),
     }[reason]
 
+    outcome = (
+        "Previous review preserved."
+        if recovery
+        else "No merge-request note was written; previous review preserved."
+    )
     print(
-        f"Open Code Review provider failure ({reason.value}): {summary} {remediation} "
-        "No merge-request note was written; previous review preserved.",
+        f"Open Code Review provider failure ({reason.value}): {summary} {remediation} {outcome}",
         file=sys.stderr,
     )
-    return 1
 
 
 def _filtered_handoff_matches(
@@ -2471,6 +2481,13 @@ def post_ocr_failure(
     if status is not None:
         return post_pre_execution_status(config, status)
     if isinstance(result, dict) and analysis_job.RECOVERY_KEY in result:
+        try:
+            _, _, reason = analysis_job.verified_recovery(result)
+        except Unconfirmed as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if reason is not None:
+            _print_provider_failure(reason, recovery=True)
         if include_analysis:
             with posting_stage("summary"):
                 try:

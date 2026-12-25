@@ -4544,9 +4544,9 @@ def run_evidence_review(
         elif state.label_job is not None and (
             state.label_job.recovery or state.label_job.reservation
         ):
-            admitted = state.label_job.handoff()
+            admitted = state.label_job.handoff(state.provider_failure)
         elif (
-            state.analysis.enabled or workspace is not None
+            state.analysis.enabled or state.analysis.label or workspace is not None
         ) and state.provider_failure is not None:
             admitted = json.dumps(
                 {
@@ -5811,11 +5811,11 @@ def _failed_review_result_is_partial(
             except OcrResultContractError:
                 pass
         if projection is not None:
+            if state is not None and (analysis_requested or state.analysis.label):
+                state.provider_failure = projection.reason
             if not analysis_requested:
                 return False
-            if state is not None:
-                state.provider_failure = projection.reason
-                reason = projection.reason
+            reason = projection.reason
     if analysis_requested and state is not None and state.local:
         state.analysis_failure = AnalysisFailure(exit_code, reason)
     _discard_unadmitted_result(result_path)
