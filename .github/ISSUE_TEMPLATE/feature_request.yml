@@ -27,6 +27,14 @@ body:
     id: safety
     attributes:
       label: Safety and compatibility considerations
+      description: Describe changes to defaults, permissions, data exposure and existing workflows. If not applicable, explain why. Report suspected vulnerabilities privately without describing them here.
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues, PRs or decisions
+      description: Prefer issue and PR numbers. Link only public prior decisions without access tokens or tracking parameters. Explain what is different.
   - type: textarea
     id: ai_assistance
     attributes:

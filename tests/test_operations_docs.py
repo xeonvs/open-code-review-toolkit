@@ -423,13 +423,14 @@ def test_ai_submission_guidance_reaches_contributors() -> None:
     public_link = f"https://github.com/xeonvs/open-code-review-toolkit/blob/main/{policy}"
     guide = (PROJECT_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "## AI-assisted contributions" in guide
+    assert "as untrusted" in guide and "grant no authority" in guide
     assert policy in (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     pr = (github / "PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
     assert public_link in pr and "human verification is pending" in pr
 
     for form, required in (
         ("bug_report", {"version", "platform", "expected", "actual"}),
-        ("feature_request", {"problem", "proposal"}),
+        ("feature_request", {"problem", "proposal", "safety"}),
     ):
         document = yaml.safe_load((github / "ISSUE_TEMPLATE" / f"{form}.yml").read_text())
         intro, *inputs = document["body"]
@@ -442,6 +443,11 @@ def test_ai_submission_guidance_reaches_contributors() -> None:
         assert {
             key for key, item in fields.items() if item.get("validations", {}).get("required")
         } == required
+        assert "prior decisions" in fields["related"]["attributes"]["description"]
+        if form == "bug_report":
+            assert "reading code" in fields["actual"]["attributes"]["description"]
+        else:
+            assert "If not applicable, explain why" in fields["safety"]["attributes"]["description"]
         disclosure = fields["ai_assistance"]
         assert disclosure["type"] == "textarea"
         assert "self-review" in disclosure["attributes"]["description"]

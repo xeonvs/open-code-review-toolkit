@@ -33,9 +33,14 @@ body:
     id: actual
     attributes:
       label: Actual behavior and synthetic reproducer
-      description: Give the steps and the result you observed. Label any suspected cause as a hypothesis.
+      description: Give the steps you ran and what you observed. Identify untested steps and conclusions drawn from reading code. Label any suspected cause as a hypothesis.
     validations:
       required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues, PRs or decisions
+      description: Prefer issue and PR numbers. Link only public prior decisions without access tokens or tracking parameters. Explain what is different.
   - type: textarea
     id: ai_assistance
     attributes:
