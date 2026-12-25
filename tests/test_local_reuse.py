@@ -107,6 +107,9 @@ def test_native_mixed_files_preserve_last_actual_review(
         }.items():
             monkeypatch.setenv(key, value)
 
+        monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "1000000")
+        monkeypatch.setenv("OCR_MAX_TOOLS", "75")
+
         def review(head, expected, *, start=base, check_reason=False):
             seen.clear()
             if language == "English" and not filtered:
@@ -125,6 +128,9 @@ def test_native_mixed_files_preserve_last_actual_review(
                             "--preview=json",
                             "--",
                             "--no-filter",
+                            "--max-tokens-budget=1000000",
+                            "--max-tools",
+                            "75",
                         ]
                     )
                     == 0
@@ -194,6 +200,29 @@ def test_native_mixed_files_preserve_last_actual_review(
             return payload
 
         original = review(first, {"app.ts", "app.sh", "App.cs"})
+        if language == "English" and not filtered:
+            # Identical files cannot justify reuse under a different Review budget.
+            requests = compat.peer._StubHandler.request_count
+            assert (
+                cli.main(
+                    [
+                        "local",
+                        "range",
+                        base,
+                        first,
+                        "--reuse",
+                        "--preview=json",
+                        "--",
+                        "--no-filter",
+                        "--max-tokens-budget=999999",
+                    ]
+                )
+                == 0
+            )
+            changed_limit = json.loads(capsys.readouterr().out)
+            assert changed_limit["decision"] == "full"
+            assert changed_limit["reason"] == "reuse_settings"
+            assert compat.peer._StubHandler.request_count == requests
         if filtered:
             withhold = False
             edited = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\n"})

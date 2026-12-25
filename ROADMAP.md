@@ -22,9 +22,9 @@ to show which capabilities teams can rely on and where work remains.
 | M3 · Direct external MCP | Closed and superseded | The historical qualification is complete. M7 replaced direct passthrough. There is no fallback to it. |
 | M4 · Project policy | Established | [Target-derived decisions and guidance](docs/engineering/toolkit_strategy.md#established-project-policy-and-guidance) prevent a change from defining its own review exceptions. |
 | M5 · Review context | Established | GitLab discussions, remediation and same-revision CI evidence are available under [bounded context rules](docs/engineering/toolkit_strategy.md#bounded-review-context-enrichment). A separate live model qualification was waived. Legacy policy references remain parse-only. |
-| M6 · Profiles and measurement | Partly delivered | The [signal ownership audit](docs/engineering/review_signal_ownership.md) is complete. [Telemetry](docs/telemetry.md) covers sampled feedback, spend and version comparisons. Operators can select a model directly. Named profiles and automatic routing remain outside the product. |
-| M7 · Governed federation | Established | A [registry and gateway](docs/engineering/governed_federation_contracts.md) enforce tool admission, resource limits and accounting. Managed OAuth remains conditional. |
-| M8 · Further extensions | Partly delivered | Bounded fuzzing (BL-019) is complete. The [Actions evidence slice](docs/review-context.md#github-actions-references) of BL-010 shipped in 0.19.0. Other extensions have separate triggers below. |
+| M6 · Profiles and measurement | Partly delivered | The [signal ownership audit](docs/engineering/review_signal_ownership.md) is complete. [Telemetry](docs/telemetry.md) covers sampled feedback, spend and version comparisons. Operators select a model directly. Named profiles and automatic routing remain outside the product. |
+| M7 · Governed federation | Established | A [registry and gateway](docs/engineering/governed_federation_contracts.md) enforce tool admission, resource limits and accounting. HTTPS authentication uses operator-supplied credentials. |
+| M8 · Further extensions | Partly delivered | Bounded fuzzing (BL-019) is complete. [GitHub Actions evidence](docs/review-context.md#github-actions-references) shipped in 0.19.0. Verification of declared MR stacks remains conditional. |
 
 ### What 0.19.2 adds
 
@@ -34,35 +34,13 @@ to show which capabilities teams can rely on and where work remains.
 - **Teams** can see repeated warning counts and admitted unfinished-file
   details even when publication filters other text. Ambiguous credential-like
   test counts remain protected. [Use unambiguous wording](docs/local.md#offline-dlp-audits).
-- **Budget owners** can compare [usage across versions](docs/telemetry.md#compare-review-versions)
+- **Budget owners** can use the same [Review limits](docs/configuration.md#token-controls)
+  locally and in GitLab and compare [usage across versions](docs/telemetry.md#compare-review-versions)
   for comparable workloads. Measuring the cost of a confirmed defect still
   requires someone to verify the findings.
 
 ## Remaining work
 
-**Conditional**
-requires a demonstrated need and an approved bounded scope; **parked** has no
-current activation signal. A qualified upstream capability alone does not activate
-a new toolkit product or expand trust.
-
 | Outcome | State | Scope and activation | Owner |
 | --- | --- | --- | --- |
-| Further ecosystem/framework evidence | Conditional | One demonstrated missing pack with deterministic semantics, provenance, scoped completeness and common MCP validation. | [BL-010](docs/codex/TASKS_BACKLOG.md#bl-010-add-evidence-packs-from-demonstrated-use-cases) |
-| Federation authentication and more forges | Conditional | A real upstream OAuth requirement or funded forge use case, preserving resource authorization and provider-neutral lifecycle boundaries. | [External integrations](docs/codex/TASKS_BACKLOG.md#external-integrations), BL-012 and BL-021 |
-| Related-change or combined-delivery review | Conditional | An explicitly approved product/graph, immutable revision and publication contract, bounded resources and a separate implementation plan. | [BL-025](docs/codex/TASKS_BACKLOG.md#bl-025-evaluate-optional-review-of-related-mrs-and-delivery-sets) |
-| File configuration and explicit model profiles | Parked | Repeated operational evidence must show direct settings are insufficient; choose one closed schema or matrix before implementation. | [Configuration and model profiles](docs/codex/TASKS_BACKLOG.md#configuration-and-model-profiles), BL-020 and BL-016 |
-| Evaluate a Toolkit change | Parked | Only on a separate request for a specific decision requiring matched reviews. | [BL-026](docs/codex/TASKS_BACKLOG.md#review-evaluation) |
-| Automatic profile routing | Conditional | Depends on explicit profiles, an owner-approved quality/cost policy and representative offline replay. | [BL-018](docs/codex/TASKS_BACKLOG.md#bl-018-evaluate-conservative-automatic-profile-routing) |
-
-## Ordering notes
-
-- Keep completed work out of future-work tables. A finished extension does
-  not automatically activate adjacent work.
-- Extend the existing evidence, framework, policy and federation owners. A new
-  language rule does not supply a framework evidence pack; authentication does
-  not supply object authorization.
-- Versioned documentation remains a separate integration: the toolkit supplies
-  package/version evidence and does not store documentation.
-- Conditional profiles retain the existing signal-ownership conclusion and
-  explicit budget/completeness controls. No new telemetry layer follows from
-  upstream viewer, session or diagnostic changes.
+| Verify a declared stack of GitLab merge requests | Conditional | Compare an operator-supplied list and pinned heads with observed revisions. Keep per-layer coverage separate from the final change. Evaluate against manual checks on an approved representative stack. | [BL-025](docs/codex/TASKS_BACKLOG.md#bl-025-verify-a-declared-stack-of-gitlab-merge-requests) |

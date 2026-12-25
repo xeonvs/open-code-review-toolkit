@@ -24,7 +24,7 @@ the independently bound review identity, native range and separate freshness che
 | Workspace snapshot | Locked Git capture and verified native preview | Private `ocr.workspace/v1` JSON records the base, synthetic child, explicit file count and nested result. The local report identifies the base. | No reusable checkpoint or publication authority. Either the schema or the workspace marker blocks posting, including after failure. |
 | Local Analysis decision | Pinned Git change, statically recognized declarations and callers, explicit mode, budget and reuse request | `toolkit_analysis_advice`, the pre-dispatch explanation and local Markdown use the same decision. Actual Analysis counters remain separate. | No raw paths, claims or inferred prices. Uncertainty cannot trigger automatic spending. Advice never changes selection or grants approval. |
 | Local file history | Verified native completion, stable rules and primary publication admission | Console, Markdown and private JSON report eligibility before delivery. Only the writer confirms persistence on stderr. | No finding carry, continuation, approval or recovery of filtered prose. |
-| Local preview | Native selection, immutable range and checked workload partition | `ocr-preview/v1` or localized text with fresh counts, candidates and unverified checks. | No history writes, report delivery or approval authority. Repeat checks at dispatch. |
+| Local preview | Native selection, immutable range, resolved Review limits and checked workload partition | `ocr-preview/v1` or localized text with limit sources, overrides, expected tool cap, fresh counts, candidates and unverified checks. | No history writes, report delivery or approval authority. Repeat checks at dispatch. |
 | [Reuse readiness](../review-limits.md) | Qualified asset, Rules provenance, immutable comparison, full preview and bounded private slot | Before dispatch the session announces fresh, carried, skipped and resumed counts or returns a closed refusal code through stderr, console and Markdown. | No raw paths or Rules in refusals. Eligibility precedes delivery. Terminal write confirmation is separate from cached group proof. |
 | Filtered file history | In-memory comment positions, original manifest, immutable file keys and verified native groups | The incremental session excludes affected groups and dependent readers. Only eligible file identities and original run references enter existing history. | Unknown attribution or global loss blocks fresh entries. No rejected text, group names or new location fields persist. |
 | Failed local review with Analysis | Process exit, validated provider reason or failed combined review manifest | Console, private Markdown and debug summary share one closed diagnostic. A primary budget stop requires matching failure classes and the budget flag. Only an exact dispatch warning with consistent arithmetic and the caller's limit can supply the estimate and counters at dispatch. | No native prose, inferred charges, admission, retry, receipt or posting authority. |
@@ -79,9 +79,7 @@ Therefore BL-017 concludes `no-new-layer`: the toolkit adds no exporter,
 metric schema, context telemetry implementation, or automatic routing. The
 bounded failure-only operator line does not reopen that conclusion.
 
-No safe stable objective currently supports automatic profile routing or a
-generic review-quality score. BL-016 remains parked, BL-018 remains conditional
-on an owner-approved objective and representative evidence, and BL-020 retains
-its existing activation requirements. The bounded Hypothesis campaign from
-BL-019 is complete; its properties and minimized regressions remain owned by
-the component test suites.
+Operators select the model directly. Workload and price estimates cannot
+establish which model would have caught a missed defect. The bounded
+Hypothesis campaign from BL-019 is complete. Its properties and minimized
+regressions remain owned by the component test suites.

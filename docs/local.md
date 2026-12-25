@@ -266,6 +266,13 @@ review and are rejected before OCR runs. Check `ocr-ci review --help`, the
 [local input contract](#inputs-and-isolation), and the exact invocation before
 starting the model.
 
+Since 0.19.2, `ocr-ci local` and `ocr-ci review --local` read the same
+[Review limits](configuration.md#token-controls) as GitLab. Check inherited
+`OCR_MAX_TOKENS_BUDGET` and `OCR_MAX_TOOLS` with `--preview` before running.
+Explicit `--max-tokens-budget` and `--max-tools` after `--` take precedence.
+Switching between a variable and the same explicit value preserves the
+limit inputs to `--reuse`. Changing a requested limit can require fresh work.
+
 For example, `ocr-ci local commit HEAD -- --max-tokens-budget 0` runs the
 primary review without a token cap. For scripts that choose all three
 output paths explicitly, the existing invocation remains supported.

@@ -204,7 +204,7 @@ review_stderr="/tmp/ocr-stderr-${CI_JOB_ID}.log"
 ocr-ci review --result "$review_result" --stderr "$review_stderr" -- \
   --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" \
   --rule examples/gitlab/rules.json --format json \
-  --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}" || export OCR_EXIT_CODE=$?
+  --max-tools "${OCR_MAX_TOOLS-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET-0}" || export OCR_EXIT_CODE=$?
 ocr-ci post --result "$review_result" --stderr "$review_stderr"
 ```
 

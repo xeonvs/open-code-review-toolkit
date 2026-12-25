@@ -21,6 +21,8 @@ from tests.support import PROJECT_ROOT
 STABLE_TOOLKIT_VERSION = (PROJECT_ROOT / ".release-version").read_text(encoding="utf-8").strip()
 
 RUNTIME_DEFAULTS = {
+    "OCR_MAX_TOOLS": "0",
+    "OCR_MAX_TOKENS_BUDGET": "0",
     "OCR_HOME": "Unset",
     "OCR_LLM_AUTH_MODE": "api-key",
     "OCR_LLM_URL": "None",
@@ -88,8 +90,6 @@ EXAMPLE_DEFAULTS = {
     "OCR_TOOLKIT_CHECKSUMS_URL": "Release URL derived from `OCR_TOOLKIT_VERSION`",
     "OCR_TOOLKIT_WHEEL": "open_code_review_toolkit-${OCR_TOOLKIT_VERSION}-py3-none-any.whl",
     "OCR_TOOLKIT_WHEEL_SHA256": "Matching value from `SHA256SUMS`",
-    "OCR_MAX_TOOLS": "0",
-    "OCR_MAX_TOKENS_BUDGET": "0",
 }
 
 DYNAMIC_INPUTS = {
@@ -363,7 +363,7 @@ def test_example_local_defaults_match_the_pipeline() -> None:
         in workflow
     )
     assert 'export OCR_TOOLKIT_WHEEL_SHA256="$(awk ' in workflow
-    assert '--max-tools "${OCR_MAX_TOOLS:-0}"' in workflow
+    assert '--max-tools "${OCR_MAX_TOOLS-0}"' in workflow
 
 
 def test_example_manual_self_test_inherits_install_without_model_call() -> None:

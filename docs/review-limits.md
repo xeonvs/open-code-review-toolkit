@@ -51,8 +51,13 @@ The fresh percentage measures files. It cannot predict token use or cost.
   no files were assigned new work. `full` and `narrowed` describe the scope
   of fresh work. Zero token budget means unlimited. A null budget means
   the native setting is unknown. Check `analysis.enabled` before using its budget.
+  In `review`, `soft_token_budget_source` and `max_tools_source` identify
+  `cli`, `environment` or `native`. The corresponding `_override` fields flag
+  conflicting CLI and environment values. `max_tools` is the request and
+  `expected_max_tools` accounts for the native minimum. A null expectation
+  leaves the cap to the OCR template.
 - Exit 2 means invalid inputs, a refusal or unverified selection. Check
-  `reason` and any `actual` and `limit` values before retrying. Exit 75 means
+  `reason` (`invalid_limits` for invalid Review controls) and any `actual` and `limit` values before retrying. Exit 75 means
   the checkout is busy. Never automatically convert a failure to a paid run.
 
 Preview takes the review lock and uses temporary storage. It leaves prior
@@ -120,7 +125,7 @@ assignments across fresh processes.
 Other stages retain their own limits. Raising one cannot override another.
 
 - [Immutable Git](../src/ocr_toolkit/evidence/gitlink_projection.py) bounds raw changes at 20,000 entries. [Evidence construction](../src/ocr_toolkit/evidence/budgets.py) bounds tree entries at 20,000, changed paths at 10,000, records at 100,000 and storage at 20,000,000 bytes. Reduce scope on mandatory failure. [Optional context](review-context.md) can omit evidence and reports its coverage.
-- [Review budgets](configuration.md) apply independently. Pass native `--max-tokens-budget` after `--` locally. The GitLab example forwards `OCR_MAX_TOKENS_BUDGET`. Zero means unlimited. OCR can decline a group based on estimated cost and still exit zero. The example's `OCR_MAX_TOOLS=0` means 100 calls per subtask, with 1–49 raised to 50. Per-request completion caps and provider limits remain independent.
+- [Review budgets](configuration.md) apply independently. Both local and GitLab runs accept `OCR_MAX_TOKENS_BUDGET`. An explicit `--max-tokens-budget` after `--` takes precedence. Zero means unlimited. OCR can decline a group based on estimated cost and still exit zero. The example's `OCR_MAX_TOOLS=0` means 100 calls per subtask, with 1–49 raised to 50. Per-request completion caps and provider limits remain independent.
 - [Analysis](local.md#optional-behaviorimpact-analysis) has a separate soft budget of 100,000 tokens. Set `--analysis-max-tokens-budget` before `--` or use `OCR_ANALYSIS_MAX_TOKENS_BUDGET`. Explicit zero is unlimited. The last request can overshoot. Review budget exhaustion does not prevent Analysis spending.
 - [Runtime](../examples/gitlab/ocr-review.gitlab-ci.yml) allows 45 minutes for the example job. The 15/30/45 minute subtask windows for low/medium/high effort leave different time for posting. Provider retries, tool time and queueing make completion time uncertain. Reserve time for delivery.
 - [Result admission](../src/ocr_toolkit/ocr_result.py) defaults to 2,000,000 bytes, configurable through `OCR_MAX_RESULT_BYTES` up to 20,000,000. [Coverage](../src/ocr_toolkit/result_contract.py) allows 10,000 records per array. Check failure diagnostics before repeating a run. [Dependency observation](local.md#review-a-fix-after-an-earlier-review) and debug capture use independent byte and record limits.

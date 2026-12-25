@@ -112,7 +112,7 @@ open_code_review:
   script:
     - ocr-ci preflight
     - ocr-ci configure
-    - ocr-ci review --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log" -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" --rule examples/gitlab/rules.json --format json --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}" || export OCR_EXIT_CODE=$?
+    - ocr-ci review --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log" -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" --rule examples/gitlab/rules.json --format json --max-tools "${OCR_MAX_TOOLS-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET-0}" || export OCR_EXIT_CODE=$?
     - ocr-ci post --include-analysis --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
 ```
 
@@ -178,7 +178,7 @@ this YAML list item. Keep the following `post --include-analysis` step.
   --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
   -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}"
   --rule examples/gitlab/rules.json --format json
-  --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}"
+  --max-tools "${OCR_MAX_TOOLS-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET-0}"
   || export OCR_EXIT_CODE=$?
 ```
 
@@ -190,6 +190,12 @@ enter the ordinary diff. Advice and auto are local-only modes.
 ## Required configuration
 
 A successful rerun may replace the previous review of the same source commit. A new source commit starts a new review history entry. Human discussions and old notes lacking verifiable revision metadata are preserved.
+
+Since 0.19.2, Toolkit reads `OCR_MAX_TOOLS` and `OCR_MAX_TOKENS_BUDGET` directly.
+The example keeps explicit flags for compatibility with earlier wheels.
+The shell fallback `-0` applies only to unset variables. Earlier templates
+using `:-0` also replace an empty value with zero, which removes the Review
+budget. Set an explicit number when upgrading. See [token controls](configuration.md#token-controls).
 
 The complete variable inventory, owner, requirement, exact default, and behavior are in [Environment configuration](configuration.md). The principal secrets are:
 

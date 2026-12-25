@@ -110,7 +110,7 @@ flowchart TD
     auth -- Yes --> local_auth{Local profile, qualified binary,<br/>native store and config valid?}
     local_auth -- No --> preflight_error[Review blocked before OCR]
     local_auth -- Yes --> native_auth[Isolate runtime config; link only native auth;<br/>OCR owns grant checks and refresh]
-    api --> input{Configuration, immutable B/H and ancestry,<br/>merge-base B, target state and paths valid?}
+    api --> input{Review limits, configuration, immutable B/H and ancestry,<br/>merge-base B, target state and paths valid?}
     native_auth --> input
     input -- No --> preflight_error
     input -- Yes --> profile{Local or GitLab MR?}

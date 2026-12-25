@@ -86,6 +86,32 @@ This measure weights a documentation mistake and a serious CI defect equally.
 Track serious misses separately. No one measured engineer time, avoided
 incidents or financial return here.
 
+### What would a second review add?
+
+If you started with the author model's review and added the $1.85 review
+of the same change, you would have seen **20 or 21 additional distinct
+defects, including both serious ones**. That works out to **about $0.09
+per additional defect**. The first review is already paid for in this
+comparison. The $0.07 in the table divides the same fee by *all* 28 defects
+that reviewer found.
+
+The [reported counts](#how-much-does-the-scoring-method-matter) bound the
+overlap even though the contributor did not publish a pairwise defect list.
+
+1. Of the 34 defects, the second reviewer found 28 and missed six.
+2. Of those six, one was found only by the author model, three only by GLM
+   and one only by Kimi. The author model could also have found the sixth.
+3. So one or two of the author's nine defects were absent from the second
+   review. The two reviews shared seven or eight defects. Subtracting those
+   from 28 leaves 21 or 20 new ones.
+
+Dividing $1.85 by 21 or 20 gives roughly 8.8–9.3 cents. These are estimates
+for one merge request at one provider's December 2026 rates. Your rates,
+code and settings can change both cost and yield. The estimate excludes
+human verification time. It compares two existing reports on the same
+revision. A rerun after fixes would answer a different question.
+Toolkit cannot infer this overlap from usage or file completion alone.
+
 **Would you pay for all seven?** Together they used about 37.54 million
 tokens and cost up to $34.90 at the reported rates. Compared with the
 $1.85 run alone, the other six added six distinct defects to the pool for

@@ -459,7 +459,16 @@ def test_local_preview_preserves_live_artifacts(review_peer, monkeypatch, capsys
     assert code == 0, output
     info = json.loads(output.out)
     assert not output.err and info["files"]["fresh"] == 1
-    assert info["review"] == {"effort": "low", "soft_token_budget": 12345}
+    assert info["review"] == {
+        "effort": "low",
+        "soft_token_budget": 12345,
+        "soft_token_budget_source": "cli",
+        "soft_token_budget_override": False,
+        "max_tools": None,
+        "max_tools_source": "native",
+        "max_tools_override": False,
+        "expected_max_tools": None,
+    }
     assert info["analysis"]["mode"] == mode
     assert len(peer.invocations()) == 1 and peer.invocations()[0]["args"][-1] == "--preview"
     assert all(p.read_text() == "original" for p in protected)
@@ -542,6 +551,9 @@ def test_preview_history_binds_only_staged_inputs(review_peer, tmp_path, arg):
         (["--effort=low", "--effort=high"], "effort"),
         (["--effort=unknown"], "effort"),
         (["--max-tokens-budget=-1"], "budget"),
+        (["--max-tools", "10", "--max-tools=50"], "max-tools"),
+        (["--max-tools"], "max-tools"),
+        (["--", "--max-tokens-budget=0"], "separator"),
         (["--max-tokens-budget=0", "--max-tokens-budget=1"], "budget"),
     ],
 )
@@ -559,3 +571,79 @@ def test_preview_ambiguous_controls_never_dispatch(review_peer, monkeypatch, fla
     assert not peer.events.exists() or all(
         call["args"][-1] == "--preview" for call in peer.invocations()
     )
+
+
+@pytest.mark.parametrize("source", ["commit", "range", "workspace"])
+def test_preview_limit_overrides_are_visible_before_dispatch(
+    review_peer, monkeypatch, capsys, source
+):
+    """Explicit zero wins visibly without disclosing inherited values."""
+    from ocr_toolkit import cli
+    from tests.test_local_incremental import _review_preview
+
+    peer = review_peer
+    monkeypatch.setenv("SYNTHETIC_OCR_FILES", _review_preview({"ordinary.unknown": True}).decode())
+    monkeypatch.setenv("OCR_MAX_TOOLS", "17")
+    monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "12345")
+    monkeypatch.setenv("OCR_ANALYSIS_MAX_TOKENS_BUDGET", "65432")
+    refs = {"commit": ["HEAD"], "range": [peer.base, peer.head], "workspace": []}
+    if source == "workspace":
+        (peer.root / "ordinary.unknown").write_text("workspace edit\n")
+    code = cli.main(
+        ["local", source, *refs[source], "--preview=json", "--", "--max-tokens-budget=0"]
+    )
+    output = capsys.readouterr()
+    assert code == 0, output
+    info = json.loads(output.out)
+    assert not output.err and "12345" not in output.out
+    assert info["analysis"]["soft_token_budget"] == 65432
+    review = info["review"]
+    assert review["soft_token_budget"] == 0 and review["soft_token_budget_override"]
+    assert review["max_tools_source"] == "environment"
+    assert review["max_tools"] == 17 and review["expected_max_tools"] == 50
+    (call,) = peer.invocations()
+    assert call["args"][4:8] == ["--max-tools", "17", "--max-tokens-budget", "0"]
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_invalid_review_limits_stop_before_ocr(review_peer, monkeypatch, local):
+    """Invalid inherited limits must block CI and local runs before any model work."""
+    peer = review_peer
+    monkeypatch.setenv("OCR_MAX_TOOLS", "private-invalid-value")
+    with pytest.raises(review_runner.ReviewRunnerError, match="OCR_MAX_TOOLS") as error:
+        review_runner.run_evidence_review(peer.result, peer.stderr, peer.args, local=local)
+    assert "private-invalid-value" not in str(error.value)
+    assert not peer.events.exists()
+
+
+def test_explicit_zero_overrides_inherited_budget_once(review_peer, monkeypatch, capsys):
+    """Warn without echoing inherited data and forward exactly one zero to each phase."""
+    peer = review_peer
+    monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "987654321")
+    assert (
+        review_runner.run_evidence_review(
+            peer.result, peer.stderr, [*peer.args, "--max-tokens-budget=0"], local=True
+        )
+        == 0
+    )
+    warning = capsys.readouterr().err
+    assert warning.count("--max-tokens-budget overrides OCR_MAX_TOKENS_BUDGET") == 1
+    assert "987654321" not in warning
+    preview, dispatch = peer.invocations()
+    for call in (preview, dispatch):
+        args = call["args"]
+        assert args.count("--max-tokens-budget") == 1
+        assert args[args.index("--max-tokens-budget") + 1] == "0"
+
+
+def test_invalid_preview_budget_gives_safe_reason(review_peer, monkeypatch, capsys):
+    """Report the control failure without echoing environment text in preview."""
+    from ocr_toolkit import cli
+
+    monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "private-bad-limit")
+    assert cli.main(["local", "commit", "HEAD", "--preview=json"]) == 2
+    output = capsys.readouterr()
+    assert not output.err and "private-bad-limit" not in output.out
+    info = json.loads(output.out)
+    assert info["decision"] == "refused" and info["reason"] == "invalid_limits"
+    assert not review_peer.events.exists()

@@ -1,6 +1,12 @@
 ## Summary
 
-Link the issue and summarize the change. If AI materially assisted the submission, briefly identify its role and who verified the result.
+Link the issue and summarize the change. For a small editorial correction or automated dependency update without an issue, explain the scope here.
+
+<!-- Agents need human authorization before posting, including drafts. Search open and closed issues and PRs first. Agree on a series with maintainers. Keep private project details, prompts, sessions and logs out of the PR. -->
+
+## AI assistance (if applicable)
+
+Follow [AI-assisted contributions](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CONTRIBUTING.md#ai-assisted-contributions). Describe the agent's role and checks. Say who verified the result and what they checked, or state that human verification is pending. Identify self-review separately from independent review.
 
 ## Validation
 

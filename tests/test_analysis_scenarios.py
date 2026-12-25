@@ -421,6 +421,7 @@ def test_native_analysis_request_delta(
                 )
 
         if source == "counter.py":
+            monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "1")
             # The dispatch estimate can stop review before its first request.
             capsys.readouterr()
             stages.clear()
@@ -444,8 +445,6 @@ def test_native_analysis_request_delta(
                     str(report_path),
                     "--",
                     "--no-filter",
-                    "--max-tokens-budget",
-                    "1",
                 ]
             )
             output = capsys.readouterr()

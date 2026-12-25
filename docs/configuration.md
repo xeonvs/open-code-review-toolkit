@@ -58,6 +58,8 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 | `OCR_ANALYSIS` | Operator / review runner | No | `false` | `true` enables a separate investigation. GitLab MR CI also accepts [`label`](gitlab.md#one-shot-analysis) for one request per addition. Use `ocr-ci post --include-analysis` in the same job to publish. |
 | `OCR_ANALYSIS_MAX_TOKENS_BUDGET` | Operator / review runner | No | `100000` | Soft token budget for the additional investigation. Supply a non-negative decimal integer up to 9223372036854775807. Zero is unlimited for explicit Analysis. Label mode and local auto require a positive limit. An explicitly blank value fails validation, including when Analysis is off. The main review has its own budget. |
 | `OCR_REVIEW_EFFORT` | Operator / `ocr-ci configure` | No | `medium` | Closed OCR quality preset: `low`, `medium`, or `high`; maps to one, two, or three review rounds. |
+| `OCR_MAX_TOOLS` | Operator / `ocr-ci review` and `ocr-ci local` | No | `0` | Per-subtask tool-call cap. Omitted or `0` uses the OCR template. |
+| `OCR_MAX_TOKENS_BUDGET` | Operator / `ocr-ci review` and `ocr-ci local` | No | `0` | Aggregate soft token budget for Review. Zero is unlimited. |
 | `OCR_REVIEW_DIAGRAM_MODE` | Operator / review and posting | No | `on` | Unset selects the default. Exact `on`, `off`, `spoiler`, or `local`; blank/unknown fails before acquisition. GitLab requests expanded/collapsed output with `on`/`spoiler`; standalone requests only `local`. See [optional diagrams](diagrams.md). |
 | `OCR_REVIEW_PROGRESS` | Operator / review runner | No | `true` | Print [review progress](#review-progress) to supported stderr streams. Set `false` to silence progress. An empty value uses the default. |
 | `OCR_REVIEW_FRESHNESS_SECONDS` | Operator / GitLab review | No | `60` | Seconds between checks while OCR runs (1–86400). Zero disables periodic reads. Blank uses the default. Local reviews ignore it. |
@@ -248,8 +250,6 @@ These names belong to `examples/gitlab/ocr-review.gitlab-ci.yml`; they are shell
 | **`OCR_TOOLKIT_CHECKSUMS_URL`** | Example pipeline | Yes | Release URL derived from `OCR_TOOLKIT_VERSION` | Toolkit `SHA256SUMS` URL. |
 | `OCR_TOOLKIT_WHEEL` | Example shell | Computed | `open_code_review_toolkit-${OCR_TOOLKIT_VERSION}-py3-none-any.whl` | Exact wheel filename selected from the release. |
 | `OCR_TOOLKIT_WHEEL_SHA256` | Example shell | Computed | Matching value from `SHA256SUMS` | Digest checked before installing the toolkit wheel. |
-| `OCR_MAX_TOOLS` | Example pipeline / OCR CLI | No | `0` | Omitted or `0` uses the template default `100`; `1-49` normalizes to `50`; explicit `50` or `75` remains effective. This is a per-subtask tool-call cap. |
-| `OCR_MAX_TOKENS_BUDGET` | Example pipeline / OCR CLI | No | `0` | Non-negative aggregate OCR token ceiling; `0` is unlimited. |
 
 Toolkit and OCR example pins advance together during release preparation. Use
 the manifest from the selected toolkit release; a newer development branch's
@@ -345,11 +345,19 @@ Three independent controls must not be substituted for one another:
 - OCR's own `max_tokens`/`--max-tokens` controls its prompt/context ceiling. The toolkit does not add an environment alias or change that OCR-owned default.
 - `OCR_MAX_TOKENS_BUDGET` is an operator-owned cost ceiling for the aggregate diff review, not a quality profile or per-request limit.
 
-`OCR_MAX_TOKENS_BUDGET` is an operator-owned cost ceiling for one diff review,
-not a quality profile or telemetry setting. The complete GitLab pipeline passes
-it directly to the recommended OCR's `--max-tokens-budget`; leave it at `0` for
-unlimited review. When a positive ceiling stops dispatch, OCR preserves completed
-findings and reports the unreviewed files as budget-attributed failed coverage.
+Since 0.19.2, local and GitLab reviews both read `OCR_MAX_TOKENS_BUDGET`
+and `OCR_MAX_TOOLS`. Check inherited variables when upgrading. Each explicit
+`--max-tokens-budget` or `--max-tools` after `--` wins over its variable, even
+at zero. A conflicting value produces a warning. Without either input OCR
+uses its default. Supply decimal integers from 0 through 9223372036854775807
+without leading zeros. Empty, negative, malformed or overflowing selected
+values and duplicate flags stop the run before model work. Older GitLab
+templates already pass these flags. Their shell defaults still apply,
+including substitution of zero for an empty variable with `:-0`.
+
+Leave `OCR_MAX_TOKENS_BUDGET` at zero for unlimited review. When a positive
+ceiling stops dispatch, OCR preserves completed findings and reports the
+unreviewed files as budget-attributed failed coverage.
 The toolkit publishes that run as partial and never treats it as clean or eligible
 for automatic approval. The cap is approximate because already-running work may
 finish and OCR accounts the provider-reported input plus output tokens.

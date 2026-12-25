@@ -169,6 +169,7 @@ def _review_preview(paths):
 def test_preview_exports_only_closed_exclusion_counts():
     """Keep private paths and unknown native reasons out of preview JSON."""
     from ocr_toolkit.reporting.preview import Preview
+    from ocr_toolkit.review_controls import ReviewLimit, ReviewLimits
 
     control = json.loads(
         _review_preview({"sample.py": True, "extra.ext": False, "private.py": False})
@@ -176,7 +177,9 @@ def test_preview_exports_only_closed_exclusion_counts():
     control["files"][1]["exclude_reason"] = "unsupported_ext"
     control["files"][2]["exclude_reason"] = "unrecognized detail"
     work = local_incremental.fresh_workload(json.dumps(control).encode())
-    report = Preview(work, "medium", 0, "off", False, 0, False).payload()
+    report = Preview(
+        work, "medium", ReviewLimits(budget=ReviewLimit(0, "cli")), "off", False, 0, False
+    ).payload()
     assert report["exclusion_reasons"] == {"unsupported_ext": 1, "other": 1}
     assert "private.py" not in json.dumps(report)
     assert "unrecognized detail" not in json.dumps(report)

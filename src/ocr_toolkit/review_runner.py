@@ -296,6 +296,11 @@ from ocr_toolkit.result_usage import (
     reported_token_total,
     token_usage_mapping,
 )
+from ocr_toolkit.review_controls import (
+    REVIEW_LIMIT_OPTIONS,
+    ReviewLimits,
+    resolve_review_limits,
+)
 from ocr_toolkit.review_coverage import ReviewCoverageError, coverage_from_selection
 from ocr_toolkit.review_debug import DebugBundle, DebugStatus
 from ocr_toolkit.review_identity import validate_detached_merge_request_pipeline
@@ -461,7 +466,7 @@ def _ocr_child_environment(projected: dict[str, str] | None = None) -> dict[str,
     environment.pop(OCR_RAW_LOGGING_ENV, None)
     environment.pop(PROBE_DIRECTORY_ENV, None)
     environment.pop("OCR_REVIEW_PROGRESS", None)
-    for name in review_analysis.ENVIRONMENT_OPTIONS:
+    for name in (*review_analysis.ENVIRONMENT_OPTIONS, *REVIEW_LIMIT_OPTIONS.values()):
         environment.pop(name, None)
     return environment
 
@@ -540,6 +545,7 @@ class ReviewRunState:
     stopped: str | None = None
     provider_failure: ProviderFailureReason | None = None
     analysis_failure: AnalysisFailure | None = None
+    limits: ReviewLimits = dataclass_field(default_factory=ReviewLimits)
     primary_budget: str | None = None
     rate_limited: bool = False
     continue_local: bool = False
@@ -2982,12 +2988,6 @@ def _preview_result(
         raise ReuseRefused("settings")
     else:
         work = local_incremental.fresh_workload(qualification.preview_stdout)
-    values = _option_values(args, "--max-tokens-budget")
-    budget = None
-    if values:
-        if len(values) != 1 or not re.fullmatch(r"0|[1-9][0-9]{0,18}", values[0]):
-            raise ReviewRunnerError("Ambiguous review budget")
-        budget = int(values[0])
     efforts = _option_values(args, "--effort")
     if len(efforts) > 1 or (efforts and efforts[0] not in configure.REVIEW_EFFORTS):
         raise ReviewRunnerError("Ambiguous review effort")
@@ -2995,7 +2995,7 @@ def _preview_result(
     return Preview(
         work=work,
         effort=efforts[0] if efforts else configure.review_effort(),
-        review_budget=budget,
+        limits=state.limits,
         analysis_mode=analysis.policy or ("on" if analysis.enabled else "off"),
         analysis_enabled=analysis.enabled,
         analysis_budget=analysis.budget,
@@ -4446,16 +4446,23 @@ def run_evidence_review(
             ocr_args, state.analysis = review_analysis.extract_options(
                 ocr_args, os.environ, local=local
             )
+            ocr_args, state.limits = resolve_review_limits(ocr_args, os.environ)
         except ValueError as exc:
             raise ReviewRunnerError(str(exc)) from exc
+        for flag, limit in (
+            ("--max-tools", state.limits.tools),
+            ("--max-tokens-budget", state.limits.budget),
+        ):
+            if limit.overrides_environment:
+                print(f"Warning: {flag} overrides {REVIEW_LIMIT_OPTIONS[flag]}", file=sys.stderr)
         if state.analysis.policy is not None:
             _advise_analysis(state, ocr_args)
         if state.analysis.enabled and continue_local:
             raise ReviewRunnerError("Native continuation is unavailable with --analysis")
         if local and state.analysis.enabled:
-            budgets = _option_values(ocr_args, "--max-tokens-budget")
-            if len(budgets) == 1 and re.fullmatch(r"[1-9][0-9]{0,18}", budgets[0]):
-                state.primary_budget = budgets[0]
+            budget = state.limits.budget.value
+            if budget:
+                state.primary_budget = str(budget)
                 print(
                     report_labels()["reuse_budget_notice"],
                     file=sys.stderr,

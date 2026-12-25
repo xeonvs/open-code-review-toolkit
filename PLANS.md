@@ -22,7 +22,7 @@ direct_execution
 ### Requested Scope
 
 Include a second opinion on agent-written code as the central message of
-the README, practical guide and companion landing. Keep the experiment in BL-026.
+the README, practical guide and companion landing. Keep the #484 calculations intact.
 
 Reconcile all open issues for 0.19.2 and put them in the matching milestone.
 Update and clean the local OCR installation. Submit the plan for review before
@@ -41,11 +41,18 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-006 | Record version and input-size provenance and compare comparable token use (#480). | WQ-04 | done |
 | REQ-007 | Improve report layout and add accessible offline charts (#479). | WQ-05 | done |
 | REQ-010 | Audit library and Actions versions and keep dependency and CI pins consistent. | WQ-05 | done |
-| REQ-011 | Lead with a second opinion on AI-assisted changes in the guide, README and companion site. Park the comparison in BL-026. | WQ-07 | done |
+| REQ-011 | Lead with a second opinion on AI-assisted changes in the guide, README and companion site. | WQ-07 | done |
 | REQ-012 | Verify the original registration before saving local recovery state and warn on changes or failed verification. | WQ-08 | done |
 | REQ-013 | Explain model selection using the reported case in #484, with limits and a repeatable local recipe. | WQ-09 | done |
 | REQ-014 | Verify OCR cache counters, compare matched review costs and coverage, extend #484 and coordinate site navigation. | WQ-10 | done |
 | REQ-015 | Qualify OCR 1.15.2 as recommended in #485, preserve minimum 1.15.0 and replace the local 1.15.1 executable. | WQ-11 | done |
+| REQ-016 | Bound the additional findings and cost in #484, update the site and guide, and scope three inactive analytics proposals. | WQ-12 | done |
+| REQ-017 | Require feasibility evidence before recommending work and reassess BL-027 to BL-029. | WQ-13 | done |
+| REQ-018 | Remove BL-027 through BL-029, reassess BL-026 and require evidence before backlog admission. | WQ-14 | done |
+| REQ-019 | Investigate the four retired questions and assess the seven remaining items against the admission criteria. | WQ-15 | done |
+| REQ-020 | Retire six proposals, narrow BL-025 to a declared nested stack and assess consistent local and CI limits for 0.19.2. | WQ-16 | done |
+| REQ-021 | Apply shared Review limits locally and in CI, including older templates. Keep local. | WQ-17 | done |
+| REQ-022 | Define how AI agents submit issues and PRs, including human authorization, evidence, privacy and disclosure. | WQ-18 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -66,6 +73,13 @@ approved paths and closed diagnostic classifications. Keep reports offline.
 Open issues #477–#482, #484 and #485, related #445, #447 and #451, the v0.19.1 immutable tag,
 the compatibility manifest, docs/release.md, docs/local.md, docs/security.md,
 docs/review-decision-flow.md and docs/telemetry.md. See the [hosted qualification](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/51817289921) and [OCR changes](https://github.com/alibaba/open-code-review/compare/v1.15.1...v1.15.2).
+The preliminary assessment also used [OCR 1.15.2 session comparison](https://github.com/alibaba/open-code-review/blob/v1.15.2/internal/session/compare.go),
+[related changes #265](https://github.com/xeonvs/open-code-review-toolkit/issues/265),
+[telemetry #430](https://github.com/xeonvs/open-code-review-toolkit/issues/430)
+and the [reviewer study](docs/model-study.md).
+Limit assessment used the GitLab review recipe and OCR 1.15.2
+[flag validation](https://github.com/alibaba/open-code-review/blob/v1.15.2/cmd/opencodereview/shared_flags.go)
+and [review defaults](https://github.com/alibaba/open-code-review/blob/v1.15.2/cmd/opencodereview/review_cmd.go).
 
 ### User Decisions And Answers
 
@@ -104,9 +118,32 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-09 `done` — REQ-013 document #484 and link the case from the README and companion site.
 - WQ-10 `done` — REQ-014 verified native usage and delivered local cache comparisons, #484 estimates and companion llms.txt.
 - WQ-11 `done` — REQ-015 qualified OCR 1.15.2, verified the unchanged floor and replaced the local executable.
+- WQ-12 `done` — REQ-016 verify both endpoints against category and unique counts. Check measurement boundaries against current telemetry and BL-026.
+- WQ-13 `done` — REQ-017 route proposals to feasibility review, check current data and explicit stop conditions, and reconcile the roadmap. Keep local.
+- WQ-14 `done` — REQ-018 retire unsupported entries, reconcile references and verify the admission rule. Preserve #484 and the site.
+- WQ-15 `done` — REQ-019 tested existing capabilities and ambiguous cases with synthetic inputs. Recorded evidence and recommendations only.
+- WQ-16 `done` — REQ-020 reconciled backlog, roadmap, strategy, signal audit and documentation checks. Evaluated limit precedence without changing runtime behavior.
+- WQ-17 `done` — REQ-021 unified Review limits and verified the legacy GitLab flag forms locally.
+- WQ-18 `done` — REQ-022 aligned contributor guidance, agent routing, PR template and both public issue forms for 0.19.2.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
+
+CONTRIBUTING.md owns the AI submission policy. Apply it to drafts and
+CLI/API submissions as well as web forms. Distinguish permission to post
+from human verification. Keep ordinary submissions free of mandatory AI
+fields. This work authorizes no GitHub writes.
+
+Only a declared nested MR stack stays in the backlog. Preserve historical
+IDs. Consider local and CI limit consistency separately from file configuration.
+WQ-17 authorizes the shared Review limits for 0.19.2. No publication or push.
+
+Apply the feasibility check before advice, including release selection.
+Keep the general rule in personal instructions and Toolkit evidence requirements
+in project principles. No new analytics, model calls or publication.
+
+Keep the #484 comparison retrospective. Only the documentation is in scope
+for 0.19.2. Leave evaluation work inactive and both repositories local.
 
 The owner requested OCR 1.15.2 as the recommendation without changing the
 1.15.0 minimum. Retain all supported patch evidence. Keep the GitLab example
@@ -117,13 +154,14 @@ Keep OCR prompt construction, scheduling and read policy upstream. Reuse the
 existing pricing path. Distinguish missing counters from measured zero and
 compare the same usage at catalog rates. Update draft #483 only. Stable promotion needs separate approval.
 
-BL-026 stays parked for a specific Toolkit decision that needs matched runs.
+Retire BL-026 through BL-029 without reusing their IDs. No specific Toolkit
+change currently needs a matched experiment. Keep the method in the guide.
 The case study already supports model selection guidance. Omit project stack
 and implementation language from the study and landing page.
 
 Treat #484 as a contributed case study with a pooled reference set. Separate
 comment accuracy, defect discovery and coverage. Do not infer causation or
-run the independent BL-026 experiment.
+run a new experiment.
 
 Lead with a separate review of Git changes. Reuse the payment retry illustration
 to explain a missed assumption, a concrete test and human verification. Model
@@ -176,6 +214,38 @@ behavior before changing any persisted schema.
 
 ### Verification
 
+- WQ-18 parse both YAML forms and check required fields, private reporting,
+  optional AI disclosure and links to the shared policy. Walk through an
+  unverified bug, a proposal, a human-authorized draft awaiting review and
+  an unauthorized batch. Check agent routing and rendered release notes.
+
+- WQ-17 resolve Review limits after Analysis option extraction, before work
+  selection. Keep the current recipe compatible with its pinned 0.19.1 wheel.
+  Test explicit GitLab defaults (including legacy 30), overrides, environment
+  alone, invalid inputs before dispatch and identical preview and review argv
+  in test_review_runner and test_review_runtime_cleanup. Verify the canonical
+  arguments used by reuse, localized preview and environment ownership.
+  Preserve native minimum handling and separate Analysis budgets.
+
+- WQ-16 check roadmap references against backlog headings, including stale
+  and missing links. Compare local preview, native arguments, GitLab job
+  expansion and reuse inputs for absent, explicit and conflicting limits.
+
+- WQ-15 compare current issues and implementation, native session matching,
+  per-note telemetry and actual range selection. Use isolated synthetic data,
+  no personal sessions, model traffic or publication. Keep the study intact.
+
+- WQ-14 compare remaining entries with the roadmap, exercise the backlog
+  intake route, validate links and check that site and study content is unchanged.
+
+- WQ-13 check instruction ownership, proposal and backlog routes, existing
+  telemetry tests, and decisions on ambiguous inputs and manual baselines.
+  Keep unproven outcomes in research even when arithmetic is reproducible.
+
+- WQ-12 check the defect sets and price independently, verify documentation
+  links and rendered mobile and desktop copy. Drop the estimate if the
+  published marginal counts conflict. No model calls or new collection.
+
 - WQ-11 compare both tags and the Linux qualification evidence. Verify
   read misses, macOS recovery, Git-ignore preview, launch requirements,
   retry defaults, budget outcomes, supported versions and installed CLI.
@@ -224,7 +294,186 @@ behavior before changing any persisted schema.
 
 ### Latest Validation Results
 
-Draft reconciliation covered all 14 requirements and their companion site
+#### WQ-18 contribution policy and local review
+
+Checked the contribution route for issue and PR creation. Both parsed forms
+retain their required fields and private reporting guidance. Material AI
+assistance has an optional field. The policy requires a synthetic reproducer
+for bugs, explicit assumptions for proposals and permission before posting.
+A draft can disclose pending human checks. Batch submissions require prior
+scope agreement. No live submissions or automatic enforcement were added.
+
+Reviewed the uncommitted changes locally, including new files, shared
+argument handling, the study calculation and the site handoff. Clarified
+preview helper contracts and removed a stale site backlog reference. The
+site changes are local at 2f35ac5. The documentation and instruction checks
+passed. The focused run passed 343 tests with two native cases skipped.
+Repeating the affected Analysis and progress suites with the qualified
+binary passed all 206 tests. The release-wide model review was not repeated.
+
+#### WQ-17 shared Review limits
+
+Local and GitLab commands resolve both controls once before preview, history
+and dispatch. The older 0.18.4 and 0.19.1 templates expand both flags with
+zero fallbacks. The 0.8.0 tool fallback was 30. Checked these argument forms
+against the tagged recipes. The new example retains explicit flags for its
+pinned wheel and uses an unset-only default. With an empty budget the old
+shell expansion yielded explicit zero and the new one refused before review.
+This check covers the limit arguments, not deployment of historical jobs.
+
+Verified synthetic previews with checksum-checked OCR 1.15.0, 1.15.1 and
+1.15.2. The 1.15.2 loopback tests confirmed that a one-token Review budget
+blocked primary requests while Analysis ran separately. Equivalent flag and
+environment inputs kept reuse eligible. Changing the budget on the same
+revision returned reuse_settings. CLI tests captured matching native preview
+and dispatch arguments in simulated GitLab jobs. Two focused runs passed
+(64 and 725 tests, overlapping). Ruff, mypy, Bandit, Gitleaks and navigation
+checks passed. No hosted pipeline, paid inference, push or release.
+
+
+#### WQ-16 backlog decision and limit assessment
+
+Retired BL-010, BL-012, BL-016, BL-018, BL-020 and BL-021. Only BL-025
+remains conditional, limited to checking a declared, pinned stack against
+independent revision and review evidence. M6 remains partly delivered.
+The roadmap check rejected both a wrong item anchor and a missing row in
+temporary copies. All 126 focused tests passed, including documentation,
+environment, cleanup, instruction routes and review limits. Ruff passed.
+
+**Observed behavior.** With OCR 1.15.2 and a synthetic range, local preview
+read the Analysis budget of 65432 from the environment. The Review budget
+was null despite OCR_MAX_TOKENS_BUDGET=12345, including with reuse enabled.
+Passing the GitLab recipe's explicit flags yielded 12345. Explicit zero
+yielded zero. Duplicate budgets failed preview. Preview did not report
+the tool limit. Analysis forced full review with reuse enabled. Without
+Analysis the clean fixture had no prior history. No model or hosted job ran.
+
+**Approved design for 0.19.2.** Resolve the two Review options
+once in the shared runner before preview, Analysis, history or dispatch.
+Use one explicit native flag after `--`, then OCR_MAX_TOKENS_BUDGET or
+OCR_MAX_TOOLS, then omit the flag for native defaults. Show the source and
+warn on conflicting overrides, especially zero. Reject duplicate flags,
+empty supplied values, negatives, malformed numbers and overflow before
+spending. Preserve separate Analysis and completion controls. Review zero
+removes the soft token budget. Tool zero selects the template. OCR 1.15.2
+raises 1–49 to 50. Distinguish requested values from verified native effects.
+
+Use the same canonical arguments for preview, history and execution.
+Remove duplicate shell expansion in the matching GitLab recipe only once
+the installed Toolkit reads both variables. Older recipes passing flags
+must still work. Document the behavior change for inherited variables.
+Before shipping, compare captured native arguments with preview on local
+commit, range, workspace, review --local and GitLab paths. Check both flag
+spellings, conflicts, absence, zero, invalid inputs with no requests, tool
+boundaries on supported OCR versions and history reuse across equivalent
+inputs versus changed limits. No configuration file or new backlog item.
+
+#### WQ-15 preliminary assessment
+
+Reviewed the titles of 250 open and closed issues, relevant issue bodies,
+current contracts and synthetic controls. Absence of a reported need here
+does not establish that no operator has one. WQ-16 records the subsequent
+decision on the seven entries assessed here.
+
+**Retired questions**
+
+- **BL-026, matched experiments.** The native plan tests sent paired requests
+  with and without a plan through three protocols to controlled peers, under
+  ordinary and restricted budgets. This verifies which stage received the
+  plan. Scripted answers cannot measure defect detection. All seven #484
+  reviewers used Toolkit. No specific change, independent acceptance set
+  and decision threshold currently require another experiment. Keep this
+  method in the guide and apply it to a concrete change when warranted.
+- **BL-027, cost per defect.** Rendered two inline notes and passed them
+  through the real observation reader and feedback aggregation with synthetic
+  positive votes. A paraphrase of a duplicate charge and a different currency
+  error produced identical retained observations when paired with the original
+  charge warning. Both cases counted two confirmed comments. Exact repetition
+  set the repeat flag but still counted two votes on two notes. With $2 of
+  spend the first pair implies $2 per distinct defect and the second $1.
+  Neither result follows from these rows. The finding projection lacks a run
+  or defect ID. A summary run marker alone cannot attribute a note. Even
+  perfect attribution would leave verification and deduplication to people.
+  Use the existing priced-result totals and report rating coverage separately.
+- **BL-028, misses and authorship.** A synthetic complete zero-finding
+  publication qualified for private sampling. Adding an exclusion removed
+  eligibility. Holding the publication fixed while substituting addition for
+  multiplication changed an independent arithmetic test from pass to fail,
+  with no change to the sample decision. This tests the information boundary,
+  not model behavior. In the second contributed change three complete reports
+  had no visible detections among eight later-confirmed defects. Filtering
+  limits attribution. The MR account cannot establish model authorship.
+  Use independently verified regression cases for a specific risk. A causal
+  comparison needs multiple authors and reviewers crossed on matched changes.
+- **BL-029, overlap.** Ran the actual upstream v1.15.2 Go Compare function
+  on five synthetic pairs, with unchanged paths and no manifest. Rewording
+  a finding with the same snippet and category matched. Changing both cause
+  and anchor separated the pair. Two independent problems on charge(order)
+  matched incorrectly. Expanding the snippet or changing category split
+  the same problem into resolved and new. These deliberately adversarial
+  examples establish failure modes, not an accuracy estimate. Toolkit's
+  posting fingerprint also splits paraphrases. Native comparison can suggest
+  candidates for inspection. It cannot certify fixes, distinct causes or
+  independent reviewer value. The bounds in #484 rely on adjudicated counts.
+
+**Review of the seven existing entries**
+
+| Item | Current option and evidence | Missing evidence and recommendation |
+| --- | --- | --- |
+| BL-010 | Actions fixtures exercise changed pins, unchanged peers, unsupported input and MCP readback. The delivered slice has a reusable test method. | No specific missing fact with a supported source and consumer was identified. Retire the umbrella task. Keep the extension criteria in the collector guide. |
+| BL-012 | The registry accepts operator-supplied bearer credentials and headers. TLS, gateway and mixed SDK controls exercise the existing boundary. | No named upstream requires managed interactive authorization. Callback ownership, refresh and revocation remain untested. Retire until a real integration demonstrates why existing credentials fail. |
+| BL-021 | Local range review already works on Git commits. GitLab CI and discussion tests exercise revision checks and publication assumptions specific to that host. | No named second host with required write permissions, representative payloads and an unmet workflow. A local diff cannot validate discussion parity. Retire the generic adapter proposal. |
+| BL-025 | Issue #265 identifies a real distinction between a stack and a single MR. A three-commit preview selected service and temporary files in the parent, caller only in the child with one deletion, and service plus caller from base to tip. | Retain only the narrow question of verifying a declared nested stack against pinned MR heads and reporting omitted layers. Test stale heads, reordered parents and sibling branches. Local range already covers the net delta. No automatic discovery, synthetic merges or posting is justified. |
+| BL-020 | With effort high and OCR_MAX_TOKENS_BUDGET=12345, local preview showed high and an unknown budget. Passing the explicit native flag showed 12345. The GitLab example performs that expansion, as documented. | A difference in input ownership is reproducible. No evidence that a new file format solves it better than current explicit settings. Retire the schema proposal. First establish actual operator confusion before adding diagnostics. |
+| BL-016 | API settings and native ChatGPT selection already accept direct model settings with different validation rules. Checked selection and rejected caller overrides. | No recurring named combination was shown to reduce errors or operator effort. An alias alone changes no requests or rates. Retire the profile proposal. |
+| BL-018 | The existing offline comparison normalizes workload within a model. #484 contains a lower priced complete run with three defects versus 28 for another 30 cents. | The same input size can hide very different risks. Historical runs lack the other model's outcome on the same change. Without paired, held-out results, an explicit objective and acceptable serious misses, routing cannot demonstrate safe savings. Retire independently of profile support. |
+
+BL-025 merits preliminary investigation only for a supplied, immutable chain.
+Git ancestry checks accepted the ordered chain and rejected reversed and
+sibling tips. They also accepted a skipped layer and duplicate head. A count
+of commits cannot substitute for an expected list of MRs. Compare the explicit
+list, unique identities and pinned heads with observed per-layer ranges,
+then verify freshness again. Without an independent list, claim only coverage
+of the declared set. A person can check ancestry and run several ranges now.
+The potential gain is catching omitted or replaced layers in that process.
+No live forge or time saving was verified. The broad design does not pass as a unit.
+
+Focused checks passed in two groups of 185 and 52. The initially skipped
+mixed SDK case passed separately with an isolated v1 peer. No paid models,
+private OCR sessions, external writes or changes to the site were involved.
+
+WQ-14 checked the seven retained items against the roadmap. The open issues
+identified no specific Toolkit decision requiring a paired trial. The intake
+route and instruction contract passed along with 50 focused tests. The
+study and companion site files were unchanged.
+
+WQ-13 verified that issue triage, feature proposals, release scope and the
+backlog route to the feasibility check. The instruction contract and 50
+route and operations tests passed. The assessment found that
+attribution, reference coverage and defect matching need independent proof
+and a demonstrated improvement over manual work.
+
+WQ-12 reproduced seven and eight shared defects with two synthetic assignments
+matching the seven category rows, exclusive counts and serious findings.
+Repricing the published usage gave $1.8528. The 20 and 21 additional defects
+both yield about $0.09 each. Checked the collection, aggregation, pricing
+and private assessment boundaries for BL-027 through BL-029. No model runs.
+
+With a synthetic store and
+OCR 1.15.1, unchanged registration reused both files. Identical and different
+replacements during review warned and skipped both writes. Replacement after
+saving invalidated reuse on the next preview. Focused checks passed.
+
+2026-12-25: WQ-11 completed #485 qualification for 1.15.2.
+Compared v1.15.1 and v1.15.2. The worker budget recheck preserves partial
+findings. SDK retry defaults, ChatGPT authentication, file selection,
+exclusions and all three Analysis plan protocols remain compatible.
+The hosted qualification passed. Linux amd64 passed all 36 provider, cache and read checks with the
+installed package and final registry. The verified Darwin arm64 executable
+replaced 1.15.1 and passed preflight, recovery and preview checks.
+551 focused tests passed on macOS. One historical control ends at 1.15.0.
+
+Earlier draft reconciliation covered the first 14 requirements and their companion site
 work. Added missing contracts to changed definitions. All 155 changed Python
 functions and classes have docstrings. Passed 1042 focused tests with the
 qualified OCR 1.15.1 and nine additional loopback cases through native JSON,
@@ -244,7 +493,7 @@ Compare priced reviews reporting reads or writes against their own full input
 price, disclose separate counter coverage and preserve negative differences.
 
 Reconciled the historical M0–M8 definitions against the release index,
-current implementation and eight remaining backlog entries. Compared
+current implementation and the backlog at the time. Compared
 whole-run spend, unique defects and review workload for three audiences.
 
 2026-12-25: #484 assigned to milestone 44. Checked the seven category sums,
@@ -259,7 +508,7 @@ The ten Toolkit Action pins still matched upstream stable releases.
 
 2026-12-25: WQ-07 guide, README and companion site prepared locally. Checked
 navigation, workspace options and the strict site build at 1440 and 375 px.
-BL-026 remains parked. Publish the guide before the companion landing.
+Publish the guide before the companion landing.
 The fresh branch command is covered by CLI parsing tests. All 60 focused
 documentation and environment checks passed. Site command highlighting,
 clipboard and saved theme checks passed locally.
@@ -365,24 +614,9 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-The owner authorized updating both drafts after a range and style review.
-Keep both in draft. With a synthetic store and
-OCR 1.15.1, unchanged registration reused both files. Identical and different
-replacements during review warned and skipped both writes. Replacement after
-saving invalidated reuse on the next preview. Focused checks passed.
-Run a fresh full gate before promotion. Earlier aggregate coverage and the
-single final model review predate the follow-up.
-
-2026-12-25: WQ-11 completed #485 qualification for 1.15.2.
-Compared v1.15.1 and v1.15.2. The worker budget recheck preserves partial
-findings. SDK retry defaults, ChatGPT authentication, file selection,
-exclusions and all three Analysis plan protocols remain compatible.
-The hosted qualification
-passed. Linux amd64 passed all 36 provider, cache and read checks with the
-installed package and final registry. The verified Darwin arm64 executable
-replaced 1.15.1 and passed preflight, recovery and preview checks.
-551 focused tests passed on macOS. One historical control ends at 1.15.0.
-Advance the GitLab example with the matching release wheel in WQ-06.
+Keep WQ-12 through WQ-18 in local commits until push is authorized. Verify the guide
+anchor on main before the site goes live. Run a fresh full gate before
+promotion. Advance the GitLab example with its matching wheel in WQ-06.
 
 WQ-06 after draft #483 is accepted for promotion, proceed with protected
 delivery, website verification and release cleanup.

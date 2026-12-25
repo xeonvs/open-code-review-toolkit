@@ -107,10 +107,19 @@ def test_local_quick_start_commands_select_the_documented_source(monkeypatch) ->
         if args.preview:
             from ocr_toolkit.reporting.preview import Preview
             from ocr_toolkit.reporting.reuse_decision import Workload
+            from ocr_toolkit.review_controls import ReviewLimits
 
             assert preview == []
             preview.append(
-                Preview(Workload(1, 1, 0, 0, 0, None), "medium", None, "off", False, 100000, False)
+                Preview(
+                    Workload(1, 1, 0, 0, 0, None),
+                    "medium",
+                    ReviewLimits(),
+                    "off",
+                    False,
+                    100000,
+                    False,
+                )
             )
         if args.plan:
             assert args.analysis == ["on"] and args.plan == ["PLANS.md"]
@@ -376,8 +385,8 @@ def test_review_signal_audit_keeps_group_data_outside_toolkit_authority() -> Non
     """Keep the completed BL-017 ownership and privacy conclusion explicit."""
 
     audit = SIGNAL_OWNERSHIP.read_text(encoding="utf-8")
-    backlog = (PROJECT_ROOT / "docs" / "codex" / "TASKS_BACKLOG.md").read_text(encoding="utf-8")
     roadmap = (PROJECT_ROOT / "ROADMAP.md").read_text(encoding="utf-8")
+    assert "docs/engineering/review_signal_ownership.md" in roadmap
 
     for phrase in (
         "Source-to-signal matrix",
@@ -387,14 +396,55 @@ def test_review_signal_audit_keeps_group_data_outside_toolkit_authority() -> Non
         "sorted changed paths",
         "no exporter of its own",
         "concludes `no-new-layer`",
-        "BL-016 remains parked",
-        "BL-018 remains conditional",
-        "BL-020 retains",
     ):
         assert phrase in audit
-    assert "review_signal_ownership.md" in backlog
-    assert "### BL-016:" in backlog and "### BL-018:" in backlog
-    assert "docs/codex/TASKS_BACKLOG.md#configuration-and-model-profiles" in roadmap
+
+
+def test_remaining_roadmap_work_links_to_current_backlog_items() -> None:
+    """Keep delivered milestones separate from links to inactive work."""
+    roadmap = (PROJECT_ROOT / "ROADMAP.md").read_text(encoding="utf-8")
+    backlog = (PROJECT_ROOT / "docs" / "codex" / "TASKS_BACKLOG.md").read_text(encoding="utf-8")
+    _, heading, remaining = roadmap.partition("## Remaining work\n")
+    assert heading
+    remaining = remaining.split("\n## ", 1)[0]
+    items = re.findall(r"^### (BL-\d+): ", backlog, re.MULTILINE)
+    assert len(items) == len(set(items))
+    assert set(re.findall(r"\bBL-\d+\b", remaining)) == set(items)
+    links = re.findall(r"\[(BL-\d+)\]\(docs/codex/TASKS_BACKLOG\.md#([^)]+)\)", remaining)
+    assert sorted(item for item, _ in links) == sorted(items)
+    for item, anchor in links:
+        assert anchor.startswith(item.lower() + "-")
+
+
+def test_ai_submission_guidance_reaches_contributors() -> None:
+    """Keep the shared AI policy visible without requiring AI use to file an issue."""
+    github = PROJECT_ROOT / ".github"
+    policy = "CONTRIBUTING.md#ai-assisted-contributions"
+    public_link = f"https://github.com/xeonvs/open-code-review-toolkit/blob/main/{policy}"
+    guide = (PROJECT_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert "## AI-assisted contributions" in guide
+    assert policy in (PROJECT_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    pr = (github / "PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+    assert public_link in pr and "human verification is pending" in pr
+
+    for form, required in (
+        ("bug_report", {"version", "platform", "expected", "actual"}),
+        ("feature_request", {"problem", "proposal"}),
+    ):
+        document = yaml.safe_load((github / "ISSUE_TEMPLATE" / f"{form}.yml").read_text())
+        intro, *inputs = document["body"]
+        assert intro["type"] == "markdown"
+        guidance = intro["attributes"]["value"]
+        assert public_link in guidance and "human authorization" in guidance
+        assert "private reporting" in guidance
+        fields = {item["id"]: item for item in inputs}
+        assert len(fields) == len(inputs)
+        assert {
+            key for key, item in fields.items() if item.get("validations", {}).get("required")
+        } == required
+        disclosure = fields["ai_assistance"]
+        assert disclosure["type"] == "textarea"
+        assert "self-review" in disclosure["attributes"]["description"]
 
 
 def test_community_conduct_policy_has_a_private_enforcement_route() -> None:
@@ -522,7 +572,7 @@ def test_blocking_gitlab_example_uses_safe_posting_defaults() -> None:
     assert 'OCR_AUTO_APPROVE: "true"' in example
     assert 'OCR_REVIEW_CONTEXT_MODE: "off"' in example
     assert 'OCR_MAX_TOKENS_BUDGET: "0"' in example
-    assert '--max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}"' in example
+    assert '--max-tokens-budget "${OCR_MAX_TOKENS_BUDGET-0}"' in example
     assert "OCR_MAX_TOKENS_BUDGET" in configuration
     assert "OCR_POST_MODE=draft" in configuration
     assert "OCR_STRICT_POSTING=true" in configuration
