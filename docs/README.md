@@ -16,6 +16,7 @@ This page routes readers to the canonical document for each topic. It does not r
 - [gitlab-retest.md](gitlab-retest.md)
 - [gitlab.md](gitlab.md)
 - [local.md](local.md)
+- [model-study.md](model-study.md)
 - [operations.md](operations.md)
 - [release.md](release.md)
 - [review-context.md](review-context.md)
@@ -28,6 +29,7 @@ This page routes readers to the canonical document for each topic. It does not r
 ## Use and operate the toolkit
 
 - [Get a second opinion on AI-generated code](ai-assisted-development.md) — choose a reviewer, reproduce a finding and adapt instructions for your coding agent.
+- [Choosing a review model](model-study.md) — compare findings, coverage and cost on a change with known defects.
 
 - [Standalone local review](local.md) — review workspace edits or commits, check a fix, resume interrupted work or compare against a plan.
 - [GitLab integration](gitlab.md) — installation, operating modes, bot setup, and provider behavior.

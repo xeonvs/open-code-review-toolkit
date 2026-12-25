@@ -23,16 +23,28 @@ run with your Git changes, project rules and repository context.
 
 [Watch the demo](https://open-code-review-toolkit.pages.dev/) · [Install](#install) · [Local review](#standalone-local-quick-start) · [Compare GitLab options](#compare-gitlab-options) · [GitLab CI](#gitlab-ci-quick-start) · [Documentation](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/README.md)
 
-## Choose who reviews the code
+## Choosing a review model
 
-A fresh review starts without your coding chat. The same model can still
-miss the same edge case. **For high-risk changes, prefer a different model**
-and have a person check disputed findings against the code and tests.
+**The model that wrote the code missed both serious defects.** In one
+seven-model study, it found 3 of 16 reported defects in code and scripts.
+Another model found 15, including both serious defects. Both finished all
+28 selected files. [Read the case study and its limits](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md).
 
-Choose a model your team permits to receive the code. Set `OCR_LLM_MODEL`
-in your [local environment](#standalone-local-quick-start) or [GitLab job](#gitlab-ci-quick-start).
-See [how to switch reviewers](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#choose-the-reviewer)
+Test an approved model on a change with known defects. For high-risk changes,
+prefer a different model and ask a person to verify disputed findings.
+[Choose a model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#choose-the-reviewer)
 or copy the [instructions for a coding agent](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#instructions-for-a-coding-agent).
+
+## What did the review buy?
+
+In that same case, two completed reviews cost an estimated **$1.55 and $1.85**.
+They found **3 and 28 distinct defects** across code, tests and documentation.
+A different pairing produced 32 comments each, yet only 14 were judged correct in one
+report and 30 in the other.
+
+[Budget for a complete review](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-budget-owners) · [Check feedback quality](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-review-leads) · [Verify a finding](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-developers)
+
+## What you can do with the Toolkit
 
 | Your next step | What you get |
 | --- | --- |

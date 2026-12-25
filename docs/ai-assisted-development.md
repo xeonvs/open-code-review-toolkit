@@ -54,6 +54,9 @@ to resolve remaining uncertainty before merging.
 
 ## Choose the reviewer
 
+Start with a change whose defects you know. The [seven-model case study](model-study.md)
+shows why correct comments and missed defects need separate checks.
+
 **Can I use the same model?** Yes. A fresh run can question the author's
 assumptions, but both runs may overlook the same edge case.
 

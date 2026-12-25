@@ -15,7 +15,7 @@ The [signal-ownership audit](../engineering/review_signal_ownership.md) remains 
 - **Roadmap theme:** Evidence packs
 - **Dependencies:** Established evidence, snapshot/delta, scoped-completeness, static-plugin, and built-in MCP contracts.
 - **Activation trigger:** A real repository need identifies a missing ecosystem/framework and supplies safe synthetic fixtures and deterministic semantics.
-- **Active slice:** The 0.19.0 plan covers [GitHub Actions references](../review-context.md#github-actions-references) across changed and unchanged workflows. Further packs remain conditional on a separate demonstrated gap.
+- **Delivered slice:** 0.19.0 added [GitHub Actions references](../review-context.md#github-actions-references) across changed and unchanged workflows. Further packs remain conditional on a separate demonstrated gap.
 - **Next safe action:** Reproduce the next missing evidence need and define one bounded pack.
 - **Goal:** Extend coverage without accumulating shallow detectors.
 - **Scoped deliverables:** Implement one coherent ecosystem or framework pack per activation, with provenance, bounds, source/target deltas, documentation, and public operational examples using safe placeholders.
@@ -140,15 +140,15 @@ The [signal-ownership audit](../engineering/review_signal_ownership.md) remains 
 
 ## Review evaluation
 
-### BL-026: Compare review approaches on reproducible synthetic changes
+### BL-026: Evaluate a specific Toolkit change on matched reviews
 
 - **Status:** parked
 - **Priority:** unassigned
 - **Roadmap theme:** Review quality and evidence
-- **Dependencies:** Synthetic repositories, a hidden defect inventory, agreed model access and cost limits.
-- **Activation trigger:** Only a separate, explicit owner request for this experiment. Excluded from 0.19.2.
-- **Next safe action:** After activation, agree on the protocol and budget before running any models.
-- **Goal:** Separate the effects of author context, review tooling and model choice.
-- **Scoped deliverables:** Compare author self-review, a fresh session with the same model, standalone OCR, Toolkit with that model and Toolkit with another model. Hold revisions and budgets constant, record available context and settings, repeat runs and include clean controls.
-- **Acceptance criteria:** Publish reproducible synthetic fixtures, scoring rules and limitations. Report verified defects found and missed, false positives, time, cost and run-to-run variation, including unsuccessful runs. Keep the answer key out of reviewer inputs.
-- **Exclusions:** Private examples, customer data, anecdotal scores and claims of universal superiority.
+- **Dependencies:** A concrete product decision, independently verified defects, clean controls, approved model access and cost limits.
+- **Activation trigger:** Only a separate owner request tied to a decision that existing tests and private sample assessments cannot settle. Excluded from 0.19.2.
+- **Next safe action:** Define the decision and success criteria first. For example, would a proposed evidence pack uncover more confirmed cross-file defects within the same budget?
+- **Goal:** Measure the incremental value of one Toolkit behavior. The [contributed case](../model-study.md) varied the reviewer and cannot measure that effect.
+- **Scoped deliverables:** Prefer existing suitable public fixtures or synthetic cases. Compare two configurations on the same revisions with one difference. Fix OCR, model, rules, effort and limits. Hide the answer key, alternate run order and repeat across changes. Keep DLP enabled in both arms.
+- **Acceptance criteria:** Separate known defects found, false alarms, unfinished coverage and publication loss. Report time, total cost, variability, unsuccessful runs and uncertainty. Have an independent reviewer check disputed matches without seeing the configuration. Record the decision even when results are inconclusive.
+- **Exclusions:** A standing vendor ranking, broad self-review tournament, private project publication, automatic model routing and new runtime telemetry.

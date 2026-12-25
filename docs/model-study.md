@@ -1,0 +1,200 @@
+# Choosing a review model
+
+**The model that wrote the code missed both serious defects in its own change.**
+Nine of its ten comments were correct. But it found only 3 of the 16 defects
+reported in code and scripts. Another reviewer found 15, including both serious
+defects. Both finished all 28 selected files.
+
+The choice of reviewer mattered in this case. Switching models alone was no
+guarantee. Five other reviewers found only 2 to 5 of those 16 defects each.
+Try a model on a change with known defects before you rely on it.
+
+This page summarizes a [contributed case study reported on 25 December 2026](https://github.com/xeonvs/open-code-review-toolkit/issues/484).
+The figures come from that report. This summary does not independently
+reproduce the reviews. The linked issue includes token counts and gateway rates.
+
+## One merge request, seven reviewers
+
+OCR selected 28 of the 30 changed files. The change included code, tests,
+documentation, scripts and CI configuration.
+Claude Opus 5.6 wrote the code and documentation. The reviews used Toolkit
+0.19.1, OCR 1.15.1, one gateway, the same Git range, rules and report language.
+
+The contributor classified comments against the change as correct, wrong or
+unhelpful, then merged reports of the same defect. Together the reviewers
+identified **34 distinct defects**. This pool excludes anything every reviewer
+missed. A model can make several correct comments about one defect.
+
+| Reviewer | Files completed / 28 | Defects found / 34 | Correct comments | Serious defects / 2 | Time | Tokens | Estimated USD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| OpenAI GPT 6.2 Sol | 28 | 28 | 30/32 | 2 | 1m 53s | 2.47M | 1.85 |
+| GLM 5.4 | 17 | 10 | 14/32 | 0 | 17m | 8.49M | 6.57 |
+| Claude Opus 5.6 (author) | 28 | 9 | 9/10 | 0 | 10m | 2.20M | ≤9.69 |
+| Grok 4.7 | 21 | 7 | 11/21 | 0 | 36m | 4.72M | 4.52 |
+| Kimi K3 | 28 | 5 | 6/19 | 1 | 11m | 2.82M | 1.99 |
+| DeepSeek V4 Pro | 28 | 3 | 3/5 | 0 | 5m | 4.05M | 1.55 |
+| Gemini 4 Hydrogen | 19 | 2 | 2/2 | 0 | 8m | 12.79M | 8.73 |
+
+The two serious defects affected test assurance. A script accepted a damaged
+result file without verifying a test result. GPT and Kimi flagged it. A CI job
+let the change under review supply the script deciding whether tests should run.
+Only GPT flagged that. GLM and Grok left the affected files unfinished. The
+other five reviewers completed them.
+
+**Compare the total cost.** At the reported December 2026 gateway rates,
+Gemini's input and output rates were lower than GPT's, yet its partial review
+cost about 4.7 times as much. Token use, cache hits and completion all matter.
+Claude's reported costs are upper bounds because cached usage was unavailable.
+
+## What did the review buy?
+
+### For budget owners
+
+The least expensive run finished all 28 files for $1.55 and found three
+distinct defects. Another finished the same files for $1.85 and found 28.
+The estimated price difference was **30 cents**. A purchasing decision
+based only on the cheapest completed run would have missed that difference
+in results.
+
+| Reviewer | Estimated USD per distinct defect found | Files left unfinished | Comments judged wrong or unhelpful |
+| --- | ---: | ---: | ---: |
+| GPT 6.2 Sol | 0.07 | 0 | 2 |
+| GLM 5.4 | 0.66 | 11 | 18 |
+| Opus 5.6 | ≤1.08 | 0 | 1 |
+| Grok 4.7 | 0.65 | 7 | 10 |
+| Kimi K3 | 0.40 | 0 | 13 |
+| DeepSeek V4 Pro | 0.52 | 0 | 2 |
+| Gemini 4 Hydrogen | 4.37 | 9 | 0 |
+
+Divide estimated run cost by distinct defects found, including partial runs.
+If a run finds none, report its spend and leave the ratio undefined.
+This measure weights a documentation mistake and a serious CI defect equally.
+Track serious misses separately. No one measured engineer time, avoided
+incidents or financial return here.
+
+**Would you pay for all seven?** Together they used about 37.54 million
+tokens and cost up to $34.90 at the reported rates. Compared with the
+$1.85 run alone, the other six added six distinct defects to the pool for
+up to $33.05 in additional fees. This is a retrospective comparison.
+You could not know in advance which reviewer would find the most defects.
+Before paying for a second pass, check which important issues it catches
+that your first reviewer consistently misses.
+
+For your budget, start with the Toolkit's [cost and pricing coverage](telemetry.md#cost-and-model-coverage).
+Check unpriced runs and failed work. Add any separate Analysis fees and
+measure time spent checking findings. The ratios above required manual
+verification of defects. The dashboard cannot infer that from token totals.
+
+### For review leads
+
+Two reviewers each produced **32 comments**. For one, 30 were judged correct
+and covered 28 distinct defects. For the other, 14 were judged correct and
+covered ten. The same number of comments gave the team very different work
+to do. Compare [samples of actual feedback](telemetry.md#check-the-findings-independently)
+and record duplicates separately from false alarms.
+
+Across the seven runs, 121 visible comments yielded 75 judged correct and
+34 distinct defects after deduplication. Of those defects, **20 appeared
+in just one model's review**. Requiring two models to agree would have dropped
+all 20, including the serious CI issue. Investigate high-impact findings
+even when only one reviewer raises them.
+
+### For developers
+
+The reviewer that found both serious defects still missed six of the 34.
+Use the report to choose the next check. For a test-result reader, feed it
+an incomplete result and confirm it fails. For a CI decision, trace which
+revision supplies the rule that skips tests. A passing job can still leave
+the change unchecked.
+
+In the study, one model found all six test defects and four found none.
+A second review provides another opportunity to catch mistakes, but a
+regression test gives the team a check it can keep running.
+[Walk through a finding and its test](ai-assisted-development.md#turn-a-finding-into-a-test).
+
+## How much does the scoring method matter?
+
+A model that contributed many unique findings helped define the pool. For
+example, GPT alone reported 15 defects. Removing those leaves 19 found by at
+least one other reviewer. GPT found 13 of those. The last column repeats this
+calculation for each model, so its denominator varies. Subtracting each
+denominator from 34 gives the number unique to that reviewer. Together
+those counts sum to 20 (15 + 3 + 1 + 0 + 1 + 0 + 0).
+
+| Reviewer | Code and scripts / 16 | Tests / 6 | Documents and process / 12 | Also found / found by others |
+| --- | ---: | ---: | ---: | ---: |
+| GPT 6.2 Sol | 15 | 6 | 7 | 13/19 |
+| GLM 5.4 | 4 | 0 | 6 | 7/31 |
+| Opus 5.6 | 3 | 1 | 5 | 8/33 |
+| Grok 4.7 | 3 | 1 | 3 | 7/34 |
+| Kimi K3 | 5 | 0 | 0 | 4/33 |
+| DeepSeek V4 Pro | 3 | 0 | 0 | 3/34 |
+| Gemini 4 Hydrogen | 2 | 0 | 0 | 2/34 |
+
+Comparing only files completed by both reviewers also changes the denominator.
+On Grok's completed files, Grok found 7 of 24 and GPT found 20. On Gemini's,
+Gemini found 2 of 28 and GPT found 22.
+
+## What this case cannot establish
+
+**Authorship remains an open question.** The author model found 3 of 16
+code and script defects. Five other reviewers found between 2 and 5 each.
+A different provider alone did not ensure better coverage. A stronger test
+would alternate authors across changes and have each model review its own
+and others' work under matched conditions.
+
+- Each model had one measured attempt, with no estimate of run-to-run
+  variation. The contributor excluded manually stopped runs. GLM and Gemini
+  hit token limits. Grok returned truncated responses.
+- Effort was medium (two rounds) except for DeepSeek at high (three).
+  Budgets varied from 6M to 20M tokens where reported. Reviewer context
+  varied between 2,126 and 2,954 characters.
+- Only Claude retried timed-out files. Ten files, including both serious
+  cases, received a longer timeout and shorter context. A spending cap
+  cut some other files short of their second round.
+- Claude sessions assessed correctness. A separate session checked GPT's
+  comments while fixing the code and running tests. Publication filtering
+  hid one GLM comment whose contents remain unknown.
+
+On a **second change** written by Opus 5.5, none of four OCR runs reported
+any of eight later-confirmed defects in visible comments. Opus 5.6 at medium
+and high effort and DeepSeek V4 Pro at high completed 22/22 files. Gemini 4
+Neon at high completed 14/22. One comment was hidden in each Opus run and
+the Gemini run. GPT was absent. A separate agent received hints about likely
+failure cases, so its results cannot be compared directly.
+
+## Try it on your own code
+
+1. Choose a change with independently confirmed defects. Pin the base and head
+   commits before the fixes. Keep the answer key and fixes outside the reviewed
+   checkout. Include a clean change to check false alarms.
+2. [Configure an approved model](ai-assisted-development.md#choose-the-reviewer).
+   Hold rules, context, effort, limits and versions constant where possible.
+   Record unavoidable differences. Check provider access and cost first.
+3. Replace BASE and HEAD below with the same commit IDs for every run.
+   Run from the repository root. Omit reuse and keep Analysis off.
+
+   ```sh
+   ocr-ci preflight --local
+   ocr-ci local range BASE HEAD --analysis=off
+   ```
+
+4. Save each private report separately. Record exclusions, unfinished files
+   and filtered comments. Match findings to the hidden list, counting each
+   defect once. Verify new findings separately. Record false alarms, serious
+   misses, time and whole-run cost.
+5. Repeat across changes and trials. Prefer a reviewer that reliably finishes
+   your workload and finds the failures that matter within your budget.
+
+## Keep checking after rollout
+
+In a [private GitLab sample assessment](telemetry.md#check-the-findings-independently),
+inspect both published findings and completed reviews with no findings.
+A useful comment sample tells you little about the bugs that generated no
+comment. When you confirm a miss, keep a regression test and consider using
+the original change in the next evaluation. Leave uncertain cases unscored.
+
+Every run in the main case used Toolkit. To evaluate a Toolkit change,
+keep the model and OCR version fixed and vary just that change. Compare
+what reached the reviewer with what reached the reader. A finding withheld
+by publication checks and a defect missed during review need different fixes.

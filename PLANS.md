@@ -43,6 +43,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-010 | Audit library and Actions versions and keep dependency and CI pins consistent. | WQ-05 | done |
 | REQ-011 | Lead with a second opinion on AI-assisted changes in the guide, README and companion site. Park the comparison in BL-026. | WQ-07 | done |
 | REQ-012 | Verify the original registration before saving local recovery state and warn on changes or failed verification. | WQ-08 | done |
+| REQ-013 | Explain model selection using the reported case in #484, with limits and a repeatable local recipe. | WQ-09 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -98,9 +99,18 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-05 `done` — REQ-007 and REQ-010 verified offline charts and dependency pins. Completed the single final Toolkit self-review and checked the corrected draft.
 - WQ-07 `done` — REQ-011 prepare the guide and companion site for separate draft review. No experiment.
 - WQ-08 `done` — REQ-012 protect history and checkpoint updates after report delivery.
+- WQ-09 `done` — REQ-013 document #484 and link the case from the README and companion site.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
+
+BL-026 stays parked for a specific Toolkit decision that needs matched runs.
+The case study already supports model selection guidance. Omit project stack
+and implementation language from the study and landing page.
+
+Treat #484 as a contributed case study with a pooled reference set. Separate
+comment accuracy, defect discovery and coverage. Do not infer causation or
+run the independent BL-026 experiment.
 
 Lead with a separate review of Git changes. Reuse the payment retry illustration
 to explain a missed assumption, a concrete test and human verification. Model
@@ -188,12 +198,21 @@ behavior before changing any persisted schema.
   resolved dependencies and exercise installed packages with the updated lock.
 - WQ-07 check documented options, navigation and examples against the CLI. Inspect the companion landing at desktop and 375 px. Publish its guide link only after the guide reaches main.
 - WQ-08 compare unchanged, replaced and unverifiable registration metadata at save time. Verify replacement after delivery still invalidates later reuse.
+- WQ-09 check table totals, conditions, local command syntax and both links to the study. Hold the site until both guides reach main.
 - WQ-06 required CI, dependency and secret gates, TestPyPI dev, stable
   TestPyPI/PyPI readback and immutable release asset verification. Close issues
   on evidence, restore aligned protected branches, verify site drafts and
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+Reconciled the historical M0–M8 definitions against the release index,
+current implementation and eight remaining backlog entries. Compared
+whole-run spend, unique defects and review workload for three audiences.
+
+2026-12-25: #484 assigned to milestone 44. Checked the seven category sums,
+leave-one-out totals and local CLI against the contributed report and current
+parser. The 45 documentation tests passed. No independent model trial ran.
 
 2026-12-25: Draft follow-up checks covered 402 passing cases. Of 25 optional
 native cases skipped in that run, eight targeted continuation, reuse and
@@ -329,7 +348,7 @@ rollout and cleanup have explicit steps.
 
 ### Reconciliation Check
 
-Milestone 44 contains #477–#482. Draft #483 targets dev from the checked
+Milestone 44 contains #477–#482 and #484. Draft #483 targets dev from the checked
 release branch and carries the same milestone. Keep the cleanup-only commit
 separate until delivery.
 
