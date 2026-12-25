@@ -548,8 +548,18 @@ class ReviewRunState:
     incremental: bool = False
     reuse: bool = False
     incremental_session: local_incremental.IncrementalSession | None = None
+    history_binding: tuple[Path | None, object] | None = dataclass_field(default=None, repr=False)
     native_root: Path | None = None
     darwin_ocr: DarwinOCR | None = None
+
+    def bind_history(self, native_store: Path | None) -> object:
+        """Bind all local history consumers to one registration without reading credentials."""
+
+        binding = (native_store, local_continuation.operator_auth_scope(native_store))
+        if self.history_binding is not None and self.history_binding != binding:
+            raise local_continuation.ContinuationError("registration changed during preparation")
+        self.history_binding = binding
+        return binding[1]
 
     def enter(self, stage: FailureStage, *, native: NativeProgress | None = None) -> None:
         """Enter a real execution phase and notify the optional progress observer."""
@@ -4185,6 +4195,47 @@ def _analysis_directory() -> Iterator[Path]:
         _restore_signal_mask(previous_mask)
 
 
+def _save_local_history(state: ReviewRunState, code: int) -> bool:
+    """Update history after delivery and return whether a retry checkpoint was saved."""
+
+    checkpoint = state.continuation
+    if (
+        checkpoint is None
+        and state.obsolete_checkpoint is None
+        and state.incremental_session is None
+    ):
+        return False
+    if state.history_binding is None:
+        print(report_labels()["history_auth_unverified"], file=sys.stderr)
+        return False
+    store, original = state.history_binding
+    try:
+        current = local_continuation.operator_auth_scope(store)
+    except (OSError, ValueError):
+        print(report_labels()["history_auth_unverified"], file=sys.stderr)
+        return False
+    if current != original:
+        print(report_labels()["history_auth_changed"], file=sys.stderr)
+        return False
+
+    if state.obsolete_checkpoint is not None and code == 0 and state.result_admitted:
+        state.obsolete_checkpoint.settled = True
+        state.obsolete_checkpoint.save()
+    saved = checkpoint.save() if checkpoint is not None else False
+    if saved and checkpoint is not None:
+        print(
+            f"Local continuation checkpoint directory: {str(checkpoint.path.parent)!a}",
+            file=sys.stderr,
+        )
+    if state.incremental_session is not None:
+        state.incremental_session.save(
+            checkpoint_digest=checkpoint.pending.digest(checkpoint.scope)
+            if saved and checkpoint is not None and checkpoint.pending is not None
+            else ""
+        )
+    return saved
+
+
 def run_evidence_review(
     result_path: Path,
     stderr_path: Path,
@@ -4547,22 +4598,7 @@ def run_evidence_review(
             except (OSError, ValueError) as exc:
                 raise ReviewRunnerError("local report output failed") from exc
             state.observe("reporting", "passed", facts={"report_artifact": True, "console": True})
-            if state.obsolete_checkpoint is not None and code == 0 and state.result_admitted:
-                state.obsolete_checkpoint.settled = True
-                state.obsolete_checkpoint.save()
-            saved = state.continuation.save() if state.continuation is not None else False
-            if saved and state.continuation is not None:
-                print(
-                    f"Local continuation checkpoint directory: {str(state.continuation.path.parent)!a}",
-                    file=sys.stderr,
-                )
-            if state.incremental_session is not None:
-                checkpoint = state.continuation
-                state.incremental_session.save(
-                    checkpoint_digest=checkpoint.pending.digest(checkpoint.scope)
-                    if saved and checkpoint is not None and checkpoint.pending is not None
-                    else ""
-                )
+            saved = _save_local_history(state, code)
             if code == 0 and report.incremental is not None and report.incremental.incomplete:
                 code = 1
             if state.rate_limited:
@@ -5257,7 +5293,7 @@ def _run_evidence_review(
                         else production_args,
                         bootstrap=bootstrap,
                         runtime=read_ocr_config(),
-                        auth_scope=local_continuation.operator_auth_scope(native_store),
+                        auth_scope=state.bind_history(native_store),
                         child_environment=_ocr_child_environment(),
                     )
                 except (OCRConfigError, OSError, ValueError, RuntimeError):
@@ -5274,7 +5310,7 @@ def _run_evidence_review(
             )
         elif state.incremental:
             try:
-                auth_scope = local_continuation.operator_auth_scope(native_store)
+                auth_scope = state.bind_history(native_store)
             except (OSError, ValueError) as exc:
                 if state.reuse:
                     raise ReuseRefused("settings") from exc

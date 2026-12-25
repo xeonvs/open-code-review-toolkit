@@ -267,6 +267,8 @@
   "history_empty": "This run adds no new file completions to history.",
   "history_eligible": "New file completions eligible for history after delivery — {count}.",
   "history_written": "Private local file history {path}",
+  "history_auth_changed": "The OCR account binding changed during review. No new review results or checkpoints were saved for reuse.",
+  "history_auth_unverified": "Could not verify the OCR account binding after review. No new review results or checkpoints were saved for reuse.",
   "history_write_failed": "OCR incremental review: could not retain private review state",
   "reuse_paths": "The selected paths could not be qualified for incremental reuse.",
   "reuse_inputs": "The base, selected paths, rules, runtime settings or shared evidence changed.",

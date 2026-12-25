@@ -271,7 +271,7 @@ flowchart TD
     local_file --> local_delivery{Artifact and console delivery succeed?}
     local_delivery -- Yes --> workspace_local{Workspace snapshot?}
     workspace_local -- Yes --> local_done
-    workspace_local -- No --> checkpoint[Write eligible file history and confirm success separately.<br/>Only an admitted full-selection provider partial can seed<br/>a checkpoint for verified groups.<br/>A narrowed partial leaves the existing checkpoint unchanged.]
+    workspace_local -- No --> checkpoint[Recheck account binding before saving history or checkpoints.<br/>Skip saving and warn if changed or unverifiable.<br/>Confirm successful writes separately.<br/>Only an admitted full-selection provider partial can seed<br/>a checkpoint for verified groups.<br/>A narrowed partial leaves the existing checkpoint unchanged.]
     checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]

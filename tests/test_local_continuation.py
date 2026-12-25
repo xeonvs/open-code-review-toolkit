@@ -302,6 +302,75 @@ def test_account_replacement_changes_recovery_scope_and_rejects_symlinks(tmp_pat
         local_continuation.operator_auth_scope(tmp_path)
 
 
+def test_history_preparation_cannot_rebind_between_consumers(tmp_path):
+    """Continuation and incremental history must keep the original registration."""
+
+    account = tmp_path / "accounts.json"
+    account.write_bytes(b"synthetic-original")
+    account.chmod(0o600)
+    state = review_runner.ReviewRunState(local=True, reuse=True)
+    original = state.bind_history(tmp_path)
+    assert state.bind_history(tmp_path) == original
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(account.read_bytes())
+    replacement.chmod(0o600)
+    replacement.replace(account)
+    with pytest.raises(local_continuation.ContinuationError, match="registration changed"):
+        state.bind_history(tmp_path)
+    assert state.history_binding == (tmp_path, original)
+
+
+@pytest.mark.parametrize("change", ["stable", "same", "other", "missing", "unsafe"])
+def test_history_rechecks_account_before_saving(tmp_path, change, capsys, monkeypatch):
+    """Only a verified original binding may save a retry checkpoint and file history."""
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "en")
+    account = tmp_path / "accounts.json"
+    account.write_bytes(b"synthetic-original")
+    account.chmod(0o600)
+    state = review_runner.ReviewRunState(local=True, reuse=True)
+    scope = state.bind_history(tmp_path)
+    checkpoint = _prepare(tmp_path, auth_scope=scope)
+    checkpoint.admit(_payload(), forbidden=())
+    state.continuation = checkpoint
+    writes = []
+
+    class History:
+        """Record whether the incremental writer received a checkpoint digest."""
+
+        def save(self, *, checkpoint_digest):
+            """Observe only the commit boundary."""
+
+            writes.append(checkpoint_digest)
+
+    state.incremental_session = History()
+    if change in {"same", "other"}:
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(account.read_bytes() if change == "same" else b"synthetic-other")
+        replacement.chmod(0o600)
+        replacement.replace(account)
+    elif change == "missing":
+        account.unlink()
+    elif change == "unsafe":
+        account.chmod(0o644)
+
+    saved = review_runner._save_local_history(state, 1)
+    stderr = capsys.readouterr().err
+    if change == "stable":
+        assert saved and checkpoint.path.exists()
+        assert writes == [checkpoint.pending.digest(checkpoint.scope)]
+        assert "account binding" not in stderr
+        return
+    assert not saved and not checkpoint.path.exists() and not writes
+    expected = (
+        "account binding changed during review"
+        if change in {"same", "other"}
+        else "Could not verify the OCR account binding"
+    )
+    assert expected in stderr and "No new review results or checkpoints were saved" in stderr
+    assert str(tmp_path) not in stderr and "synthetic-" not in stderr
+
+
 def test_checkpoint_cannot_be_saved_inside_another_worktree(tmp_path):
     (tmp_path / "home" / ".git").mkdir(parents=True)
     with pytest.raises(local_continuation.ContinuationError, match="outside Git worktrees"):
