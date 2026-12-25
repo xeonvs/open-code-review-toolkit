@@ -6,7 +6,7 @@ Preflight accepts only tested patches in the recommended major/minor line.
 The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
-**Toolkit 0.19.1 recommends OCR 1.15.1 and supports OCR 1.15.0** for local and GitLab reviews, including runs without Analysis. Upgrade the wheel and binary together before running preflight.
+**Toolkit 0.19.2 recommends OCR 1.15.2 and supports OCR 1.15.0 and 1.15.1** for local and GitLab reviews, including runs without Analysis. Upgrade the wheel and binary together before running preflight.
 Keep the published GitLab example paired with its matching wheel.
 
 The runtime minimum is `runtime_support.rejected_before`. Discovery has its
@@ -26,8 +26,10 @@ ocr-ci --version
 ```
 
 Keep OCR 1.14.13 with Toolkit 0.18.0 and OCR 1.14.14 with Toolkit 0.18.1.
-Keep OCR 1.14.15 with Toolkit 0.18.2 and 0.18.3. Keep OCR 1.14.16 with Toolkit 0.18.4 and OCR 1.15.0 with Toolkit 0.19.0. Continue below if the installed release's
-support manifest recommends 1.15.1. Verify the Linux amd64 download in a private directory
+Keep OCR 1.14.15 with Toolkit 0.18.2 and 0.18.3. Keep OCR 1.14.16 with Toolkit 0.18.4,
+OCR 1.15.0 with Toolkit 0.19.0 and OCR 1.15.1 with Toolkit 0.19.1.
+Continue below if the installed release's support manifest recommends 1.15.2.
+Verify the Linux amd64 download in a private directory
 before installing the executable.
 
 ```sh
@@ -36,8 +38,8 @@ before installing the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.15.1/opencodereview-linux-amd64
-  echo '594a657e3ddcc1f0f76b33e71e6ef8255535eff0865bf25c44a228e55ea508ee  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.15.2/opencodereview-linux-amd64
+  echo '298a7fde6d3f9b9fe16f0fd29e280f2cfb1e1386a9fae2956a7ae3020dce4e2a  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -46,7 +48,7 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.15.1 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.15.1)
+release tag to verify the downloads in CI. [OCR 1.15.2 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.15.2)
 
 The [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json)
 lists Linux amd64 and Darwin arm64 executables for the two recovery capabilities
@@ -55,12 +57,12 @@ a registered launch requirement alone cannot authorize file history. Protected r
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy. A Git-ignored omission that needs a protected preview also requires confirmed host enforcement.
 
-The terminal Review JSON from both supported OCR patches reports two qualified
+The terminal Review JSON from all three supported OCR patches reports two qualified
 `file_read` misses for the default and new sides. The toolkit checks the
 requested path in the call arguments, the admitted head for a missing file,
 and the requested integer bounds for a range starting past the last line.
 The diagnostic's separate file field identifies the review group context.
-The read checks identify the controlled native results on exact Linux amd64 and Darwin arm64 release assets. [OCR 1.15.0](../compatibility/evidence/ocr-1.15.0-file-read-misses.json) · [OCR 1.15.1](../compatibility/evidence/ocr-1.15.1-file-read-misses.json)
+The read checks identify the controlled native results on exact Linux amd64 and Darwin arm64 release assets. [OCR 1.15.0](../compatibility/evidence/ocr-1.15.0-file-read-misses.json) · [OCR 1.15.1](../compatibility/evidence/ocr-1.15.1-file-read-misses.json) · [OCR 1.15.2](../compatibility/evidence/ocr-1.15.2-file-read-misses.json)
 
 ### Analysis plan comparison
 
@@ -78,6 +80,23 @@ and a submitted partial report. Earlier receipts do not prove this additional
 case. A separate Workspace
 run must report the comparison and preserve primary evidence. Missing,
 skipped or failed checks block promotion.
+
+### OCR 1.15.2
+
+Review checks the token budget again after waiting for a worker slot. A queued
+task can stop before sending another request. In the controlled budget check,
+one file completed and kept its finding. The two remaining files were reported
+as budget failures. [Linux qualification](../compatibility/evidence/ocr-1.15.2.json)
+
+OCR adds a configurable SDK retry limit. The default remains five retries.
+Toolkit leaves this setting to OCR. The ChatGPT provider still makes one
+attempt. The changes to Scan, model suggestions and upstream CI leave Review
+selection and the three Analysis plan protocols unchanged.
+[Adjacent source comparison](https://github.com/alibaba/open-code-review/compare/v1.15.1...v1.15.2)
+
+On Darwin arm64, continuation reused 3 of 17 files and incremental review
+reused 15 of 17. Changing the rules required a full review in both cases.
+[Darwin recovery](../compatibility/evidence/ocr-1.15.2-local-review.json) · [Darwin Git-ignore preview](../compatibility/evidence/ocr-1.15.2-gitignore-preview.json)
 
 ### OCR 1.15.1
 

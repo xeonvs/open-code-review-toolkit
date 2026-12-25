@@ -72,5 +72,42 @@
         "size": 62759074
       }
     ]
+  },
+  "1.15.2": {
+    "capabilities": [
+      "analysis",
+      "analysis_plan",
+      "chatgpt_auth",
+      "diagram_output",
+      "file_read_misses",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "b557653474cec94550abef75aacfcec5cff301a8b97493d5cc99dca31742605e",
+        "size": 61331970
+      },
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "298a7fde6d3f9b9fe16f0fd29e280f2cfb1e1386a9fae2956a7ae3020dce4e2a",
+        "size": 62775458
+      }
+    ]
   }
 }

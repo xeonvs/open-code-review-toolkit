@@ -45,6 +45,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-012 | Verify the original registration before saving local recovery state and warn on changes or failed verification. | WQ-08 | done |
 | REQ-013 | Explain model selection using the reported case in #484, with limits and a repeatable local recipe. | WQ-09 | done |
 | REQ-014 | Verify OCR cache counters, compare matched review costs and coverage, extend #484 and coordinate site navigation. | WQ-10 | done |
+| REQ-015 | Qualify OCR 1.15.2 as recommended in #485, preserve minimum 1.15.0 and replace the local 1.15.1 executable. | WQ-11 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 
 ### Explicit Non-Goals
@@ -62,9 +63,9 @@ approved paths and closed diagnostic classifications. Keep reports offline.
 
 ### Inputs And Sources
 
-Open issues #477–#482 and #484, related #445, #447 and #451, the v0.19.1 immutable tag,
+Open issues #477–#482, #484 and #485, related #445, #447 and #451, the v0.19.1 immutable tag,
 the compatibility manifest, docs/release.md, docs/local.md, docs/security.md,
-docs/review-decision-flow.md and docs/telemetry.md.
+docs/review-decision-flow.md and docs/telemetry.md. See the [hosted qualification](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/51817289921) and [OCR changes](https://github.com/alibaba/open-code-review/compare/v1.15.1...v1.15.2).
 
 ### User Decisions And Answers
 
@@ -86,7 +87,7 @@ negative control before adjusting admission.
 Stable v0.19.1 and upstream toolkit main and dev agree at 1575d32.
 There was no open toolkit or site PR at intake. Open older milestones
 v0.16.2 and v0.16.3 are unrelated.
-Upstream's latest published OCR is 1.15.1, already recommended and qualified
+At intake the latest published OCR was 1.15.1, already recommended and qualified
 in v0.19.1. Stable and proposed rejected_before are both 1.15.0, so 0.19.2
 is a patch release. Local cleanup process commit e6c2951 remains on its own
 branch. Bring it into the delivery after approval or verify it has landed.
@@ -102,9 +103,15 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-08 `done` — REQ-012 protect history and checkpoint updates after report delivery.
 - WQ-09 `done` — REQ-013 document #484 and link the case from the README and companion site.
 - WQ-10 `done` — REQ-014 verified native usage and delivered local cache comparisons, #484 estimates and companion llms.txt.
+- WQ-11 `done` — REQ-015 qualified OCR 1.15.2, verified the unchanged floor and replaced the local executable.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
+
+The owner requested OCR 1.15.2 as the recommendation without changing the
+1.15.0 minimum. Retain all supported patch evidence. Keep the GitLab example
+paired with its published wheel until the release PR. Native ChatGPT login
+already works. Leave host delegation to upstream OCR.
 
 Keep OCR prompt construction, scheduling and read policy upstream. Reuse the
 existing pricing path. Distinguish missing counters from measured zero and
@@ -168,6 +175,10 @@ claiming a change. Preserve old snapshot reads and review new-reader/old-reader
 behavior before changing any persisted schema.
 
 ### Verification
+
+- WQ-11 compare both tags and the Linux qualification evidence. Verify
+  read misses, macOS recovery, Git-ignore preview, launch requirements,
+  retry defaults, budget outcomes, supported versions and installed CLI.
 
 - WQ-01 compare upstream and stable manifest digests, verify arm64 binary
   identity, launch and a model-free smoke on synthetic changes. Confirm only
@@ -362,6 +373,17 @@ saving invalidated reuse on the next preview. Focused checks passed.
 Run a fresh full gate before promotion. Earlier aggregate coverage and the
 single final model review predate the follow-up.
 
+2026-12-25: WQ-11 completed #485 qualification for 1.15.2.
+Compared v1.15.1 and v1.15.2. The worker budget recheck preserves partial
+findings. SDK retry defaults, ChatGPT authentication, file selection,
+exclusions and all three Analysis plan protocols remain compatible.
+The hosted qualification
+passed. Linux amd64 passed all 36 provider, cache and read checks with the
+installed package and final registry. The verified Darwin arm64 executable
+replaced 1.15.1 and passed preflight, recovery and preview checks.
+551 focused tests passed on macOS. One historical control ends at 1.15.0.
+Advance the GitLab example with the matching release wheel in WQ-06.
+
 WQ-06 after draft #483 is accepted for promotion, proceed with protected
 delivery, website verification and release cleanup.
 
@@ -374,7 +396,7 @@ rollout and cleanup have explicit steps.
 
 ### Reconciliation Check
 
-Milestone 44 contains #477–#482 and #484. Draft #483 targets dev from the checked
+Milestone 44 contains #477–#482, #484 and #485. Draft #483 targets dev from the checked
 release branch and carries the same milestone. Keep the cleanup-only commit
 separate until delivery.
 
