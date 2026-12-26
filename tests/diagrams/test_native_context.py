@@ -297,7 +297,9 @@ def test_native_group_context_and_rounds(
     }.items():
         monkeypatch.setenv(name, value)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ContextPeer)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     worker.start()
     url = f"http://127.0.0.1:{server.server_port}/v1"
     parse_url = provider_config._parse_https_url

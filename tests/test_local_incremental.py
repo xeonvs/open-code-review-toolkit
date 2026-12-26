@@ -1727,7 +1727,9 @@ def test_native_incremental_checkpoint_after_provider_failure(
         return json.loads(result.read_text()), report.read_text(), output.err
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}/v1"
     original_url_parser = provider_config._parse_https_url

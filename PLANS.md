@@ -71,6 +71,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-029 | Preserve local history across refresh with native registration proof. | WQ-25 | done |
 | REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | done |
 | REQ-031 | Reuse work across equivalent Python environments without weakening isolation. | WQ-27 | done |
+| REQ-032 | Shorten HTTP teardown and parallelize independent test work without relaxing assertions. | WQ-28 | done |
 
 ### Explicit Non-Goals
 
@@ -144,6 +145,19 @@ branch. Bring it into the delivery after approval or verify it has landed.
   Stage its declared inputs separately and confirm the working version is
   untouched. Check that the GitLab parent scope ignores job and installation
   paths while still binding version, rules, model and protected target.
+- WQ-28 `done` — REQ-032. Measure the same loopback tests before and
+  after reducing idle shutdown polling. Preserve socket deadlines, real
+  requests, assertions, shutdown and thread joins. The same eight modules took
+  93.33s before, 47.57s with shorter polling and 42.41s after recording
+  both retry delays in two simulated error tests. All runs had 601 passes,
+  5 skips and 254 passing subtests. These timings apply to this subset only.
+  Running the two isolated MCP installations concurrently and distributing
+  local coverage by file across four workers reduced pytest time here from
+  1221.54s to 428.00s. Both runs passed 9064 tests and 366 subtests,
+  skipped 218 tests and reached 90.75% coverage with all floors intact.
+  Hosted scheduling stays unchanged. Local coverage prints the 20 slowest
+  durations. The test mode keeps serial pytest scheduling for diagnosis.
+
 - WQ-25 `done` — REQ-029. Use only a qualified executable with native
   registration support. Pin the original registration before reviewing,
   require the run-specific proof, preserve it in authenticated checkpoints
@@ -1047,7 +1061,7 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-27 is local only. Keep both drafts unchanged until authorized.
+WQ-27 and WQ-28 are local only. Keep both drafts unchanged until authorized.
 
 WQ-26 follow-up completed locally. Toolkit reviewed 26 selected files
 across the 15 pending commits. No prior history matched. Regression tests

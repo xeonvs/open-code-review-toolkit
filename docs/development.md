@@ -24,7 +24,14 @@ Release/workflow shell contract tests require `bash` and `jq` alongside Git and 
 
 For routine agent and contributor checks, run focused tests for each logical change and `scripts/quality.sh check` once on the completed handoff head. After changing Python, run `scripts/quality.sh format` before self-review so Ruff's formatter is applied immediately; before every Python commit, require a clean repository-wide `uv run --frozen ruff format --check .` result. The full wrapper remains the final owner and repeats that check, so a formatting failure discovered only after push is a missed local commit gate rather than a missing quality control. It replaces the selected mode's prior log, captures current output under ignored `.quality-logs/`, and prints only a short status; on failure it prints the last 80 lines and preserves the failing command's exit status. Individual modes are `format`, `lint`, `test`, `coverage`, `types`, and `security`.
 
-The `coverage` and `check` modes reuse one branch-aware test run. Result/preflight,
+Local `coverage` and `check` run pytest once with branch coverage. Four
+workers split the suite by file so tests sharing module fixtures stay together.
+A crashed worker is not restarted. The log lists the 20 slowest durations.
+Use `scripts/quality.sh test` for serial pytest scheduling. In either mode
+the installed MCP test checks the wheel and the build from the source
+distribution concurrently, each with its own home, checkout and executable.
+
+Result/preflight,
 review/context/DLP/approval and MCP/provider/policy/result groups have 85% floors;
 GitLab posting transactions have an 85% floor and total coverage has an 88% floor.
 Negative transport, snapshot, artifact and terminal-status checks qualify these
@@ -543,6 +550,8 @@ which results are still valid before diagnosing a coverage regression.
 The local `check` and `coverage` gates compare a single in-memory fingerprint
 of source, tests, scripts, manifest and lockfile before pytest, after it and
 after the last report. Generated version metadata and tool caches are excluded.
+Installed tests stage build inputs separately so their synthetic package
+version cannot overwrite the editable installation's version.
 The check detects changes at these boundaries and cannot lock a checkout,
 prove the state of external services or cover a documentation-only change.
 [Wrapper tests](../tests/test_quality_script.py) exercise edits during both

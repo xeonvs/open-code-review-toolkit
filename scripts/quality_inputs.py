@@ -20,7 +20,7 @@ def fingerprint() -> str:
                 directory / name for name in sorted(names) if not name.endswith((".pyc", ".pyo"))
             )
     for path in files:
-        # Hatch regenerates this ignored file during the installed wheel tests.
+        # Hatch generates this ignored file for the local editable install.
         if path == Path("src/ocr_toolkit/_version.py"):
             continue
         before = path.lstat()

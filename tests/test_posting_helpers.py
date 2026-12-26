@@ -4775,7 +4775,9 @@ class GitLabReconciliationTests(unittest.TestCase):
                 return
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         root = f"http://127.0.0.1:{server.server_port}"
         config = gitlab_config()
@@ -5176,7 +5178,9 @@ class GitLabSnapshotTests(unittest.TestCase):
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         server.write_ids = []  # type: ignore[attr-defined]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         root = f"http://127.0.0.1:{server.server_port}"
         refs = {"base_sha": "a", "start_sha": "b", "head_sha": "c"}
@@ -5303,7 +5307,9 @@ class GitLabSnapshotTests(unittest.TestCase):
                 return
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         root = f"http://127.0.0.1:{server.server_port}"
         try:
@@ -5873,6 +5879,9 @@ class ApiErrorRedactionTests(unittest.TestCase):
         self.assertIsNone(config)
 
     def test_api_error_body_is_redacted_before_logging(self) -> None:
+        """Verify the final redacted error after both scheduled retry delays."""
+        sleeps: list[float] = []
+
         class FakeResponse:
             def __init__(self, body: bytes) -> None:
                 self._body = body
@@ -5897,7 +5906,11 @@ class ApiErrorRedactionTests(unittest.TestCase):
             )
 
         stderr = io.StringIO()
-        with redirect_stderr(stderr), patched_attr(gitlab, "_open_gitlab_request", fake_urlopen):
+        with (
+            redirect_stderr(stderr),
+            patched_attr(gitlab, "_open_gitlab_request", fake_urlopen),
+            patched_attr(gitlab.time, "sleep", sleeps.append),
+        ):
             response = gitlab.api_request_url(
                 "https://gitlab.example.com/api",
                 "token",
@@ -5905,6 +5918,7 @@ class ApiErrorRedactionTests(unittest.TestCase):
                 method="GET",
             )
 
+        self.assertEqual(sleeps, [1.0, 2.0])
         self.assertIsNone(response)
         logged = stderr.getvalue()
         self.assertNotIn("abc123", logged)
@@ -6026,6 +6040,9 @@ class ApiErrorRedactionTests(unittest.TestCase):
         self.assertTrue(write_result.write_failed)
 
     def test_gitlab_api_error_body_is_bounded_after_redaction(self) -> None:
+        """Verify the final redacted error after both scheduled retry delays."""
+        sleeps: list[float] = []
+
         class FakeResponse:
             def read(self, _limit: int = -1) -> bytes:
                 return b'{"message":"token=abc123 ' + (b"x" * 5000) + b'"}'
@@ -6043,7 +6060,11 @@ class ApiErrorRedactionTests(unittest.TestCase):
             )
 
         stderr = io.StringIO()
-        with redirect_stderr(stderr), patched_attr(gitlab, "_open_gitlab_request", fake_urlopen):
+        with (
+            redirect_stderr(stderr),
+            patched_attr(gitlab, "_open_gitlab_request", fake_urlopen),
+            patched_attr(gitlab.time, "sleep", sleeps.append),
+        ):
             response = gitlab.api_request_url(
                 "https://gitlab.example.com/api",
                 "token",
@@ -6051,6 +6072,7 @@ class ApiErrorRedactionTests(unittest.TestCase):
                 method="GET",
             )
 
+        self.assertEqual(sleeps, [1.0, 2.0])
         self.assertIsNone(response)
         logged = stderr.getvalue()
         self.assertNotIn("abc123", logged)

@@ -132,7 +132,9 @@ def test_native_path_recovery_and_blank_line_anchor(tmp_path, qualified_native_o
             self.close_connection = True
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PathPeer)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     worker.start()
     env = compat.execution._isolated_probe_environment(tmp_path / "home")
     env.update(

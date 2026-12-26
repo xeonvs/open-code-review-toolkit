@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -1313,7 +1314,9 @@ def test_installed_wheel_and_sdist_expose_target_policy_through_real_mcp(
 
     git_binary = shutil.which("git")
     assert git_binary is not None
-    for label in ("wheel", "sdist"):
+
+    def check_installation(label: str) -> None:
+        """Keep each distribution's HOME, executable, checkout and evidence private."""
         root = tmp_path / label
         root.mkdir(mode=0o700)
         python, cli = installed_wheel if label == "wheel" else installed_rebuilt_wheel
@@ -1438,6 +1441,10 @@ def test_installed_wheel_and_sdist_expose_target_policy_through_real_mcp(
             "progress_parity": True,
             "diagrams": True,
         }
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for future in [pool.submit(check_installation, label) for label in ("wheel", "sdist")]:
+            future.result()
 
 
 def test_installed_runtime_smoke_fails_without_runtime_dependencies(

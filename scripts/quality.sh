@@ -28,7 +28,7 @@ verify_coverage_inputs() {
 
 run_coverage_gate() {
   coverage_inputs=$(uv run --no-sync python -I scripts/quality_inputs.py)
-  run_logged_command "pytest -q --cov=ocr_toolkit --cov-report=term --cov-fail-under=88"
+  run_logged_command "pytest -q --cov=ocr_toolkit --cov-report=term --cov-fail-under=88 -n 4 --dist=loadfile --max-worker-restart=0 --durations=20"
   verify_coverage_inputs
   run_boundary_reports
   verify_coverage_inputs

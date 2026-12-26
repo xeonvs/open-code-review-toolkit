@@ -119,7 +119,9 @@ def test_native_provider_wire_preserves_advertised_schema(
     }.items():
         monkeypatch.setenv(key, value)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     worker.start()
     url = f"http://127.0.0.1:{server.server_port}" + ("" if protocol == "anthropic" else "/v1")
     parse_url = provider_config._parse_https_url

@@ -366,7 +366,9 @@ server.run()
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), ModelPeer)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     env.update(
         OCR_LLM_URL=f"http://127.0.0.1:{server.server_port}/v1",

@@ -342,7 +342,9 @@ def _https_gitlab(
     _GitLabHandler.target_sha = target_sha
     _GitLabHandler.diff_base_sha = diff_base_sha
     _GitLabHandler.diff_start_sha = diff_start_sha
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     previous = os.environ.get("SSL_CERT_FILE")
     os.environ["SSL_CERT_FILE"] = str(cert)
