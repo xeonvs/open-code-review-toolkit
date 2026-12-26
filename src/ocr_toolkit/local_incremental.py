@@ -922,6 +922,9 @@ class IncrementalSession:
         if not self.allow_reuse:
             return None
         matches = self.reuse.matching
+        needs_proof = {
+            path for path in matches if self.reuse.keys[path] in self.reuse.requires_proof
+        }
         proven = self.proposed if proven_args is not None and self.proposed else {}
         self.proposed = {
             path: file
@@ -929,12 +932,16 @@ class IncrementalSession:
             if file.scope is not None
             and all(
                 member in proven
+                and (member not in needs_proof or proven[member].findings)
                 and matches.get(member) == (proven[member].source_head, proven[member].source_run)
                 for member in file.scope.members
             )
         }
-        self.proposed_skips = set(matches) - self.proposed.keys()
-        if not matches:
+        # A completion alone cannot reproduce a finding. Keep the full
+        # matching set intact for exact native continuation checks.
+        self.proposed_skips = set(matches) - self.proposed.keys() - needs_proof
+        exclusions = self.proposed_skips | self.proposed.keys()
+        if not exclusions:
             if self.reuse.settings_changed:
                 self.reason_code = "reuse_settings"
             elif self._preview_changed or not self.reuse.known:
@@ -952,7 +959,7 @@ class IncrementalSession:
             self.reason_code = "reuse_arguments"
             return None
         try:
-            patterns = exclusion_patterns(self.full, set(matches), previous)
+            patterns = exclusion_patterns(self.full, exclusions, previous)
         except ExclusionError as exc:
             self.reason_code = exc.code
             self.proposed_skips.clear()
@@ -1316,6 +1323,12 @@ class IncrementalSession:
                         "native file identities differ from the immutable selection"
                     )
                 self.reuse.completed = set(completed)
+                # Record presence before filtering. Only admitted completions
+                # can reach disk, and resumed origins retain their prior flag.
+                self.reuse.requires_proof.difference_update(
+                    self.reuse.keys[path] for path in completed
+                )
+                self.reuse.requires_proof.update(self.reuse.keys[item["path"]] for item in comments)
             self.native_run, self.native_rules = run, rules
             # Resumed work has already passed the native continuation identity check.
             # Its carried findings and coverage stay in the native result.

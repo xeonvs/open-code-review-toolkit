@@ -77,6 +77,7 @@ class LocalReuse:
     key: bytes = field(repr=False)
     scope: str
     known: dict[str, tuple[str, str]] = field(default_factory=dict)
+    requires_proof: set[str] = field(default_factory=set)
     prior_paths: dict[str, str] = field(default_factory=dict)
     keys: dict[str, str] = field(default_factory=dict)
     manifest_items: dict[str, tuple[str, str]] = field(default_factory=dict)
@@ -99,7 +100,8 @@ class LocalReuse:
         state = cls(slot.with_suffix(".reuse.json"), key, scope)
         try:
             record = read_reuse_record(state.path, key)
-            if record.get("schema") != "ocr.local-reuse/v1":
+            # V1 completions cannot distinguish silence from a reported finding.
+            if record.get("schema") != "ocr.local-reuse/v2":
                 return state
             if record.get("scope") != scope:
                 state.settings_changed = True
@@ -118,17 +120,21 @@ class LocalReuse:
             ):
                 return state
             known = {}
+            requires_proof = set()
             for identity, origin in files.items():
                 if (
                     not SHA_256.fullmatch(identity)
                     or not isinstance(origin, list)
-                    or len(origin) != 2
+                    or len(origin) != 3
+                    or not isinstance(origin[2], bool)
                 ):
                     return state
-                head, run = origin
+                head, run, has_findings = origin
                 if not SHA_1.fullmatch(head) or not RUN_ID.fullmatch(run):
                     return state
                 known[identity] = (head, run)
+                if has_findings:
+                    requires_proof.add(identity)
             paths = record.get("paths", {})
             if not isinstance(paths, dict) or len(paths) > MAX_FILES:
                 return state
@@ -140,6 +146,7 @@ class LocalReuse:
                 return state
             state.prior_paths = paths
             state.known = known
+            state.requires_proof = requires_proof
             state.previous_shape = record["shape"]
             if isinstance(previous := record.get("preview"), str) and SHA_256.fullmatch(previous):
                 state.previous_preview = previous
@@ -234,10 +241,10 @@ class LocalReuse:
 
     def check_capacity(self) -> None:
         """Check the largest possible result without invalidating existing history."""
-        # All authenticated identities and origins have fixed encoded lengths.
+        # Reserve the longer JSON boolean even for identities with findings.
         # Size a complete result before replacing even one prior completion.
         all_files = dict.fromkeys(self.keys.values(), ("0" * 40, "0" * 36))
-        record = self._record(all_files, "0" * 64)
+        record = self._record(all_files, "0" * 64, reserve=True)
         size = len(canonical_json({"record": record, "mac": "0" * 64}))
         if size > MAX_STATE_BYTES:
             raise ReuseRefused("state_bytes", size, MAX_STATE_BYTES)
@@ -254,8 +261,9 @@ class LocalReuse:
         write_reuse_record(self.path, self.key, self._record(files, checkpoint_digest))
 
     def _record(
-        self, files: dict[str, tuple[str, str]], checkpoint_digest: str
+        self, files: dict[str, tuple[str, str]], checkpoint_digest: str, *, reserve: bool = False
     ) -> dict[str, object]:
+        """Bind each origin to finding presence without copying private comments."""
         if len(files) > MAX_FILES or len(self.counts) > MAX_PREVIEW_ROWS:
             raise IncrementalError("file history exceeds the readback limits")
         paths = {_digest(path): key for path, key in self.keys.items() if key in files}
@@ -273,9 +281,12 @@ class LocalReuse:
                 files[key] = self.known[key]
                 remaining -= 1
         return {
-            "schema": "ocr.local-reuse/v1",
+            "schema": "ocr.local-reuse/v2",
             "scope": self.scope,
-            "files": files,
+            "files": {
+                key: (*origin, not reserve and key in self.requires_proof)
+                for key, origin in files.items()
+            },
             "paths": paths,
             "shape": self.shape or _digest([]),
             **({"preview": self.preview} if self.preview else {}),

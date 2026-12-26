@@ -186,7 +186,7 @@ flowchart TD
     reuse_check -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
     continuation -- Yes --> handshake
-    continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
+    continuation -- No --> incremental_preview[Verify strict group carry. Skip only clean file matches.<br/>Recheck other findings and confirm exclusions with a second preview]
     incremental_preview -- Confirmed --> handshake
     incremental_preview -- Execution or artifact failure --> preview_error
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> reuse_full[Keep full native selection]

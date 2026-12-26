@@ -19,14 +19,14 @@ from tests.test_local_incremental import _edit, load_script
         ("Russian", "изменённом файле поменялось количество строк"),
     ],
 )
-@pytest.mark.parametrize("filtered", [False, True])
+@pytest.mark.parametrize("finding", ["none", "filtered", "visible"])
 def test_native_mixed_files_preserve_last_actual_review(
     tmp_path,
     monkeypatch,
     qualified_native_ocr,
     language,
     explanation,
-    filtered,
+    finding,
     capsys,
     checkpoint_output,
 ):
@@ -66,13 +66,14 @@ def test_native_mixed_files_preserve_last_actual_review(
     )
     monkeypatch.chdir(root)
     seen = set()
-    withhold = filtered
+    withhold = finding == "filtered"
+    visible = finding == "visible"
 
     def reply(request):
         assert "binary-sentinel" not in json.dumps(request)
         messages = request["messages"]
         if any(message.get("tool_calls") for message in messages):
-            if withhold and "code_comment" not in json.dumps(
+            if (withhold or visible) and "code_comment" not in json.dumps(
                 [m.get("tool_calls") for m in messages]
             ):
                 return {
@@ -83,7 +84,11 @@ def test_native_mixed_files_preserve_last_actual_review(
                                 {
                                     "path": "app.ts",
                                     "existing_code": "export const x = 2;",
-                                    "content": "Contact synthetic@example.invalid.",
+                                    "content": (
+                                        "Contact synthetic@example.invalid."
+                                        if withhold
+                                        else "Check the exported value."
+                                    ),
                                     "category": "bug",
                                     "severity": "low",
                                 }
@@ -120,7 +125,7 @@ def test_native_mixed_files_preserve_last_actual_review(
         def review(head, expected, *, start=base, check_reason=False):
             seen.clear()
             checkpoint_output.clear()
-            if language == "English" and not filtered:
+            if language == "English" and not withhold:
                 capsys.readouterr()
                 requests = compat.peer._StubHandler.request_count
                 state = tmp_path / "home" / ".ocr-toolkit-state"
@@ -215,7 +220,19 @@ def test_native_mixed_files_preserve_last_actual_review(
             return payload
 
         original = review(first, {"app.ts", "app.sh", "App.cs"})
-        if language == "English" and not filtered:
+        if visible:
+            assert {item["path"] for item in original["comments"]} == {"app.ts"}
+            edited = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\necho 4\n"})
+            followup = review(edited, {"app.sh", "app.ts"})
+            assert {item["path"] for item in followup["comments"]} == {"app.ts"}
+            assert [item["path"] for item in followup["toolkit_incremental"]["skipped_files"]] == [
+                "App.cs"
+            ]
+            visible = False
+            assert not review(edited, {"app.ts"})["comments"]
+            review(edited, set())
+            return
+        if language == "English" and not withhold:
             # Identical files cannot justify reuse under a different Review budget.
             requests = compat.peer._StubHandler.request_count
             assert (
@@ -238,7 +255,7 @@ def test_native_mixed_files_preserve_last_actual_review(
             assert changed_limit["decision"] == "full"
             assert changed_limit["reason"] == "reuse_settings"
             assert compat.peer._StubHandler.request_count == requests
-        if filtered:
+        if withhold:
             withhold = False
             edited = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\n"})
             retry = review(edited, {"app.ts", "app.sh", "App.cs"})
@@ -322,6 +339,8 @@ def test_authenticated_history_rejects_modified_and_cross_slot_records(tmp_path)
     "change",
     [
         {"counts": {"a" * 64: "invalid"}},
+        {"schema": "ocr.local-reuse/v1"},
+        {"files": {"a" * 64: ["b" * 40, "12345678-0000-0000-0000-123456789abc", 0]}},
         {"shape": "bad digest"},
         {"files": {"b" * 64: ["incomplete"]}},
         {"files": {"b" * 64: ["c" * 40, "invalid"]}},
@@ -365,6 +384,7 @@ def test_interrupted_range_preserves_only_untouched_history(tmp_path):
     state = LocalReuse.load(slot, key, "a" * 64)
     origin = ("b" * 40, "12345678-0000-0000-0000-123456789abc")
     state.keys = {name: _digest(name) for name in ("assigned", "excluded", "old", "outside")}
+    state.requires_proof = {_digest("outside"), _digest("assigned")}
     state.persist(dict.fromkeys(state.keys, origin))
     legacy = json.loads(state.path.read_bytes())["record"]
     legacy.pop("paths")
@@ -373,7 +393,9 @@ def test_interrupted_range_preserves_only_untouched_history(tmp_path):
     current.counts = {_digest("excluded"): _digest("counts")}
     current.old_paths = {"renamed": "old"}
     current.begin(set())
-    assert LocalReuse.load(slot, key, state.scope).known == {_digest("outside"): origin}
+    remaining = LocalReuse.load(slot, key, state.scope)
+    assert remaining.known == {_digest("outside"): origin}
+    assert remaining.requires_proof == {_digest("outside")}
     assert not LocalReuse.load(slot, key, "c" * 64).known
     assert b"outside" not in state.path.read_bytes()
 

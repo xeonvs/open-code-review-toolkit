@@ -383,9 +383,17 @@ Markdown for the complete admitted findings and file origins. **Reviewed now** c
 **Carried with proof** means the whole group passed input and dependency
 checks, and the toolkit revalidated its findings against current source and
 disclosure rules. **Not reviewed again** identifies unchanged files with their
-last head and OCR run recorded by an eligible reuse review. Their earlier findings are absent from this
-result. **Unfinished** identifies outstanding native work. A cross-file edit
+last head and OCR run recorded by an eligible reuse review. From 0.19.2 a
+file with a reported finding cannot enter this category. If the finding
+cannot be carried with proof or restored by exact native continuation,
+OCR reviews the file again. **Unfinished** identifies outstanding native work. A cross-file edit
 can introduce a defect in a skipped file; opt for a full review to inspect it.
+
+For example, suppose OCR flags a defect in `a.py` and you edit only `b.py`.
+If group proof is unavailable, the next review sends both files to OCR.
+An unchanged `c.py` with a clean completion can still be skipped. A reviewer
+can miss a defect on a second pass. Keep the previous report and check the
+original finding against the code before treating it as resolved.
 
 With eligible `--reuse`, the terminal and Markdown explain which fresh
 completions qualify for file history. The same decision appears in
@@ -418,8 +426,9 @@ or prevent one later in the review. Matching `ocr auth status` output
 before and after does not establish which registration handled the run.
 
 The line-count explanation requires matching completed files and the same
-prior preview used for finding carry. Older histories without this evidence
-can still match files.
+prior preview used for finding carry. The private file history now records
+one boolean per completion alongside its origin. Records from before this
+change lack that evidence and require a fresh review after upgrade.
 
 When publication hides a finding, the toolkit can retain the history of
 independently verified files. It checks the original completed items and
@@ -438,10 +447,10 @@ The number of model requests and the token cost can still vary.
 The file identity includes both paths, modes and blobs at the base and head.
 From 0.19.2, a narrower range can retain completions for files outside its
 diff. Returning to a wider range can skip those files with their original
-run IDs. This does not restore earlier findings. Current selections take
+run IDs if they have no recorded findings. Current selections take
 priority within the 512-file limit. Reassigned files, excluded paths and
-rename sources lose their previous entries before review. Older records
-without a path index support direct matches only.
+rename sources lose their previous entries before review. Without a path
+index, the current format supports direct matches only.
 With matching settings, changed or unfinished files go to OCR. Only an exact
 second native preview authorizes exclusions. Commas, case collisions, an
 oversized native argument, or an unexpected glob match require a full review.
@@ -474,7 +483,7 @@ alongside intentional skips. Qualified Python function edits, Markdown and
 shape-preserving JSON changes can support proven carry. The toolkit replays
 observed dependencies; groups first reviewed with exclusions received a
 narrower comparison inventory. An unchanged file from such a run can still
-be skipped with its run ID.
+be skipped with its run ID only if it had no findings.
 
 Dependency observation accepts the private native session within 128,000,000
 source bytes, 10,000 records and 4,000,000 bytes per record. The report can

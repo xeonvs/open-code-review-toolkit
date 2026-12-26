@@ -723,16 +723,14 @@ def _native_partial_retry(
             payload = json.loads(result.read_text())
             assert payload["toolkit_analysis_advice"]["mode"] == "advice"
             assert "toolkit_analysis" not in payload
-            expected_skips = succeeds - {first}
-            assert Peer.seen == paths - expected_skips
+            # A different head cannot resume the original findings. All
+            # three successful files had comments and require fresh review.
+            assert Peer.seen == paths
             assert {
                 item["path"] for item in payload["manifest"]["coverage"]["completed"]
             } == Peer.seen
-            assert {
-                item["path"]: item["source_run"]
-                for item in payload["toolkit_incremental"]["skipped_files"]
-            } == dict.fromkeys(expected_skips, initial_run)
-            assert all(item["path"] not in expected_skips for item in payload["comments"])
+            assert not payload["toolkit_incremental"].get("skipped_files")
+            assert {item["path"] for item in payload["comments"]} == paths
             return
         if change_rules:
             rules = repo / ".opencodereview" / "rule.json"

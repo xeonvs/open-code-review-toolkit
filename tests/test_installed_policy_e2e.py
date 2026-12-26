@@ -2133,7 +2133,9 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         assert second["reused_count"] == 0
         assert second["skipped_files"] == repeated["skipped_files"]
         third = run(head)
-        assert not seen and third["reviewed_now"] == 0
+        # The second review returned a visible finding without group proof.
+        assert seen == {affected} and third["reviewed_now"] == 1
+        assert {file["path"] for file in third["skipped_files"]} == set(paths) - {affected}
 
 
 def test_installed_local_selection_only_exclusions(tmp_path, installed_wheel, qualified_native_ocr):
