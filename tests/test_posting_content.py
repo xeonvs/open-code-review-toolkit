@@ -121,6 +121,7 @@ def test_direct_posting_limit_and_summary(monkeypatch, set_post_mode, total, lim
 
 @pytest.mark.parametrize("language", ["en", "ru", "de"])
 @pytest.mark.parametrize("valid", [0, 1, 2])
+@pytest.mark.usefixtures("fresh_auto_approve")
 def test_summaries_exclude_stubs_before_cap_and_block_approval(
     monkeypatch, capsys, language, valid, set_post_mode
 ):

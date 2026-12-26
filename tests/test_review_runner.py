@@ -1399,6 +1399,7 @@ def test_read_miss_counts_require_consistent_additive_telemetry(problem: str, mo
     ],
     ids=["empty", "private-value", "controls-pii", "utf8-limit"],
 )
+@pytest.mark.usefixtures("fresh_auto_approve")
 def test_private_failure_arguments_preserve_finalized_signal_and_gitlab_notes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, public_case: str, arguments: str
 ) -> None:

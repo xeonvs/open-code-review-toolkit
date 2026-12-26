@@ -58,7 +58,10 @@ from tests.test_posting_v11_flow import _result
         ),
     ],
 )
-def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, scenario):
+@pytest.mark.usefixtures("fresh_auto_approve")
+def test_cross_push_visible_discussions(
+    tmp_path, monkeypatch, change, visible, scenario, set_post_mode
+):
     """Keep prior discussions and exclude their open files from the next inventory."""
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q")
@@ -68,7 +71,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     _git(tmp_path, "add", "module.py")
     first_head = _commit(tmp_path, "add reviewed line")
 
-    monkeypatch.setenv("OCR_POST_MODE", "draft")
+    set_post_mode("draft")
     monkeypatch.setenv("OCR_AUTO_APPROVE", "true" if scenario in {"push", "miss"} else "false")
     monkeypatch.setattr(
         gitlab, "approve_merge_request", lambda *_: pytest.fail("finding allowed approval")

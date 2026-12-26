@@ -27,6 +27,15 @@ settings.load_profile("ocr-ci")
 
 
 @pytest.fixture
+def fresh_auto_approve(request: pytest.FixtureRequest) -> None:
+    """Keep the CLI approval cache local to the job that sets OCR_AUTO_APPROVE."""
+    from ocr_toolkit.posting.settings import auto_approve
+
+    auto_approve.cache_clear()
+    request.addfinalizer(auto_approve.cache_clear)
+
+
+@pytest.fixture
 def set_post_mode(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> Callable[[str], None]:
