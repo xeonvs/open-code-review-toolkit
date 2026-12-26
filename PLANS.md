@@ -486,6 +486,28 @@ Focused tests covered draft posting, approval refusal, fallback notes,
 changed files, localization and telemetry (983 tests and 311 subtests).
 These changes concern publication only.
 
+#### WQ-26 — Producer checks after the posting fix
+
+The test bot on CE 19.7.0 could intersect the MR pipeline list with
+the default pipeline jobs list. After a successful retry, that list
+contained only the replacement. With `include_retried=true` both jobs
+still reported success. A lookup by the old job ID alone missed this
+distinction. Use the active job list to exclude superseded attempts.
+
+In the disposable project an administrator temporarily selected another
+configuration on protected main, created a pipeline for the same MR head
+and restored the original setting before execution. The control job had
+no bot credential. It published a synthetic inventory. Both jobs had the
+same name, ref, SHA, pipeline source and success status. Pipeline and
+runner IDs differed. The inspected job and pipeline responses did not
+bind either job to a configuration revision. The current project setting
+therefore cannot authenticate a past producer. This control required
+administrative access and does not demonstrate a bypass by an MR author.
+
+On fresh runners post rejected both another job's result and a copy
+with its comments removed. CI review still rejected `--reuse`. Neither
+test admitted a baseline or saved model work. Keep REQ-030 blocked.
+
 #### WQ-08 range retention and registration follow-up
 
 On OCR 1.15.2, returning to a wider synthetic range required two fresh
@@ -866,8 +888,9 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 ### Resume Point
 
 WQ-25 is complete locally. WQ-26 did not qualify CI reuse. Keep it disabled.
-Resume only with a trusted producer and a consumer that binds omitted work
-to the current diff. Require a positive control with fewer dispatches and
+First distinguish the two same-head producers above using independent
+evidence of the executed configuration. Stop on unknown provenance.
+Then require a current receipt covering omitted work, fewer dispatches and
 the WQ-24 negative controls before opt-in. Rejecting every input cannot
 demonstrate safe reuse.
 Reconcile branch, milestone, draft and release metadata before promotion.
