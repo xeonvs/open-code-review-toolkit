@@ -65,6 +65,9 @@ files reviewed alone without findings, extra reads or replay requirements
 can qualify. Both full selections must contain the same added or modified
 regular files with no pre-existing exclusions. A new path, a
 merge commit or a changed target can require a full review.
+For example, if the rules exclude tests and the MR changes a test file,
+the job reviews the full selected set. Moving to a different checkout path
+alone does not invalidate the inventory. Keep the Toolkit version pinned.
 The toolkit checks dependencies and confirms the exact exclusions
 in a second OCR preview. Static analysis cannot establish semantic independence
 for every change. Omit `--reuse` for a fresh assessment of every selected file.

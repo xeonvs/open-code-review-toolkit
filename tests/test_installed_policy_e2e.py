@@ -1014,6 +1014,17 @@ def installed_artifacts(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
         ],
         cwd=PROJECT_ROOT,
     )
+    # Hatch writes the synthetic version into its source tree. Never change
+    # the active editable CLI's history identity while testing distributions.
+    staging = root / "source-inputs"
+    shutil.copytree(
+        PROJECT_ROOT / "src",
+        staging / "src",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "_version.py"),
+        symlinks=True,
+    )
+    for name in ("pyproject.toml", "README.md", "LICENSE", ".gitignore"):
+        shutil.copy2(PROJECT_ROOT / name, staging / name)
     environment = dict(os.environ)
     environment.update(
         {
@@ -1033,7 +1044,7 @@ def installed_artifacts(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
             "--outdir",
             str(direct),
         ],
-        cwd=PROJECT_ROOT,
+        cwd=staging,
         env=environment,
     )
     _run(
@@ -1046,7 +1057,7 @@ def installed_artifacts(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
             "--outdir",
             str(source),
         ],
-        cwd=PROJECT_ROOT,
+        cwd=staging,
         env=environment,
     )
     sdist = next(source.glob("*.tar.gz"))
@@ -2073,7 +2084,8 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
             name, args = "task_done", {}
         return {"name": name, "arguments": json.dumps(args)}, f"review-{len(calls)}"
 
-    def run(revision):
+    def run(revision, *, preview=False):
+        """Check predictions against real assignments in the selected installation."""
         seen.clear()
         reports = home / ".ocr-toolkit/reports"
         before = set(reports.iterdir()) if reports.exists() else set()
@@ -2088,6 +2100,7 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
                 base,
                 revision,
                 "--reuse",
+                *(["--preview=json"] if preview else []),
                 "--",
                 "--no-filter",
                 "--concurrency",
@@ -2100,6 +2113,9 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
             timeout=100,
         )
         assert process.returncode == 0, (process.stdout, process.stderr)
+        if preview:
+            assert not seen and set(reports.iterdir()) == before
+            return json.loads(process.stdout)["files"]["fresh"]
         (directory,) = set(reports.iterdir()) - before
         payload = json.loads((directory / "review.json").read_text())
         for text in (process.stdout, (directory / "review.md").read_text(), json.dumps(payload)):
@@ -2121,6 +2137,21 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         assert first["file_history"] == {"reason": "independent", "eligible": len(paths) - 1}
         assert first["baseline_qualified_files"] is None
         head = _edit(repo, env, {edited: changed.replace("return 2 +", "return 3 +")})
+        if distribution == "installed_wheel" and os.name == "posix":
+            # Use the independent sdist installation for both preview and execution.
+            python, _ = request.getfixturevalue("installed_rebuilt_wheel")
+            assert run(head, preview=True) == 2
+            # Confine the negative control to a private copy of that installation.
+            clone = tmp_path / "relocated"
+            shutil.copytree(python.parent.parent, clone, symlinks=True)
+            installed = python
+            python = clone / "bin" / "python"
+            assert run(head, preview=True) == 2
+            module = next(clone.glob("lib/python*/site-packages/ocr_toolkit/evidence/__init__.py"))
+            original = module.read_bytes()
+            module.write_bytes(original + b"\n# different build at the same version\n")
+            assert run(head, preview=True) == len(paths)
+            python = installed
         repeated = run(head)
         assert seen == {affected, edited}
         assert repeated["file_history"] == {"reason": "findings", "eligible": 0}

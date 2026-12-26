@@ -70,6 +70,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-028 | Assess secure GitLab history and findings continuity before a version decision. | WQ-24 | done |
 | REQ-029 | Preserve local history across refresh with native registration proof. | WQ-25 | done |
 | REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | done |
+| REQ-031 | Reuse work across equivalent Python environments without weakening isolation. | WQ-27 | done |
 
 ### Explicit Non-Goals
 
@@ -134,6 +135,15 @@ branch. Bring it into the delivery after approval or verify it has landed.
 
 ### Current Work Queue
 
+- WQ-27 `done` — REQ-031. For the built-in evidence command only, keep
+  the absolute isolated launch and bind local history to the base interpreter
+  and installed package contents. Keep the existing path for unsupported
+  environments. Exercise two wheel installs, changed code at the same version,
+  preview, actual reuse and checkpoint isolation. Preserve all other inputs.
+  A test wheel build also changed the editable version in the live checkout.
+  Stage its declared inputs separately and confirm the working version is
+  untouched. Check that the GitLab parent scope ignores job and installation
+  paths while still binding version, rules, model and protected target.
 - WQ-25 `done` — REQ-029. Use only a qualified executable with native
   registration support. Pin the original registration before reviewing,
   require the run-specific proof, preserve it in authenticated checkpoints
@@ -1003,6 +1013,24 @@ The #451 follow-up reproduced with eight synthetic cases and 12 focused tests.
 The scope and attribution failures report the same history reason today.
 No new upstream OCR patch and no active competing release PR at intake.
 
+#### WQ-27 — Installation identity and test isolation
+
+On OCR 1.15.2, moving an installed review to another environment previously
+assigned 17/17 files again. The direct wheel and the independent wheel built
+from sdist now agree on two fresh files after an edit. OCR requested those
+two files. Changing a module in a private copy restored 17/17 in preview.
+Two independent uvx installations also produced matching package digests.
+Synthetic checkpoints retained the original account and argument boundaries.
+
+The test build had been writing its synthetic version into the working CLI.
+Moving assembly to a temporary source tree preserved the generated version
+file across both builds. A prior history created under that synthetic version
+cannot establish compatibility with the actual development build. Do not
+force a match. GitLab already ignores the built-in server path and binds
+job IDs separately. A regression checks different job paths, IDs and heads
+against changed version, model and rules. Existing native exclusions still
+prevent GitLab seeding and narrowing. No change to that trust boundary.
+
 ### Risks And Recovery
 
 Re-review can cost more and can miss a previous finding. Never infer
@@ -1018,6 +1046,8 @@ cohorts. Mark unavailable results explicitly. Revalidate exact refs before
 protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
+
+WQ-27 is local only. Keep both drafts unchanged until authorized.
 
 WQ-26 follow-up completed locally. Toolkit reviewed 26 selected files
 across the 15 pending commits. No prior history matched. Regression tests

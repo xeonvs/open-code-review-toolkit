@@ -430,12 +430,16 @@ Changing the schema label cannot recover the missing finding information.
 For v2 records, `reuse_settings` means the combined fingerprint changed.
 Preview and review cannot identify which input changed from that value
 alone. Compare rules, flags, model and provider settings, the qualified
-binary, toolkit version, checkout and registration. Keep the same installed
-environment across runs. Rebuilding an isolated environment (for example
-with `uvx`) can change the Python executable path used by the built-in
-evidence server even at the same Toolkit version. That path is part of
-the runtime fingerprint. Try the original trusted installation with
-`--reuse --preview` before starting another paid run.
+binary, toolkit version, checkout and registration.
+
+From 0.20.0 a rebuilt isolated wheel environment (for example with `uvx`)
+can reuse local file history and checkpoints at a different path. Keep the
+same base Python installation and the same Toolkit and dependency contents.
+The first run after upgrading may need a fresh baseline. Editable installs,
+extra startup hooks and environments that cannot be compared keep their
+original path requirement. Try the original trusted installation with
+`--reuse --preview` before starting another paid run. Never edit a stored
+fingerprint to force a match. See the [runtime checks](security.md#local-python-environments).
 
 A warning **during**
 review concerns a separate binding check before saving. Zero qualified

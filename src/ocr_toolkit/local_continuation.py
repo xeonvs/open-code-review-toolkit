@@ -21,6 +21,7 @@ from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
 from ocr_toolkit.evidence.artifacts import write_private_bytes
 from ocr_toolkit.evidence.repository import normalize_repo_path
+from ocr_toolkit.local_incremental_runtime import history_runtime
 from ocr_toolkit.result_contract import MANIFEST_SCHEMA, MAX_COVERAGE_RECORDS, parse_result_outcome
 from ocr_toolkit.review_limits import MAX_CONTINUATION_BYTES as MAX_BYTES
 from ocr_toolkit.review_range import ReviewRange
@@ -426,7 +427,7 @@ class Continuation:
                 review_range.exact_range,
                 args,
                 bootstrap,
-                runtime,
+                history_runtime(runtime),
                 auth_scope,
                 environment,
                 "dlp-enabled",

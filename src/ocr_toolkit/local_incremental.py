@@ -51,6 +51,7 @@ from ocr_toolkit.local_incremental_imports import (
     imports_dynamic_loader,
 )
 from ocr_toolkit.local_incremental_replay import ReplayVerifier
+from ocr_toolkit.local_incremental_runtime import history_runtime
 from ocr_toolkit.local_incremental_state import (
     RUN_ID,
     SHA_256,
@@ -1967,7 +1968,7 @@ def prepare(
             "version": native_version,
             "asset": native_asset,
             "toolkit": __version__,
-            "runtime": raw_config,
+            "runtime": history_runtime(raw_config),
             "auth_scope": auth_scope,
             "checkout_scope": checkout_scope,
             "routing": {

@@ -177,3 +177,80 @@ def test_interrupted_inventory_is_unavailable(
     with pytest.raises(gitlab_ci.GitLabProviderError) as failure:
         gitlab_ci.previous_inventory(HEAD, job)
     assert isinstance(failure.value.__cause__, http.client.IncompleteRead)
+
+
+def test_runner_paths_and_job_ids_are_not_review_settings(job, monkeypatch, tmp_path):
+    """Match equivalent jobs across runners but reject changed policy or model inputs."""
+    from ocr_toolkit.evidence.artifacts import repository_artifacts
+    from ocr_toolkit.evidence.invocation import collect_invocation_evidence
+    from ocr_toolkit.evidence.store import EvidenceStore
+    from ocr_toolkit.providers.gitlab import invocation_identifiers
+
+    def scope(root, head, number, *, model="reviewer", rules="{}"):
+        """Prepare real invocation facts and job-specific staging paths."""
+        root.mkdir(exist_ok=True)
+        monkeypatch.chdir(root)
+        monkeypatch.setenv("HOME", str(root))
+        environment = dict(
+            job, CI_COMMIT_SHA=head, CI_JOB_ID=str(number), CI_PIPELINE_ID=str(number - 10)
+        )
+        for key, value in environment.items():
+            monkeypatch.setenv(key, value)
+        identity = review_runner.ReviewIdentity(
+            head,
+            BASE,
+            1,
+            "off",
+            None,
+            BASE,
+            "protected",
+            project_id="7",
+            merge_request_iid="9",
+            ci_job_id=str(number),
+        )
+        artifacts = repository_artifacts(root)
+        artifacts.directory.mkdir(exist_ok=True, mode=0o700)
+        artifacts.policy_rules.write_text(rules)
+        store = EvidenceStore()
+        for record in collect_invocation_evidence(
+            invocation_identifiers(environment), head_sha=head
+        ):
+            store.add(record)
+        server = {"command": str(root / "bin/python"), "args": ["-I", "-m", "ocr_toolkit.evidence"]}
+        monkeypatch.setattr(
+            history,
+            "read_ocr_config",
+            lambda: {
+                "llm": {"model": model},
+                "mcp_servers": {"ocr_toolkit_evidence": server},
+            },
+        )
+        args = [
+            "--from",
+            BASE,
+            "--to",
+            head,
+            "--rule",
+            str(artifacts.policy_rules),
+            "--background-file",
+            str(artifacts.bootstrap),
+        ]
+        return history.History.prepare(
+            identity,
+            ReviewRange(BASE, head),
+            args,
+            artifacts,
+            (42, "e" * 64),
+            f"- head: `{head}`\n",
+            store,
+            {"head": head},
+            (),
+        ).scope
+
+    previous = scope(tmp_path / "first", PARENT, 21)
+    runner = tmp_path / "second"
+    assert scope(runner, HEAD, 22) == previous
+    assert scope(runner, HEAD, 22, model="other") != previous
+    assert scope(runner, HEAD, 22, rules='{"exclude":["tests/**"]}') != previous
+    monkeypatch.setattr(history, "__version__", "other")
+    assert scope(runner, HEAD, 22) != previous
