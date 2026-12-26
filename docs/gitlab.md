@@ -70,7 +70,16 @@ the job reviews the full selected set. Moving to a different checkout path
 alone does not invalidate the inventory. Keep the Toolkit version pinned.
 After a Toolkit upgrade, even a patch, budget for a full review. The new
 job can seed its direct child if it meets the same publication requirements.
-If DLP withheld a finding, the job produces no clean-file inventory.
+If DLP withholds a finding, the report stays incomplete. When every loss
+is attributable to a finding and every original finding has a verified
+group, the job can still save independent clean files. The next review
+rechecks files with visible or hidden findings. A missing group for any
+finding, a warning or an unassigned loss prevents export.
+
+The example requests five days of retention for the signed inventory.
+GitLab can [keep recent artifacts longer](https://docs.gitlab.com/ci/jobs/job_artifacts/#keep-artifacts-from-most-recent-successful-jobs).
+An expired or inaccessible inventory causes a full review.
+
 The toolkit checks dependencies and confirms the exact exclusions
 in a second OCR preview. Static analysis cannot establish semantic independence
 for every change. Omit `--reuse` for a fresh assessment of every selected file.

@@ -293,7 +293,7 @@ flowchart TD
     consume_request{Same event before removal<br/>and bot removal confirmed?} -- Yes --> retire_attempt[Retire only this reservation]
     consume_request -- No --> retain_attempt[Keep attempt and report conflict<br/>Ask to reapply a lost label]
     mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
-    receipt --> history_readback[Authenticate any private history handoff.<br/>If only parent evidence is lost, publish fresh findings<br/>as partial and fail the job. Only full success can seed history.]
+    receipt --> history_readback[Authenticate any private history handoff.<br/>If only parent evidence is lost, publish fresh findings<br/>as partial and fail the job. Only full selection and successful post<br/>can seed clean singletons after attributed finding loss.]
     history_readback --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
     post -- Yes --> diagram_post[Revalidate the same source bounds and DLP;<br/>render flowchart with deterministic LR/TB or sequence;<br/>fault omits diagram, findings continue]

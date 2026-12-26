@@ -2366,6 +2366,10 @@ def _finalize_ocr_result(
                 }
             state.observe("mcp-use", "passed", facts=facts)
             state.enter("dlp")
+        history = state.history if state is not None else None
+        qualifier = (
+            incremental if incremental is not None and incremental.reuse is not None else history
+        )
         projected, publication, filtered = _publication_projection(
             payload,
             forbidden=forbidden,
@@ -2374,8 +2378,8 @@ def _finalize_ocr_result(
             code_proof=lambda comment: proofs.get(id(comment), OpaqueCodeProof()),
             review_manifest_check=check_review_manifest if projection is not None else None,
             finding_losses=(
-                (lambda indices: incremental.qualify_filtered_files(payload, indices))
-                if incremental is not None and incremental.reuse is not None
+                (lambda indices: qualifier.qualify_filtered_files(payload, indices))
+                if qualifier is not None
                 else None
             ),
             **({"debug": state.debug} if state is not None and state.debug is not None else {}),

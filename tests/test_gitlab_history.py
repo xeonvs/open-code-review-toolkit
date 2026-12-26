@@ -148,7 +148,7 @@ def test_history_is_job_bound_and_rechecked(
 
 
 def test_finding_and_dlp_exclusions(job: dict[str, str]) -> None:
-    """Omit all files with findings and never export filtered results."""
+    """Omit findings and reject filtering without attribution before projection."""
     full = {p: PreviewFile("added", 1, 0, True, "") for p in ("a.py", "b.py")}
     run = history.History(
         ReviewRange(BASE, HEAD), "scope", ForbiddenMatcher.compile(()), full=full, clean=set(full)
@@ -163,6 +163,59 @@ def test_finding_and_dlp_exclusions(job: dict[str, str]) -> None:
     metadata["publication"]["state"] = "passed"
     run.seal(result)
     assert history.verify(result)["body"]["clean"] == history._paths({"a.py"})
+
+
+@pytest.mark.parametrize(
+    "loss",
+    ["finding", "all_hidden", "warning", "safe_warning", "message", "unverified", "excluded"],
+)
+def test_filtered_inventory_requires_attributed_loss(job, loss):
+    """Only independent singletons without visible or withheld findings can seed a child."""
+    full = {p: PreviewFile("added", 1, 0, True, "") for p in ("a.py", "b.py", "c.py", "reader.py")}
+    run = history.History(
+        ReviewRange(BASE, HEAD),
+        "scope",
+        ForbiddenMatcher.compile(()),
+        full=full,
+        clean=set(full) - {"reader.py"},
+        verified_paths=set(full),
+    )
+    secret = "Contact synthetic@example.invalid."
+    payload = {
+        "status": "success",
+        "comments": [{"path": "a.py", "content": secret}, {"path": "b.py", "content": "Safe."}],
+    }
+    if loss == "all_hidden":
+        payload["comments"] = [{"path": "a.py", "content": secret}]
+    elif loss == "warning":
+        payload["warnings"] = [secret]
+    elif loss == "safe_warning":
+        payload["warnings"] = ["Check coverage."]
+    elif loss == "message":
+        payload["message"] = secret
+    elif loss == "unverified":
+        run.verified_paths.remove("b.py")
+    result, publication, filtered = review_runner._publication_projection(
+        payload,
+        forbidden=(),
+        allowed_tools=frozenset(),
+        finding_losses=lambda indices: run.qualify_filtered_files(payload, indices),
+    )
+    assert filtered and secret not in json.dumps(result)
+    result["_ocr_toolkit"] = {
+        "review_coverage": {"excluded": int(loss == "excluded")},
+        "publication": publication,
+    }
+    run.seal(result)
+    if loss not in {"finding", "all_hidden"}:
+        assert history.KEY not in result
+        return
+    with pytest.raises(ValueError):
+        history.verify({**result, "comments": [{"path": "c.py", "content": "Changed."}]})
+    body = history.verify(result)["body"]
+    assert body["clean"] == history._paths({"b.py", "c.py"} if loss == "all_hidden" else {"c.py"})
+    history.publish(body)
+    assert all(value not in history.ARTIFACT.read_text() for value in (*full, secret, "Safe."))
 
 
 def test_interrupted_inventory_is_unavailable(

@@ -24,6 +24,7 @@ from ocr_toolkit.local_incremental_state import canonical_json
 from ocr_toolkit.local_reuse import exclusion_patterns
 from ocr_toolkit.providers.gitlab import _api_root, _numeric_identifier
 from ocr_toolkit.providers.gitlab_ci import previous_inventory
+from ocr_toolkit.review_limits import MAX_FINDINGS
 from ocr_toolkit.review_range import ReviewRange
 
 if TYPE_CHECKING:
@@ -107,6 +108,8 @@ class History:
     previous: dict[str, Any] | None = None
     skipped: set[str] = field(default_factory=set)
     clean: set[str] = field(default_factory=set)
+    verified_paths: set[str] = field(default_factory=set)
+    filtered_clean: set[str] = field(default_factory=set)
 
     @classmethod
     def prepare(
@@ -284,11 +287,37 @@ class History:
             store=store,
             file_summary=summary,
         )
+        self.verified_paths = set(checked.scopes)
         self.clean = {
             name
             for name, scope in checked.scopes.items()
             if scope.members == (name,) and not scope.head_paths and not scope.replays
         }
+
+    def qualify_filtered_files(self, payload: dict[str, object], indices: set[int]) -> None:
+        """Exclude all original findings before projection removes their paths."""
+        self.filtered_clean.clear()
+        comments = payload.get("comments")
+        if (
+            self.skipped
+            or not self.clean
+            or not indices
+            or not isinstance(comments, list)
+            or len(comments) > MAX_FINDINGS
+            or not indices <= set(range(len(comments)))
+            or payload.get("warnings")
+        ):
+            return
+        candidates = self.clean.copy()
+        for item in comments:
+            if not isinstance(item, dict) or not isinstance(path := item.get("path"), str):
+                return
+            if path not in self.verified_paths:
+                return
+            candidates.discard(path)
+        # Only singletons without head reads or replays entered clean, so
+        # no candidate can depend on a group with a withheld finding.
+        self.filtered_clean = candidates
 
     def seal(self, result: dict[str, Any]) -> None:
         """Bind the finalized DLP result and omissions to the current job before cleanup."""
@@ -296,24 +325,24 @@ class History:
             return
         metadata = result["_ocr_toolkit"]
         coverage = metadata["review_coverage"]
+        clean = self.clean.copy()
         if self.skipped:
             if coverage["excluded"] != len(self.skipped) or coverage["exclusion_reasons"][
                 "user_exclude"
             ] != len(self.skipped):
                 raise ValueError("invalid reuse coverage")
-        elif (
-            metadata["publication"]["state"] != "passed"
-            or coverage["excluded"]
-            or result.get("warnings")
-        ):
+        elif coverage["excluded"] or result.get("warnings"):
             return
         else:
-            self.clean.difference_update(item["path"] for item in result["comments"])
-            if not self.clean:
+            publication = metadata["publication"]["state"]
+            if publication == "publication-filtered":
+                clean.intersection_update(self.filtered_clean)
+            elif publication != "passed":
                 return
-        body = dict(
-            job=_job(), scope=self.scope, paths=_paths(set(self.full)), clean=_paths(self.clean)
-        )
+            clean.difference_update(item["path"] for item in result["comments"])
+            if not clean:
+                return
+        body = dict(job=_job(), scope=self.scope, paths=_paths(set(self.full)), clean=_paths(clean))
         proof = dict(
             body=body,
             skipped=_paths(self.skipped),

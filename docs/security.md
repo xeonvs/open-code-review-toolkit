@@ -227,6 +227,13 @@ alone does not establish that the job definition was trusted. Rotating the
 token invalidates prior inventories. The artifact discloses path membership
 to readers able to enumerate the diff. Grant access accordingly.
 
+Before publication removes a finding, verified comment positions can
+qualify unrelated clean files. Every original finding must map to a
+verified group. GitLab admits only singletons without head reads or
+tool replays and removes every original finding path. Unattributed
+losses and warnings prevent export. No new fields identify hidden
+findings in the artifact. Partial publication still blocks approval.
+
 The current job must establish its own immutable selection, policy and DLP
 decisions. A local exclusion does not count as a native completion or a
 verified CI reuse event. Posting rejects local incremental results and CI

@@ -136,6 +136,17 @@ branch. Bring it into the delivery after approval or verify it has landed.
 
 ### Current Work Queue
 
+- WQ-26 filtered history `done` — REQ-030. Use the existing DLP loss
+  callback before projection removes findings. Require verified scopes for
+  all original comments. Export only independent clean singletons after
+  successful post. Reject global loss, missing attribution and chaining.
+  On GitLab CE 19.7.0 two registered runners used isolated shell
+  environments and the runner API with OCR 1.15.2 and a loopback model.
+  The first job reviewed six files, withheld findings on one and posted
+  a thread on another. Its five-day artifact listed four clean files.
+  After one edit the next job reviewed the edited file and both finding
+  files. Three verified skips left two open threads without duplicates
+  and no child inventory. Both pipelines succeeded.
 - WQ-27 `done` — REQ-031. For the built-in evidence command only, keep
   the absolute isolated launch and bind local history to the base interpreter
   and installed package contents. Keep the existing path for unsupported

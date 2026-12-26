@@ -476,6 +476,7 @@ def test_gitlab_reuse_recipe_keeps_history_separate_from_private_results() -> No
     assert set(overlay) == {"dependencies", "cache", "variables", "artifacts"}
     assert overlay["dependencies"] == overlay["cache"] == []
     assert overlay["artifacts"]["paths"] == [".ocr-ci-history.json"]
+    assert overlay["artifacts"]["expire_in"] == "5 days"
     assert overlay["artifacts"].get("when", "on_success") == "on_success"
     settings = {**pipeline["variables"], **overlay["variables"]}
     assert settings["GIT_DEPTH"] == "0"

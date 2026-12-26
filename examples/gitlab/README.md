@@ -45,13 +45,15 @@ variables:
   OCR_AUTO_APPROVE: "false"
 artifacts:
   paths: [.ocr-ci-history.json]
-  expire_in: 1 day
+  expire_in: 5 days
 ```
 
 Reserve the artifact path. Start the script with
 `test ! -e .ocr-ci-history.json && test ! -L .ocr-ci-history.json || exit 1`.
-After a successful full review, push one fix and check the MR summary for
-verified skips. A narrowed review creates no new inventory.
+After a full selection and successful post, push one fix and check the MR
+summary for verified skips. A narrowed review creates no new inventory.
+The five-day window covers a weekend. Keep private results and logs out
+of artifacts. See [retention and DLP limits](../../docs/gitlab.md#experimental-file-reuse).
 
 ## Review and Analysis in CI
 
