@@ -418,6 +418,23 @@ settings and `--reuse --preview`. Check the fresh file count.
 Previously retained entries and an interruption checkpoint have separate
 checks. If no compatible history remains, expect a full review.
 
+**Upgrading from 0.19.1.** The old `ocr.local-reuse/v1` file history
+does not say whether each file had findings. Version 0.20.0 requires
+`ocr.local-reuse/v2` for file skips. An authenticated v1 record can
+therefore produce `reuse_no_prior` even when its file still exists. Keep
+the previous report. Run `ocr-ci local range BASE HEAD --reuse --preview`
+and check the fresh count before deciding whether to pay for a new baseline.
+Use the same command without `--preview` to establish eligible history.
+Changing the schema label cannot recover the missing finding information.
+
+For v2 records, `reuse_settings` means the combined fingerprint changed.
+Preview and review cannot identify which input changed from that value
+alone. Compare rules, flags, model and provider settings, the qualified
+binary, toolkit version, checkout and registration. A warning **during**
+review concerns a separate binding check before saving. Zero qualified
+groups rules out carrying their findings but can still leave clean files
+eligible for skipping.
+
 For binaries separately qualified for ChatGPT registration binding, Toolkit
 asks OCR for a private registration ID during local history preparation,
 including preview. A refresh or sign-in under the same registration can
