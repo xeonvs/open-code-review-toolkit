@@ -182,8 +182,10 @@ class RunningGateway:
         finally:
             if listener is not None:
                 listener.close()
-                await listener.wait_closed()
+            # wait_closed can also wait for the relay that stop() disconnects.
             await gateway.stop()
+            if listener is not None:
+                await listener.wait_closed()
             try:
                 await stack.aclose()
             except BaseException:

@@ -8,6 +8,7 @@ import os
 import ssl
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -77,7 +78,7 @@ def tls_peer(
                     "cookie": self.headers.get("cookie"),
                 }
             )
-            legacy = mode in {"legacy", "delete_failure"}
+            legacy = mode in {"legacy", "delete_failure", "slow_delete"}
             if "id" not in request:
                 self.send_response(202)
                 self.send_header("Content-Length", "0")
@@ -179,6 +180,15 @@ def tls_peer(
                     "cookie": self.headers.get("cookie"),
                 }
             )
+            if mode == "slow_delete":
+                self.send_response(200)
+                self.send_header("Content-Length", "6")
+                self.end_headers()
+                with suppress(OSError):
+                    for _ in range(6):
+                        self.wfile.write(b"x")
+                        time.sleep(0.06)
+                return
             self.send_response(503 if mode == "delete_failure" else 204)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -417,3 +427,50 @@ def test_expired_session_only_permits_bounded_cleanup(tmp_path: Path) -> None:
         assert receipt["cleanup"] == "clean"
         assert receipt["state"] == "finalized_timeout"
         assert [item["method"] for item in observed[before:]] == ["DELETE"]
+
+
+def test_expiry_closes_connected_relay_before_session_deletion(tmp_path: Path) -> None:
+    """The gateway must finish cleanup while the OCR client still holds the relay."""
+    from ocr_toolkit.federation.contracts import RUN_SECONDS
+
+    with tls_peer(tmp_path / "connected", "legacy") as (url, observed):
+        gateway = start_gateway(
+            parse_registry(registry(url), profile="gitlab_mr"),
+            environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
+            run_id="a" * 32,
+        )
+
+        async def exercise() -> None:
+            """Keep the client open until the gateway has shut down on its own."""
+            async with relay_client(gateway) as client:
+                await client.list_tools()
+                assert gateway._gateway is not None and gateway._gateway.connections
+                gateway._gateway.budget.started -= RUN_SECONDS
+                gateway._request_stop()
+                await asyncio.to_thread(gateway._thread.join, 3)
+                assert not gateway._thread.is_alive()
+
+        try:
+            asyncio.run(exercise())
+        finally:
+            receipt = gateway.close()
+        assert receipt["state"] == "finalized_timeout"
+        assert [item["method"] for item in observed].count("DELETE") == 1
+
+
+def test_slow_delete_cannot_extend_cleanup_with_partial_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stream of small chunks must not renew the session deletion deadline."""
+    from ocr_toolkit.federation import transport
+
+    with tls_peer(tmp_path / "slow", "slow_delete") as (url, observed):
+        gateway = start_gateway(
+            parse_registry(registry(url), profile="gitlab_mr"),
+            environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
+            run_id="a" * 32,
+        )
+        monkeypatch.setattr(transport, "CALL_SECONDS", 0.15)
+        with pytest.raises(FederationError, match="cleanup_failed"):
+            gateway.close()
+        assert any(item["method"] == "DELETE" for item in observed)

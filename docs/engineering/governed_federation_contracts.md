@@ -99,8 +99,9 @@ Arguments have 32 KiB, depth 16 and 1,024-node bounds. Responses have 256 KiB,
 128K-character and 128-item limits, with 2 MiB admitted run aggregate. There are
 64 model calls, concurrency four, 30-second call deadlines and a 300-second run
 deadline. The run clock includes time spent waiting for the model. Expiry
-ends tool access. Only bounded session deletion may finish past the deadline,
-with request and byte limits still enforced.
+ends tool access and disconnects the relay before waiting for listener shutdown.
+Only session deletion may finish past the deadline. Each DELETE has a
+30-second limit including the response body. Request and byte limits still apply.
 Wire traffic is independently bounded to 256 requests and 8 MiB. Cache
 holds at most 32 entries and 1 MiB. Metadata totals at most 128 KiB.
 

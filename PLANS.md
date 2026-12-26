@@ -1100,6 +1100,13 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+Toolkit self-review of d3029b8..b545b0b with `--reuse` completed all nine
+selected files fresh. Reviewed the five excluded test files separately.
+Two TLS regressions reproduced both findings before the fix and passed
+afterwards. Disconnect the active relay before waiting for listener shutdown.
+Bound each session DELETE to 30 seconds including the response body.
+Unverified deletion still blocks publication.
+
 WQ-26 external MCP experiment completed. For 0.20.0, local `--reuse`
 with external MCP stops before inference. GitLab performs a full review.
 [OCR #2500](https://github.com/alibaba/open-code-review/issues/2500)

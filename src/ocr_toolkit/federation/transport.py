@@ -21,6 +21,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.message import SessionMessage
 
 from .contracts import (
+    CALL_SECONDS,
     RESPONSE_BYTES,
     RUN_SECONDS,
     WIRE_BYTES,
@@ -281,6 +282,19 @@ class BoundedHTTP(httpx2.AsyncBaseTransport):
         )
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        """Bound session deletion across connection setup, headers and the entire body."""
+        if request.method != "DELETE":
+            return await self._send(request)
+        try:
+            async with asyncio.timeout(CALL_SECONDS):
+                response = await self._send(request)
+                await response.aread()
+                return response
+        except BaseException:
+            self.budget.cleanup_failed = True
+            raise
+
+    async def _send(self, request: httpx2.Request) -> httpx2.Response:
         """Reject redirects, cookies, compression and endpoint changes before adoption."""
         cleanup = request.method == "DELETE"
         response: httpx2.Response | None = None
