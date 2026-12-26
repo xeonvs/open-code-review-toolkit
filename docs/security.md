@@ -219,6 +219,14 @@ reconstruct file identities. Keep completion records private, including
 their finding flags. Never export the local signing key or re-sign downloaded
 state with a new runner's key.
 
+[Experimental GitLab reuse](gitlab.md#experimental-file-reuse) assumes a
+trusted CI configuration, runner and dedicated bot token. Separate HMAC
+domains bind settings, the current private result and the job inventory.
+Anyone holding the token can produce valid inventories. A successful job
+alone does not establish that the job definition was trusted. Rotating the
+token invalidates prior inventories. The artifact discloses path membership
+to readers able to enumerate the diff. Grant access accordingly.
+
 The current job must establish its own immutable selection, policy and DLP
 decisions. A local exclusion does not count as a native completion or a
 verified CI reuse event. Posting rejects local incremental results and CI

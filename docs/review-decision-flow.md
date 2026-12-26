@@ -181,7 +181,10 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
+    selected -- No --> gitlab_history{GitLab --reuse and verified parent inventory,<br/>settings, dependencies and second preview?}
+    gitlab_history -- Yes --> ci_partial[Exclude independent clean files.<br/>Keep partial coverage and block approval]
+    ci_partial --> handshake
+    gitlab_history -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
     reuse_check -- Yes --> reuse_stop[Exit 2 before model dispatch with a localized reason]
     reuse_check -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
     incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?<br/>Original registration proof when qualified}
@@ -290,7 +293,8 @@ flowchart TD
     consume_request{Same event before removal<br/>and bot removal confirmed?} -- Yes --> retire_attempt[Retire only this reservation]
     consume_request -- No --> retain_attempt[Keep attempt and report conflict<br/>Ask to reapply a lost label]
     mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
-    receipt --> post{Posting input valid at readback?}
+    receipt --> history_readback[Authenticate any private history handoff.<br/>If only parent evidence is lost, publish fresh findings<br/>as partial and fail the job. Only full success can seed history.]
+    history_readback --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
     post -- Yes --> diagram_post[Revalidate the same source bounds and DLP;<br/>render flowchart with deterministic LR/TB or sequence;<br/>fault omits diagram, findings continue]
     diagram_post --> live_state{Current MR diff, target T,<br/>policy P and lifecycle valid?}

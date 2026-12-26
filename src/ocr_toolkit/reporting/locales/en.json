@@ -1,4 +1,7 @@
 {
+  "gitlab_history_lost": "Previous review evidence could not be verified again. Files excluded from this run: {count}. Only fresh findings are reported. Run a full review.",
+  "gitlab_partial_approval": "partial file coverage",
+  "gitlab_history": "GitLab history · {count} previously clean files were excluded from this run. Automatic approval is disabled.",
   "preview_invalid_limits": "Check OCR_MAX_TOKENS_BUDGET and OCR_MAX_TOOLS. Pass each flag once with a non-negative decimal integer.",
   "preview_invalid": "Use --preview or --preview=json once, without report or debug destinations.",
   "preview_busy": "Another review owns this checkout. Retry later.",

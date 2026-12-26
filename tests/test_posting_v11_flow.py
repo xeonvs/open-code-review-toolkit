@@ -2364,3 +2364,42 @@ def test_target_moves_at_final_check_before_first_create(monkeypatch, capsys, co
     monkeypatch.setattr(workflow, "post_review_discussion", lambda *a, **k: pytest.fail("write"))
     assert workflow.post_results(gitlab_config(), result) == 77
     assert capsys.readouterr().err.count("review-spend") == 1
+
+
+def test_lost_parent_keeps_fresh_findings_without_granting_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lost artifact after review must not discard new findings or turn the job green."""
+    result = _result("clean", comments=True)
+    result[workflow.gitlab_history.KEY] = {}
+    notes: list[str] = []
+    writes: list[str] = []
+    monkeypatch.setattr(workflow.gitlab_history, "verify", lambda _: {"skipped": ["digest"]})
+    monkeypatch.setattr(workflow.gitlab_history, "producer_available", lambda _: False)
+    monkeypatch.setattr(workflow, "parse_result_outcome", lambda _: _outcome("clean"))
+    monkeypatch.setattr(
+        workflow,
+        "validate_review_freshness",
+        lambda *_: freshness.ReviewFreshnessResult("b" * 40, False),
+    )
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+
+    def discussion(*args: Any, **kwargs: Any) -> gitlab.GitLabWriteResult:
+        writes.append("finding")
+        return gitlab.GitLabWriteResult("posted")
+
+    def note(_config: Any, _title: str, body: str, _transaction: Any) -> dict[str, int]:
+        notes.append(body)
+        return {"id": 1}
+
+    def finalize(*args: Any, **kwargs: Any) -> int:
+        assert not args[4].eligible
+        writes.append("finish")
+        return 0
+
+    monkeypatch.setattr(workflow, "post_review_discussion", discussion)
+    monkeypatch.setattr(workflow, "post_review_note_bounded", note)
+    monkeypatch.setattr(workflow, "finalize_review_approval", finalize)
+    assert workflow.post_results(gitlab_config(), result) == 1
+    assert writes == ["finding", "finish"]
+    assert "Run a full review" in notes[0]

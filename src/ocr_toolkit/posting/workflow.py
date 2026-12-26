@@ -15,7 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from ocr_toolkit import review_analysis
+from ocr_toolkit import gitlab_history, review_analysis
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.git import isolated_git_environment, read_only_git_prefix
 from ocr_toolkit.common.markdown import neutralize_quick_actions
@@ -1290,6 +1290,17 @@ def post_results(
 def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analysis: bool) -> int:
     """Validate publication evidence before writing findings and return the posting exit code."""
 
+    history = None
+    if gitlab_history.KEY in result:
+        result = result.copy()
+        try:
+            history = gitlab_history.verify(result)
+        except gitlab_history.UNAVAILABLE:
+            print(
+                "GitLab history could not be verified. Run a full review before posting.",
+                file=sys.stderr,
+            )
+            return 1
     if INCREMENTAL_RESULT_KEY in result:
         return invalid_ocr_schema_exit(config, "incremental local review is private")
     try:
@@ -1687,6 +1698,32 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         carried_forward_count=carried_forward_count,
     )
 
+    lost_history = False
+    if history and history["skipped"]:
+        lost_history = not gitlab_history.producer_available(history)
+        key = "gitlab_history_lost" if lost_history else "gitlab_history"
+        note = report_labels()[key].format(count=len(history["skipped"]))
+        reviewer_guide = f"{note}\n\n{reviewer_guide}"
+        approval_eligibility = ApprovalEligibility(
+            False,
+            ApprovalResult(ApprovalStatus.NOT_ELIGIBLE, report_labels()["gitlab_partial_approval"]),
+        )
+
+    def finish(code: int) -> int:
+        """Only successful publication can seed a future job."""
+        if code == 0 and lost_history:
+            print(
+                "GitLab history changed or became unavailable. Fresh findings published. Run a full review.",
+                file=sys.stderr,
+            )
+            return 1
+        if code == 0 and history and not history["skipped"]:
+            try:
+                gitlab_history.publish(history["body"])
+            except gitlab_history.UNAVAILABLE:
+                print("GitLab history could not be exported.", file=sys.stderr)
+        return code
+
     attempted_write = False
 
     def before_create(*, draft_inline: bool = False) -> bool:
@@ -1783,20 +1820,22 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         if response is None:
             print("Failed to create OCR no-comments note.", file=sys.stderr)
             return posting_failure_exit(config, previous_bot_comment_refs, transaction)
-        return finalize_review_approval(
-            config,
-            previous_bot_comment_refs,
-            outcome,
-            transaction,
-            approval_eligibility,
-            reviewed_commit,
-            reviewed_author_id,
-            summary_run_id,
-            render_no_comments_summary,
-            publication=publication,
-            review_identity=receipt_identity,
-            verify_summary=bool(transaction.draft_note_ids),
-            **({"analysis": analysis} if analysis is not None else {}),
+        return finish(
+            finalize_review_approval(
+                config,
+                previous_bot_comment_refs,
+                outcome,
+                transaction,
+                approval_eligibility,
+                reviewed_commit,
+                reviewed_author_id,
+                summary_run_id,
+                render_no_comments_summary,
+                publication=publication,
+                review_identity=receipt_identity,
+                verify_summary=bool(transaction.draft_note_ids),
+                **({"analysis": analysis} if analysis is not None else {}),
+            )
         )
 
     if receipt_identity is not None:
@@ -2119,7 +2158,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         f"fallback={len(failed_comments)}, omitted={omitted_count}, "
         f"total={publishable_comment_count}"
     )
-    return approval_exit
+    return finish(approval_exit)
 
 
 def preserves_previous_findings(

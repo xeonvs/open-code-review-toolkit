@@ -246,6 +246,9 @@ GitLab supplies the `CI_*` values in merge-request pipelines. The operator suppl
 | **`CI_COMMIT_SHA`** | GitLab predefined | Yes for detached MR review | None | Checked-out source head H; must match the authenticated current MR source. It never replaces the diff base. |
 | **`CI_MERGE_REQUEST_EVENT_TYPE`** | GitLab predefined | Yes for GitLab MR review | None | Must be `detached`. `merged_result`, `merge_train`, missing, and unknown forms stop before model execution because their checkout can be a synthetic merge commit. The operator does not add this variable. |
 | `CI_PIPELINE_ID` | GitLab predefined | No | Omitted | Optional bounded invocation identity stored as non-authoritative evidence. |
+| `CI_JOB_NAME` | GitLab predefined | No | Omitted | Selects the matching producer job for experimental MR reuse. |
+| `CI_MERGE_REQUEST_PROJECT_ID` | GitLab predefined | No | Omitted | Must match the project for experimental MR reuse. |
+| `CI_MERGE_REQUEST_SOURCE_PROJECT_ID` | GitLab predefined | No | Omitted | Restricts experimental MR reuse to same-project branches. |
 | `CI_JOB_ID` | GitLab predefined | No | Omitted | Bounded job identity stored as non-authoritative invocation evidence and, when present, bound into the ordinary receipt or note-capable private status so `post` rejects another job's handoff. |
 | **`CI_PIPELINE_SOURCE`** | GitLab predefined / example rules | Yes for example job selection | None | The public example runs review jobs only for `merge_request_event`. |
 | `OCR_GITLAB_TARGET_PROTECTION_MODE` | Operator / GitLab snapshot acquisition | No | `auto` | Closed selector: `auto` uses the actual target when protected, or the same project's protected default branch as policy authority when the actual target is unprotected. `required` rejects an unprotected target; `unprotected` retains the earlier constrained profile. An explicitly assigned empty, whitespace, mixed-case, malformed, or unknown value fails closed. |

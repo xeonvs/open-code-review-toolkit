@@ -6,9 +6,8 @@ API credentials. Check which revision the report covers before acting on it.
 
 See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
 
-Run `ocr-ci review` and `ocr-ci post` in the same job. The `--reuse`
-option is local only. Do not copy private results or local history through
-CI caches or artifacts. A retry runs a fresh review. With a validated review
+Run `ocr-ci review` and `ocr-ci post` in the same job. GitLab [file reuse](#experimental-file-reuse) is opt-in. Do not copy private results or local history through
+CI caches or artifacts. By default a retry runs a fresh review. With a validated review
 receipt, posting replaces the summary and keeps open findings. A missing
 finding does not mean the defect was fixed. Verify the fix before resolving
 the discussion. See [repeat handling](operations.md#will-ocr-report-the-same-bug-again).
@@ -30,9 +29,58 @@ Use a `linux/amd64` runner with an executor that honors the GitLab `image:` sett
 image at a pinned Docker Hub manifest digest and installs the Linux amd64 OCR
 binary.
 
+## Experimental file reuse
+
+In 0.20.0, add `--reuse` to **review** before the native argument separator.
+Keep `post` in the same job. Without the flag the job neither requests nor
+produces history. This experiment can save work on the next push when
+only a few files change. Budget for a full review on every run.
+
+Use a same-project detached MR pipeline with a protected target and trusted
+runners. Pin the entire job configuration to a protected ref, including its
+includes and install steps. Prevent source authors from overriding variables
+or running their own code with the bot token. Use a dedicated API token
+available only to that trusted job. Leave reuse off if those guarantees
+are unavailable. Never expose a protected credential to untrusted jobs.
+
+Keep DLP and strict posting enabled. Use `OCR_REVIEW_CONTEXT_MODE=off`,
+`OCR_REVIEW_DIAGRAM_MODE=off`, the built-in evidence server and a qualified
+OCR binary without Analysis. Retain the complete Git history. Configure the
+existing job to upload only the following inventory on success. Choose
+artifact access that allows the bot to read it. Reserve the filename and
+start with a clean checkout without downloads from earlier jobs.
+
+```yaml
+artifacts:
+  paths: [.ocr-ci-history.json]
+  expire_in: 1 day
+```
+
+The first full review can seed the next push. The bot reads the current
+commit, MR pipelines, active jobs and the named artifact by job ID.
+It requires one successful pipeline on the sole parent and one matching
+successful job. The current review must have the same base, target, policy,
+model, credentials, rules, shared evidence and file set. Only unchanged
+files reviewed alone without findings, extra reads or replay requirements
+can qualify. The toolkit checks dependencies and confirms the exact exclusions
+in a second OCR preview. Static analysis cannot establish semantic independence
+for every change. Omit `--reuse` for a fresh assessment of every selected file.
+
+A narrowed review reports partial coverage, retains open threads, cannot
+approve and does not seed another job. The runner can report a missing
+optional artifact. A failed upload or expired inventory costs a full review
+on the next push. No comment text, source, local history or credentials belong
+in this artifact. Path hashes can reveal membership to repository readers.
+
+| When access changes | Result |
+| --- | --- |
+| The previous job or artifact is unavailable before review | Keep the full native selection. |
+| Parent proof disappears before post | If the current receipt, MR and posting rights still validate, publish fresh findings as partial and fail the job. Rerun without reuse. |
+| Current authorization, result integrity or MR freshness cannot be established | Stop publication. Preserve prior discussions. A disposable runner may lose unpublished work. Restore access and rerun. |
+
 ## Follow a running review
 
-Each job starts a fresh review of the selected MR changes. A later push
+By default each job starts a fresh review of the selected MR changes. A later push
 can reuse earlier discussion decisions. It cannot load the file history
 of a [local review](local.md#review-a-fix-after-an-earlier-review).
 

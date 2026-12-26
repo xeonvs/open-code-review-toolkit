@@ -431,13 +431,18 @@ def _scoped_candidates(
     }
 
 
-def _shared_evidence(store: EvidenceStore | None) -> str:
+def _shared_evidence(
+    store: EvidenceStore | None, *, bound_invocations: frozenset[str] = frozenset()
+) -> str:
+    """Hash shared facts except invocation IDs authenticated separately by the caller."""
     if store is None:
         return ""
     fingerprints = []
     records: tuple[EvidenceRecord | CoverageRecord, ...] = (*store.records, *store.coverage)
     for record in records:
-        if record.kind == "repository.file":
+        if record.kind == "repository.file" or (
+            record.kind == "review.ci_context" and record.provenance in bound_invocations
+        ):
             continue
         data = record.to_dict()
         data.pop("id", None)

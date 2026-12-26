@@ -48,7 +48,12 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _read_page(
-    url: str, token: str, *, deadline: float, user_agent: str = DEFAULT_FORGE_API_USER_AGENT
+    url: str,
+    token: str,
+    *,
+    deadline: float,
+    user_agent: str = DEFAULT_FORGE_API_USER_AGENT,
+    artifact: bool = False,
 ) -> tuple[object, bool]:
     """Read one bounded JSON page and report whether another page exists."""
 
@@ -73,7 +78,7 @@ def _read_page(
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler)
     try:
         with opener.open(request, timeout=remaining) as response:
-            if response.headers.get_content_type() != "application/json":
+            if not artifact and response.headers.get_content_type() != "application/json":
                 raise GitLabProviderError("GitLab CI outcome content type is invalid")
             raw = response.read(MAX_PAGE_BYTES + 1)
             if len(raw) > MAX_PAGE_BYTES:
@@ -315,3 +320,57 @@ def acquire_gitlab_ci_outcomes(
     if first_digest != second_digest:
         return CIOutcomeSnapshot(state="mutated", records=(), omitted=0, invalid=1)
     return second
+
+
+def previous_inventory(head: str, environment: Mapping[str, str]) -> tuple[str, int, int, object]:
+    """Fetch one active successful job on the sole parent of this MR revision."""
+    project = _numeric_identifier(environment, "CI_PROJECT_ID")
+    mr = _numeric_identifier(environment, "CI_MERGE_REQUEST_IID")
+    root = f"{_api_root(environment)}/projects/{project}"
+    deadline = time.monotonic() + 15
+    token = environment["GITLAB_API_TOKEN"]
+    agent = resolve_forge_api_user_agent(environment)
+
+    def fetch(path: str, *, artifact: bool = False) -> Any:
+        value, more = _read_page(
+            root + path, token, deadline=deadline, user_agent=agent, artifact=artifact
+        )
+        if more:
+            raise GitLabProviderError("ambiguous history page")
+        return value
+
+    commit = fetch(f"/repository/commits/{head}")
+    if (
+        not isinstance(commit, dict)
+        or commit.get("id") != head
+        or not isinstance(commit.get("parent_ids"), list)
+    ):
+        raise GitLabProviderError("missing history parent")
+    (parent,) = commit["parent_ids"]
+    if not isinstance(parent, str) or not SHA_RE.fullmatch(parent):
+        raise GitLabProviderError("invalid history parent")
+    pipelines = fetch(f"/merge_requests/{mr}/pipelines?per_page=100")
+    if not isinstance(pipelines, list) or not all(isinstance(row, dict) for row in pipelines):
+        raise GitLabProviderError("invalid history pipelines")
+    (pipeline,) = [row for row in pipelines if row.get("sha") == parent]
+    pid = _positive_id(pipeline["id"])
+    if (
+        pipeline.get("status") != "success"
+        or pipeline.get("source") != "merge_request_event"
+        or pipeline.get("project_id") != int(project)
+        or pid >= int(_numeric_identifier(environment, "CI_PIPELINE_ID"))
+    ):
+        raise GitLabProviderError("ineligible history pipeline")
+    jobs = fetch(f"/pipelines/{pid}/jobs?per_page=100")
+    if not isinstance(jobs, list) or not all(isinstance(row, dict) for row in jobs):
+        raise GitLabProviderError("invalid history jobs")
+    (job,) = [row for row in jobs if row.get("name") == environment["CI_JOB_NAME"]]
+    jid = _positive_id(job["id"])
+    if (
+        job.get("status") != "success"
+        or job.get("erased_at") is not None
+        or job["commit"]["id"] != parent
+        or job["pipeline"]["id"] != pid
+    ):
+        raise GitLabProviderError("ineligible history job")
+    return parent, pid, jid, fetch(f"/jobs/{jid}/artifacts/.ocr-ci-history.json", artifact=True)

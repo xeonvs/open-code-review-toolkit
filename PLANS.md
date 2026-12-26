@@ -69,7 +69,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-027 | Preserve visibility of prior findings during local reuse. | WQ-23 | done |
 | REQ-028 | Assess secure GitLab history and findings continuity before a version decision. | WQ-24 | done |
 | REQ-029 | Preserve local history across refresh with native registration proof. | WQ-25 | done |
-| REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | blocked |
+| REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | in_progress |
 
 ### Explicit Non-Goals
 
@@ -151,7 +151,7 @@ branch. Bring it into the delivery after approval or verify it has landed.
   Measure actual dispatch, signed coverage and live discussions. Treat
   user exclusions as partial coverage only. Keep the fixture outside
   production and stop if identical histories permit different decisions.
-- WQ-26 `blocked` — REQ-030. Trust project CI administrators and their
+- WQ-26 `in_progress` — REQ-030. Trust project CI administrators and their
   runners for the pinned configuration profile. Test history transfer
   under Developer permissions and require the current diff, findings
   and approval checks in WQ-24 before shipping an opt-in.
@@ -608,6 +608,38 @@ This confirms selection in a fixed fixture only. It does not qualify
 cross-job reuse, configuration changes, hostile history, real credential
 delivery or savings with a live model. Keep REQ-030 blocked.
 
+#### WQ-26 — Opt-in implementation and permission changes
+
+The owner authorized local integration and commits for 0.20.0. Use the same
+`--reuse` flag on review. Keep local history separate. Authenticate the
+current private result, review settings and parent inventory separately
+using the dedicated job bot credential. Match job and pipeline IDs against
+GitLab independently of shared evidence. Only a full published job can
+seed its direct child. Require strict posting and preserve partial coverage.
+Keep default templates unchanged.
+
+On isolated GitLab CE 19.7.0, Developer pushes triggered a pinned protected
+configuration. Two disposable Linux amd64 runners installed the same wheel
+at different checkout paths with OCR 1.15.2 and a synthetic model endpoint.
+The full six-file review admitted three clean files. Editing one of them
+left two reusable. Four fresh files included the prior finding and both
+readers. The MR retained three distinct open threads. Changing the model
+reran all six. Corrupting the MAC before upload also reran all six under
+unchanged settings. Earlier development runs caught invocation IDs in the
+settings digest and a CLI edit error, both corrected before these checks.
+
+A restricted artifact returned HTTP 403 to a Developer before review.
+All six files ran and publication succeeded. On a separate MR the same
+account could read the parent during review. Reducing its role before
+post revoked that access. The current job retained the original thread,
+added two new findings, reported the two missing files, blocked approval
+and exited nonzero. A read-only API token produced a write refusal with
+unchanged prior notes. Unpublished private results expire with the job.
+No real model savings, alternate storage backends or production credential
+delivery were tested. Earlier CE probes and regression tests cover erased
+and competing jobs and stale MR publication.
+
+
 #### WQ-08 range retention and registration follow-up
 
 On OCR 1.15.2, returning to a wider synthetic range required two fresh
@@ -987,16 +1019,14 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-25 is complete locally. WQ-26 did not qualify CI reuse. Keep it disabled.
-Use producer-qualified eligibility only. Before admitting it, bind the
-current review inputs (policy, model, tools, evidence and selection) and
-the verified producer to the current receipt. Revalidate at post and
-distinguish reused files from unrelated exclusions. Keep full review on
-unknown inputs. Require the WQ-24 negative controls before opt-in.
+WQ-25 is complete locally. WQ-26 has an opt-in implementation and CE
+qualification. Complete the reporting check by separating GitLab history
+from native reuse in offline telemetry. Check the producer, current and
+older summaries, and both languages without estimating saved spending.
 Reconcile branch, milestone, draft and release metadata before promotion.
 
 WQ-23 and WQ-24 are local only. Wait for authorization before pushing
-the outstanding commits to draft #483. CI history remains disabled.
+the outstanding commits to draft #483. GitLab history remains off by default.
 
 WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22
 and their review corrections are part of the Toolkit draft checkpoint.

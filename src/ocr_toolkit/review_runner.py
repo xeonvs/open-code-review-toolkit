@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 from ocr_toolkit import (
     analysis_advice,
     configure,
+    gitlab_history,
     local_chatgpt,
     local_continuation,
     local_incremental,
@@ -559,6 +560,8 @@ class ReviewRunState:
     continuation: local_continuation.Continuation | None = None
     incremental: bool = False
     reuse: bool = False
+    gitlab_reuse: bool = False
+    history: gitlab_history.History | None = None
     incremental_session: local_incremental.IncrementalSession | None = None
     history_binding: tuple[Path | None, object] | None = dataclass_field(default=None, repr=False)
     registration: local_registration.Registration | None = dataclass_field(default=None, repr=False)
@@ -2181,6 +2184,7 @@ def _finalize_ocr_result(
             TOOLKIT_REVIEW_SELECTION_KEY,
             WORKSPACE_RESULT_KEY,
             INCREMENTAL_RESULT_KEY,
+            gitlab_history.KEY,
             analysis_advice.RESULT_KEY,
             analysis_job.RECOVERY_KEY,
         ):
@@ -2504,6 +2508,12 @@ def _finalize_ocr_result(
                 report = replace(report, incremental=full_review)
         if state is not None and state.advice is not None:
             finalized[analysis_advice.RESULT_KEY] = state.advice.payload()
+        if state is not None and state.history is not None and ocr_exit_code == 0:
+            try:
+                state.history.seal(finalized)
+            except gitlab_history.UNAVAILABLE as exc:
+                if state.history.skipped:
+                    raise ReviewRunnerError("Could not verify GitLab reuse coverage") from exc
         return finalized
 
     try:
@@ -3096,7 +3106,8 @@ def _run_background_qualified_review(
                 or (
                     state
                     and (
-                        state.plan_projection
+                        state.history is not None
+                        or state.plan_projection
                         or state.preview_only
                         or (state.local and state.progress is not None)
                     )
@@ -3109,6 +3120,25 @@ def _run_background_qualified_review(
                 else {}
             ),
         )
+        if state is not None and state.history is not None:
+            proposal = state.history.narrow(qualification.preview_stdout, production_args)
+            if proposal is not None:
+                candidate_args, paths = proposal
+                try:
+                    candidate = _qualify_review_background(
+                        candidate_args,
+                        ocr_binary=ocr_binary,
+                        session_home=session_home,
+                        projection=projection,
+                        retain_preview=True,
+                        **guard_options,
+                    )
+                    if state.history.confirm(candidate.preview_stdout, paths):
+                        production_args = candidate_args
+                        qualification = candidate
+                        print(f"GitLab history: reusing {len(paths)} clean files.", file=sys.stderr)
+                except (ReviewRunnerError, ValueError):
+                    print("GitLab history preview rejected. Running full review.", file=sys.stderr)
         if incremental is not None:
             narrowed_args = incremental.select(qualification.preview_stdout)
             continuation = state.continuation if state is not None else None
@@ -4310,8 +4340,8 @@ def run_evidence_review(
         raise ReviewRunnerError("Preview requires a standalone local source")
     if workspace is not None and (not local or reuse or continue_local or incremental):
         raise ReviewRunnerError("Workspace review is local and does not support reuse")
-    if reuse and not local:
-        raise ReviewRunnerError("--reuse requires --local")
+    if reuse and not local and not is_merge_request_environment(os.environ):
+        raise ReviewRunnerError("--reuse requires --local or a GitLab merge request")
     if (continue_local or incremental) and not local:
         raise ReviewRunnerError("Recovery requires local review")
     if continue_local and incremental:
@@ -4321,8 +4351,9 @@ def run_evidence_review(
         preview_only=preview is not None,
         workspace=workspace,
         continue_local=continue_local,
-        incremental=incremental or reuse,
-        reuse=reuse,
+        incremental=incremental or (reuse and local),
+        reuse=reuse and local,
+        gitlab_reuse=reuse and not local,
     )
     report_destination: Path | None = None
     local_input_error: ReviewRunnerError | None = None
@@ -5466,6 +5497,43 @@ def _run_evidence_review(
             ocr_binary, native_version, "file_read_misses"
         ):
             read_miss_version = native_version
+        if state.gitlab_reuse:
+            from ocr_toolkit.posting.settings import strict_posting
+
+            asset = preflight.qualified_local_executable_identity(
+                ocr_binary, native_version, "local_review_incremental"
+            )
+            if (
+                asset
+                and dlp_enabled
+                and not servers
+                and not state.analysis.enabled
+                and not gitlink_detected
+                and projection is not None
+                and not projection.gitlink_diff
+                and enrichment is None
+                and state.diagram_mode == "off"
+                and strict_posting()
+            ):
+                try:
+                    state.history = gitlab_history.History.prepare(
+                        identity,
+                        effective_range,
+                        production_args,
+                        artifacts,
+                        asset,
+                        bootstrap,
+                        store,
+                        summary,
+                        tuple(composition.secret_values),
+                    )
+                except (*gitlab_history.UNAVAILABLE, OCRConfigError):
+                    pass
+            if state.history is None:
+                print(
+                    "GitLab history unavailable for this profile. Running full review.",
+                    file=sys.stderr,
+                )
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,
@@ -5480,7 +5548,10 @@ def _run_evidence_review(
             projection=projection,
             **(
                 {"state": state}
-                if state.local or state.progress is not None or state.analysis.enabled
+                if state.local
+                or state.progress is not None
+                or state.analysis.enabled
+                or state.history is not None
                 else {}
             ),
         )
@@ -5562,6 +5633,22 @@ def _run_evidence_review(
                     evidence_action_counts, protocol = read_execution_receipt(
                         artifacts.action_receipt
                     )
+                    if state.history is not None and exit_code == 0:
+                        try:
+                            state.history.observe(
+                                session_home,
+                                load_ocr_result(result_path),
+                                evidence_action_counts,
+                                store,
+                                summary,
+                            )
+                        except (
+                            *gitlab_history.UNAVAILABLE,
+                            OcrResultMissing,
+                            OcrResultTooLarge,
+                            OcrResultMalformed,
+                        ):
+                            print("GitLab history: no verified dependency trace.", file=sys.stderr)
                     if native_version is not None and not state.local:
                         review_runtime = runtime_observation(
                             native_version,
@@ -5663,7 +5750,10 @@ def _run_evidence_review(
                     **({"report_consumer": state.admit_report} if state.local else {}),
                     **(
                         {"state": state}
-                        if state.local or state.progress is not None or state.analysis.enabled
+                        if state.local
+                        or state.progress is not None
+                        or state.analysis.enabled
+                        or state.history is not None
                         else {}
                     ),
                 )

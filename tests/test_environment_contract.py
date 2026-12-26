@@ -78,6 +78,9 @@ GITLAB_DEFAULTS = {
     "CI_MERGE_REQUEST_EVENT_TYPE": "None",
     "CI_PIPELINE_ID": "Omitted",
     "CI_JOB_ID": "Omitted",
+    "CI_JOB_NAME": "Omitted",
+    "CI_MERGE_REQUEST_PROJECT_ID": "Omitted",
+    "CI_MERGE_REQUEST_SOURCE_PROJECT_ID": "Omitted",
     "CI_PIPELINE_SOURCE": "None",
     "OCR_GITLAB_TARGET_PROTECTION_MODE": "auto",
 }
