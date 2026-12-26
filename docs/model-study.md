@@ -11,6 +11,14 @@ comments tell you how often the reviewer was right when it spoke up.
 They tell you nothing about the defects it passed over. This case illustrates
 the risk but cannot establish whether bias caused either miss.
 
+**What the research says.** In [Play Favorites](https://arxiv.org/abs/2508.06709),
+some models scored their own answers more generously even after researchers
+accounted for human judgments of quality. [Mitigating Self-Preference by
+Authorship Obfuscation](https://arxiv.org/abs/2512.05379) found that models
+could recognize their own answers even when the authors were unnamed.
+Both studies examined answer evaluation. Neither explains why the reviewer
+missed these two code defects.
+
 The choice of reviewer mattered in this case. Switching models alone was no
 guarantee. Five other reviewers found only 2 to 5 of those 16 defects each.
 Try a model on a change with known defects before you rely on it.

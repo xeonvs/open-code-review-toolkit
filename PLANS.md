@@ -69,7 +69,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-027 | Preserve visibility of prior findings during local reuse. | WQ-23 | done |
 | REQ-028 | Assess secure GitLab history and findings continuity before a version decision. | WQ-24 | done |
 | REQ-029 | Preserve local history across refresh with native registration proof. | WQ-25 | done |
-| REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | pending |
+| REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | blocked |
 
 ### Explicit Non-Goals
 
@@ -139,7 +139,7 @@ branch. Bring it into the delivery after approval or verify it has landed.
   require the run-specific proof, preserve it in authenticated checkpoints
   and check the active registration again before saving. Keep the metadata
   path for released OCR versions and leave API authentication unchanged.
-- WQ-26 `pending` — REQ-030. Reuse the two-runner fixture to test the
+- WQ-26 `blocked` — REQ-030. Reuse the two-runner fixture to test the
   normal GitLab review and post commands. Require the producer, current
   diff, findings and approval checks in WQ-24 before shipping an opt-in.
   Keep CI history disabled if the checks cannot be demonstrated.
@@ -282,6 +282,13 @@ claiming a change. Preserve old snapshot reads and review new-reader/old-reader
 behavior before changing any persisted schema.
 
 ### Verification
+
+- WQ-26 run unmodified review and post on an isolated GitLab CE project.
+  Compare an original discussion with the state after an unrelated edit.
+  Test foreign job and modified inputs, verify actual comments and approval
+  state, and distinguish rejection of all history from safe reuse.
+- WQ-09 link the two studies of answer evaluation in the guide and landing
+  page. Keep their results separate from the observed code review misses.
 
 - WQ-25 test a real local range after a synthetic refresh, including 3/17
   completed files, 14 fresh files, retained findings, reconstructed
@@ -427,6 +434,34 @@ changed policy and credentials, a concurrent push, an unresolved finding
 on an unchanged file, and a missing artifact. Untrusted history must give
 no coverage credit. A narrowed run must preserve earlier threads and never
 approve. The private local result remains ineligible for posting.
+
+#### WQ-26 — GitLab CE qualification
+
+On 2026-12-26, two disposable runners with different checkouts ran the
+101393d wheel, OCR 1.15.2 and a synthetic HTTPS model on GitLab CE 19.7.0.
+The project selected its CI file from protected main. Changes on an
+unprotected source branch triggered MR pipelines despite a different CI
+file in that branch. Each review job ran review and direct post together. The
+fixture mounted a test bot credential. Credential delivery, draft mode
+and automatic approval were outside this test.
+
+The review and a competing job in the same pipeline both published a
+synthetic inventory under the same name. The API distinguished producers
+by job ID. No production code consumes these inventories. Post refused
+the competing inventory, a changed receipt and a different job's result
+after a push and on a same-SHA retry. Discussions and approvals matched
+their pre-operation state after each refusal. CI review rejected
+`--reuse` with exit 2. Every normal review completed all six files.
+
+After only b.py changed, the original a.py discussion stayed open and
+the same finding appeared again. GitLab returned the new head in
+`position` without `original_position`, so the old anchor could not be
+proven. After only c.py changed, the model omitted the defect. Both
+discussions remained open while the new summary reported no findings.
+Fresh disposable runners on that same head first reported the defect and then
+omitted it. The second full post deleted the untouched inline note from
+the first retry (note 9), leaving only the earlier revisions' discussions.
+This replacement behavior cannot guarantee retention across retries.
 
 #### WQ-08 range retention and registration follow-up
 
@@ -807,9 +842,11 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-25 is complete locally. For WQ-26, first verify producer identity for
-a specific artifact from a disposable runner under the documented GitLab
-permissions. Stop if a competing job can supply accepted history.
+WQ-25 is complete locally. WQ-26 did not qualify CI reuse. Keep it disabled.
+Resume only with a trusted producer and a consumer that binds omitted work
+to the current diff. Require a positive control with fewer dispatches and
+the WQ-24 negative controls before opt-in. Rejecting every input cannot
+demonstrate safe reuse.
 Reconcile branch, milestone, draft and release metadata before promotion.
 
 WQ-23 and WQ-24 are local only. Wait for authorization before pushing
