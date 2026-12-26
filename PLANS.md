@@ -145,6 +145,12 @@ branch. Bring it into the delivery after approval or verify it has landed.
   require the current head, matching path and line and identical source blobs.
   Verify retries, unrelated pushes and changed findings through review and post
   before reconsidering the separate history transport gate.
+- WQ-26 experiment `done` — Compare a Developer-readable clean-file inventory
+  with the same input plus local dependency checks and a cold control.
+  Use the installed review and post commands on disposable CE runners.
+  Measure actual dispatch, signed coverage and live discussions. Treat
+  user exclusions as partial coverage only. Keep the fixture outside
+  production and stop if identical histories permit different decisions.
 - WQ-26 `blocked` — REQ-030. Trust project CI administrators and their
   runners for the pinned configuration profile. Test history transfer
   under Developer permissions and require the current diff, findings
@@ -543,6 +549,65 @@ Only consider non-sensitive inventory from an active successful review
 job bound to this MR and its expected prior head. Never rely on author-
 supplied job IDs or grant coverage for missing or unverified data.
 
+#### WQ-26 — Minimal history across disposable runners
+
+GitLab CE 19.7.0 ran detached MR pipelines from protected main for an
+unprotected branch owned by a non-admin Developer. Each job had a fresh
+runner registration, checkout and home. A test bot with Developer access
+read job metadata and posted directly. The consumer downloaded the artifact
+by job ID with its job token. Both jobs ran the installed review and post
+commands with OCR 1.15.2 and a deterministic HTTPS peer. Only the producer
+of the qualified inventory used a temporary instrumented Toolkit build.
+The test fixture selected exclusions outside the CLI. No CI reuse switch
+or production exporter was added.
+
+The six files were count.py (existing finding), price.py (return value
+changed from two to three), receipt.py (imports price), ticket.py (no
+import), double.py and square.py. The peer read price.py through OCR when
+reviewing either receipt or ticket. Both still expected two. The peer
+handled every file in a batch after an initial single-file stub missed
+a grouped item. Discard that initial static run.
+
+| Selection | Fresh files | Distinct findings in current result | Coverage |
+| --- | ---: | ---: | --- |
+| Unchanged clean paths only | 2 | 1 | Partial |
+| Also check static dependencies | 3 | 2 | Partial |
+| Full control on the same head | 6 | 3 | Complete |
+| Qualify before export, then check static dependencies | 4 | 3 | Partial |
+| Erase the producer job's artifact and retry the same head | 6 | 3 | Complete |
+
+The 501-byte inventory contained schema, project, MR, job, base, head and
+hashes of completed paths without comments. Neither those hashes nor the
+aggregate file_read count identified ticket.py as a reader. The regression
+in test_local_incremental.py swaps two groups' reads with the same clean
+files and counts. Their safe selections differ.
+
+The second pair repeated the edit after a fresh baseline. Before removing
+the private session, the producer called NativeDependencies.inspect,
+verified terminal items and used scopes with the manifest, tool and
+evidence counts, summary, store and DLP checks. Only independent singleton
+groups without head reads or replay requirements could qualify. After
+successful full review, passed publication filtering and post, the fixture
+removed paths with findings. Three hashes remained in 365 bytes. These
+hashes are enumerable by project readers. They do not conceal membership.
+No code, comment text, credentials, native session or local signing key
+was transferred.
+
+The consumer required a unique successful prior MR pipeline on the sole
+parent, an active successful review job, matching project, MR, job, base
+and head, ancestry and the same ordinary path set. It removed changed
+paths and used the existing static dependency check before passing
+literal exclusions. Only double.py and square.py were skipped. After the
+Developer erased the baseline, the fixture performed a full review.
+Both results matched on paths, line ranges, content, existing code,
+category and severity. The MR retained three open threads without
+duplicates. Live automatic approval was disabled.
+
+All narrowed receipts reported user exclusions and zero native reuse.
+This confirms selection in a fixed fixture only. It does not qualify
+cross-job reuse, configuration changes, hostile history, real credential
+delivery or savings with a live model. Keep REQ-030 blocked.
+
 #### WQ-08 range retention and registration follow-up
 
 On OCR 1.15.2, returning to a wider synthetic range required two fresh
@@ -923,12 +988,11 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 ### Resume Point
 
 WQ-25 is complete locally. WQ-26 did not qualify CI reuse. Keep it disabled.
-Check whether a Developer-readable inventory can safely prove reusable
-clean work without exposing source, findings or private review state.
-If it cannot, keep full review. Require the current receipt to cover
-omitted work, demonstrate fewer dispatches and pass
-the WQ-24 negative controls before opt-in. Rejecting every input cannot
-demonstrate safe reuse.
+Use producer-qualified eligibility only. Before admitting it, bind the
+current review inputs (policy, model, tools, evidence and selection) and
+the verified producer to the current receipt. Revalidate at post and
+distinguish reused files from unrelated exclusions. Keep full review on
+unknown inputs. Require the WQ-24 negative controls before opt-in.
 Reconcile branch, milestone, draft and release metadata before promotion.
 
 WQ-23 and WQ-24 are local only. Wait for authorization before pushing
