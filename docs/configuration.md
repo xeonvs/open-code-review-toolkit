@@ -301,7 +301,9 @@ admissible findings if it can verify cleanup and accounting. Look for
 is disabled. Expiry alone does not retry the model or discard the review.
 If session deletion returns HTTP 429 or 503, Toolkit can retry the DELETE
 once after the server's `Retry-After` delay (seconds or HTTP date). Both
-attempts and the wait share 30 seconds. Toolkit skips the retry if the hint
+attempts and the wait share 30 seconds per session. Sessions close in
+parallel, so one server's delay does not consume another's retry window.
+Toolkit skips the retry if the hint
 is ambiguous or the delay would exhaust that limit. Without a hint, only
 503 gets a retry after 100 ms. The review and tool calls are never replayed
 as part of cleanup.

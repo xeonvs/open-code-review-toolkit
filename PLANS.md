@@ -1100,6 +1100,14 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+Toolkit self-review of b545b0b..f432719 with `--reuse` reviewed six of six
+selected files fresh. Reviewed the excluded HTTPS tests separately. Both
+findings reproduced before correction. An unread relay buffer blocked
+shutdown, and serial session deletion prevented overlapping retry delays.
+After correction, two HTTPS sessions each requested 20 seconds of delay
+and completed both retries in 20.02 seconds total. The blocked relay
+test verified session deletion before the reader disconnected.
+
 WQ-26 cleanup follow-up completed for 0.20.0. Retry an empty session DELETE once
 after a fully read 429 or 503 with a valid Retry-After within the remaining
 deadline. Without a hint, retry only 503. Keep the same

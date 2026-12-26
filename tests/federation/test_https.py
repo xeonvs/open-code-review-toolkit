@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import socket
 import ssl
 import subprocess
 import threading
@@ -39,6 +40,7 @@ def tls_peer(
     trust_certificate: bool = True,
     delete_statuses: tuple[int, ...] = (204,),
     retry_after: str | None = None,
+    delete_barrier: threading.Barrier | None = None,
 ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """Provide a controlled TLS peer beyond the actual HTTP adapter and SDK transport."""
     directory.mkdir()
@@ -151,7 +153,8 @@ def tls_peer(
             self.send_header("Content-Type", content_type)
             self.send_header("Set-Cookie", "synthetic_state=untrusted")
             if legacy and request["method"] == "initialize":
-                self.send_header("Mcp-Session-Id", "synthetic-session")
+                session = self.path.rsplit("/", 1)[-1] if delete_barrier else "synthetic-session"
+                self.send_header("Mcp-Session-Id", session)
             if mode == "redirect":
                 self.send_header("Location", "/redirected")
             if mode == "gzip":
@@ -197,7 +200,15 @@ def tls_peer(
                         self.wfile.write(b"x")
                         time.sleep(0.06)
                 return
-            attempt = sum(item["method"] == "DELETE" for item in observed)
+            if delete_barrier:
+                try:
+                    delete_barrier.wait(timeout=3)
+                except threading.BrokenBarrierError:
+                    self.send_error(500)
+                    return
+            attempt = sum(
+                item["method"] == "DELETE" and item["path"] == self.path for item in observed
+            )
             self.send_response(delete_statuses[min(attempt, len(delete_statuses)) - 1])
             if retry_after is not None:
                 self.send_header("Retry-After", retry_after)
@@ -365,6 +376,7 @@ def test_tls_does_not_trust_ambient_certificate_environment(tmp_path: Path) -> N
         (["Sunday, 06-Nov-94 08:49:37 GMT"], 0),
         (["Sun Nov  6 08:49:37 1994"], 0),
         (["Sun, 06 Nov 1994 08:49:37 GMT junk"], None),
+        (["Mon, 06 Nov 1994 08:49:37 GMT"], None),
         (["Sun, 31 Feb 2024 08:49:37 GMT"], None),
         (["0", "1"], None),
         ([""], None),
@@ -455,6 +467,42 @@ def test_exhausted_wire_budget_before_session_delete_blocks_receipt(
         with pytest.raises(FederationError, match="cleanup_failed"):
             gateway.close()
         assert sum(item["method"] == "DELETE" for item in observed) == remaining
+
+
+def test_late_retry_wakeup_cannot_send_another_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scheduling delay can consume the remaining deadline after the hint was accepted."""
+    from ocr_toolkit.federation.transport import CALL_SECONDS, BoundedHTTP, WireBudget
+
+    async def exercise(url: str) -> None:
+        """Advance only this event loop's clock when the server's wait begins."""
+        loop = asyncio.get_running_loop()
+        sleep = asyncio.sleep
+        budget = WireBudget(time.monotonic())
+        request = httpx2.Request("DELETE", url, headers={"Mcp-Session-Id": "synthetic-session"})
+
+        async def late_wakeup(delay: float) -> None:
+            """Resume at the deadline before the timeout callback gets its next turn."""
+            if delay != 2:
+                await sleep(delay)
+                return
+            late = loop.time() + CALL_SECONDS
+            patch.setattr(loop, "time", lambda: late)
+
+        async with BoundedHTTP(url, budget) as transport:
+            with monkeypatch.context() as patch:
+                patch.setattr(asyncio, "sleep", late_wakeup)
+                with pytest.raises(TimeoutError):
+                    await transport.handle_async_request(request)
+        assert budget.cleanup_failed
+
+    with tls_peer(tmp_path / "late", "legacy", delete_statuses=(429, 204), retry_after="2") as (
+        url,
+        observed,
+    ):
+        asyncio.run(exercise(url))
+        assert [item["method"] for item in observed] == ["DELETE"]
 
 
 def test_https_endpoint_origin_is_always_allowed() -> None:
@@ -558,3 +606,63 @@ def test_slow_delete_cannot_extend_cleanup_with_partial_reads(
         with pytest.raises(FederationError, match="cleanup_failed"):
             gateway.close()
         assert any(item["method"] == "DELETE" for item in observed)
+
+
+def test_https_sessions_can_retry_without_waiting_for_other_sessions(tmp_path: Path) -> None:
+    """Require both clients to reach each DELETE round before either gets its response."""
+    with tls_peer(
+        tmp_path / "multiple",
+        "legacy",
+        delete_statuses=(429, 204),
+        retry_after="0",
+        delete_barrier=threading.Barrier(2),
+    ) as (url, observed):
+        config = json.loads(registry(url + "/first"))
+        config["servers"]["other"] = json.loads(registry(url + "/second"))["servers"]["synthetic"]
+        gateway = start_gateway(
+            parse_registry(json.dumps(config)),
+            environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
+            run_id="a" * 32,
+        )
+        assert gateway.close()["cleanup"] == "clean"
+        deletes = [item["session"] for item in observed if item["method"] == "DELETE"]
+        assert sorted(deletes) == ["first", "first", "second", "second"]
+
+
+def test_shutdown_discards_unread_relay_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A relay that stops reading must not keep the upstream session open."""
+    from ocr_toolkit.federation.gateway import Gateway
+
+    pending = threading.Event()
+    connect = Gateway.connect
+
+    async def fill_socket(
+        owner: Gateway, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """Force pending output on the accepted socket before starting the normal relay."""
+        writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        writer.write(b"x" * 262144)
+        if writer.transport.get_write_buffer_size():
+            pending.set()
+        await connect(owner, reader, writer)
+
+    monkeypatch.setattr(Gateway, "connect", fill_socket)
+    with tls_peer(tmp_path / "blocked", "legacy") as (url, observed):
+        gateway = start_gateway(
+            parse_registry(registry(url)),
+            environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
+            run_id="a" * 32,
+        )
+        try:
+            with socket.socket(socket.AF_UNIX) as relay:
+                relay.connect(gateway.ocr_server["args"][-1])
+                assert pending.wait(3)
+                gateway._request_stop()
+                gateway._thread.join(3)
+                assert not gateway._thread.is_alive()
+        finally:
+            receipt = gateway.close()
+        assert receipt["cleanup"] == "clean"
+        assert sum(item["method"] == "DELETE" for item in observed) == 1

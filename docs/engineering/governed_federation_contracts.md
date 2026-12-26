@@ -31,8 +31,11 @@ OCR connects through a minimal fixed stdio relay to a private Unix socket. The
 socket directory is owner-only and the session accepts one bound client. No
 upstream secrets are serialized into OCR configuration or relay arguments.
 
-Shutdown stops admission, settles/cancels requests, closes sessions, terminates
-and reaps owned process groups, clears caches and joins the worker. Only verified
+Shutdown stops admission and discards buffered relay output so a stalled
+reader cannot delay cleanup. It settles outstanding requests and clears caches.
+Each SDK client enters and exits on its own task. Discovery stays sequential.
+On shutdown the tasks close sessions and reap owned process groups concurrently
+within the worker's existing join limit. Only verified
 cleanup permits finalized receipt admission. Unknown cleanup blocks publication.
 This is process ownership, not a sandbox against an operator executable escaping
 its process group or a compromised host.

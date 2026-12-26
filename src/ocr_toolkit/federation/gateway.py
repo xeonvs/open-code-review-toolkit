@@ -11,6 +11,7 @@ from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass
 from typing import Any
 
+import anyio
 import mcp_types as types
 from jsonschema import Draft202012Validator
 from mcp import Client
@@ -96,7 +97,7 @@ class Gateway:
         self.cache: OrderedDict[bytes, tuple[admission.IndexedResult, int]] = OrderedDict()
         self.cache_bytes = 0
         self.semaphore = asyncio.Semaphore(CONCURRENCY)
-        self.connections: set[asyncio.Task[Any]] = set()
+        self.connections: dict[asyncio.Task[Any], asyncio.StreamWriter] = {}
         self.connected = False
         self.closing = False
         self.server = Server(
@@ -134,6 +135,16 @@ class Gateway:
     async def prepare(self, stack: AsyncExitStack) -> None:
         """Establish selected peers and reject incomplete discovery before OCR starts."""
         interfaces = self._compile_interfaces()
+        shutdown = asyncio.Event()
+        owners = await stack.enter_async_context(anyio.create_task_group())
+        stack.callback(shutdown.set)
+
+        async def own_client(client: Client, *, task_status: anyio.abc.TaskStatus[Client]) -> None:
+            """Keep SDK entry and exit on one task per peer so shutdown deadlines overlap."""
+            async with client:
+                task_status.started(client)
+                await shutdown.wait()
+
         for spec in self.registry.servers:
             if spec.transport == "stdio":
                 env = {target: self.environment[source] for target, source in spec.env_from}
@@ -143,13 +154,14 @@ class Gateway:
                 if spec.token_from is not None:
                     headers["Authorization"] = "Bearer " + self.environment[spec.token_from]
                 transport = https_transport(spec, headers, self.budget)
-            client = await stack.enter_async_context(
+            client = await owners.start(
+                own_client,
                 Client(
                     filtered_transport(transport, self.budget),
                     cache=None,
                     mode="auto",
                     read_timeout_seconds=CALL_SECONDS,
-                )
+                ),
             )
             found: dict[str, types.Tool] = {}
             cursor: str | None = None
@@ -356,7 +368,7 @@ class Gateway:
             writer.close()
             return
         self.connected = True
-        self.connections.add(task)
+        self.connections[task] = writer
         try:
             async with framed_streams(reader, writer, self.budget) as (read, write):
                 await self.server.run(read, write, self.server.create_initialization_options())
@@ -365,14 +377,19 @@ class Gateway:
         except Exception:
             self.budget.cleanup_failed = True
         finally:
-            self.connections.discard(task)
-            writer.close()
-            with suppress(OSError, ConnectionError):
-                await writer.wait_closed()
+            try:
+                writer.close()
+                with suppress(OSError, ConnectionError):
+                    await writer.wait_closed()
+            finally:
+                self.connections.pop(task, None)
 
     async def stop(self) -> None:
         """Settle all owned work before upstream teardown and receipt finalization."""
         self.closing = True
+        # A stopped OCR process cannot drain buffered output during shutdown.
+        for writer in self.connections.values():
+            writer.transport.abort()
         pending = tuple(self.connections) + tuple(self.dispatches.values())
         for task in pending:
             task.cancel()
