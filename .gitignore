@@ -3,6 +3,7 @@ __pycache__/
 *.egg-info/
 src/ocr_toolkit/_version.py
 .coverage
+.coverage.*
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
