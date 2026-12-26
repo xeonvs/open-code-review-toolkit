@@ -11,14 +11,6 @@ comments tell you how often the reviewer was right when it spoke up.
 They tell you nothing about the defects it passed over. This case illustrates
 the risk but cannot establish whether bias caused either miss.
 
-**What the research says.** In [Play Favorites](https://arxiv.org/abs/2508.06709),
-some models scored their own answers more generously even after researchers
-accounted for human judgments of quality. [Mitigating Self-Preference by
-Authorship Obfuscation](https://arxiv.org/abs/2512.05379) found that models
-could recognize their own answers even when the authors were unnamed.
-Both studies examined answer evaluation. Neither explains why the reviewer
-missed these two code defects.
-
 The choice of reviewer mattered in this case. Switching models alone was no
 guarantee. Five other reviewers found only 2 to 5 of those 16 defects each.
 Try a model on a change with known defects before you rely on it.
@@ -26,6 +18,22 @@ Try a model on a change with known defects before you rely on it.
 The Toolkit maintainer ran this experiment and [reported the results on 25 December 2026](https://github.com/xeonvs/open-code-review-toolkit/issues/484).
 The figures come from that report. This summary does not independently
 reproduce the reviews. The linked issue includes token counts and gateway rates.
+
+## What the research says
+
+These four preprints ask different questions. None establishes why the author
+model missed the two serious defects in this merge request.
+
+| Question and study | What the researchers measured | What to take away |
+| --- | --- | --- |
+| Do models favor their own answers? [Play Favorites](https://arxiv.org/abs/2508.06709) | The researchers compared model scores while accounting for human ratings of answer quality. | Some models gave their own answers higher scores. Scoring answers differs from finding bugs. |
+| Can a model recognize its work? [Mitigating Self-Preference by Authorship Obfuscation](https://arxiv.org/abs/2512.05379) | Models tried to identify their own responses without author labels. | Some could recognize them. Hiding authorship alone cannot guarantee an independent judgment. |
+| Do edits improve code? [Cross-Model LLM Code Review](https://arxiv.org/html/2607.21656v1#S4) | On 116 LiveCodeBench tasks, the authors tested drafts before and after edits. Pass rates for Codex drafts were 71.6% initially, 84.5% after self-review and 89.7% after Claude review. Claude drafts passed 91.4% initially, 91.4% after self-review and 82.8% after Codex review. | In the last pairing, edits fixed 3 tasks and broke 13. These are test outcomes. Comparisons with the initial draft do not establish a significant difference between reviewers. |
+| Do reviewers catch different defects? [When Does a Second Model Help?](https://arxiv.org/html/2610.01471v2) | On 30 documents, code samples and scripts, an automated matcher counted 85 of 150 planted errors (56.7%) across one review by each model versus 64 (42.7%) across two fresh author-model reviews in the first comparison. | The mixed pair had no statistically established advantage over two reviews by the strong alternative. The comparison cannot isolate model diversity from reviewer skill. |
+
+On code alone in the last study, the author model in a fresh session scored
+higher on F1 (40.7% versus 37.2%) but had lower recall (36.7% versus 40%).
+Choose a reviewer using defects you care about and test its proposed fixes.
 
 ## One merge request, seven reviewers
 

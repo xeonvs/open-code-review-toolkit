@@ -287,8 +287,8 @@ behavior before changing any persisted schema.
   Compare an original discussion with the state after an unrelated edit.
   Test foreign job and modified inputs, verify actual comments and approval
   state, and distinguish rejection of all history from safe reuse.
-- WQ-09 link the two studies of answer evaluation in the guide and landing
-  page. Keep their results separate from the observed code review misses.
+- WQ-09 compare four preprints in the guide and landing page. Separate
+  answer scoring, defect detection and test results after edits from #484.
 
 - WQ-25 test a real local range after a synthetic refresh, including 3/17
   completed files, 14 fresh files, retained findings, reconstructed
