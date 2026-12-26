@@ -15,7 +15,7 @@ The choice of reviewer mattered in this case. Switching models alone was no
 guarantee. Five other reviewers found only 2 to 5 of those 16 defects each.
 Try a model on a change with known defects before you rely on it.
 
-This page summarizes a [contributed case study reported on 25 December 2026](https://github.com/xeonvs/open-code-review-toolkit/issues/484).
+The Toolkit maintainer ran this experiment and [reported the results on 25 December 2026](https://github.com/xeonvs/open-code-review-toolkit/issues/484).
 The figures come from that report. This summary does not independently
 reproduce the reviews. The linked issue includes token counts and gateway rates.
 
@@ -26,7 +26,7 @@ documentation, scripts and CI configuration.
 Claude Opus 5.6 wrote the code and documentation. The reviews used Toolkit
 0.19.1, OCR 1.15.1, one gateway, the same Git range, rules and report language.
 
-The contributor classified comments against the change as correct, wrong or
+The maintainer classified comments against the change as correct, wrong or
 unhelpful, then merged reports of the same defect. Together the reviewers
 identified **34 distinct defects**. This pool excludes anything every reviewer
 missed. A model can make several correct comments about one defect.
@@ -54,7 +54,7 @@ other five reviewers completed them.
 **Compare the total cost.** At the reported December 2026 gateway rates,
 Gemini's input and output rates were lower than GPT's, yet its partial review
 cost about 4.7 times as much. Token use, cache hits and completion all matter.
-The contributor treated Claude's full-input estimate as an upper bound under
+The maintainer treated Claude's full-input estimate as an upper bound under
 the quoted read discounts. No separate cache write fees were reported.
 
 ## What did the review buy?
@@ -96,7 +96,7 @@ comparison. The $0.07 in the table divides the same fee by *all* 28 defects
 that reviewer found.
 
 The [reported counts](#how-much-does-the-scoring-method-matter) bound the
-overlap even though the contributor did not publish a pairwise defect list.
+overlap even without a published list of defects shared by each pair of models.
 
 1. Of the 34 defects, the second reviewer found 28 and missed six.
 2. Of those six, one was found only by the author model, three only by GLM
@@ -140,7 +140,7 @@ input rate gives **$59.19**. The difference is **57.4%** of the full price.³
 | DeepSeek V4 Pro | 80.9% | $5.62 | $1.55 |
 | Gemini 4 Hydrogen | 69.4% | $21.08 | $8.73 |
 
-³ *One change at the contributor’s December 2026 gateway rates. Prices and
+³ *One change at the provider’s December 2026 rates for this experiment. Prices and
 findings vary with the provider, code, model and settings. The calculation
 includes partial runs and excludes Claude because its read count was missing.
 Totals use the reported token counts before rounding individual prices.*
@@ -214,7 +214,7 @@ would alternate authors across changes and have each model review its own
 and others' work under matched conditions.
 
 - Each model had one measured attempt, with no estimate of run-to-run
-  variation. The contributor excluded manually stopped runs. GLM and Gemini
+  variation. The maintainer excluded manually stopped runs. GLM and Gemini
   hit token limits. Grok returned truncated responses.
 - Effort was medium (two rounds) except for DeepSeek at high (three).
   Budgets varied from 6M to 20M tokens where reported. Reviewer context

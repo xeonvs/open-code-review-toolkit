@@ -222,7 +222,7 @@ change currently needs a matched experiment. Keep the method in the guide.
 The case study already supports model selection guidance. Omit project stack
 and implementation language from the study and landing page.
 
-Treat #484 as a contributed case study with a pooled reference set. Separate
+Treat #484 as the Toolkit maintainer’s experiment with a pooled reference set. Separate
 comment accuracy, defect discovery and coverage. Do not infer causation or
 run a new experiment.
 
