@@ -100,8 +100,15 @@ Arguments have 32 KiB, depth 16 and 1,024-node bounds. Responses have 256 KiB,
 64 model calls, concurrency four, 30-second call deadlines and a 300-second run
 deadline. The run clock includes time spent waiting for the model. Expiry
 ends tool access and disconnects the relay before waiting for listener shutdown.
-Only session deletion may finish past the deadline. Each DELETE has a
-30-second limit including the response body. Request and byte limits still apply.
+Only session deletion may finish past the deadline. After a fully read HTTP
+429 or 503, retry a bodyless DELETE with a session ID at most once if
+cleanup has no prior failure. Honor a single valid Retry-After in seconds
+or HTTP date form. Skip the retry if the delay would consume the remaining
+time. Only 503 permits a missing header, with a 100 ms delay. Both attempts use the same
+request and share a 30-second limit including the delay and response bodies.
+Both consume the original request and byte budgets. A first 405 indicates
+that client termination is unsupported. After a 503, only 200 or 204
+confirms recovery.
 Wire traffic is independently bounded to 256 requests and 8 MiB. Cache
 holds at most 32 entries and 1 MiB. Metadata totals at most 128 KiB.
 

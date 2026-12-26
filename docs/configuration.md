@@ -299,6 +299,12 @@ After expiry, OCR can finish without further external access. Toolkit keeps
 admissible findings if it can verify cleanup and accounting. Look for
 `External MCP deadline reached` in the federation details. Automatic approval
 is disabled. Expiry alone does not retry the model or discard the review.
+If session deletion returns HTTP 429 or 503, Toolkit can retry the DELETE
+once after the server's `Retry-After` delay (seconds or HTTP date). Both
+attempts and the wait share 30 seconds. Toolkit skips the retry if the hint
+is ambiguous or the delay would exhaust that limit. Without a hint, only
+503 gets a retry after 100 ms. The review and tool calls are never replayed
+as part of cleanup.
 A missing result or unverified cleanup still blocks normal publication.
 
 The toolkit always installs the fixed `ocr_toolkit_evidence` server and requires successful evidence use independently of federation. Operator configuration cannot remove, replace, rename, or shadow it. External upstreams are not passed through to OCR. The toolkit starts one bounded federation gateway, discovers and freezes each explicit allowlist, and exposes only `server__tool` aliases through a fixed private relay. The gateway owns schema and argument validation, URL origins, outbound and inbound DLP, byte/item/time/call budgets, cache accounting, and cleanup.

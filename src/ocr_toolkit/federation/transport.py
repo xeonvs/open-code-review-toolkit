@@ -11,6 +11,8 @@ import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from typing import Any
 
 import anyio
@@ -266,6 +268,35 @@ class BoundedBody(httpx2.AsyncByteStream):
             raise
 
 
+def _delete_retry_delay(response: httpx2.Response) -> float | None:
+    """Honor one unambiguous server hint. Only an unhinted 503 gets a local delay."""
+    if response.status_code not in {429, 503}:
+        return None
+    hints = response.headers.get_list("retry-after")
+    if not hints:
+        return 0.1 if response.status_code == 503 else None
+    if len(hints) != 1:
+        return None
+    value = hints[0].strip(" \t")
+    if value.isascii() and value.isdecimal():
+        return float(value)
+    if not value.isascii() or not 23 <= len(value) <= 33:
+        return None
+    try:
+        when = parsedate_to_datetime(value).replace(tzinfo=UTC)
+    except (ValueError, OverflowError):
+        return None
+    # Round-trip all three HTTP date forms. The email parser accepts trailing junk.
+    standard = format_datetime(when, usegmt=True)
+    short_day, day, month, year, clock, _ = standard.split()
+    weekdays = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    rfc850 = f"{weekdays[when.weekday()]}, {day}-{month}-{year[-2:]} {clock} GMT"
+    asctime = f"{short_day[:-1]} {month} {when.day:2} {clock} {year}"
+    if value not in {standard, rfc850, asctime}:
+        return None
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
 class BoundedHTTP(httpx2.AsyncBaseTransport):
     """Enforce an exact endpoint and bounded noncompressed bodies on every SDK request."""
 
@@ -286,9 +317,29 @@ class BoundedHTTP(httpx2.AsyncBaseTransport):
         if request.method != "DELETE":
             return await self._send(request)
         try:
-            async with asyncio.timeout(CALL_SECONDS):
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + CALL_SECONDS
+            async with asyncio.timeout_at(deadline):
                 response = await self._send(request)
                 await response.aread()
+                delay = _delete_retry_delay(response)
+                if (
+                    delay is not None
+                    and delay < deadline - loop.time()
+                    and request.headers.get("mcp-session-id", "").strip()
+                    and not request.content
+                    and not self.budget.cleanup_failed
+                ):
+                    # A second response must confirm deletion of this same session.
+                    await asyncio.sleep(delay)
+                    if loop.time() >= deadline:
+                        raise TimeoutError
+                    response = await self._send(request)
+                    await response.aread()
+                    if response.status_code not in {200, 204}:
+                        self.budget.cleanup_failed = True
+                elif response.status_code not in {200, 204, 405}:
+                    self.budget.cleanup_failed = True
                 return response
         except BaseException:
             self.budget.cleanup_failed = True
@@ -319,8 +370,6 @@ class BoundedHTTP(httpx2.AsyncBaseTransport):
                 not content_length.isdecimal() or int(content_length) > RESPONSE_BYTES
             ):
                 raise FederationError("oversized")
-            if cleanup and response.status_code not in {200, 204, 405}:
-                self.budget.cleanup_failed = True
             assert isinstance(response.stream, httpx2.AsyncByteStream)
             response.stream = BoundedBody(response.stream, self.budget, cleanup=cleanup)
             return response

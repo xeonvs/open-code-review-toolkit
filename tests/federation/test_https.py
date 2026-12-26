@@ -33,7 +33,12 @@ HTTPS_INPUT_SCHEMA: dict[str, Any] = {
 
 @contextmanager
 def tls_peer(
-    directory: Path, mode: str = "json", *, trust_certificate: bool = True
+    directory: Path,
+    mode: str = "json",
+    *,
+    trust_certificate: bool = True,
+    delete_statuses: tuple[int, ...] = (204,),
+    retry_after: str | None = None,
 ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """Provide a controlled TLS peer beyond the actual HTTP adapter and SDK transport."""
     directory.mkdir()
@@ -78,7 +83,7 @@ def tls_peer(
                     "cookie": self.headers.get("cookie"),
                 }
             )
-            legacy = mode in {"legacy", "delete_failure", "slow_delete"}
+            legacy = mode in {"legacy", "slow_delete"}
             if "id" not in request:
                 self.send_response(202)
                 self.send_header("Content-Length", "0")
@@ -172,15 +177,18 @@ def tls_peer(
             self.end_headers()
 
         def do_DELETE(self) -> None:
+            """Record the session binding and serve the configured cleanup sequence."""
             observed.append(
                 {
                     "path": self.path,
                     "method": "DELETE",
+                    "session": self.headers.get("Mcp-Session-Id"),
                     "auth": self.headers.get("authorization"),
                     "cookie": self.headers.get("cookie"),
                 }
             )
             if mode == "slow_delete":
+                self.close_connection = True
                 self.send_response(200)
                 self.send_header("Content-Length", "6")
                 self.end_headers()
@@ -189,7 +197,10 @@ def tls_peer(
                         self.wfile.write(b"x")
                         time.sleep(0.06)
                 return
-            self.send_response(503 if mode == "delete_failure" else 204)
+            attempt = sum(item["method"] == "DELETE" for item in observed)
+            self.send_response(delete_statuses[min(attempt, len(delete_statuses)) - 1])
+            if retry_after is not None:
+                self.send_header("Retry-After", retry_after)
             self.send_header("Content-Length", "0")
             self.end_headers()
 
@@ -347,30 +358,103 @@ def test_tls_does_not_trust_ambient_certificate_environment(tmp_path: Path) -> N
         assert not observed
 
 
-def test_failed_http_session_deletion_prevents_finalized_receipt(tmp_path: Path) -> None:
-    with tls_peer(tmp_path / "delete_failure", "delete_failure") as (url, observed):
+@pytest.mark.parametrize(
+    ("hints", "delay"),
+    [
+        (["2"], 2),
+        (["Sunday, 06-Nov-94 08:49:37 GMT"], 0),
+        (["Sun Nov  6 08:49:37 1994"], 0),
+        (["Sun, 06 Nov 1994 08:49:37 GMT junk"], None),
+        (["Sun, 31 Feb 2024 08:49:37 GMT"], None),
+        (["0", "1"], None),
+        ([""], None),
+        (["-1"], None),
+        (["1.5"], None),
+    ],
+)
+def test_delete_retry_hint(hints: list[str], delay: float | None) -> None:
+    """Parse HTTP dates and decimal seconds without guessing at ambiguous hints."""
+    from ocr_toolkit.federation.transport import _delete_retry_delay
+
+    response = httpx2.Response(429, headers=[("Retry-After", value) for value in hints])
+    assert _delete_retry_delay(response) == delay
+
+
+@pytest.mark.parametrize(
+    ("statuses", "retry_after", "expected_attempts", "clean"),
+    [
+        ((503, 204), None, 2, True),
+        ((503, 200), None, 2, True),
+        ((503, 503), None, 2, False),
+        ((503, 404), None, 2, False),
+        ((503, 405), None, 2, False),
+        ((503, 204), "90", 1, False),
+        ((403,), None, 1, False),
+        ((405,), None, 1, True),
+        ((429, 204), None, 1, False),
+        ((429, 204), "0", 2, True),
+        ((429, 204), "30", 1, False),
+        ((429, 429), "0", 2, False),
+        ((503, 204), "Sun, 06 Nov 1994 08:49:37 GMT", 2, True),
+        ((503, 204), "bad", 1, False),
+    ],
+)
+def test_session_delete_retry_requires_confirmation(
+    tmp_path: Path,
+    statuses: tuple[int, ...],
+    retry_after: str | None,
+    expected_attempts: int,
+    clean: bool,
+) -> None:
+    """Only explicit success can recover a transient session deletion failure."""
+    with tls_peer(
+        tmp_path / "delete", "legacy", delete_statuses=statuses, retry_after=retry_after
+    ) as (url, observed):
         gateway = start_gateway(
             parse_registry(registry(url)),
             environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
             run_id="a" * 32,
         )
-        with pytest.raises(FederationError, match="cleanup_failed"):
-            gateway.close()
-        assert any(item["method"] == "DELETE" for item in observed)
+        before = len(observed)
+        if clean:
+            assert gateway.close()["cleanup"] == "clean"
+        else:
+            with pytest.raises(FederationError, match="cleanup_failed"):
+                gateway.close()
+        assert (
+            observed[before:]
+            == [
+                {
+                    "method": "DELETE",
+                    "path": "/mcp",
+                    "session": "synthetic-session",
+                    "auth": "Bearer synthetic-auth-value",
+                    "cookie": None,
+                }
+            ]
+            * expected_attempts
+        )
 
 
-def test_exhausted_wire_budget_before_session_delete_blocks_receipt(tmp_path: Path) -> None:
-    with tls_peer(tmp_path / "delete_budget", "legacy") as (url, observed):
+@pytest.mark.parametrize("remaining", [0, 1])
+def test_exhausted_wire_budget_before_session_delete_blocks_receipt(
+    tmp_path: Path, remaining: int
+) -> None:
+    """The first request and any retry share the original wire budget."""
+    with tls_peer(tmp_path / "delete_budget", "legacy", delete_statuses=(503, 204)) as (
+        url,
+        observed,
+    ):
         gateway = start_gateway(
             parse_registry(registry(url)),
             environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
             run_id="a" * 32,
         )
         assert gateway._gateway is not None
-        gateway._gateway.budget.requests = WIRE_REQUESTS
+        gateway._gateway.budget.requests = WIRE_REQUESTS - remaining
         with pytest.raises(FederationError, match="cleanup_failed"):
             gateway.close()
-        assert not any(item["method"] == "DELETE" for item in observed)
+        assert sum(item["method"] == "DELETE" for item in observed) == remaining
 
 
 def test_https_endpoint_origin_is_always_allowed() -> None:

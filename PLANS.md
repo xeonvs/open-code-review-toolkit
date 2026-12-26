@@ -1100,6 +1100,31 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+WQ-26 cleanup follow-up completed for 0.20.0. Retry an empty session DELETE once
+after a fully read 429 or 503 with a valid Retry-After within the remaining
+deadline. Without a hint, retry only 503. Keep the same
+endpoint, session, credentials and total budgets. Require 200 or 204
+on retry. On GitLab CE 19.7.0 two disposable Runner 19.7.0 containers
+reviewed the same MR revision with OCR 1.15.2 and synthetic HTTPS peers.
+Both recovered from 503 followed by 204, each with a single model review
+and one external tool call. Direct posting retained the original open
+discussion by ID and added one new inline finding. DLP withheld the
+copied external text on both runs. Neither job approved the MR.
+
+A second pair of disposable runners verified Retry-After with the installed
+wheel. The first received 429 with a two-second delay. The second received
+503 with an HTTP date. Each retry arrived 7 ms after the requested time
+and received 204. Both jobs completed on the same revision, with one
+external call per review, no duplicate discussions and no approval.
+
+Do not ship the separate recovery artifact. After two 503 responses an
+isolated prototype projected synthetic findings through DLP, omitted the
+external marker and saved one note without a valid receipt. Developer
+download returned 403 and Maintainer download succeeded. A dependent
+job still read the note through `needs` despite `artifacts:access: maintainer`.
+Posting rejected the file and preserved the original discussion. The
+access restriction alone cannot guarantee a private recovery channel.
+
 Toolkit self-review of d3029b8..b545b0b with `--reuse` completed all nine
 selected files fresh. Reviewed the five excluded test files separately.
 Two TLS regressions reproduced both findings before the fix and passed
