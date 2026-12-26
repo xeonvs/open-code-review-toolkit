@@ -100,8 +100,9 @@ def test_only_active_parent_job(job: dict[str, str], monkeypatch: pytest.MonkeyP
         gitlab_ci.previous_inventory(HEAD, job)
 
 
+@pytest.mark.parametrize("exit_code", [0, 1])
 def test_history_is_job_bound_and_rechecked(
-    job: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    exit_code: int, job: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Neither an edited clean list nor a valid receipt for a replaced job suffices."""
     body = dict(
@@ -130,7 +131,7 @@ def test_history_is_job_bound_and_rechecked(
             "review_coverage": {"excluded": 1, "exclusion_reasons": {"user_exclude": 1}}
         }
     }
-    run.seal(result)
+    run.seal(result, exit_code=exit_code)
     assert history.verify(result.copy())["skipped"] == body["clean"]
     with pytest.raises(ValueError):
         history.verify({**result, "comments": []})
@@ -161,6 +162,8 @@ def test_finding_and_dlp_exclusions(job: dict[str, str]) -> None:
     run.seal(result)
     assert history.KEY not in result
     metadata["publication"]["state"] = "passed"
+    run.seal(result, exit_code=1)
+    assert history.KEY not in result
     run.seal(result)
     assert history.verify(result)["body"]["clean"] == history._paths({"a.py"})
 

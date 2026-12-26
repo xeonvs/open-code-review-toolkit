@@ -2512,9 +2512,9 @@ def _finalize_ocr_result(
                 report = replace(report, incremental=full_review)
         if state is not None and state.advice is not None:
             finalized[analysis_advice.RESULT_KEY] = state.advice.payload()
-        if state is not None and state.history is not None and ocr_exit_code == 0:
+        if state is not None and state.history is not None:
             try:
-                state.history.seal(finalized)
+                state.history.seal(finalized, exit_code=ocr_exit_code)
             except gitlab_history.UNAVAILABLE as exc:
                 if state.history.skipped:
                     raise ReviewRunnerError("Could not verify GitLab reuse coverage") from exc
@@ -5226,6 +5226,7 @@ def _run_evidence_review(
                 profile="gitlab_mr" if identity.mr_author_id is not None else "local",
                 context=context_config,
                 allow_external=not identity.limited_unprotected,
+                **({"history": True} if state.incremental or state.continue_local else {}),
                 # Native --repo changes the MCP process cwd. Bind the original
                 # locked store consistently across the full run and reuse rounds.
                 **(
@@ -5490,6 +5491,7 @@ def _run_evidence_review(
             ocr_binary = reuse_binary
         # A version alone does not qualify the executable for an approval exception.
         read_miss_version = None
+        pinned = None
         if not state.local:
             pinned = preflight.stage_local_review_executable(
                 ocr_binary, native_version, "file_read_misses", session_home
@@ -5501,7 +5503,13 @@ def _run_evidence_review(
             ocr_binary, native_version, "file_read_misses"
         ):
             read_miss_version = native_version
-        if state.gitlab_reuse:
+        if state.gitlab_reuse and pinned is None:
+            pinned = preflight.stage_local_review_executable(
+                ocr_binary, native_version, "local_review_incremental", session_home
+            )
+            if pinned is not None:
+                ocr_binary = pinned
+        if state.gitlab_reuse and pinned is not None:
             from ocr_toolkit.posting.settings import strict_posting
 
             asset = preflight.qualified_local_executable_identity(
@@ -5533,11 +5541,10 @@ def _run_evidence_review(
                     )
                 except (*gitlab_history.UNAVAILABLE, OCRConfigError):
                     pass
-            if state.history is None:
-                print(
-                    "GitLab history unavailable for this profile. Running full review.",
-                    file=sys.stderr,
-                )
+        if state.gitlab_reuse and state.history is None:
+            print(
+                "GitLab history unavailable for this profile. Running full review.", file=sys.stderr
+            )
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,

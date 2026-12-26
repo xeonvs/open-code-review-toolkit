@@ -319,8 +319,11 @@ class History:
         # no candidate can depend on a group with a withheld finding.
         self.filtered_clean = candidates
 
-    def seal(self, result: dict[str, Any]) -> None:
+    def seal(self, result: dict[str, Any], *, exit_code: int = 0) -> None:
         """Bind the finalized DLP result and omissions to the current job before cleanup."""
+        # A partial review still owes post proof of every prior exclusion.
+        if exit_code != 0 and not (exit_code == 1 and self.skipped):
+            return
         if not self.skipped and not self.clean:
             return
         metadata = result["_ocr_toolkit"]

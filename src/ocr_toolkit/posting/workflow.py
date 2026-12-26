@@ -129,7 +129,7 @@ from ocr_toolkit.posting.payloads import (
     truncate_note_body,
 )
 from ocr_toolkit.posting.reconciliation import published_writes
-from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
+from ocr_toolkit.posting.repeats import Anchor, filter_cross_revision_repeats
 from ocr_toolkit.posting.result import (
     llm_billing_failure_reason,
     normalize_coverage_diagnostics,
@@ -1301,6 +1301,23 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 file=sys.stderr,
             )
             return 1
+    lost_history = bool(
+        history and history["skipped"] and not gitlab_history.producer_available(history)
+    )
+    if lost_history:
+        print("GitLab history changed or became unavailable. Run a full review.", file=sys.stderr)
+    code = _publish_results(config, result, include_analysis, history, lost_history)
+    return 1 if lost_history and code == 0 else code
+
+
+def _publish_results(
+    config: GitLabConfig,
+    result: dict[str, Any],
+    include_analysis: bool,
+    history: dict[str, Any] | None,
+    lost_history: bool,
+) -> int:
+    """Publish fresh findings even if a narrowed review lost its parent."""
     if INCREMENTAL_RESULT_KEY in result:
         return invalid_ocr_schema_exit(config, "incremental local review is private")
     try:
@@ -1581,12 +1598,15 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
         return raw_comment
 
+    matched_roots: set[tuple[str, Anchor]] = set()
+    fallback_matches = 0
     if receipt_identity and previous_bot_comment_refs.current_findings:
         current_refs = exact_receipt_diff_refs(receipt_identity)
         comments, current_matches = filter_cross_revision_repeats(
             comments,
             previous_bot_comment_refs.current_inline_roots,
             receipt_identity.source_sha,
+            matched_roots=matched_roots,
             locate_missing=lambda item: locate_comment(item, current_refs),
         )
         carried_forward_count += current_matches
@@ -1595,8 +1615,11 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 comments, previous_bot_comment_refs, fallback_only=True
             )
             carried_forward_count += fallback_matches
-    # Older revisions cannot account for an unmatched finding on this revision.
-    previous_open = previous_bot_comment_refs.current_findings > carried_forward_count
+    # Several incoming comments can resolve to one root. Legacy suppression
+    # without a proven current position cannot clear an open finding.
+    previous_open = (
+        previous_bot_comment_refs.current_findings > len(matched_roots) + fallback_matches
+    )
     if receipt_identity is not None:
         comments, cross_revision_count = filter_cross_revision_repeats(
             comments,
@@ -1702,9 +1725,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         carried_forward_count=carried_forward_count,
     )
 
-    lost_history = False
     if history and history["skipped"]:
-        lost_history = not gitlab_history.producer_available(history)
         key = "gitlab_history_lost" if lost_history else "gitlab_history"
         note = report_labels()[key].format(count=len(history["skipped"]))
         reviewer_guide = f"{note}\n\n{reviewer_guide}"
@@ -1715,12 +1736,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
     def finish(code: int) -> int:
         """Only successful publication can seed a future job."""
-        if code == 0 and lost_history:
-            print(
-                "GitLab history changed or became unavailable. Fresh findings published. Run a full review.",
-                file=sys.stderr,
-            )
-            return 1
         if code == 0 and history and not history["skipped"]:
             try:
                 gitlab_history.publish(history["body"])

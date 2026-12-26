@@ -23,7 +23,7 @@ direct_execution
 
 Carry the former 0.19.2 scope into 0.20.0. Integrate the OCR #2497
 registration protocol for local ChatGPT history without raising the OCR
-floor. Keep the GitLab experiment separate and off by default. No push.
+floor. Keep the GitLab experiment separate and off by default. Push only the reviewed Toolkit changes to draft #483.
 
 Prevent file-only reuse from silently omitting earlier findings. Assess
 whether the disposable GitLab runner experiment can preserve that guarantee
@@ -32,7 +32,7 @@ and authenticate the producer in normal CI. Commit locally without pushing.
 Include a second opinion on agent-written code as the central message of
 the README, practical guide and companion landing. Keep the #484 calculations intact.
 
-Reconcile all open issues for 0.19.2 and put them in the matching milestone.
+Keep the original issue set and draft #483 together in milestone 44 for 0.20.0.
 Update and clean the local OCR installation. Submit the plan for review before
 implementation and stable delivery. Open the plan-only draft against dev.
 
@@ -1100,16 +1100,17 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-27 and WQ-28 are local only. Keep both drafts unchanged until authorized.
+The owner authorized updating Toolkit draft #483 only. WQ-23 through
+WQ-28 are included. Keep GitLab reuse off by default. Keep the companion
+site draft unchanged and retain the published install pins until WQ-06.
 
-WQ-26 follow-up completed locally. Toolkit reviewed 26 selected files
-across the 15 pending commits. No prior history matched. Regression tests
-cover sparse pipeline lists, interrupted transfers, same-revision inferred
-positions, human replies and localized telemetry. Redirects still require
-a full review. The README, trusted job changes and site describe the same
-opt-in. Keep published install pins until WQ-06. Verify the GitLab guide
-anchor on main before site rollout. The CE evidence above predates these
-follow-up fixes. No new live CE run or production rollout was performed.
+Toolkit self-review with `--reuse` from d584d8b to 5ce83a4 covered all
+33 selected files across 21 commits. No prior history matched. OCR excluded
+56 paths. The seven corrections cover distinct inline roots, mixed fallback
+batches, the combined binary and open status, partial handoffs, lost parent
+evidence on posting errors, staged OCR and stale Python bytecode. The CE
+experiments above predate these corrections. Regression tests exercise
+these cases locally. No new live CE run or production rollout.
 
 WQ-25 and WQ-26 are complete locally. The CE permission-loss and successful
 retry summaries each reported four completions and two exclusions. Offline
@@ -1119,9 +1120,6 @@ observed narrowed summaries count. Full fallback frequency and cost savings
 remain unknown. Shared limits and progress retain their existing preview
 and job-log surfaces. Private local account state stays out of GitLab.
 Reconcile branch, milestone, draft and release metadata before promotion.
-
-WQ-23 and WQ-24 are local only. Wait for authorization before pushing
-the outstanding commits to draft #483. GitLab history remains off by default.
 
 WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22
 and their review corrections are part of the Toolkit draft checkpoint.

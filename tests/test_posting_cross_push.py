@@ -303,3 +303,24 @@ def test_repeat_marker_accepts_gitlab_crlf():
     marker = "<!-- open-code-review-bot fp=01234567 -->"
     write = markers.build_write_marker("b" * 32, digest)
     assert markers.published_repeat_digest(f"{marker}\r\n{write}\r\nfinding") == digest
+
+
+def test_remapped_copy_cannot_clear_a_second_open_root():
+    """Two dropped inputs can account for only one published finding."""
+    from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
+
+    missing = {"path": "module.py", "content": "Check the index."}
+    explicit = {**missing, "line": 7}
+    digest = markers.repeat_digest(explicit)
+    assert digest
+    head = "a" * 40
+    root = (head, "module.py", 7)
+    matched = set()
+    assert filter_cross_revision_repeats(
+        [explicit, missing],
+        {digest: {root, (head, "module.py", 9)}},
+        head,
+        locate_missing=lambda item: {**item, "line": 7},
+        matched_roots=matched,
+    ) == ([], 2)
+    assert matched == {(digest, root)}

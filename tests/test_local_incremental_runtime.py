@@ -13,7 +13,7 @@ from tests.test_local_continuation import _payload, _prepare
 
 def _config(command: str) -> dict:
     """Return a synthetic isolated launch matching the built-in evidence server."""
-    server = {"command": command, "args": ["-I", "-m", "ocr_toolkit.evidence"]}
+    server = {"command": command, "args": list(runtime.HISTORY_EVIDENCE_ARGS)}
     return {"mcp_servers": {BUILTIN_EVIDENCE_SERVER: server}}
 
 
@@ -21,6 +21,9 @@ def test_checkpoint_uses_installation_only_for_the_exact_launch(tmp_path, monkey
     """Reuse a checkpoint across equivalent launches while binding settings and account."""
     monkeypatch.setattr(runtime, "_installation", lambda: ("base", "binary", "packages"))
     original = _config(sys.executable)
+    cached = _config(sys.executable)
+    cached["mcp_servers"][BUILTIN_EVIDENCE_SERVER]["args"] = ["-I", "-m", "ocr_toolkit.evidence"]
+    assert runtime.history_runtime(cached) is cached
     session = _prepare(tmp_path, runtime=original)
     session.admit(_payload(), forbidden=())
     assert session.save()
@@ -73,3 +76,34 @@ def test_installed_dependencies_are_compared_by_content(tmp_path):
     assert runtime._package_digest(tmp_path) == baseline
     module.write_text("value = 2")
     assert runtime._package_digest(tmp_path) != baseline
+
+
+def test_history_launch_ignores_stale_timestamp_bytecode(tmp_path):
+    """Prove that a same-size edit within one second cannot replay cached evidence code."""
+    import os
+    import py_compile
+    import subprocess
+
+    from ocr_toolkit.mcp_config import compose_mcp_servers
+
+    module = tmp_path / "synthetic_dependency.py"
+    module.write_text("value = 1")
+    stamp = module.stat().st_mtime
+    py_compile.compile(
+        str(module), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP
+    )
+    module.write_text("value = 2")
+    os.utime(module, (stamp, stamp))
+    server = compose_mcp_servers([], history=True).payload[BUILTIN_EVIDENCE_SERVER]
+    args = server["args"]
+    assert args[-2:] == ["-m", "ocr_toolkit.evidence"]
+    probe = "import sys; sys.path.insert(0, sys.argv[1]); import synthetic_dependency; print(synthetic_dependency.value)"
+    for flags, expected in [(["-I", "-B"], "1"), (args[:-2], "2")]:
+        result = subprocess.run(
+            [server["command"], *flags, "-c", probe, str(tmp_path)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        assert result.stdout.strip() == expected

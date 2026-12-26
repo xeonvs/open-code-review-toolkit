@@ -37,9 +37,10 @@ def _template(label: str) -> re.Pattern[str]:
 
 def binary_exclusion_count(status_text: str) -> int | None:
     """Read the binary count from the final canonical producer phrase."""
-    ending = status_text.removesuffix("\n").removesuffix("**").rsplit("; ", 1)
+    labels = catalog("reporting", DEFAULT_LANGUAGE)
+    status = status_text.removesuffix("\n").removesuffix("**")
+    ending = status.removesuffix(f"; {labels['outcome_text_previous_open']}").rsplit("; ", 1)
     if len(ending) == 2:
-        labels = catalog("reporting", DEFAULT_LANGUAGE)
         for key in ("outcome_text_binary_excluded_one", "outcome_text_binary_excluded_many"):
             if match := _template(labels[key]).fullmatch(ending[-1]):
                 return int(match[1])

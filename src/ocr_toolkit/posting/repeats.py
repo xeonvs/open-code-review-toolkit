@@ -65,6 +65,7 @@ def filter_cross_revision_repeats(
     history: dict[str, set[Anchor]],
     head: str,
     *,
+    matched_roots: set[tuple[str, Anchor]] | None = None,
     locate_missing: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Retain exact repeats only with a proven position and a valid suggestion."""
@@ -108,8 +109,10 @@ def filter_cross_revision_repeats(
         matched = False
         path = comment.get("path")
         line = comment_line(comment)
-        if anchors and isinstance(path, str) and line > 0:
+        if digest and anchors and isinstance(path, str) and line > 0:
             if (head, path, line) in anchors and not comment.get("suggestion_code"):
+                if matched_roots is not None:
+                    matched_roots.add((digest, (head, path, line)))
                 continue
             for anchor in anchors:
                 if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
@@ -153,6 +156,8 @@ def filter_cross_revision_repeats(
                         != SuggestionState.ACTIONABLE
                     ):
                         continue
+                if matched_roots is not None:
+                    matched_roots.add((digest, anchor))
                 matched = True
                 break
         if not matched:

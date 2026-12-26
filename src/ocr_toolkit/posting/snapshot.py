@@ -499,7 +499,10 @@ def collect_previous_bot_comment_refs(
                     and revision
                     and (fallback or fingerprint_from_marker(body) or _fallback_note(body))
                 ):
-                    refs.current_findings += len(fallback) or 1
+                    # The manifest omits unverifiable suggestions. Count all
+                    # sections, but grant repeat credit only for verified IDs.
+                    sections = body.replace("\r\n", "\n").count("\n\n---\n\n") + 1
+                    refs.current_findings += max(len(fallback), sections)
                 else:
                     refs.plain_note_ids.append(note_id)
             if same_revision and has_summary_run_marker(body):

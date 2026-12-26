@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
+from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER, HISTORY_EVIDENCE_ARGS
 
 # Installer bookkeeping includes script shebangs, local wheel URLs and build times.
 _INSTALLER_FILES = {"RECORD", "direct_url.json", "uv_cache.json"}
@@ -143,7 +143,7 @@ def history_runtime(config: Mapping[str, Any]) -> Mapping[str, Any]:
         not isinstance(server, dict)
         or server.get("command") != sys.executable
         or not isinstance(args := server.get("args"), list)
-        or args[:3] != ["-I", "-m", "ocr_toolkit.evidence"]
+        or tuple(args[: len(HISTORY_EVIDENCE_ARGS)]) != HISTORY_EVIDENCE_ARGS
     ):
         return config
     try:

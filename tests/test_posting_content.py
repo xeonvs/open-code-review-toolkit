@@ -323,7 +323,8 @@ def test_draft_diagnostics_share_verified_version_and_changed_paths(monkeypatch,
     assert reads == expected
 
 
-def test_direct_fallback_survives_repeat_and_missing_finding(monkeypatch, set_post_mode):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_direct_fallback_survives_repeat_and_missing_finding(monkeypatch, set_post_mode, mixed):
     """Read the rendered fallback through the real snapshot on each retry."""
     from ocr_toolkit.posting import snapshot
 
@@ -359,10 +360,20 @@ def test_direct_fallback_survives_repeat_and_missing_finding(monkeypatch, set_po
     monkeypatch.setattr(workflow, "post_review_note_bounded", post)
     result = _result("clean")
     result["comments"] = [{"path": "module.py", "content": "Check the total.", "severity": "high"}]
-    assert workflow.post_results(gitlab_config(), result) == 0
-    assert markers.published_fallback_identities(notes[0]["body"])
+    first = result.copy()
+    if mixed:
+        unverified = {
+            "path": "other.py",
+            "content": "Check the index.",
+            "suggestion_code": "return 1",
+            "severity": "high",
+        }
+        first["comments"] = [*result["comments"], unverified]
+    assert workflow.post_results(gitlab_config(), first) == 0
+    assert len(markers.published_fallback_identities(notes[0]["body"])) == 1
     assert workflow.post_results(gitlab_config(), result) == 0
     assert "1 matching previous finding retained" in notes[-1]["body"]
+    assert ("previous findings remain open" in notes[-1]["body"]) is mixed
     assert workflow.post_results(gitlab_config(), _result("clean")) == 0
     assert "previous findings remain open" in notes[-1]["body"]
     assert len(notes) == 4

@@ -2366,11 +2366,13 @@ def test_target_moves_at_final_check_before_first_create(monkeypatch, capsys, co
     assert capsys.readouterr().err.count("review-spend") == 1
 
 
+@pytest.mark.parametrize("fail_summary", [False, True])
 def test_lost_parent_keeps_fresh_findings_without_granting_approval(
     monkeypatch: pytest.MonkeyPatch,
+    fail_summary: bool,
 ) -> None:
     """A lost artifact after review must not discard new findings or turn the job green."""
-    result = _result("clean", comments=True)
+    result = _result("clean", comments=not fail_summary)
     result[workflow.gitlab_history.KEY] = {}
     notes: list[str] = []
     writes: list[str] = []
@@ -2388,8 +2390,10 @@ def test_lost_parent_keeps_fresh_findings_without_granting_approval(
         writes.append("finding")
         return gitlab.GitLabWriteResult("posted")
 
-    def note(_config: Any, _title: str, body: str, _transaction: Any) -> dict[str, int]:
+    def note(_config: Any, _title: str, body: str, _transaction: Any) -> dict[str, int] | None:
         notes.append(body)
+        if fail_summary:
+            return None
         return {"id": 1}
 
     def finalize(*args: Any, **kwargs: Any) -> int:
@@ -2400,6 +2404,7 @@ def test_lost_parent_keeps_fresh_findings_without_granting_approval(
     monkeypatch.setattr(workflow, "post_review_discussion", discussion)
     monkeypatch.setattr(workflow, "post_review_note_bounded", note)
     monkeypatch.setattr(workflow, "finalize_review_approval", finalize)
+    monkeypatch.setattr(workflow, "posting_failure_exit", lambda *_: 0)
     assert workflow.post_results(gitlab_config(), result) == 1
-    assert writes == ["finding", "finish"]
+    assert writes == ([] if fail_summary else ["finding", "finish"])
     assert "Run a full review" in notes[0]

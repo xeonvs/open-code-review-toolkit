@@ -961,3 +961,13 @@ def test_unmatched_open_finding_prevents_clean_result(status):
     assert parsed and parsed["outcome"] == "complete"
     assert parsed.get("previous_open") is True
     assert technical_summary([parsed], {}, prices={}, costs=False)["clean_model_results"] == 0
+
+
+def test_binary_exclusion_with_previous_open_findings():
+    """Keep both signals when the open-finding suffix follows the binary count."""
+    rendered = summarize_result(
+        0, 0, 0, 0, outcome_status="success", previous_open=True, binary_excluded_count=1
+    )
+    parsed = parse_publication(build_marked_note_body(rendered))
+    assert parsed and parsed["outcome"] == "incomplete"
+    assert parsed["previous_open"] and parsed["coverage_invalid"]
