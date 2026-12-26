@@ -1,6 +1,16 @@
 # GitLab integration
 
+To [get a second opinion on AI-generated code](ai-assisted-development.md),
+choose the review model in the CI job with `OCR_LLM_MODEL` and use approved
+API credentials. Check which revision the report covers before acting on it.
+
 See [review limits and cost checks](review-limits.md) for selection, independent budgets and delivery limits.
+
+Run `ocr-ci review` and `ocr-ci post` in the same job. GitLab [file reuse](#experimental-file-reuse) is opt-in. Do not copy private results or local history through
+CI caches or artifacts. By default a retry runs a fresh review. With a validated review
+receipt, posting replaces the summary and keeps open findings. A missing
+finding does not mean the defect was fixed. Verify the fix before resolving
+the discussion. See [repeat handling](operations.md#will-ocr-report-the-same-bug-again).
 
 GitLab is the toolkit's first forge provider. The provider layer owns GitLab API identity, merge-request snapshots, discussions, notes, approval writes, and pagination semantics; the evidence, context broker, DLP, store, MCP, and review lifecycle remain provider-neutral. Merge-request code, metadata, discussions, and repository guidance are untrusted even when CI credentials are protected.
 
@@ -19,20 +29,120 @@ Use a `linux/amd64` runner with an executor that honors the GitLab `image:` sett
 image at a pinned Docker Hub manifest digest and installs the Linux amd64 OCR
 binary.
 
+## Experimental file reuse
+
+In 0.20.0, add `--reuse` to **review** before the native argument separator.
+Keep `post` in the same job. Without the flag the job neither requests nor
+produces history. This experiment can save work on the next push when
+only a few files change. Budget for a full review on every run.
+Use the [changes to the standard job](../examples/gitlab/README.md#reuse-across-disposable-runners)
+with a matching installer. Leave older pipelines unchanged until you upgrade.
+
+Use a same-project detached MR pipeline with a protected target and trusted
+runners. Pin the entire job configuration to a protected ref, including its
+includes and install steps. Prevent source authors from overriding variables
+or running their own code with the bot token. Use a dedicated API token
+available only to that trusted job. Leave reuse off if those guarantees
+are unavailable. Never expose a protected credential to untrusted jobs.
+
+Keep DLP and strict posting enabled. Use `OCR_REVIEW_CONTEXT_MODE=off`,
+`OCR_REVIEW_DIAGRAM_MODE=off`, the built-in evidence server and a qualified
+OCR binary without Analysis. Retain the complete Git history. Upload only
+`.ocr-ci-history.json` on success as shown in the example.
+Allow the bot to read it. Reserve the filename and start with a clean
+checkout without downloads from earlier jobs.
+
+The first full review can seed the next push. The bot reads the current
+commit, MR pipelines, active jobs and the named artifact by job ID.
+It requires one successful pipeline on the sole parent and one matching
+successful job. If the MR list omits the pipeline source or project,
+the bot must also be able to read pipeline details. The artifact must be
+served directly by GitLab. [Artifact redirects](https://docs.gitlab.com/api/job_artifacts/)
+trigger a full review. If the second check encounters a redirect during
+posting, the lost-proof rules below apply. The current review must have the same base, target, policy,
+model, credentials, rules, shared evidence and file set. Only unchanged
+files reviewed alone without findings, extra reads or replay requirements
+can qualify. Both full selections must contain the same added or modified
+regular files with no pre-existing exclusions. A new path, a
+merge commit or a changed target can require a full review.
+For example, if the rules exclude tests and the MR changes a test file,
+the job reviews the full selected set. Moving to a different checkout path
+alone does not invalidate the inventory. Keep the Toolkit version pinned.
+After a Toolkit upgrade, even a patch, budget for a full review. The new
+job can seed its direct child if it meets the same publication requirements.
+If a full retry misses an open finding on the current revision, its file
+still needs review on the next push. Other clean files remain eligible.
+If an open finding lacks a current GitLab file position, for example in a
+fallback note, the job does not export an inventory.
+If DLP withholds a finding, the report stays incomplete. When every loss
+is attributable to a finding and every original finding has a verified
+group, the job can still save independent clean files. The next review
+rechecks files with visible or hidden findings. A missing group for any
+finding, a warning or an unassigned loss prevents export.
+
+The example requests five days of retention for the signed inventory.
+GitLab can [keep recent artifacts longer](https://docs.gitlab.com/ci/jobs/job_artifacts/#keep-artifacts-from-most-recent-successful-jobs).
+An expired or inaccessible inventory causes a full review.
+
+The toolkit checks dependencies and confirms the exact exclusions
+in a second OCR preview. Static analysis cannot establish semantic independence
+for every change. Omit `--reuse` for a fresh assessment of every selected file.
+
+Look for **GitLab history** in the MR summary. Compare the number of skipped
+files with [offline telemetry](telemetry.md#gitlab-file-reuse). These skips
+are exclusions from fresh review. OCR’s native reuse counter can stay zero.
+A narrowed review reports partial coverage, retains open threads, cannot
+approve and does not seed another job. The runner can report a missing
+optional artifact. A failed upload or expired inventory costs a full review
+on the next push. No comment text, source, local history or credentials belong
+in this artifact. Path hashes can reveal membership to repository readers.
+
+| When access changes | Result |
+| --- | --- |
+| The previous job or artifact is unavailable before review | Keep the full native selection. |
+| Parent proof disappears before post | If the current receipt, MR and posting rights still validate, publish fresh findings as partial and fail the job. Rerun without reuse. |
+| Current authorization, result integrity or MR freshness cannot be established | Stop publication. Preserve prior discussions. A disposable runner may lose unpublished work. Restore access and rerun. |
+
 ## Follow a running review
 
-Each job starts a fresh review of the selected MR changes. A later push
+By default each job starts a fresh review of the selected MR changes. A later push
 can reuse earlier discussion decisions. It cannot load the file history
 of a [local review](local.md#review-a-fix-after-an-earlier-review).
+
+Keep the private local state and report out of CI artifacts and caches.
+If a native result includes reused work, the summary indicates partial
+coverage and the bot preserves prior findings, even when the new result
+contains no comments. Automatic approval stays blocked. A missing comment
+does not establish that the defect was fixed. Check the original discussion
+against the current diff before resolving it.
 
 Starting with 0.18.2, look for `OCR progress:` in the job log after
 preflight. A supported Linux runner shows major stages and a line every
 30 seconds during long waits. The [progress fields](configuration.md#review-progress)
 include elapsed time and, when available, completed evidence calls.
+From 0.20.0, `OCR file checkpoints:` shows how many selected files OCR has
+finished, reused or marked failed. Analysis can still be running.
 An unchanged count can be normal while OCR waits for a model response.
 No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
 silence these lines. Runners that cannot reopen the stderr pipe safely
 still run the review without these updates.
+
+## When a failed job leaves no merge request note
+
+In the example job, a failed installation, preflight or configuration stops
+the script before posting. The review command saves a nonzero exit code in
+`OCR_EXIT_CODE` so the shell can still run `ocr-ci post`. Cancellation or a job
+timeout can interrupt either command. Look for `OCR posting timing:` to
+confirm the post command reached its timing summary.
+
+| Observed outcome | Where to look |
+| --- | --- |
+| Provider rejects the review, the result is missing or malformed, or the MR identity is stale | Job log. Earlier review notes stay in place. |
+| Some files completed and a verified operational partial is eligible for publication | MR summary and admitted findings. The job still fails. |
+| A verified setup or preview status permits a note | MR status note after a live identity check. |
+| A label request was reserved before failure | With `post --include-analysis`, recovery can publish an Analysis status. Without it, the request remains pending. Provider details stay in the job. |
+
+For HTTP 404, see [provider diagnostics](operations.md#ocr-diagnostics).
 
 ## Measure GitLab posting
 
@@ -108,7 +218,7 @@ open_code_review:
   script:
     - ocr-ci preflight
     - ocr-ci configure
-    - ocr-ci review --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log" -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" --rule examples/gitlab/rules.json --format json --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}" || export OCR_EXIT_CODE=$?
+    - ocr-ci review --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log" -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" --rule examples/gitlab/rules.json --format json --max-tools "${OCR_MAX_TOOLS-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET-0}" || export OCR_EXIT_CODE=$?
     - ocr-ci post --include-analysis --result "/tmp/ocr-result-${CI_JOB_ID}.json" --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
 ```
 
@@ -174,7 +284,7 @@ this YAML list item. Keep the following `post --include-analysis` step.
   --stderr "/tmp/ocr-stderr-${CI_JOB_ID}.log"
   -- --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}"
   --rule examples/gitlab/rules.json --format json
-  --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}"
+  --max-tools "${OCR_MAX_TOOLS-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET-0}"
   || export OCR_EXIT_CODE=$?
 ```
 
@@ -186,6 +296,12 @@ enter the ordinary diff. Advice and auto are local-only modes.
 ## Required configuration
 
 A successful rerun may replace the previous review of the same source commit. A new source commit starts a new review history entry. Human discussions and old notes lacking verifiable revision metadata are preserved.
+
+Since 0.20.0, Toolkit reads `OCR_MAX_TOOLS` and `OCR_MAX_TOKENS_BUDGET` directly.
+The example keeps explicit flags for compatibility with earlier wheels.
+The shell fallback `-0` applies only to unset variables. Earlier templates
+using `:-0` also replace an empty value with zero, which removes the Review
+budget. Set an explicit number when upgrading. See [token controls](configuration.md#token-controls).
 
 The complete variable inventory, owner, requirement, exact default, and behavior are in [Environment configuration](configuration.md). The principal secrets are:
 
@@ -379,7 +495,7 @@ Remediation text is untrusted review history. It may locate a claim that OCR mus
 
 A protected CI pass is narrower than a general green-pipeline claim: it applies only to its exact reviewed head, exact protected job name, and declared path prefixes. It may challenge an unconditional claim about code that the job actually exercised, but it cannot suppress a finding, prove unrelated absence, change severity/lifecycle, or authorize approval. Stale, advisory, skipped, canceled, failed, unknown, incomplete, mutated, or ambiguous data cannot be treated as a required pass. The toolkit does not fetch job logs, artifacts, URLs, users, runners, variables, or raw IDs.
 
-Provider configuration is forge-neutral. Configure and preflight share one normalized absolute HTTPS API root, explicit protocol, headers, request-body controls, and optional models URL. A protocol-mismatched terminal endpoint, embedded credential, or fragment fails before OCR. A classified provider failure stays in the job because no completed review identity can authorize an MR note; raw provider/model fields, response bodies, request IDs, paths, warnings, and stderr remain private. The review log may contain one toolkit-authored line of closed HTTP detail and non-zero aggregate retry counts from a fully validated retry report. `rate-or-spending-limit` job guidance suggests lowering native concurrency (`ocr-ci review ... -- --concurrency N`) and/or `OCR_LLM_MAX_COMPLETION_TOKENS`, starting a new merge request pipeline, and then checking provider request/account limits without claiming either setting caused the failure. The previous successful review remains visible, no failed-result findings are posted, and approval is not attempted.
+Provider configuration is forge-neutral. Configure and preflight share one normalized absolute HTTPS API root, explicit protocol, headers, request-body controls, and optional models URL. A protocol-mismatched terminal endpoint, embedded credential, or fragment fails before OCR. A classified provider failure stays in the job because no completed review identity can authorize an MR note; raw provider/model fields, response bodies, request IDs, paths, warnings, and stderr remain private. The review log can include closed HTTP details and retry counts from a validated retry report. Uniform 404 failures may also show an admitted configured model ID and a catalog hint under the existing validation settings. `rate-or-spending-limit` job guidance suggests lowering native concurrency (`ocr-ci review ... -- --concurrency N`) and/or `OCR_LLM_MAX_COMPLETION_TOKENS`, starting a new merge request pipeline, and then checking provider request/account limits without claiming either setting caused the failure. The previous successful review remains visible, no failed-result findings are posted, and approval is not attempted.
 
 When a merge request introduces a repository-owned OCR rules path absent from both selected protected policy baselines, `review` stops before OCR and `post` may publish only the static setup-pending message after hostile identity validation. The source file never becomes policy evidence for its own merge request. Under explicit `unprotected` with an actually unprotected target, target Rules are still mandatory but remain untrusted guidance; a missing target blob fails before OCR without promoting the source copy.
 

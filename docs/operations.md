@@ -350,7 +350,7 @@ flowchart LR
 
 If posting fails, the transition does not complete: the previous review and every human-owned, suppressed, or resolve-requested discussion keep their prior state. Matching findings remain suppressed on later runs.
 
-An untouched open OCR discussion is bot-owned. On the same diff version a successful complete rerun can replace untouched bot notes. Earlier-version discussions stay in the MR. Once a person replies, the discussion becomes human-owned: the toolkit preserves the complete conversation and suppresses a finding at the recorded inline position on the same diff version or with a compatible fingerprint across revisions.
+An untouched open OCR discussion is bot-owned. With a validated review receipt, a successful rerun replaces the summary and keeps published findings, even when the new review misses them. The summary flags unmatched bot findings on this revision, including discussions GitLab has moved to the current head. They block automatic approval for this run. Check the code before resolving a discussion. Earlier-version discussions stay in the MR. Once a person replies, the discussion becomes human-owned: the toolkit preserves the complete conversation and suppresses a finding at the recorded inline position on the same diff version or with a compatible fingerprint across revisions.
 
 A discussion resolved with GitLab's normal Resolve action is also preserved and suppresses a matching future finding. The toolkit never reopens a discussion.
 
@@ -380,11 +380,22 @@ compares its exact finding digest (including severity, suggestion and code white
 and its position. The same head, path and line can qualify after a version-only
 change. Across distinct heads, both regular files must be available locally
 within the per-file 128 KiB and shared lookup budgets; missing objects are
-never fetched for this proof. An unchanged file at the same line qualifies. In a changed file the anchor must be unique in both
-blobs and its entire range must belong to a matching prefix or suffix. If OCR omits the line, the toolkit uses normal location remapping and can post another note. A suggested edit must still be actionable at the current location. Old notes
+never fetched for this proof. An unchanged file at the same line qualifies.
+If GitLab returns only the current position, the toolkit requires identical
+old and new file contents at the same path and an exact match at the
+reported line. A new finding on that line can still be published.
+On a retry, fallback notes with verified exact identities can also match.
+Legacy fallback notes without those identities are preserved but can repeat. In a changed file the anchor must be unique in both
+blobs and its entire range must belong to a matching prefix or suffix. If OCR omits the line, an exact retry on the same revision can match after
+location remapping. A later push can still produce another note. A suggested edit must still be actionable at the current location. Old notes
 without an exact digest, ambiguous or unavailable source, and changed findings
 remain eligible for publication. The summary counts retained findings before the
 posting limit. Existing threads remain visible if the new run fails.
+
+An ordinary reply keeps an unresolved current finding open and blocks
+automatic approval even if the retry misses it. A resolved thread or an
+explicit suppression has different semantics. For a shortened review,
+[check the parent evidence](gitlab.md#experimental-file-reuse) before retrying.
 
 For reviewer-touched threads, suppression checks the inline position on the same
 diff version and compatible fingerprints across revisions. Within the same diff version a new finding anchored to the same recorded path and line is suppressed even if its text changes; elsewhere, the fingerprint prevents ordinary line movement from bypassing the decision. Suppression is intentionally not a permanent rule for an entire file: a materially different explanation, code fragment, path, or duplicate occurrence at another location can become a new finding and receive a new discussion. When identical findings occur more than once, occurrence-aware fingerprints prevent suppressing every occurrence after a reviewer acts on only one of them.
@@ -492,7 +503,29 @@ omitted while safe findings survive; harmless escaping is not a filtered review.
 
 OCR may add group labels, file membership, grouping-task records, round diagnostics, readable reasoning, and provider-native replay payloads to private session data. They remain outside the canonical finding/posting projection, ordinary receipt, DLP counts, toolkit telemetry, tool/token summary, and approval inputs. If they appear inside ordinary receipt, validation fails closed. Caller `--output`/`-o` is rejected before preview because the wrapper owns the result descriptor and posting handoff.
 
+With `OCR_ANALYSIS=label`, `ocr-ci post` prints provider guidance even when
+the label is absent. A reserved Analysis request carries the closed reason
+in the signed same-job recovery record. Only the status reaches the MR.
+
 When OCR exits nonzero with a valid bounded `ocr.llm-retry-report/v1`, the toolkit reads only its closed error class, failure phase, terminal outcome, HTTP status, bounded retry delay, and schema counters. It maps those facts to `authentication`, `authorization`, `rate-or-spending-limit`, `overloaded`, `timeout`, `network`, `endpoint-or-model-not-found`, `request-rejected`, `provider-unavailable`, `invalid-response`, `cancelled`, `mixed`, or `unknown`, then reports the classification in the job. Provider diagnostics alone keep the failure in the job. With exit code 1, the runner must verify the native manifest shows an operational partial before publication DLP. Posting requires a current toolkit receipt and live MR freshness checks. If DLP removes the manifest, posting also requires valid evidence of that verified operational partial in the filtered handoff before it can deliver admitted findings. The job still exits 1 and previous findings remain visible. A runtime `404` remains `endpoint-or-model-not-found` because safely distinguishing the endpoint from the model would require trusting the raw response body.
+
+When every terminal request failure is HTTP 404, the review log adds one
+guidance line. The default `OCR_LLM_VALIDATE_MODEL=false` keeps catalog
+access off. With `true` or `auto`, the runner can make one authenticated
+GET to the configured models endpoint, with a five-second timeout and no
+retries, redirects or inference probe. It checks a single `--model` override
+when present. The endpoint and 404 lines can show a screened configured
+model ID when validation is enabled or the offline allowlist matches.
+Overrides stay private.
+
+- `model_listed=yes` means the catalog lists the ID. Check the inference
+  endpoint and access for this credential.
+- `model_listed=no` means the returned list omitted the ID. Check spelling
+  first. Providers can serve unlisted models.
+- `model_listed=unknown` covers ambiguous overrides, unavailable endpoints,
+  incomplete lists and lookup failures. Check both the endpoint and ID.
+
+The catalog hint stays in the job log and cannot change the exit status.
 
 The review step emits at most one closed line beginning `OCR provider diagnostics:`. It distinguishes HTTP `402` as `http-payment-required` and `429` as `http-rate-limited`, includes a shared bounded status only when every terminal failure has that status, and includes only non-zero failed, cancelled, retried, total-retry, and recovered request counters. Mixed terminal details are sorted and count-aggregated rather than emitted per request. These protocol facts do not prove ordinary throttling, a spending policy, or cost reservation from the requested output cap. The line is local operator feedback, not toolkit telemetry, a receipt field, a DLP input, a GitLab summary field, or an approval signal.
 

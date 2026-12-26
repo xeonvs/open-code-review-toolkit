@@ -582,3 +582,32 @@ def test_recovered_success_requires_string_classification(field: str) -> None:
         )
         is None
     )
+
+
+def test_mixed_404_does_not_consult_catalog(tmp_path, monkeypatch, capsys):
+    """Only uniform terminal failures justify a second metadata read."""
+
+    result = _result(
+        [
+            _request(
+                "failed", [_error_attempt(status=status, error_class="provider", phase="http")]
+            )
+            for status in (404, 400)
+        ]
+    )
+
+    def run(argv, *, stdout, **kwargs):
+        """Return a synthetic nonzero native result with a validated mixed report."""
+
+        stdout.write(json.dumps(result).encode())
+        return subprocess.CompletedProcess(argv, 1)
+
+    monkeypatch.setattr(review_runner.subprocess, "run", run)
+    monkeypatch.setattr(
+        review_runner, "_not_found_hint", lambda _: pytest.fail("unexpected lookup")
+    )
+    assert (
+        review_runner.run_review(tmp_path / "result", tmp_path / "stderr", ["--format", "json"])
+        == 1
+    )
+    assert "summary=mixed" in capsys.readouterr().err

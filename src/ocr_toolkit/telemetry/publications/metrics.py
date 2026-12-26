@@ -14,7 +14,13 @@ from .grammar import (
     OCR_CORE_ADVISORY_MAX_COUNT,
     OCR_PUBLICATION_DLP_MAX_COUNT,
 )
-from .translations import alternatives, coverage_patterns, coverage_prefixes, warning_overflow
+from .translations import (
+    alternatives,
+    coverage_patterns,
+    coverage_prefixes,
+    warning_multiplicity,
+    warning_overflow,
+)
 from .usage import named_counts
 
 
@@ -252,7 +258,9 @@ def presentation_signals(metrics_text: str, visible: str) -> dict[str, Any]:
     if warning_section:
         warning_lines = [line for line in warning_section[1].splitlines() if line.startswith("- ")]
         more = warning_overflow(warning_lines[-1]) if warning_lines else None
-        warning_count = len(warning_lines) - int(more is not None) + (more or 0)
+        if more is not None:
+            warning_lines.pop()
+        warning_count = sum(map(warning_multiplicity, warning_lines)) + (more or 0)
     posting_mode = re.findall(r"(?m)^- Review mode: `(draft|direct)`$", metrics_text)
     diagram_state = re.findall(
         rf"(?m)^- {alternatives('diagram_status')}: `(disabled|unsupported|not-generated|not-applicable|generated|omitted-invalid)`(?: \([^\n]+\))?$",

@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     review_parser.add_argument(
         "--reuse",
         action="store_true",
-        help="Review changed or unfinished files and report the last review of each skipped file. Stop before model work if file history cannot be prepared.",
+        help="Reuse eligible local work or, experimentally, clean files from a trusted GitLab MR job.",
     )
     review_parser.add_argument(
         "ocr_args", nargs=argparse.REMAINDER, help="OCR review arguments after --."

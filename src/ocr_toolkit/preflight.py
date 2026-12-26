@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -16,12 +17,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Literal, NoReturn
 
 from ocr_toolkit.common.provider_http import (
     resolve_forge_api_user_agent,
 )
-from ocr_toolkit.common.redaction import redact_sensitive
+from ocr_toolkit.common.redaction import environment_secret_values, redact_sensitive
 from ocr_toolkit.local_chatgpt import (
     LocalChatGPTError,
     auth_mode,
@@ -50,6 +51,7 @@ from ocr_toolkit.providers.gitlab import (
 )
 from ocr_toolkit.providers.local_config import validate_local_context
 from ocr_toolkit.review_identity import full_sha, validate_detached_merge_request_pipeline
+from ocr_toolkit.review_model import admitted_model
 
 HTTP_TIMEOUT_SECONDS = 30
 MAX_RESPONSE_BODY_BYTES = 2_000_000
@@ -58,10 +60,11 @@ DEFAULT_REQUEST_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "open-code-review-ci-preflight/1.0",
 }
-RECOMMENDED_OCR_VERSION = "1.15.1"
+RECOMMENDED_OCR_VERSION = "1.15.2"
 SUPPORTED_OCR_VERSIONS = (
     "1.15.0",
     "1.15.1",
+    "1.15.2",
 )
 DEPRECATED_OCR_VERSIONS = ()
 # Retain the public constant as the recommended pin, not as the runtime acceptance policy.
@@ -118,7 +121,9 @@ def _gitlab_api_root() -> str:
     return f"{server_url.rstrip('/')}/api/v4"
 
 
-def _request_json(url: str, headers: dict[str, str]) -> Any:
+def _request_json(url: str, headers: dict[str, str], *, diagnostic: bool = False) -> Any:
+    """Fetch bounded metadata. Optional diagnostics get one short attempt and no error body."""
+
     parsed_url = urllib.parse.urlsplit(url)
     if headers and (parsed_url.scheme != "https" or not parsed_url.netloc):
         raise PreflightError(f"Refusing to send credentials to non-HTTPS URL: {_safe_url(url)}")
@@ -131,15 +136,24 @@ def _request_json(url: str, headers: dict[str, str]) -> Any:
 
     raw_body = b""
     last_error: Exception | None = None
-    deadline = time.monotonic() + HTTP_TIMEOUT_SECONDS
+    deadline = time.monotonic() + (5 if diagnostic else HTTP_TIMEOUT_SECONDS)
     retryable_statuses = {408, 429, 500, 502, 503, 504}
-    for attempt in range(3):
+    for attempt in range(1 if diagnostic else 3):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise PreflightError(f"GET {_safe_url(url)} timed out after {HTTP_TIMEOUT_SECONDS}s")
         request = urllib.request.Request(url, headers=request_headers, method="GET")
         try:
             with URL_OPENER.open(request, timeout=remaining) as response:
+                if diagnostic and (
+                    response.status != 200
+                    or any(
+                        value.strip()
+                        for key in ("Link", "X-Next-Page", "Content-Range")
+                        for value in response.headers.get_all(key, [])
+                    )
+                ):
+                    raise PreflightError("Incomplete model metadata")
                 chunks: list[bytes] = []
                 total_bytes = 0
                 while total_bytes < MAX_RESPONSE_BODY_BYTES:
@@ -147,7 +161,8 @@ def _request_json(url: str, headers: dict[str, str]) -> Any:
                     if remaining <= 0:
                         raise TimeoutError
                     _set_response_timeout(response, remaining)
-                    chunk = response.read(
+                    read = response.read1 if diagnostic else response.read
+                    chunk = read(
                         min(RESPONSE_READ_CHUNK_BYTES, MAX_RESPONSE_BODY_BYTES - total_bytes)
                     )
                     if not chunk:
@@ -164,8 +179,13 @@ def _request_json(url: str, headers: dict[str, str]) -> Any:
                             f"GET {_safe_url(url)} response exceeds {MAX_RESPONSE_BODY_BYTES} bytes"
                         )
                 raw_body = b"".join(chunks)
+                if diagnostic and response.length:
+                    raise PreflightError("Truncated model metadata")
             break
         except urllib.error.HTTPError as exc:
+            if diagnostic:
+                exc.close()
+                raise PreflightError("Model metadata unavailable") from None
             raw_error = exc.read(16_384).decode("utf-8", errors="replace").strip()
             if exc.code not in retryable_statuses or attempt == 2:
                 detail = f": {redact_sensitive(raw_error)}" if raw_error else ""
@@ -174,12 +194,16 @@ def _request_json(url: str, headers: dict[str, str]) -> Any:
                 ) from exc
             last_error = exc
         except TimeoutError as exc:
+            if diagnostic:
+                raise PreflightError("Model metadata timeout") from None
             last_error = exc
             if attempt == 2:
                 raise PreflightError(
                     f"GET {_safe_url(url)} timed out after {HTTP_TIMEOUT_SECONDS}s"
                 ) from exc
         except OSError as exc:
+            if diagnostic:
+                raise PreflightError("Model metadata unavailable") from None
             last_error = exc
             if attempt == 2:
                 raise PreflightError(
@@ -195,9 +219,85 @@ def _request_json(url: str, headers: dict[str, str]) -> Any:
         return None
 
     try:
+        if diagnostic:
+            return json.loads(
+                raw_body.decode("utf-8"),
+                object_pairs_hook=_unique_metadata,
+                parse_constant=_reject_metadata_constant,
+            )
         return json.loads(raw_body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise PreflightError(f"GET {_safe_url(url)} returned non-JSON metadata") from exc
+
+
+def _reject_metadata_constant(_value: str) -> NoReturn:
+    """Reject non-JSON numeric constants anywhere in the diagnostic catalog."""
+
+    raise PreflightError("Invalid metadata number")
+
+
+def _unique_metadata(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous objects before deciding whether a model is listed."""
+
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise PreflightError("Duplicate metadata field")
+    return fields
+
+
+def metadata_enabled() -> bool:
+    """Share the existing preflight opt-in with post-failure metadata reads."""
+
+    return _env("OCR_LLM_VALIDATE_MODEL", "false").lower() in {"true", "1", "yes", "on", "auto"}
+
+
+def display_model(provider: ProviderConfig, model: str) -> str | None:
+    """Repeat only an admitted configured name visible under existing validation settings."""
+
+    if model != provider.model or not (metadata_enabled() or _is_allowed_model(model)):
+        return None
+    forbidden = (
+        *environment_secret_values(),
+        *((provider.token,) if provider.token else ()),
+        *provider.request_controls.extra_headers.values(),
+    )
+    return admitted_model(model, forbidden=forbidden)
+
+
+def model_listing(provider: ProviderConfig, model: str) -> Literal["yes", "no", "unknown"]:
+    """Check one catalog without following pagination or inferring inference access."""
+
+    try:
+        payload = _request_json(
+            provider.require_models_url(), provider.request_headers(), diagnostic=True
+        )
+    except (
+        PreflightError,
+        ProviderConfigError,
+        http.client.HTTPException,
+        ValueError,
+        RecursionError,
+        OSError,
+    ):
+        return "unknown"
+    if isinstance(payload, dict):
+        if (
+            set(payload) - {"data", "object", "has_more"}
+            or payload.get("has_more", False) is not False
+        ):
+            return "unknown"
+        if payload.get("object", "list") != "list":
+            return "unknown"
+        payload = payload.get("data")
+    if not isinstance(payload, list):
+        return "unknown"
+    listed = False
+    for row in payload:
+        identifier = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(identifier, str) or not identifier or identifier.strip() != identifier:
+            return "unknown"
+        listed |= identifier == model
+    return "yes" if listed else "no"
 
 
 def validate_gitlab_access() -> None:
@@ -422,15 +522,15 @@ def _is_allowed_model(model_id: str) -> bool:
     return model_id in allowed
 
 
-def _validate_allowed_model(model_id: str) -> bool:
+def _validate_allowed_model(model_id: str, display: str) -> bool:
     """Validate model id against the optional offline allowlist."""
 
     allowed = _allowed_models()
     if not allowed:
         return False
     if not _is_allowed_model(model_id):
-        raise PreflightError(f"OCR_LLM_MODEL {model_id!r} is not listed in OCR_LLM_ALLOWED_MODELS")
-    print(f"OCR model allowed by OCR_LLM_ALLOWED_MODELS: {model_id}")
+        raise PreflightError(f"OCR_LLM_MODEL {display!r} is not listed in OCR_LLM_ALLOWED_MODELS")
+    print(f"OCR model allowed by OCR_LLM_ALLOWED_MODELS: {display}")
     return True
 
 
@@ -447,7 +547,10 @@ def validate_llm_configuration() -> ProviderConfig:
     notice = provider_url_notice(provider)
     if notice:
         print(f"WARNING: {redact_sensitive(notice)}", file=sys.stderr)
-    print(redact_sensitive(provider_endpoint_summary(provider)))
+    endpoint = provider_endpoint_summary(provider)
+    if model := display_model(provider, provider.require_model()):
+        endpoint += f" model={model}"
+    print(redact_sensitive(endpoint))
     return provider
 
 
@@ -459,13 +562,14 @@ def validate_llm_model(provider: ProviderConfig | None = None) -> None:
         model_id = provider.require_model()
     except ProviderConfigError as exc:
         raise PreflightError(str(exc)) from exc
-    allowlist_matched = _validate_allowed_model(model_id)
+    display = display_model(provider, model_id) or "[withheld]"
+    allowlist_matched = _validate_allowed_model(model_id, display)
 
     validate_mode = _env("OCR_LLM_VALIDATE_MODEL", "false").lower()
     if validate_mode in {"false", "0", "no", "off"}:
         print("OCR LLM /models validation disabled by OCR_LLM_VALIDATE_MODEL=false")
         return
-    if validate_mode not in {"true", "1", "yes", "on", "auto"}:
+    if not metadata_enabled():
         raise PreflightError("OCR_LLM_VALIDATE_MODEL must be true, false, or auto")
 
     try:
@@ -505,13 +609,13 @@ def validate_llm_model(provider: ProviderConfig | None = None) -> None:
         None,
     )
     if matched_model is None:
-        raise PreflightError(f"Gateway model {model_id!r} was not found in /models")
+        raise PreflightError(f"Gateway model {display!r} was not found in /models")
 
     context_length = _context_length(matched_model)
     if context_length <= 0:
-        print(f"LLM model validated: {model_id} context_length=unknown")
+        print(f"LLM model validated: {display} context_length=unknown")
         return
-    print(f"LLM model validated: {model_id} context_length={context_length}")
+    print(f"LLM model validated: {display} context_length={context_length}")
 
 
 def main(*, local: bool = False) -> int:

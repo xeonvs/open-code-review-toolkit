@@ -51,6 +51,7 @@ from ocr_toolkit.local_incremental_imports import (
     imports_dynamic_loader,
 )
 from ocr_toolkit.local_incremental_replay import ReplayVerifier
+from ocr_toolkit.local_incremental_runtime import history_runtime
 from ocr_toolkit.local_incremental_state import (
     RUN_ID,
     SHA_256,
@@ -90,7 +91,7 @@ from ocr_toolkit.reporting.incremental import (
 )
 from ocr_toolkit.reporting.model import ReviewReport
 from ocr_toolkit.reporting.reuse_decision import Reason, ReuseRefused, Workload, WorkReason
-from ocr_toolkit.result_contract import parse_result_outcome
+from ocr_toolkit.result_contract import EXCLUSION_REASONS, parse_result_outcome
 from ocr_toolkit.review_limits import (
     EXCLUSION_ARGUMENT_BYTES,
     MAX_FILES,
@@ -191,13 +192,38 @@ class PreviewLimit(IncrementalError):
         super().__init__(code)
 
 
+def selected_preview_paths(raw: bytes) -> frozenset[str]:
+    """Validate the dispatch preview and return only paths selected by OCR."""
+
+    rows = _preview(raw, extended_paths=True)
+    return frozenset(path for path, row in rows.items() if row.selected)
+
+
 def fresh_workload(raw: bytes) -> Workload:
     """Count ordinary local selection without requiring a history-eligible path."""
     try:
         rows = _preview(raw, extended_paths=True)
     except PreviewLimit as exc:
         raise ReuseRefused(exc.code, exc.actual, exc.limit) from exc
-    return Workload(len(rows), sum(row.selected for row in rows.values()), 0, 0, 0, None)
+    return Workload(
+        total=len(rows),
+        selected=sum(row.selected for row in rows.values()),
+        carried=0,
+        skipped=0,
+        resumed=0,
+        reason=None,
+        exclusion_reasons=_exclusion_reasons(rows),
+    )
+
+
+def _exclusion_reasons(rows: dict[str, PreviewFile]) -> tuple[tuple[str, int], ...]:
+    """Count only closed selection reasons and hide native text for unknown ones."""
+    reasons = Counter(
+        row.reason if row.reason in EXCLUSION_REASONS else "other"
+        for row in rows.values()
+        if not row.selected
+    )
+    return tuple(sorted(reasons.items()))
 
 
 def _preview(raw: bytes, *, extended_paths: bool = False) -> dict[str, PreviewFile]:
@@ -406,13 +432,18 @@ def _scoped_candidates(
     }
 
 
-def _shared_evidence(store: EvidenceStore | None) -> str:
+def _shared_evidence(
+    store: EvidenceStore | None, *, bound_invocations: frozenset[str] = frozenset()
+) -> str:
+    """Hash shared facts except invocation IDs authenticated separately by the caller."""
     if store is None:
         return ""
     fingerprints = []
     records: tuple[EvidenceRecord | CoverageRecord, ...] = (*store.records, *store.coverage)
     for record in records:
-        if record.kind == "repository.file":
+        if record.kind == "repository.file" or (
+            record.kind == "review.ci_context" and record.provenance in bound_invocations
+        ):
             continue
         data = record.to_dict()
         data.pop("id", None)
@@ -868,6 +899,7 @@ class IncrementalSession:
     resumed: set[str] = field(default_factory=set)
     history_files: frozenset[str] | None = field(default=None, repr=False)
     filtered_files: set[str] = field(default_factory=set, repr=False)
+    filtered_history_constraint: str = "loss_unattributed"
     strict_selection: bool = True
     allows_gitignore_omission: bool = False
 
@@ -896,6 +928,9 @@ class IncrementalSession:
         if not self.allow_reuse:
             return None
         matches = self.reuse.matching
+        needs_proof = {
+            path for path in matches if self.reuse.keys[path] in self.reuse.requires_proof
+        }
         proven = self.proposed if proven_args is not None and self.proposed else {}
         self.proposed = {
             path: file
@@ -903,12 +938,16 @@ class IncrementalSession:
             if file.scope is not None
             and all(
                 member in proven
+                and (member not in needs_proof or proven[member].findings)
                 and matches.get(member) == (proven[member].source_head, proven[member].source_run)
                 for member in file.scope.members
             )
         }
-        self.proposed_skips = set(matches) - self.proposed.keys()
-        if not matches:
+        # A completion alone cannot reproduce a finding. Keep the full
+        # matching set intact for exact native continuation checks.
+        self.proposed_skips = set(matches) - self.proposed.keys() - needs_proof
+        exclusions = self.proposed_skips | self.proposed.keys()
+        if not exclusions:
             if self.reuse.settings_changed:
                 self.reason_code = "reuse_settings"
             elif self._preview_changed or not self.reuse.known:
@@ -926,7 +965,7 @@ class IncrementalSession:
             self.reason_code = "reuse_arguments"
             return None
         try:
-            patterns = exclusion_patterns(self.full, set(matches), previous)
+            patterns = exclusion_patterns(self.full, exclusions, previous)
         except ExclusionError as exc:
             self.reason_code = exc.code
             self.proposed_skips.clear()
@@ -967,6 +1006,7 @@ class IncrementalSession:
             len(self.skipped),
             len(self.resumed),
             self.reason_code,
+            exclusion_reasons=_exclusion_reasons(self.full),
         )
 
     def verify_assignment(self) -> Workload:
@@ -1289,6 +1329,12 @@ class IncrementalSession:
                         "native file identities differ from the immutable selection"
                     )
                 self.reuse.completed = set(completed)
+                # Record presence before filtering. Only admitted completions
+                # can reach disk, and resumed origins retain their prior flag.
+                self.reuse.requires_proof.difference_update(
+                    self.reuse.keys[path] for path in completed
+                )
+                self.reuse.requires_proof.update(self.reuse.keys[item["path"]] for item in comments)
             self.native_run, self.native_rules = run, rules
             # Resumed work has already passed the native continuation identity check.
             # Its carried findings and coverage stay in the native result.
@@ -1373,6 +1419,7 @@ class IncrementalSession:
     def qualify_filtered_files(self, payload: dict[str, object], indices: set[int]) -> None:
         """File-only credit for independent, trace-verified groups after finding loss."""
         self.filtered_files.clear()
+        self.filtered_history_constraint = "proof_unavailable"
         comments = payload.get("comments")
         if (
             self.reuse is None
@@ -1421,6 +1468,7 @@ class IncrementalSession:
             if len(blocked) == size:
                 break
         self.filtered_files = completed - blocked
+        self.filtered_history_constraint = "" if self.filtered_files else "no_independent_groups"
 
     def admit(
         self,
@@ -1543,6 +1591,9 @@ class IncrementalSession:
                 assignment=self.assignment,
                 history_reason=history,
                 history_eligible=eligible,
+                history_constraint=(
+                    self.filtered_history_constraint if history == "findings" else ""
+                ),
                 skipped_files=skipped_files,
                 resumed_files=tuple(
                     (path, *self.reuse.matching[path]) for path in sorted(self.resumed)
@@ -1917,7 +1968,7 @@ def prepare(
             "version": native_version,
             "asset": native_asset,
             "toolkit": __version__,
-            "runtime": raw_config,
+            "runtime": history_runtime(raw_config),
             "auth_scope": auth_scope,
             "checkout_scope": checkout_scope,
             "routing": {

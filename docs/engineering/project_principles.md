@@ -121,6 +121,72 @@ Mandatory evidence and usage metadata are composed once and applied across skipp
 
 ## Workflow Execution
 
+<!-- ew:invariant id="workflow.proposal-feasibility" -->
+### Before recommending a feature
+
+For issue triage, backlog evaluation and release recommendations, start with
+the operator's decision and the cheapest existing workflow. Follow one real
+or synthetic example from the supported input to that decision. Check what
+OCR emits, what Toolkit retains after filtering and publication, what the
+consumer can join, and which work a person must supply. Distinguish current
+support from a proposed change to an upstream or stored contract.
+
+Describe how the critical inference would work and how to verify it
+independently. Try an ambiguous case. For example, two reviewers can use
+different wording for one cause or describe different causes on one line.
+Preassigned defect IDs test counting only. Measure the effort to produce and
+check those IDs against direct manual review, including wrong matches and
+unresolved cases. State what decision improves after that work.
+
+If evidence for correctness or operator benefit is missing, explain the
+unknown and the smallest check that could resolve it. Apply the admission
+criteria below before recording any follow-up. Reassess feasibility before
+proposing a release slot.
+Use the [planning lifecycle](../development.md#planning-and-documentation-lifecycle)
+for activation. An assessment alone grants no permission to run a paid trial.
+
+<!-- ew:invariant id="workflow.backlog-admission" -->
+### Before adding a backlog item
+
+Before assigning a backlog ID or adding a roadmap row, check open issues,
+current behavior, existing guides, tests and planned work for overlap.
+Require all five conditions, including for parked and conditional items.
+
+1. A reported need or observed limitation identifies a specific operator
+   decision. State what the operator cannot do today.
+2. A plausible method covers the difficult step from ordinary inputs to
+   the desired result. Identify the responsible component and dependencies.
+3. Suitable inputs are available through a supported, authorized path.
+   Verify that they retain the facts the method requires.
+4. An independent check is practical now. Identify a representative case,
+   an ambiguous or negative control, and what outcome would rule out the idea.
+5. The expected benefit over the simplest existing workflow is concrete
+   after including manual preparation, verification and maintenance.
+
+If any condition fails, explain the gap without creating a placeholder.
+Research qualifies only when an executable investigation can change a named
+decision. A reusable evaluation method belongs in guidance. For admitted
+work, record the evidence, activation trigger, first action and exit criteria.
+On reassessment, remove obsolete entries and roadmap links together, preserve
+useful evidence at its owner and never recycle retired IDs.
+
+<!-- ew:invariant id="workflow.implementation-design" -->
+### Before implementing
+
+After triaging an issue, locate the owner of the behavior and follow the data
+from its producer to the result the user sees. Identify which existing contract,
+helper and nearby implementation to reuse. Before editing, work out what a
+valid value, an unknown value and a failed operation mean at each changed
+boundary. Model a reported example using the general behavior it demonstrates.
+Choose the smallest change that preserves existing callers and stored data.
+Record material design choices in the active plan before editing. For a small
+direct change, make the same check in the task context.
+
+Write one complete behavior at a time. Follow the naming and structure of the
+owning module. Write or update docstrings alongside the code to explain the
+function's contract, including limits and failure behavior where they matter.
+Preserve that information when moving or simplifying existing logic.
+
 <!-- ew:invariant id="workflow.efficient-execution" -->
 ### Efficient execution
 

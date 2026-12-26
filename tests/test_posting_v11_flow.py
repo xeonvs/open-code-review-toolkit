@@ -1835,6 +1835,8 @@ def test_formatting_only_displays_validated_policy_sha_without_branch_name() -> 
 def test_operational_partial_retains_safe_finding_after_publication_filter(
     tmp_path, monkeypatch, isolate_git_coverage, scenario
 ):
+    """Retain admitted partial diagnostics but reject a substituted coverage path."""
+
     from ocr_toolkit import review_runner
     from ocr_toolkit.evidence.gitlink_projection import (
         PreviewExclusion,
@@ -2007,6 +2009,11 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     tampered = deepcopy(projected)
     del tampered[TOOLKIT_REVIEW_SELECTION_KEY]
     assert workflow.post_results(gitlab_config(), tampered) == 1
+    tampered = deepcopy(projected)
+    tampered["_ocr_toolkit"]["publication"]["coverage_diagnostics"]["records"][0]["path"] = (
+        "ignored.py"
+    )
+    assert workflow.post_results(gitlab_config(), tampered) == 1
     assert findings == summaries == []
     assert workflow.post_ocr_failure(gitlab_config(), tmp_path / "stderr", 1, path) == 1
     assert len(findings) == len(summaries) == 1
@@ -2020,6 +2027,10 @@ def test_operational_partial_retains_safe_finding_after_publication_filter(
     signal, invalid = parse_ocr_publication_dlp_signal(marker)
     assert "operational_partial" not in marker and signal is not None and not invalid
     assert "; excluded 1." in summaries[0]
+    assert "`worker.py` — provider request failed" in summaries[0]
+    if budget:
+        assert "`budget.py` — token limit reached" in summaries[0]
+        assert "Selected files left unfinished at the token limit — 1." in summaries[0]
     if private_manifest:
         assert "Private manifest fields were sanitized." in summaries[0]
         assert "ignored.py" not in summaries[0]
@@ -2353,3 +2364,47 @@ def test_target_moves_at_final_check_before_first_create(monkeypatch, capsys, co
     monkeypatch.setattr(workflow, "post_review_discussion", lambda *a, **k: pytest.fail("write"))
     assert workflow.post_results(gitlab_config(), result) == 77
     assert capsys.readouterr().err.count("review-spend") == 1
+
+
+@pytest.mark.parametrize("fail_summary", [False, True])
+def test_lost_parent_keeps_fresh_findings_without_granting_approval(
+    monkeypatch: pytest.MonkeyPatch,
+    fail_summary: bool,
+) -> None:
+    """A lost artifact after review must not discard new findings or turn the job green."""
+    result = _result("clean", comments=not fail_summary)
+    result[workflow.gitlab_history.KEY] = {}
+    notes: list[str] = []
+    writes: list[str] = []
+    monkeypatch.setattr(workflow.gitlab_history, "verify", lambda _: {"skipped": ["digest"]})
+    monkeypatch.setattr(workflow.gitlab_history, "producer_available", lambda _: False)
+    monkeypatch.setattr(workflow, "parse_result_outcome", lambda _: _outcome("clean"))
+    monkeypatch.setattr(
+        workflow,
+        "validate_review_freshness",
+        lambda *_: freshness.ReviewFreshnessResult("b" * 40, False),
+    )
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+
+    def discussion(*args: Any, **kwargs: Any) -> gitlab.GitLabWriteResult:
+        writes.append("finding")
+        return gitlab.GitLabWriteResult("posted")
+
+    def note(_config: Any, _title: str, body: str, _transaction: Any) -> dict[str, int] | None:
+        notes.append(body)
+        if fail_summary:
+            return None
+        return {"id": 1}
+
+    def finalize(*args: Any, **kwargs: Any) -> int:
+        assert not args[4].eligible
+        writes.append("finish")
+        return 0
+
+    monkeypatch.setattr(workflow, "post_review_discussion", discussion)
+    monkeypatch.setattr(workflow, "post_review_note_bounded", note)
+    monkeypatch.setattr(workflow, "finalize_review_approval", finalize)
+    monkeypatch.setattr(workflow, "posting_failure_exit", lambda *_: 0)
+    assert workflow.post_results(gitlab_config(), result) == 1
+    assert writes == ([] if fail_summary else ["finding", "finish"])
+    assert "Run a full review" in notes[0]

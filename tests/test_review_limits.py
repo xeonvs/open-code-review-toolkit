@@ -8,6 +8,7 @@ import pytest
 from ocr_toolkit import local_incremental as incremental
 from ocr_toolkit.local_incremental_state import IncrementalError, identity_key
 from ocr_toolkit.local_reuse import LocalReuse
+from ocr_toolkit.review_controls import InvalidReviewLimit, ReviewLimits, resolve_review_limits
 from tests.test_local_incremental import _review_preview
 
 
@@ -72,7 +73,8 @@ def test_full_capacity_round_trip_and_refusal_before_invalidation(tmp_path, monk
         checkpoint_digest="d" * 64,
     )
     saved = state.path.read_bytes()
-    assert len(saved) < 150_000
+    # Each retained identity has a path digest for invalidation across ranges.
+    assert len(saved) < 150_000 + 512 * 134
     assert len(LocalReuse.load(slot, key, state.scope).known) == 512
     monkeypatch.setattr(local_reuse, "MAX_STATE_BYTES", len(saved) - 1)
     with pytest.raises(ReuseRefused, match="reuse_state_bytes") as projected:
@@ -296,7 +298,7 @@ def test_preview_matches_closed_decisions_in_both_languages(monkeypatch, languag
     labels = catalog("reporting", language)
     monkeypatch.setattr(preview, "report_labels", lambda: labels)
     work = Workload(3, 2, 0, 0, 0, "reuse_preview_rejected")
-    estimate = preview.Preview(work, "low", None, "on", True, 0, True)
+    estimate = preview.Preview(work, "low", ReviewLimits(), "on", True, 0, True)
     human = estimate.render(machine=False)
     assert labels["reuse_preview_rejected"] in human
     assert labels["preview_unknown"] in human and labels["preview_unlimited"] in human
@@ -309,3 +311,41 @@ def test_preview_matches_closed_decisions_in_both_languages(monkeypatch, languag
     refusal = ReuseDecision("rows", 513, 512)
     assert preview.failure(machine=False, refusal=refusal) == refusal.render(labels)
     assert json.loads(preview.failure(machine=True, refusal=refusal))["files"] is None
+
+
+@pytest.mark.parametrize("tools,expected", [(0, None), (1, 50), (49, 50), (50, 50), (125, 125)])
+def test_review_limit_origins_share_native_arguments(tools, expected):
+    """Old shell expansion, direct flags and environment converge before reuse."""
+    environment = {"OCR_MAX_TOOLS": str(tools), "OCR_MAX_TOKENS_BUDGET": "12345"}
+    flags = ["--max-tools", str(tools), "--max-tokens-budget", "12345"]
+    for args, env, source in (
+        ([], environment, "environment"),
+        (flags, environment, "cli"),
+        (["--max-tokens-budget=12345", f"--max-tools={tools}"], {}, "cli"),
+    ):
+        native, limits = resolve_review_limits(["--no-filter", *args], env)
+        assert native == [*flags, "--no-filter"]
+        assert limits.tools.source == limits.budget.source == source
+        assert limits.expected_max_tools == expected
+        assert not limits.tools.overrides_environment and not limits.budget.overrides_environment
+    assert resolve_review_limits([], {}) == ([], ReviewLimits())
+
+
+@pytest.mark.parametrize(
+    "value", ["", "-1", "01", " 5", "1.5", "\uff11\uff12", "9223372036854775808"]
+)
+@pytest.mark.parametrize(
+    "flag,variable",
+    [
+        ("--max-tools", "OCR_MAX_TOOLS"),
+        ("--max-tokens-budget", "OCR_MAX_TOKENS_BUDGET"),
+    ],
+)
+def test_review_limits_refuse_ambiguous_values(flag, variable, value):
+    """Refuse invalid inputs instead of accidentally selecting unlimited work."""
+    with pytest.raises(InvalidReviewLimit, match=variable):
+        resolve_review_limits([], {variable: value})
+    with pytest.raises(InvalidReviewLimit, match=flag):
+        resolve_review_limits([flag, value], {variable: "1"})
+    with pytest.raises(InvalidReviewLimit, match=flag):
+        resolve_review_limits([flag, "0", f"{flag}=1"], {})

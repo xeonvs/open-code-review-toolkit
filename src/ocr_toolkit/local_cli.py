@@ -22,6 +22,7 @@ from ocr_toolkit.local_arguments import OUTPUT_FILES
 from ocr_toolkit.providers.local import FreshLocalOutputs, prepare_local_report_path
 from ocr_toolkit.reporting.preview import Preview, failure
 from ocr_toolkit.reporting.reuse_decision import ReuseRefused
+from ocr_toolkit.review_controls import InvalidReviewLimit
 from ocr_toolkit.review_signals import ReviewRunnerError
 
 _UNSAFE = (
@@ -162,6 +163,8 @@ def preview_command(
         text = result[0].render(machine=machine)
     except (argparse.ArgumentError, SystemExit):
         code, text = 2, failure(machine=machine, reason="invalid")
+    except InvalidReviewLimit:
+        code, text = 2, failure(machine=machine, reason="invalid_limits")
     except review_runner.ReviewRunnerBusy:
         code, text = os.EX_TEMPFAIL, failure(machine=machine, reason="busy")
     except ReuseRefused as exc:

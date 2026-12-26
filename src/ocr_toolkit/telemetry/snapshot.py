@@ -7,6 +7,8 @@ from collections.abc import Container
 from datetime import date
 from typing import Any
 
+from ocr_toolkit.review_runtime import valid_runtime
+
 SCHEMA = "ocr.gitlab-telemetry/v1"
 
 
@@ -148,6 +150,8 @@ def _validate_note_history(record: dict[str, Any]) -> None:
         raise TelemetryError("Invalid telemetry note list.")
     seen: set[int] = set()
     for review in record["reviews"]:
+        if "review_runtime" in review and not valid_runtime(review["review_runtime"]):
+            raise TelemetryError("Invalid saved review runtime observation.")
         # Legacy v1 demo data can still be displayed offline. Refresh
         # requires stable identities before starting a collection.
         if "source_note_id" not in review:

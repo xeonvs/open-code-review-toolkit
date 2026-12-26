@@ -321,3 +321,61 @@ def test_draft_diagnostics_share_verified_version_and_changed_paths(monkeypatch,
     if case == "valid":
         expected.append("git")
     assert reads == expected
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_direct_fallback_survives_repeat_and_missing_finding(monkeypatch, set_post_mode, mixed):
+    """Read the rendered fallback through the real snapshot on each retry."""
+    from ocr_toolkit.posting import snapshot
+
+    set_post_mode("direct")
+    monkeypatch.setattr(workflow, "validate_review_freshness", lambda *_: None)
+    monkeypatch.setattr(workflow, "verified_review_coverage", lambda *_: None)
+    monkeypatch.setattr(workflow, "finalize_review_approval", lambda *args, **kwargs: 0)
+    notes = []
+
+    def post(_config, title, body, _transaction):
+        note = {
+            "id": len(notes) + 1,
+            "author": {"id": 7},
+            "body": build_marked_note_body(gitlab.bounded_note_text(title, body)),
+            "created_at": "2026-01-01T10:00:00Z",
+            "updated_at": "2026-01-01T10:00:00Z",
+        }
+        notes.append(note)
+        return note
+
+    def history(config):
+        refs = snapshot.collect_review_refs(config)
+        assert refs is not None
+        assert 1 not in refs.plain_note_ids
+        if notes:
+            assert refs.open_finding_paths is None
+        return refs
+
+    monkeypatch.setattr(
+        snapshot,
+        "api_get_paginated",
+        lambda _, url, **kw: notes if url.startswith("/notes?") else [],
+    )
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", history)
+    monkeypatch.setattr(workflow, "post_review_note_bounded", post)
+    result = _result("clean")
+    result["comments"] = [{"path": "module.py", "content": "Check the total.", "severity": "high"}]
+    first = result.copy()
+    if mixed:
+        unverified = {
+            "path": "other.py",
+            "content": "Check the index.",
+            "suggestion_code": "return 1",
+            "severity": "high",
+        }
+        first["comments"] = [*result["comments"], unverified]
+    assert workflow.post_results(gitlab_config(), first) == 0
+    assert len(markers.published_fallback_identities(notes[0]["body"])) == 1
+    assert workflow.post_results(gitlab_config(), result) == 0
+    assert "1 matching previous finding retained" in notes[-1]["body"]
+    assert ("previous findings remain open" in notes[-1]["body"]) is mixed
+    assert workflow.post_results(gitlab_config(), _result("clean")) == 0
+    assert "previous findings remain open" in notes[-1]["body"]
+    assert len(notes) == 4

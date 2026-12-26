@@ -1,5 +1,7 @@
 """Two publications against the same synthetic GitLab MR and its retained discussions."""
 
+import hashlib
+import json
 from copy import deepcopy
 
 import pytest
@@ -13,6 +15,12 @@ from tests.test_posting_v11_flow import _result
 @pytest.mark.parametrize(
     ("change", "visible", "scenario"),
     [
+        pytest.param({}, None, "retry", id="same-version-exact"),
+        pytest.param({}, None, "retry-remap", id="retry-inferred-line"),
+        pytest.param({}, None, "reply-miss", id="miss-with-human-reply"),
+        pytest.param({}, None, "miss", id="same-version-missing"),
+        pytest.param({}, None, "projected", id="gitlab-ce-current-position"),
+        pytest.param({}, "Close the file.", "moved", id="projected-changed-blob"),
         pytest.param({}, None, "push", id="exact-repeat"),
         pytest.param({}, None, "version-only", id="new-version-same-head"),
         pytest.param({}, None, "shift", id="unique-shift"),
@@ -51,6 +59,7 @@ from tests.test_posting_v11_flow import _result
     ],
 )
 def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, scenario):
+    """Keep prior discussions and exclude their open files from the next inventory."""
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q")
     base = _commit(tmp_path, "base")
@@ -60,7 +69,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     first_head = _commit(tmp_path, "add reviewed line")
 
     monkeypatch.setenv("OCR_POST_MODE", "draft")
-    monkeypatch.setenv("OCR_AUTO_APPROVE", "true" if scenario == "push" else "false")
+    monkeypatch.setenv("OCR_AUTO_APPROVE", "true" if scenario in {"push", "miss"} else "false")
     monkeypatch.setattr(
         gitlab, "approve_merge_request", lambda *_: pytest.fail("finding allowed approval")
     )
@@ -151,8 +160,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         result["_ocr_toolkit"]["range"].update(
             base_sha=base, head_sha=head, exact_range=f"{base}..{head}"
         )
-        result["comments"] = [comment.copy()]
-        if scenario == "remap":
+        result["comments"] = [comment.copy()] if comment else []
+        if scenario in {"remap", "retry-remap"}:
             for field in ("line", "start_line", "end_line"):
                 result["comments"][0].pop(field, None)
         if scenario == "limit" and version == 8:
@@ -179,6 +188,18 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
 
         with monkeypatch.context() as invocation:
             invocation.setattr(gitlab, "api_request", version_detail)
+            if scenario in {"miss", "reply-miss"} and not comment:
+                # The full retry saw no findings on either file.
+                history = workflow.gitlab_history
+                result[history.KEY] = {}
+                invocation.setenv("GITLAB_API_TOKEN", "synthetic-runner")
+
+                def verify(payload):
+                    payload.pop(history.KEY)
+                    clean = history._paths({"module.py", "other.py"})
+                    return {"skipped": [], "body": {"clean": clean}}
+
+                invocation.setattr(history, "verify", verify)
             if scenario == "omitted" and version == 7:
                 invocation.chdir(tmp_path.parent)  # Simulate unavailable suggestion source.
             assert workflow.post_results(gitlab_config(), result) == expected_exit
@@ -187,7 +208,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     review(first_head, 7, finding)
     assert len(discussions) == 1
     note = discussions[0]["notes"][0]
-    if scenario == "reply":
+    if scenario in {"reply", "reply-miss"}:
         discussions[0]["notes"].append({"id": 512, "body": "Investigating.", "author": {"id": 41}})
     if scenario == "resolved":
         note["resolved"] = True
@@ -207,7 +228,21 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert first["id"] == 101 and markers.note_review_revision(first["body"]) == (first_head, 7)
     assert ("with_file(data)" in first["body"]) == (scenario != "omitted")
 
+    if scenario in {"retry", "miss", "reply-miss", "retry-remap"}:
+        review(first_head, 7, finding if scenario.startswith("retry") else None)
+        assert discussions == [original]
+        if scenario in {"miss", "reply-miss"}:
+            assert "previous findings remain open" in summaries[-1]
+            inventory = json.loads(workflow.gitlab_history.ARTIFACT.read_text())
+            assert inventory["body"]["clean"] == [hashlib.sha256(b"other.py").hexdigest()]
+        else:
+            assert "1 matching previous finding retained" in summaries[-1]
+        return
+
     line = 1
+    if scenario == "moved":
+        (tmp_path / "module.py").write_text(source + "# changed\n", encoding="utf-8")
+        _git(tmp_path, "add", "module.py")
     if scenario in {"shift", "ambiguous", "reanchored"}:
         (tmp_path / "module.py").write_text("# new line\n" + source, encoding="utf-8")
         _git(tmp_path, "add", "module.py")
@@ -216,6 +251,9 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         (tmp_path / "module.py").write_bytes(b"write(data)\n#\xff\n")
         _git(tmp_path, "add", "module.py")
     second_head = first_head if scenario == "version-only" else _commit(tmp_path, "second push")
+    if scenario in {"projected", "moved"}:
+        note["position"]["head_sha"] = second_head
+        original = deepcopy(discussions[0])
     if scenario == "reanchored":
         note["original_position"] = deepcopy(note["position"])
         note["position"].update(head_sha=second_head, new_line=line)
@@ -229,6 +267,11 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert discussions[0] == original
     if visible is None:
         assert len(discussions) == 1
+        if scenario == "projected":
+            assert "1 matching previous finding retained" in summaries[-1]
+            review(second_head, 8, None)
+            assert discussions == [original]
+            assert "previous findings remain open" in summaries[-1]
         if scenario in {"push", "version-only", "shift", "reanchored"}:
             assert "1 matching previous finding retained" in summaries[-1]
         return
@@ -277,3 +320,24 @@ def test_repeat_marker_accepts_gitlab_crlf():
     marker = "<!-- open-code-review-bot fp=01234567 -->"
     write = markers.build_write_marker("b" * 32, digest)
     assert markers.published_repeat_digest(f"{marker}\r\n{write}\r\nfinding") == digest
+
+
+def test_remapped_copy_cannot_clear_a_second_open_root():
+    """Two dropped inputs can account for only one published finding."""
+    from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
+
+    missing = {"path": "module.py", "content": "Check the index."}
+    explicit = {**missing, "line": 7}
+    digest = markers.repeat_digest(explicit)
+    assert digest
+    head = "a" * 40
+    root = (head, "module.py", 7)
+    matched = set()
+    assert filter_cross_revision_repeats(
+        [explicit, missing],
+        {digest: {root, (head, "module.py", 9)}},
+        head,
+        locate_missing=lambda item: {**item, "line": 7},
+        matched_roots=matched,
+    ) == ([], 2)
+    assert matched == {(digest, root)}

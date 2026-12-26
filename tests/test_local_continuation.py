@@ -104,6 +104,7 @@ def test_checkpoint_reconstructs_only_admitted_work(tmp_path, capsys):
     native_home = tmp_path / "native"
     assert reloaded.native_session(native_home)
     [bridge] = list(native_home.rglob("*.jsonl"))
+    assert stat_mode(bridge.parent.parent) == 0o700
     assert stat_mode(bridge) == 0o600
     start, checkpoint, end = [json.loads(line) for line in bridge.read_text().splitlines()]
     assert start["reviewMode"] == "range"
@@ -302,6 +303,87 @@ def test_account_replacement_changes_recovery_scope_and_rejects_symlinks(tmp_pat
         local_continuation.operator_auth_scope(tmp_path)
 
 
+def test_history_preparation_cannot_rebind_between_consumers(tmp_path):
+    """Continuation and incremental history must keep the original registration."""
+
+    account = tmp_path / "accounts.json"
+    account.write_bytes(b"synthetic-original")
+    account.chmod(0o600)
+    state = review_runner.ReviewRunState(local=True, reuse=True)
+    original = state.bind_history(tmp_path)
+    assert state.bind_history(tmp_path) == original
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(account.read_bytes())
+    replacement.chmod(0o600)
+    replacement.replace(account)
+    with pytest.raises(local_continuation.ContinuationError, match="registration changed"):
+        state.bind_history(tmp_path)
+    assert state.history_binding == (tmp_path, original)
+
+
+@pytest.mark.parametrize("change", ["stable", "same", "refresh", "other", "missing", "unsafe"])
+def test_history_rechecks_account_before_saving(tmp_path, change, capsys, monkeypatch):
+    """Only a verified original binding may save a retry checkpoint and file history."""
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "en")
+    account = tmp_path / "accounts.json"
+    account.write_bytes(b'{"registration":"synthetic-a","generation":1}')
+    account.chmod(0o600)
+    state = review_runner.ReviewRunState(local=True, reuse=True)
+    scope = state.bind_history(tmp_path)
+    checkpoint = _prepare(tmp_path, auth_scope=scope)
+    checkpoint.admit(_payload(), forbidden=())
+    state.continuation = checkpoint
+    writes = []
+
+    class History:
+        """Record whether the incremental writer received a checkpoint digest."""
+
+        def save(self, *, checkpoint_digest):
+            """Observe only the commit boundary."""
+
+            writes.append(checkpoint_digest)
+
+    state.incremental_session = History()
+    if change in {"same", "refresh", "other"}:
+        replacement = tmp_path / "replacement"
+        registration = {
+            "same": account.read_bytes(),
+            "refresh": b'{"registration":"synthetic-a","generation":2}',
+            "other": b'{"registration":"synthetic-b","generation":2}',
+        }
+        replacement.write_bytes(registration[change])
+        replacement.chmod(0o600)
+        replacement.replace(account)
+    elif change == "missing":
+        account.unlink()
+    elif change == "unsafe":
+        account.chmod(0o644)
+
+    saved = review_runner._save_local_history(state, 1)
+    stderr = capsys.readouterr().err
+    if change == "stable":
+        assert saved and checkpoint.path.exists()
+        assert writes == [checkpoint.pending.digest(checkpoint.scope)]
+        assert "Local continuation checkpoint directory" in stderr
+        assert "No new review results" not in stderr
+        return
+    assert not saved and not checkpoint.path.exists() and not writes
+    if change in {"same", "refresh", "other"}:
+        assert "registration file metadata changed" in stderr
+        assert "credential refresh" in stderr and "account switch" in stderr
+        monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
+        assert not review_runner._save_local_history(state, 1)
+        localized = capsys.readouterr().err
+        assert "обновление авторизации" in localized and "смену аккаунта" in localized
+        assert "не сохранены" in localized and not checkpoint.path.exists() and not writes
+        assert str(tmp_path) not in localized and "synthetic-" not in localized
+    else:
+        assert "Could not verify the OCR account binding" in stderr
+    assert "No new review results or checkpoints were saved" in stderr
+    assert str(tmp_path) not in stderr and "synthetic-" not in stderr
+
+
 def test_checkpoint_cannot_be_saved_inside_another_worktree(tmp_path):
     (tmp_path / "home" / ".git").mkdir(parents=True)
     with pytest.raises(local_continuation.ContinuationError, match="outside Git worktrees"):
@@ -398,6 +480,7 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
     qualified_native_ocr,
     change_rules,
     check_darwin_recovery_launches,
+    checkpoint_output,
 ):
     _native_partial_retry(
         tmp_path,
@@ -407,6 +490,12 @@ def test_native_local_continuation_reuses_three_and_requests_fourteen(
         "rules" if change_rules else "same",
         check_darwin_recovery_launches,
     )
+    if not os.environ.get("OCR_QUALIFY_CANDIDATE"):
+        expected = 0 if change_rules else 3
+        assert "OCR file checkpoints: selected=17 done=3 reused=0 failed=14" in checkpoint_output
+        assert checkpoint_output[-1:] == [
+            f"OCR file checkpoints: selected=17 done={17 - expected} reused={expected} failed=0"
+        ]
 
 
 def test_native_reuse_retries_unfinished_work_after_an_edit(
@@ -540,7 +629,9 @@ def _native_partial_retry(
             return {"name": name, "arguments": json.dumps(arguments)}, f"local-{len(calls)}"
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     local_url = f"http://127.0.0.1:{server.server_port}/v1"
     original_url_parser = provider_config._parse_https_url
@@ -634,16 +725,14 @@ def _native_partial_retry(
             payload = json.loads(result.read_text())
             assert payload["toolkit_analysis_advice"]["mode"] == "advice"
             assert "toolkit_analysis" not in payload
-            expected_skips = succeeds - {first}
-            assert Peer.seen == paths - expected_skips
+            # A different head cannot resume the original findings. All
+            # three successful files had comments and require fresh review.
+            assert Peer.seen == paths
             assert {
                 item["path"] for item in payload["manifest"]["coverage"]["completed"]
             } == Peer.seen
-            assert {
-                item["path"]: item["source_run"]
-                for item in payload["toolkit_incremental"]["skipped_files"]
-            } == dict.fromkeys(expected_skips, initial_run)
-            assert all(item["path"] not in expected_skips for item in payload["comments"])
+            assert not payload["toolkit_incremental"].get("skipped_files")
+            assert {item["path"] for item in payload["comments"]} == paths
             return
         if change_rules:
             rules = repo / ".opencodereview" / "rule.json"

@@ -12,7 +12,7 @@ import pytest
 
 from ocr_toolkit.common.review_spend import format_review_spend
 from ocr_toolkit.posting.formatting import summarize_result
-from ocr_toolkit.posting.markers import build_marker
+from ocr_toolkit.posting.markers import REVIEW_REVISION, build_marker
 from ocr_toolkit.posting.payloads import build_marked_note_body
 from ocr_toolkit.posting.workflow import summary_with_run_marker
 from ocr_toolkit.telemetry.collection import CollectionError, collect, transport
@@ -507,6 +507,48 @@ def test_trace_backfill_is_opt_in_and_verified_observations_survive_opt_out(forg
     updated = _collect(measured)
     assert "/trace" not in log.read_text()
     assert updated["records"][0]["runs"][0]["timings"] == run["timings"]
+
+
+def test_collector_recovers_runtime_on_first_read_of_legacy_cached_trace(forge):
+    """Bind trace versions to a current bot note through the actual collection path."""
+    config, log = forge
+    responses = _responses()
+    root = "projects/5"
+    mr = f"{root}/merge_requests/1"
+    for pipeline in responses[f"{mr}/pipelines"]:
+        pipeline["sha"] = HEAD
+    responses[f"{root}/pipelines/55"]["sha"] = HEAD
+    for job in responses[f"{root}/pipelines/55/jobs"]:
+        job["pipeline"]["sha"] = HEAD
+    revision = REVIEW_REVISION.set((HEAD, 1))
+    try:
+        body = build_marked_note_body(
+            summary_with_run_marker(summarize_result(0, 0, 0, 0, reviewed_sha=HEAD), "a" * 32)
+        )
+    finally:
+        REVIEW_REVISION.reset(revision)
+    for discussion in responses[f"{mr}/discussions"]:
+        for note in discussion["notes"]:
+            if note["id"] == CURRENT_NOTE:
+                note["body"] = body
+    endpoint = f"{root}/jobs/555/trace"
+    responses[endpoint] = {"raw_fixture_output": TRACE_TIMINGS}
+    _write(config, responses)
+    older = _collect(collect_timings=True)
+    older["records"][0]["runs"][0].pop("version_trace_checked")
+    responses[endpoint]["raw_fixture_output"] += (
+        "Successfully installed open-code-review-toolkit-0.19.1\n"
+        "Open Code Review binary validated: 1.15.0\n"
+    )
+    _write(config, responses)
+    updated = _collect(older, collect_timings=True)
+    review = next(
+        row for row in updated["records"][0]["reviews"] if row["source_note_id"] == CURRENT_NOTE
+    )
+    assert review["review_runtime"]["ocr"] == "1.15.0"
+    assert review["review_runtime_from_trace"] is True and "matches_head" not in review
+    _collect(updated, collect_timings=True)
+    assert log.read_text().count("/trace") == 2
 
 
 @pytest.mark.parametrize("failure", [403, 404, 429, 503, "limit"])

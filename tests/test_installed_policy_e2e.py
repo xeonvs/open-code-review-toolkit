@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -36,14 +37,30 @@ _PLAN_QUOTE = "Keep the private quartz orchard sequence in the designated releas
 
 
 _LOOPBACK_ENTRY = """
+import io
 import os
 from urllib.parse import urlsplit
-from ocr_toolkit import cli, provider_config
+from ocr_toolkit import cli, provider_config, review_runner
 original = provider_config._parse_https_url
 provider_config._parse_https_url = lambda value, name: (
     urlsplit(value) if value == os.environ["OCR_LLM_URL"] else original(value, name)
 )
-raise SystemExit(cli.main())
+if os.environ.get("CHECK_FILE_PROGRESS"):
+    sink = io.StringIO()
+    class SampledProgress(review_runner.ReviewProgress):
+        '''Sample the installed observer before the disposable CI home is removed.'''
+
+        def phase(self, stage, *, native=None):
+            '''Make short synthetic jobs observable without a timer race.'''
+            if stage == "cleanup":
+                self._tick()
+            super().phase(stage, native=native)
+
+    review_runner.ReviewProgress = lambda stream: SampledProgress(sink)
+status = cli.main()
+if os.environ.get("CHECK_FILE_PROGRESS"):
+    assert "OCR file checkpoints: selected=1 done=1 reused=0 failed=0" in sink.getvalue(), sink.getvalue()
+raise SystemExit(status)
 """
 
 
@@ -60,6 +77,7 @@ def _check_installed_ci_selector_dlp(
     read_miss_expected: bool = False,
     freshness: FreshnessCase | None = None,
     freshness_mode: str = "direct",
+    provider_404: bool = False,
 ) -> None:
     """Compare the delivered GitLab review on one range with and without CI context."""
 
@@ -338,8 +356,14 @@ PY
         peer.end_headers()
         peer.wfile.write(data)
 
+    model_requests: list[str] = []
+
     def get(peer: _GitLabHandler) -> None:
         url = urlsplit(peer.path)
+        if provider_404 and url.path == "/api/v4/models":
+            model_requests.append(peer.path)
+            assert peer.headers["Authorization"] == "Bearer synthetic-provider-token"
+            return respond(peer, {"data": [{"id": "openai/synthetic-model"}]})
         assert peer.headers["PRIVATE-TOKEN"] == "synthetic-gitlab-test-token"
         if freshness and freshness.record_read(peer, url.path):
             return
@@ -507,7 +531,7 @@ PY
         data = json.loads(peer.rfile.read(int(peer.headers.get("Content-Length", "0"))) or b"{}")
         if peer.path == mr:
             assert data == {"remove_labels": "ocr-analysis"}
-            if analysis != "recovery":
+            if analysis != "recovery" and not provider_404:
                 assert any(f"[{link_title}](#note_" in n["body"] for n in notes.values())
             labels.remove("ocr-analysis")
             events.append(
@@ -593,6 +617,13 @@ PY
                 # as in the local reuse probe. Native execution is unchanged.
 
                 environment["OCR_TELEMETRY_ENABLED"] = "false"
+                if (
+                    not only_binary
+                    and not freshness
+                    and not provider_404
+                    and analysis in (False, True)
+                ):
+                    environment["CHECK_FILE_PROGRESS"] = "1"
                 environment["OCR_STRICT_POSTING"] = "false"
                 if analysis:
                     environment.update(
@@ -663,6 +694,64 @@ PY
                         _run(post_args, cwd=repository, env={**retry, "OCR_EXIT_CODE": "0"})
                         freshness.check_publication(delivered, retry)
                     return
+                if provider_404:
+                    check_catalog = analysis in ("label", "label-draft")
+                    environment.update(
+                        OCR_LLM_VALIDATE_MODEL="true" if check_catalog else "false",
+                        OCR_LLM_MODELS_URL=api_url + "/models",
+                    )
+                    failed = subprocess.run(
+                        review_command,
+                        cwd=repository,
+                        env=environment,
+                        capture_output=True,
+                        timeout=60,
+                    )
+                    assert failed.returncode == 1, failed.stderr
+                    assert b"summary=endpoint-or-model-not-found" in failed.stderr, failed.stderr
+                    if check_catalog:
+                        assert b"model=openai/synthetic-model model_listed=yes" in failed.stderr, (
+                            failed.stderr
+                        )
+                    else:
+                        assert b"model_listed=" not in failed.stderr
+                    assert b"model_listed" not in result.read_bytes()
+                    if one_shot:
+                        assert b"retry_report" not in result.read_bytes()
+                        assert b"private-404-marker" not in result.read_bytes()
+                    if analysis == "label":
+                        # The standard recipe omits Analysis publication. A diagnostic
+                        # must not consume the label or touch the reserved draft.
+                        reservation = dict(drafts)
+                        assert len(reservation) == 1
+                        private = subprocess.run(
+                            [str(cli), "post", *outputs],
+                            cwd=repository,
+                            env={**environment, "OCR_EXIT_CODE": "1"},
+                            capture_output=True,
+                            timeout=60,
+                        )
+                        assert private.returncode == 1
+                        assert b"provider failure (endpoint-or-model-not-found)" in private.stderr
+                        assert not notes and labels == ["ocr-analysis"] and drafts == reservation
+                    posted = subprocess.run(
+                        [str(cli), "post", *outputs, "--include-analysis"],
+                        cwd=repository,
+                        env={**environment, "OCR_EXIT_CODE": "1"},
+                        capture_output=True,
+                        timeout=60,
+                    )
+                    assert posted.returncode == 1, posted.stderr
+                    assert b"provider failure (endpoint-or-model-not-found)" in posted.stderr, (
+                        posted.stderr
+                    )
+                    assert b"private-404-marker" not in failed.stderr + posted.stderr
+                    assert model_requests == (["/api/v4/models"] if check_catalog else [])
+                    assert b"model_listed=" not in posted.stderr
+                    assert not drafts and not labels
+                    assert len(notes) == int(bool(one_shot and investigate))
+                    assert "endpoint-or-model-not-found" not in str(notes)
+                    return
                 _run(review_command, cwd=repository, env=environment)
                 artifact = json.loads(result.read_text())
                 coverage = artifact["_ocr_toolkit"]["review_coverage"]
@@ -670,6 +759,10 @@ PY
                 assert coverage["exclusion_reasons"]["binary"] == 1
                 assert artifact["status"] == ("skipped" if only_binary else "complete")
                 assert "binary-sentinel" not in result.read_text()
+                if native and not only_binary:
+                    runtime = artifact["_ocr_toolkit"]["review_runtime"]
+                    assert runtime["instructions_bytes"] > 0
+                    assert runtime["tool_reply_bytes"] > 0
                 if read_miss_expected and not only_binary:
                     execution = artifact["_ocr_toolkit"]["tool_execution"]
                     assert execution == {
@@ -737,6 +830,8 @@ PY
                     parsed = parse_publication(summary)
                     assert parsed and parsed["coverage"]["excluded"] == 1
                     assert parsed["coverage"]["completed"] == 1
+                    if native:
+                        assert parsed["review_runtime"] == runtime
                     if read_miss_expected:
                         assert (
                             "- Пропуски чтения OCR: 1" if russian else "- OCR read misses: 1"
@@ -920,6 +1015,17 @@ def installed_artifacts(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
         ],
         cwd=PROJECT_ROOT,
     )
+    # Hatch writes the synthetic version into its source tree. Never change
+    # the active editable CLI's history identity while testing distributions.
+    staging = root / "source-inputs"
+    shutil.copytree(
+        PROJECT_ROOT / "src",
+        staging / "src",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "_version.py"),
+        symlinks=True,
+    )
+    for name in ("pyproject.toml", "README.md", "LICENSE", ".gitignore"):
+        shutil.copy2(PROJECT_ROOT / name, staging / name)
     environment = dict(os.environ)
     environment.update(
         {
@@ -939,7 +1045,7 @@ def installed_artifacts(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
             "--outdir",
             str(direct),
         ],
-        cwd=PROJECT_ROOT,
+        cwd=staging,
         env=environment,
     )
     _run(
@@ -952,7 +1058,7 @@ def installed_artifacts(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
             "--outdir",
             str(source),
         ],
-        cwd=PROJECT_ROOT,
+        cwd=staging,
         env=environment,
     )
     sdist = next(source.glob("*.tar.gz"))
@@ -1208,7 +1314,9 @@ def test_installed_wheel_and_sdist_expose_target_policy_through_real_mcp(
 
     git_binary = shutil.which("git")
     assert git_binary is not None
-    for label in ("wheel", "sdist"):
+
+    def check_installation(label: str) -> None:
+        """Keep each distribution's HOME, executable, checkout and evidence private."""
         root = tmp_path / label
         root.mkdir(mode=0o700)
         python, cli = installed_wheel if label == "wheel" else installed_rebuilt_wheel
@@ -1333,6 +1441,10 @@ def test_installed_wheel_and_sdist_expose_target_policy_through_real_mcp(
             "progress_parity": True,
             "diagrams": True,
         }
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for future in [pool.submit(check_installation, label) for label in ("wheel", "sdist")]:
+            future.result()
 
 
 def test_installed_runtime_smoke_fails_without_runtime_dependencies(
@@ -1507,6 +1619,33 @@ def test_installed_native_binary_gitlab(
         assert "VALUE = 99999" not in str(requests)
         assert "Untrusted live rule marker." not in str(requests)
         assert "Check the protected value contract." in str(requests)
+
+
+@pytest.mark.parametrize("analysis", [False, True, "no-label", "label", "label-draft"])
+def test_installed_provider_failure_reaches_post(
+    tmp_path, installed_wheel, monkeypatch, qualified_native_ocr, analysis
+):
+    """Keep 404 guidance in the job through native failure and signed label recovery."""
+
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
+    from ocr_qualification import peer
+
+    def reject(handler):
+        """Return a synthetic terminal provider failure without an inference result."""
+
+        handler.send_error(404, "private-404-marker")
+
+    monkeypatch.setattr(peer._StubHandler, "do_POST", reject)
+    with peer._stub_gateway() as gateway:
+        _check_installed_ci_selector_dlp(
+            tmp_path / "failure",
+            *installed_wheel,
+            monkeypatch,
+            native=(binary, gateway),
+            analysis=analysis,
+            provider_404=True,
+        )
 
 
 def test_installed_post_refuses_workspace_without_mr_access(installed_wheel, tmp_path, monkeypatch):
@@ -1952,7 +2091,8 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
             name, args = "task_done", {}
         return {"name": name, "arguments": json.dumps(args)}, f"review-{len(calls)}"
 
-    def run(revision):
+    def run(revision, *, preview=False):
+        """Check predictions against real assignments in the selected installation."""
         seen.clear()
         reports = home / ".ocr-toolkit/reports"
         before = set(reports.iterdir()) if reports.exists() else set()
@@ -1967,6 +2107,7 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
                 base,
                 revision,
                 "--reuse",
+                *(["--preview=json"] if preview else []),
                 "--",
                 "--no-filter",
                 "--concurrency",
@@ -1979,6 +2120,9 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
             timeout=100,
         )
         assert process.returncode == 0, (process.stdout, process.stderr)
+        if preview:
+            assert not seen and set(reports.iterdir()) == before
+            return json.loads(process.stdout)["files"]["fresh"]
         (directory,) = set(reports.iterdir()) - before
         payload = json.loads((directory / "review.json").read_text())
         for text in (process.stdout, (directory / "review.md").read_text(), json.dumps(payload)):
@@ -2000,6 +2144,21 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         assert first["file_history"] == {"reason": "independent", "eligible": len(paths) - 1}
         assert first["baseline_qualified_files"] is None
         head = _edit(repo, env, {edited: changed.replace("return 2 +", "return 3 +")})
+        if distribution == "installed_wheel" and os.name == "posix":
+            # Use the independent sdist installation for both preview and execution.
+            python, _ = request.getfixturevalue("installed_rebuilt_wheel")
+            assert run(head, preview=True) == 2
+            # Confine the negative control to a private copy of that installation.
+            clone = tmp_path / "relocated"
+            shutil.copytree(python.parent.parent, clone, symlinks=True)
+            installed = python
+            python = clone / "bin" / "python"
+            assert run(head, preview=True) == 2
+            module = next(clone.glob("lib/python*/site-packages/ocr_toolkit/evidence/__init__.py"))
+            original = module.read_bytes()
+            module.write_bytes(original + b"\n# different build at the same version\n")
+            assert run(head, preview=True) == len(paths)
+            python = installed
         repeated = run(head)
         assert seen == {affected, edited}
         assert repeated["file_history"] == {"reason": "findings", "eligible": 0}
@@ -2012,7 +2171,74 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
         assert second["reused_count"] == 0
         assert second["skipped_files"] == repeated["skipped_files"]
         third = run(head)
-        assert not seen and third["reviewed_now"] == 0
+        # The second review returned a visible finding without group proof.
+        assert seen == {affected} and third["reviewed_now"] == 1
+        assert {file["path"] for file in third["skipped_files"]} == set(paths) - {affected}
+
+
+def test_installed_local_selection_only_exclusions(tmp_path, installed_wheel, qualified_native_ocr):
+    """Keep local completion and path-free preview aligned with the real selector."""
+    from tests.test_ocr_compat import load_script
+
+    binary, version = qualified_native_ocr("OCR_READ_MISS_QUALIFY_BINARY")
+    python, cli = installed_wheel
+    compat = load_script()
+    env = compat.execution._isolated_probe_environment(tmp_path / "home")
+    repo, base, _ = compat.execution._synthetic_repo(tmp_path, env)
+    sample = repo / "sample.unknown"
+    sample.write_text("synthetic\n")
+    compat.execution._run(["git", "add", sample.name], cwd=repo, env=env)
+    compat.execution._run(["git", "commit", "-m", "Add unsupported file"], cwd=repo, env=env)
+    (tmp_path / "ocr").symlink_to(Path(binary).resolve())
+    env.update(
+        PATH=os.pathsep.join((str(tmp_path), str(cli.parent), env["PATH"])),
+        OCR_LLM_MODEL="synthetic-model",
+        OCR_LLM_TOKEN="synthetic-token",
+        OCR_LLM_PROTOCOL="openai",
+        OCR_REVIEW_LANGUAGE="ru-RU",
+        OCR_REVIEW_DIAGRAM_MODE="off",
+        OCR_TELEMETRY_ENABLED="false",
+    )
+
+    def finish(request):
+        """Use the mandatory evidence summary before returning a clean review."""
+        if not any(item.get("tool_calls") for item in request["messages"]):
+            return {"name": "ocr_toolkit_evidence", "arguments": '{"action":"summary"}'}, "summary"
+        return {"name": "task_done", "arguments": "{}"}, "done"
+
+    result, report, stderr = (
+        tmp_path / name for name in ("review.json", "review.md", "review.stderr")
+    )
+    command = [str(python), "-I", "-c", _LOOPBACK_ENTRY, "local", "range", base, "HEAD"]
+    with compat.peer._stub_gateway(tool_script=finish) as url:
+        env["OCR_LLM_URL"] = url
+        preview = json.loads(compat.execution._run([*command, "--preview=json"], cwd=repo, env=env))
+        assert preview["exclusion_reasons"] == {"unsupported_ext": 1}
+        assert "sample.unknown" not in json.dumps(preview)
+        assert compat.peer._StubHandler.request_count == 0
+        compat.execution._run(
+            [
+                *command,
+                "--result",
+                str(result),
+                "--report",
+                str(report),
+                "--stderr",
+                str(stderr),
+                "--",
+                "--no-filter",
+                "--concurrency",
+                "1",
+            ],
+            cwd=repo,
+            env=env,
+        )
+    reviewed = json.loads(result.read_text())
+    assert reviewed["status"] == "complete"
+    assert len(reviewed["manifest"]["coverage"]["completed"]) == 1
+    assert reviewed["manifest"]["execution"]["ocr_version"] == f"v{version}"
+    assert report.read_text().splitlines()[2].startswith("**Ревью завершено")
+    assert "исключён при отборе 1 файл" in report.read_text()
 
 
 def test_installed_reuse_capacity(tmp_path, installed_wheel, qualified_native_ocr):

@@ -18,6 +18,7 @@ class FindingVisibility:
     suppressed: int = 0
     carried_forward: int = 0
     stubs: int = 0
+    previous_open: bool = False
 
 
 def review_outcome_line(
@@ -28,6 +29,7 @@ def review_outcome_line(
     outcome_message: str,
     unreviewed_file_count: int | None = None,
     binary_excluded_count: int = 0,
+    selection_excluded_count: int = 0,
     emoji: bool = False,
     labels: dict[str, str] | None = None,
 ) -> str:
@@ -43,6 +45,7 @@ def review_outcome_line(
         or findings.omitted > 0
         or findings.suppressed > 0
         or findings.carried_forward > 0
+        or findings.previous_open
     )
     if outcome_status == "skipped":
         marker, status_text = "ℹ️", labels["outcome_title_skip"]  # noqa: RUF001
@@ -76,7 +79,7 @@ def review_outcome_line(
             kind = "one" if findings.count == 1 else "many"
         elif findings.omitted or findings.readback_omitted or findings.stubs:
             kind = "none"
-        elif findings.suppressed or findings.carried_forward:
+        elif findings.suppressed or findings.carried_forward or findings.previous_open:
             kind = "new"
         else:
             kind = ""
@@ -90,10 +93,14 @@ def review_outcome_line(
             ("retained", findings.carried_forward or None),
             ("unreviewed", unreviewed_file_count if partial_result else None),
             ("binary_excluded", binary_excluded_count or None),
+            ("selection_excluded", selection_excluded_count or None),
         ):
             if count is not None:
                 form = "one" if count == 1 else "many"
                 result_text += "; " + labels[f"outcome_text_{signal}_{form}"].format(count=count)
+
+        if findings.previous_open:
+            result_text += "; " + labels["outcome_text_previous_open"]
 
     prefix = f"{marker} " if emoji else ""
     return f"{prefix}**{status_text} — {result_text}**"

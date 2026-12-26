@@ -2,7 +2,7 @@
 
 import re
 
-from ocr_toolkit.common.catalogs import DEFAULT_LANGUAGE, catalog
+from ocr_toolkit.common.catalogs import DEFAULT_LANGUAGE, LANGUAGES, catalog
 
 _PRIMARY = re.compile(
     r"- Automatic approval: `(approved|not eligible|disabled|skipped|failed)` — ([^\r\n]+)\."
@@ -32,6 +32,8 @@ _REFUSALS = {
     "changed Git submodule pointers were not reviewed; automatic approval is unavailable": "gitlinks_excluded",
     "one or more immutable changed paths were excluded from review": "paths_excluded",
 }
+for _language in LANGUAGES:
+    _REFUSALS[catalog("reporting", _language)["gitlab_partial_approval"]] = "paths_excluded"
 _labels = catalog("reporting", DEFAULT_LANGUAGE)
 for _field, _code in (("above", "blocking_severity"), ("category", "blocking_category")):
     _REFUSALS[_labels["blocker_bad_" + ("severity" if _field == "above" else "category")]] = _code

@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ocr_toolkit import ocr_result, review_runner
+from ocr_toolkit import cli, ocr_result, review_runner
 from ocr_toolkit.common.git import isolated_git_environment
 from ocr_toolkit.context.ci_outcomes import CIOutcomeSnapshot
 from ocr_toolkit.context.contracts import TextBudgets
@@ -1341,6 +1341,8 @@ def test_valid_failure_details_are_console_only_and_keep_the_review_postable(
 
 @pytest.mark.parametrize("problem", ("none", "wrong-total", "duplicate-failure"))
 def test_read_miss_counts_require_consistent_additive_telemetry(problem: str, monkeypatch) -> None:
+    """Reject contradictory tool counts before attributing a native read miss."""
+
     head = "b" * 40
     counts = {
         "total": 4 if problem == "wrong-total" else 3,
@@ -1374,6 +1376,10 @@ def test_read_miss_counts_require_consistent_additive_telemetry(problem: str, mo
         assert (
             "- OCR read misses: 2 (missing file 1, past end 1)"
             in review_runner._render_tool_failure_diagnostics(failures)
+        )
+        assert any(
+            "one exact repository-relative path" in line
+            for line in review_runner._render_tool_failure_diagnostics(failures)
         )
         monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "Russian")
         assert any(
@@ -4942,12 +4948,14 @@ def test_preview_gate_clears_stale_handoff_artifacts_before_preflight(
     ],
 )
 @pytest.mark.parametrize("progress_on", [False, True])
+@pytest.mark.parametrize("legacy_recipe", [True, False])
 def test_evidence_review_prepares_internal_context_before_ocr(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     ocr_exit_code: int,
     target_protection: str,
+    legacy_recipe: bool,
     progress_on: bool,
 ) -> None:
     """Clean every execution while preserving immutable input and terminal attribution."""
@@ -4958,6 +4966,10 @@ def test_evidence_review_prepares_internal_context_before_ocr(
     monkeypatch.chdir(root)
     monkeypatch.setenv("OCR_REVIEW_PROGRESS", "true" if progress_on else "false")
     monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
+    # Older recipes forward both flags. Direct jobs can rely on the same variables.
+    monkeypatch.setenv("OCR_MAX_TOOLS", "30")
+    monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "12345")
+    legacy = ["--max-tools", "30", "--max-tokens-budget", "12345"]
     monkeypatch.setenv("CI_PROJECT_ID", "1")
     monkeypatch.setenv("CI_MERGE_REQUEST_IID", "2")
     monkeypatch.setenv("CI_MERGE_REQUEST_EVENT_TYPE", "detached")
@@ -5139,18 +5151,23 @@ def test_evidence_review_prepares_internal_context_before_ocr(
         patched_attr(review_runner.subprocess, "run", preview),
         patched_attr(review_runner, "run_review", run),
     ):
-        result = review_runner.run_evidence_review(
-            tmp_path / "result.json",
-            tmp_path / "stderr.log",
+        result = cli.main(
             [
+                "review",
+                "--result",
+                str(tmp_path / "result.json"),
+                "--stderr",
+                str(tmp_path / "stderr.log"),
+                "--",
                 "--from",
                 base,
                 "--to",
                 head,
+                "--rule",
+                "examples/gitlab/rules.json",
                 "--format",
                 "json",
-                "--max-tools",
-                "30",
+                *(legacy if legacy_recipe else []),
             ],
         )
 
@@ -5205,10 +5222,14 @@ def test_evidence_review_prepares_internal_context_before_ocr(
         base,
         "--to",
         head,
-        "--format",
-        "json",
         "--max-tools",
         "30",
+        "--max-tokens-budget",
+        "12345",
+        "--rule",
+        "examples/gitlab/rules.json",
+        "--format",
+        "json",
         "--background-file",
         str(artifacts.bootstrap),
         "--preview",

@@ -7,6 +7,7 @@ then configure the LLM environment described in [configuration.md](configuration
 
 | What you want to do | Where to start |
 | --- | --- |
+| Check a coding agent’s changes | [Get a second opinion and verify a finding](ai-assisted-development.md) |
 | Check edits before committing | [Review the workspace](#review-the-workspace) |
 | Check a commit or compare two revisions | [Prepare the review](#review-preparation) |
 | Check a fix without repeating eligible work | [Use `--reuse` from the first review](#review-a-fix-after-an-earlier-review) |
@@ -30,7 +31,9 @@ that differ only in case or Unicode normalization. See
 options. Put native OCR options such as `--no-filter` after `--`.
 
 During a long review, look for [progress updates](configuration.md#review-progress)
-on the terminal every 30 seconds. To silence them for one run, use
+on the terminal every 30 seconds. With `--reuse`, file checkpoints cover
+only the work sent to OCR. The final report also accounts for files carried
+from local history. To silence progress for one run, use
 `OCR_REVIEW_PROGRESS=false ocr-ci local workspace`. The report still goes
 to its usual destination.
 
@@ -238,6 +241,15 @@ They scan selected files or immutable Git blobs, produce private reports and
 compare exact runs. They require only the toolkit, without OCR or an LLM, and
 operate independently of the local review/provider configuration.
 
+If publication reports a secret in a sentence about test results, use the
+private DLP audit or the [debug journal](#read-capture-and-dlp-metadata) to
+check the detector. A credential name in a code span followed by a colon and
+a count can be interpreted as a credential assignment after Markdown is
+rendered. For a test summary, write the count as a complete sentence. For
+example, use "12 tests passed without the `EXAMPLE_TOKEN` variable." Keep DLP
+enabled. If the text contains credential material, remove that material before
+sharing the finding.
+
 <!-- ew:invariant id="local-review.preparation" -->
 ## Review preparation
 
@@ -255,6 +267,13 @@ particular, `--background` and `--background-file` are unsupported for local
 review and are rejected before OCR runs. Check `ocr-ci review --help`, the
 [local input contract](#inputs-and-isolation), and the exact invocation before
 starting the model.
+
+Since 0.20.0, `ocr-ci local` and `ocr-ci review --local` read the same
+[Review limits](configuration.md#token-controls) as GitLab. Check inherited
+`OCR_MAX_TOKENS_BUDGET` and `OCR_MAX_TOOLS` with `--preview` before running.
+Explicit `--max-tokens-budget` and `--max-tools` after `--` take precedence.
+Switching between a variable and the same explicit value preserves the
+limit inputs to `--reuse`. Changing a requested limit can require fresh work.
 
 For example, `ocr-ci local commit HEAD -- --max-tokens-budget 0` runs the
 primary review without a token cap. For scripts that choose all three
@@ -279,7 +298,11 @@ compare selected/completed/reused/failed/waived coverage, inspect DLP admission 
 every admitted finding, and inspect stderr for failed auxiliary tool reads that
 could limit the conclusion. For each failed `file_read`, compare its path and
 range with the reviewed tree and decide whether the missed context bears on
-the changed code or a finding. A native complete manifest proves selected-file
+the changed code or a finding. Review and Analysis accept one exact
+repository-relative path per `file_read` call. If the model supplied several
+paths in one string, retry them one at a time. A comma can be part of a valid
+filename, so treat the original argument as a literal path when checking it.
+A native complete manifest proves selected-file
 completion, not that every auxiliary read succeeded; resolve a material gap
 before accepting the local review. Native tools can also return an error as
 ordinary text without incrementing the failed-call counter, so inspect the
@@ -360,9 +383,17 @@ Markdown for the complete admitted findings and file origins. **Reviewed now** c
 **Carried with proof** means the whole group passed input and dependency
 checks, and the toolkit revalidated its findings against current source and
 disclosure rules. **Not reviewed again** identifies unchanged files with their
-last head and OCR run recorded by an eligible reuse review. Their earlier findings are absent from this
-result. **Unfinished** identifies outstanding native work. A cross-file edit
+last head and OCR run recorded by an eligible reuse review. From 0.20.0 a
+file with a reported finding cannot enter this category. If the finding
+cannot be carried with proof or restored by exact native continuation,
+OCR reviews the file again. **Unfinished** identifies outstanding native work. A cross-file edit
 can introduce a defect in a skipped file; opt for a full review to inspect it.
+
+For example, suppose OCR flags a defect in `a.py` and you edit only `b.py`.
+If group proof is unavailable, the next review sends both files to OCR.
+An unchanged `c.py` with a clean completion can still be skipped. A reviewer
+can miss a defect on a second pass. Keep the previous report and check the
+original finding against the code before treating it as resolved.
 
 With eligible `--reuse`, the terminal and Markdown explain which fresh
 completions qualify for file history. The same decision appears in
@@ -370,13 +401,76 @@ completions qualify for file history. The same decision appears in
 other publication loss or changed inputs can prevent new entries. Filtering
 only private fields or the separate Analysis report does not by itself
 invalidate primary findings. The eligibility count precedes delivery. Check
-stderr for confirmation of the subsequent write. A write failure leaves the
-delivered report available. Rerun with fresh output paths to retry review.
+stderr for confirmation of the subsequent write. Before saving, the toolkit
+rechecks the native account binding. If it changed during review or cannot
+be verified, stderr explains why new results and checkpoints were not saved.
+With OCR 1.15.0 through 1.15.2, even an identical replacement of the
+registration file changes its metadata.
+An automatic credential refresh and an account switch can both replace the
+file. Toolkit checks metadata only and cannot tell which occurred. The
+warning concerns saving history. It does not invalidate a completed review.
+The baseline group counts separately describe whether dependencies were
+verified for carrying findings. A group can have multiple rejection reasons.
+A replacement after saving can invalidate reuse on the next run.
+A write failure leaves the delivered report available. Keep that report.
+Before paying for another review, preview the intended range with the same
+settings and `--reuse --preview`. Check the fresh file count.
 Previously retained entries and an interruption checkpoint have separate
 checks. If no compatible history remains, expect a full review.
+
+**Upgrading from 0.19.1.** The old `ocr.local-reuse/v1` file history
+does not say whether each file had findings. Version 0.20.0 requires
+`ocr.local-reuse/v2` for file skips. An authenticated v1 record can
+therefore produce `reuse_no_prior` even when its file still exists. Keep
+the previous report. Run `ocr-ci local range BASE HEAD --reuse --preview`
+and check the fresh count before deciding whether to pay for a new baseline.
+Use the same command without `--preview` to establish eligible history.
+Changing the schema label cannot recover the missing finding information.
+
+For v2 records, `reuse_settings` means the combined fingerprint changed.
+Preview and review cannot identify which input changed from that value
+alone. Compare rules, flags, model and provider settings, the qualified
+binary, toolkit version, checkout and registration.
+
+From 0.20.0 a rebuilt isolated wheel environment (for example with `uvx`)
+can reuse local file history and checkpoints at a different path. Keep the
+same base Python installation and the same Toolkit and dependency contents.
+Changing the Toolkit version, even for a patch release, requires a fresh
+baseline. A preview preserves the previous history. A new review can replace
+it, so check the fresh count before running. For a series of edits, use a
+fixed, trusted reviewer installation separate from the checkout being edited.
+Editable installs,
+extra startup hooks and environments that cannot be compared keep their
+original path requirement. Try the original trusted installation with
+`--reuse --preview` before starting another paid run. Never edit a stored
+fingerprint to force a match. See the [runtime checks](security.md#local-python-environments).
+
+A warning **during**
+review concerns a separate binding check before saving. Zero qualified
+groups rules out carrying their findings but can still leave clean files
+eligible for skipping.
+
+For binaries separately qualified for ChatGPT registration binding, Toolkit
+asks OCR for a private registration ID during local history preparation,
+including preview. A refresh or sign-in under the same registration can
+preserve history. OCR checks the requested registration during review.
+Toolkit verifies the run-specific proof and keeps the original proof with
+an interrupted review. A different registration starts fresh. If the ID
+cannot be verified before dispatch, restore access or run without reuse.
+No currently recommended binary has this capability.
+
+For a long ChatGPT review that already needs fresh work, the optional
+`ocr llm models` check in [review preparation](#review-preparation) can
+let OCR refresh credentials before Toolkit binds the run. It contacts
+the provider and may invalidate earlier history, so repeat the preview
+afterwards. OCR 1.15.2 only refreshes when due. This cannot force a refresh
+or prevent one later in the review. Matching `ocr auth status` output
+before and after does not establish which registration handled the run.
+
 The line-count explanation requires matching completed files and the same
-prior preview used for finding carry. Older histories without this evidence
-can still match files.
+prior preview used for finding carry. The private file history now records
+one boolean per completion alongside its origin. Records from before this
+change lack that evidence and require a fresh review after upgrade.
 
 When publication hides a finding, the toolkit can retain the history of
 independently verified files. It checks the original completed items and
@@ -393,6 +487,12 @@ files to OCR and skips 15. Check the skipped file count in the report.
 The number of model requests and the token cost can still vary.
 
 The file identity includes both paths, modes and blobs at the base and head.
+From 0.20.0, a narrower range can retain completions for files outside its
+diff. Returning to a wider range can skip those files with their original
+run IDs if they have no recorded findings. Current selections take
+priority within the 512-file limit. Reassigned files, excluded paths and
+rename sources lose their previous entries before review. Without a path
+index, the current format supports direct matches only.
 With matching settings, changed or unfinished files go to OCR. Only an exact
 second native preview authorizes exclusions. Commas, case collisions, an
 oversized native argument, or an unexpected glob match require a full review.
@@ -425,7 +525,7 @@ alongside intentional skips. Qualified Python function edits, Markdown and
 shape-preserving JSON changes can support proven carry. The toolkit replays
 observed dependencies; groups first reviewed with exclusions received a
 narrower comparison inventory. An unchanged file from such a run can still
-be skipped with its run ID.
+be skipped with its run ID only if it had no findings.
 
 Dependency observation accepts the private native session within 128,000,000
 source bytes, 10,000 records and 4,000,000 bytes per record. The report can

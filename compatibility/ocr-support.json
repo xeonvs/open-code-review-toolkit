@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.15.1",
-  "recommended_version": "1.15.1",
+  "monitoring_floor": "1.15.2",
+  "recommended_version": "1.15.2",
   "releases": [
     {
       "assets": [
@@ -1168,6 +1168,71 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.15.1",
       "status": "tested",
       "version": "1.15.1"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "caeb3a88eec45471348bbcda5a40108da0dcaad04823ca1eda68f95c6c56bd0b",
+          "size": 64633824
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "b557653474cec94550abef75aacfcec5cff301a8b97493d5cc99dca31742605e",
+          "size": 61331970
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "298a7fde6d3f9b9fe16f0fd29e280f2cfb1e1386a9fae2956a7ae3020dce4e2a",
+          "size": 62775458
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "0c66d7f38e79ebeaae7151e350343effd5bef56dcad463bfad675f286a66d379",
+          "size": 59048098
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "1f9c646d9623c4250b714679387bfc743bde5754d70365687c380940038a35cd",
+          "size": 64346112
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "0f3e8ae8fc1f1e3b0f9edf1508d7f8a4606db47174acb9d81e40142ef81c5894",
+          "size": 59865600
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "c5e3e402adda714002d3ca156cc5054ab410ae2ae234ec6e8aa12f07fb6770dc",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.15.2.json",
+      "evidence_sha256": "ba05c53344b8fbcdbe3c6b0a9ed28e255d4f3cc57b807c9b27f715805e123ef3",
+      "file_read_misses_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.2-file-read-misses.json",
+        "evidence_sha256": "3a74e2ba5f485ff2508b0ae0e45f395c0da2bf0d6c259cd8357a977e3f8fedf4"
+      },
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.2-gitignore-preview.json",
+        "evidence_sha256": "7dba870c9cc1b18b0693a571e6b44fab5f1c6d64b19f443b7b397c285b51a0ee"
+      },
+      "human_conclusion": "The post-wait budget check preserves the budget failure contract. Configurable API retries retain the existing default. Selection, Analysis protocols and local recovery remain compatible. Recommend 1.15.2 and retain the 1.15.0 floor.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.2-local-review.json",
+        "evidence_sha256": "b863bf43982cf08411e6656763b0446df982471a6aac67ddbe1fed79eef524a2"
+      },
+      "published_at": "2026-12-25T14:12:49Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.15.2",
+      "status": "tested",
+      "version": "1.15.2"
     }
   ],
   "runtime_support": {

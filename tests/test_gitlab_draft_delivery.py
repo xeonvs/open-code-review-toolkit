@@ -182,7 +182,7 @@ def test_visible_draft_delivery(tmp_path, monkeypatch, capsys, scenario, set_pos
             return self.respond({})
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever)
+    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
     thread.start()
     try:
         comments = [

@@ -24,7 +24,14 @@ Release/workflow shell contract tests require `bash` and `jq` alongside Git and 
 
 For routine agent and contributor checks, run focused tests for each logical change and `scripts/quality.sh check` once on the completed handoff head. After changing Python, run `scripts/quality.sh format` before self-review so Ruff's formatter is applied immediately; before every Python commit, require a clean repository-wide `uv run --frozen ruff format --check .` result. The full wrapper remains the final owner and repeats that check, so a formatting failure discovered only after push is a missed local commit gate rather than a missing quality control. It replaces the selected mode's prior log, captures current output under ignored `.quality-logs/`, and prints only a short status; on failure it prints the last 80 lines and preserves the failing command's exit status. Individual modes are `format`, `lint`, `test`, `coverage`, `types`, and `security`.
 
-The `coverage` and `check` modes reuse one branch-aware test run. Result/preflight,
+Local `coverage` and `check` run pytest once with branch coverage. Four
+workers split the suite by file so tests sharing module fixtures stay together.
+A crashed worker is not restarted. The log lists the 20 slowest durations.
+Use `scripts/quality.sh test` for serial pytest scheduling. In either mode
+the installed MCP test checks the wheel and the build from the source
+distribution concurrently, each with its own home, checkout and executable.
+
+Result/preflight,
 review/context/DLP/approval and MCP/provider/policy/result groups have 85% floors;
 GitLab posting transactions have an 85% floor and total coverage has an 88% floor.
 Negative transport, snapshot, artifact and terminal-status checks qualify these
@@ -358,6 +365,16 @@ Future candidate receipts record supported and unsupported reuse handoffs
 against the hosted Linux amd64 executable. A refresh rejects a fresh
 unsupported outcome that contradicts a retained proof for the same executable.
 
+ChatGPT registration binding requires a separate per-executable supplement
+linked by `chatgpt_registration_evidence` at
+`compatibility/evidence/ocr-VERSION-chatgpt-registration.json`. Use the
+same signed-off asset identity as for local recovery. Verify all observations
+in `CHATGPT_REGISTRATION_HANDOFF` for that binary. Check the original
+parent proof after reconstruction and count actual file requests. Switch
+clients with the same subject and check that changing registration during
+requests cannot mix credentials. A development transport or a matching
+version string alone cannot qualify a release asset.
+
 The local gitlink consumer records whether the verified candidate omitted a
 tracked Git-ignored path from its production manifest. Only the successful
 immutable preview and result exchange can add the handoff for the exercised
@@ -533,6 +550,8 @@ which results are still valid before diagnosing a coverage regression.
 The local `check` and `coverage` gates compare a single in-memory fingerprint
 of source, tests, scripts, manifest and lockfile before pytest, after it and
 after the last report. Generated version metadata and tool caches are excluded.
+Installed tests stage build inputs separately so their synthetic package
+version cannot overwrite the editable installation's version.
 The check detects changes at these boundaries and cannot lock a checkout,
 prove the state of external services or cover a documentation-only change.
 [Wrapper tests](../tests/test_quality_script.py) exercise edits during both
@@ -1062,4 +1081,4 @@ Include compatible GitHub Actions updates in the current release draft as soon a
 
 Repository maintainers own changes to dependency sources and integrity values, manifests and lockfiles, build backends and build tools, Python and uv pins, Actions, and installer scripts. The configured Dependabot integration can update its governed uv locks and fixed-SHA Action references. Review executable installation and workflow paths alongside manifests. Verify the upstream source, pinned object, permissions and combined lock resolution before merge. An external contributor can identify a needed update and link its evidence. The OCR qualification workflow prepares the evidence and patch for a maintainer to review and submit through protected intake.
 
-Before every push, run `scripts/dependency-audit.sh`. This is the same `pip-audit` entry point as the pull request's `dependency-audit` security job: it synchronizes the committed lock with `uv sync --locked`, then audits the installed environment with `uv run --no-sync pip-audit`. It uses a dedicated ignored environment under `.quality-logs/`, preserving the caller's active environment, and runs with the CI-pinned uv 0.13.10 (using `uvx` when the installed `uv` differs). The hosted workflows require an explicit release archive checksum for each runner platform. A stale lock, unavailable tool, vulnerability, or failed audit blocks the push; do not treat an incomplete scan as clean. The stable-release job separately audits its installed release environment with `--skip-editable`.
+Before every push, run `scripts/dependency-audit.sh`. This is the same `pip-audit` entry point as the pull request's `dependency-audit` security job: it synchronizes the committed lock with `uv sync --locked`, then audits the installed environment with `uv run --no-sync pip-audit`. It uses a dedicated ignored environment under `.quality-logs/`, preserving the caller's active environment, and runs with the CI-pinned uv 0.13.17 (using `uvx` when the installed `uv` differs). The hosted workflows require an explicit release archive checksum for each runner platform. A stale lock, unavailable tool, vulnerability, or failed audit blocks the push; do not treat an incomplete scan as clean. The stable-release job separately audits its installed release environment with `--skip-editable`.

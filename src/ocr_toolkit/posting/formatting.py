@@ -88,6 +88,7 @@ from ocr_toolkit.result_contract import EXCLUSION_REASONS, ReviewOutcome
 from ocr_toolkit.review_model import admitted_model
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
+from ocr_toolkit.review_runtime import format_runtime
 
 SHIELDS_BADGE_BASE_URL = "https://img.shields.io/badge"
 SHIELDS_SEVERITY_COLORS = {
@@ -750,6 +751,7 @@ def _review_outcome_line(
     readback_omitted_count: int,
     suppressed_count: int,
     carried_forward_count: int,
+    previous_open: bool,
     warning_count: int,
     outcome_status: str,
     outcome_message: str,
@@ -769,6 +771,7 @@ def _review_outcome_line(
             readback_omitted=readback_omitted_count,
             suppressed=suppressed_count,
             carried_forward=carried_forward_count,
+            previous_open=previous_open,
         ),
         warning_count=warning_count,
         outcome_status=outcome_status,
@@ -794,6 +797,7 @@ def summarize_result(
     mcp_usage_summary: str = "",
     token_usage_summary: str = "",
     review_model: str | None = None,
+    review_runtime: dict[str, Any] | None = None,
     ocr_core_advisory_summary: str = "",
     publication_dlp_details: str = "",
     reviewer_guide: str = "",
@@ -812,6 +816,7 @@ def summarize_result(
     coverage_outcome: ReviewOutcome | None = None,
     warnings: Sequence[Any] = (),
     suppressed_count: int = 0,
+    previous_open: bool = False,
     carried_forward_count: int = 0,
     approval_result: ApprovalResult | None = None,
     unprotected_target: bool = False,
@@ -837,6 +842,7 @@ def summarize_result(
         readback_omitted_count=readback_omitted_count,
         suppressed_count=suppressed_count,
         carried_forward_count=carried_forward_count,
+        previous_open=previous_open,
         warning_count=warning_count,
         outcome_status=outcome_status,
         outcome_message=outcome_message,
@@ -953,6 +959,8 @@ def summarize_result(
         )
     if (model := admitted_model(review_model)) is not None:
         technical.append(f"- Review model v1: `{model}`")
+    if runtime := format_runtime(review_runtime):
+        technical.append(runtime)
     technical.append(f"- Review mode: `{post_mode()}`")
 
     def technical_lines() -> list[str]:

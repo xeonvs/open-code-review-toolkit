@@ -243,3 +243,15 @@ This is a diagnostic catalogue of recurring incident classes. Current requiremen
 - Evidence: The original test accepted an earlier request as proof of the final one. The paired range controls count both tasks at the peer and compare the final request, journal, JSON and Markdown. The qualification selector requires both outcomes.
 - Status: guarded
 - Retirement: Retire when the shared relay is removed or the transport independently verifies every attributed submission.
+
+### INC-021 A calculation assumed the operator had solved the hard part
+
+- Symptom: A comparison tool was recommended before showing how it could tell whether differently worded findings referred to the same defect.
+- Cause: missing_rule
+- Invariant: workflow.proposal-feasibility
+- Owner: docs/engineering/project_principles.md#before-recommending-a-feature
+- Route: planning
+- Guard: manual_review:verify critical inference and operator benefit before recommendation
+- Evidence: The [worked comparison](../model-study.md#what-would-a-second-review-add) starts with adjudicated counts. It cannot show how to match ordinary reports or how much manual work that would save. Earlier design checks started after feature selection.
+- Status: guarded
+- Retirement: Retire when proposal reviews reliably expose missing inputs and operator effort without this example.

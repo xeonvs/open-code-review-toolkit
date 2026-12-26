@@ -1,6 +1,8 @@
 """Conservative cross-revision carry-forward for previously published inline roots."""
 
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from subprocess import TimeoutExpired
 from typing import Any
@@ -14,7 +16,18 @@ from ocr_toolkit.posting.suggestions import SuggestionState, evaluate_suggestion
 MAX_SOURCE_FILES = 32
 MAX_FILE_BYTES = 128 * 1024
 MAX_MATCHES = 256
-Anchor = tuple[str, str, int]
+
+
+@dataclass(frozen=True)
+class ProjectedAnchor:
+    """GitLab returned the current position without the original line."""
+
+    original_head: str
+    path: str
+    line: int
+
+
+Anchor = tuple[str, str, int] | ProjectedAnchor
 
 
 def _same_anchor(old: bytes, new: bytes, before: int, after: int, span: int) -> bool:
@@ -51,7 +64,11 @@ def filter_cross_revision_repeats(
     comments: list[dict[str, Any]],
     history: dict[str, set[Anchor]],
     head: str,
+    *,
+    matched_roots: set[tuple[str, Anchor]] | None = None,
+    locate_missing: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
+    """Retain exact repeats only with a proven position and a valid suggestion."""
     if not history:
         return comments, 0
     files: dict[tuple[str, str], bytes | None] = {}
@@ -82,23 +99,38 @@ def filter_cross_revision_repeats(
         if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
             kept.extend(comments[index:])
             break
+        original = comment
+        if locate_missing and comment_line(comment) <= 0:
+            # Keep the original coordinates for fallback matching and publication.
+            attempts += 1
+            comment = locate_missing(comment.copy())
         digest = repeat_digest(comment)
         anchors = history.get(digest) if digest else None
         matched = False
         path = comment.get("path")
         line = comment_line(comment)
-        if anchors and isinstance(path, str) and line > 0:
+        if digest and anchors and isinstance(path, str) and line > 0:
             if (head, path, line) in anchors and not comment.get("suggestion_code"):
+                if matched_roots is not None:
+                    matched_roots.add((digest, (head, path, line)))
                 continue
-            for revision, previous_path, old_line in anchors:
+            for anchor in anchors:
                 if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
                     break
                 attempts += 1
+                if isinstance(anchor, ProjectedAnchor):
+                    if (path, line) != (anchor.path, anchor.line):
+                        continue
+                    revision, previous_path, old_line = anchor.original_head, path, line
+                else:
+                    revision, previous_path, old_line = anchor
                 if path != previous_path:
                     continue
                 if revision != head or line != old_line:
                     old, new = source(revision, path), source(head, path)
                     if old is None or new is None:
+                        continue
+                    if isinstance(anchor, ProjectedAnchor) and old != new:
                         continue
                     span = (
                         max(
@@ -124,8 +156,10 @@ def filter_cross_revision_repeats(
                         != SuggestionState.ACTIONABLE
                     ):
                         continue
+                if matched_roots is not None:
+                    matched_roots.add((digest, anchor))
                 matched = True
                 break
         if not matched:
-            kept.append(comment)
+            kept.append(original)
     return kept, len(comments) - len(kept)

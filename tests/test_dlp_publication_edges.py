@@ -6,9 +6,31 @@ import pytest
 
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenValue, admission, check_text
+from ocr_toolkit.context.dlp.admission import TextSink
 from ocr_toolkit.context.dlp.projection import decoded_markup_material
 
 _BUDGETS = TextBudgets(10_000, 40_000, 100)
+
+
+@pytest.mark.parametrize("sink", [TextSink.PROSE, TextSink.LITERAL_CODE])
+@pytest.mark.parametrize(
+    ("text", "admitted"),
+    [
+        ("12 tests passed without the `EXAMPLE_TOKEN` variable.", True),
+        ("Без переменной `EXAMPLE_TOKEN` прошло 12 тестов.", True),
+        ("Run without `EXAMPLE_TOKEN`: 12 tests passed.", False),
+        ("`EXAMPLE_TOKEN`: 12 тестов пройдено", False),
+        ("`EXAMPLE_TOKEN`: 12", False),
+        ("12 tests passed without `EXAMPLE_TOKEN`. PASSWORD=synthetic-value", False),
+    ],
+)
+def test_test_counts_remain_publishable_without_ambiguous_value_bindings(sink, text, admitted):
+    """Exercise the recommended wording and its credential-shaped controls."""
+    result = check_text(text, budgets=_BUDGETS, publication=True, sink=sink, enabled=True)
+    assert result.admitted is admitted
+    assert result.text == (text if admitted else None)
+    if not admitted:
+        assert result.reason == "secret"
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,10 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Search existing issues and PRs first. Use a minimal synthetic example. Remove credentials, proprietary source and private provider payloads from every field and attachment. For a suspected vulnerability, use the private reporting link on the issue chooser.
+      value: |
+        Search open and closed issues and PRs first. Use synthetic data only. Keep private code, prompts, sessions, logs, credentials and provider payloads out of all fields and attachments. For a suspected vulnerability, use the private reporting link on the issue chooser.
+
+        Agents need human authorization before posting. Agree on batches with maintainers first. See [AI-assisted contributions](https://github.com/xeonvs/open-code-review-toolkit/blob/main/CONTRIBUTING.md#ai-assisted-contributions).
   - type: input
     id: version
     attributes:
@@ -30,5 +33,16 @@ body:
     id: actual
     attributes:
       label: Actual behavior and synthetic reproducer
+      description: Give the steps you ran and what you observed. Identify untested steps and conclusions drawn from reading code. Label any suspected cause as a hypothesis.
     validations:
       required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues, PRs or decisions
+      description: Prefer issue and PR numbers. Link only public prior decisions without access tokens or tracking parameters. Explain what is different.
+  - type: textarea
+    id: ai_assistance
+    attributes:
+      label: AI assistance (if applicable)
+      description: If AI materially helped, describe its role and checks. Say what a person verified or what is pending. Distinguish self-review from independent review.

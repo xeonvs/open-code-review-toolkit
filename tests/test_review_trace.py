@@ -796,3 +796,84 @@ def test_message_shape_does_not_copy_unknown_provider_payloads(
     assert capture.facts["status"] == "degraded"
     assert capture.facts["records_omitted"] == 1
     assert b"image_url" not in capture.content
+
+
+def test_live_checkpoints_preserve_timing_and_terminal_authority(native, monkeypatch) -> None:
+    """Follow a growing session through a partial write and independent Analysis wait."""
+
+    import io
+
+    from ocr_toolkit import review_progress
+    from ocr_toolkit.telemetry.collection.timings import parse_trace
+
+    home, repository, path, rows = native
+    selected = frozenset({"a.py", "b.py", "c.py"})
+    files = review_progress.FileProgress(home, repository, RANGE, selected)
+    for index, kind in enumerate(("done", "reused", "failed"), start=1):
+        rows[index].update(
+            type=f"review_item_{kind}",
+            filePath=chr(96 + index) + ".py",
+            fingerprint=str(index) * 64,
+        )
+    sink = io.StringIO()
+    now = 0
+    monkeypatch.setattr(review_progress, "time", SimpleNamespace(monotonic=lambda: now))
+    progress = review_progress.ReviewProgress(sink)
+    progress.phase("configuration")
+    now = 4
+    progress.phase(
+        "subprocess", native=review_progress.NativeProgress(home / "receipt", 3, True, files)
+    )
+    now = 30
+    write_rows(path, rows[:1])
+    progress._tick()
+    assert "OCR file checkpoints:" not in sink.getvalue()
+    for size in (2, 3, 4):
+        write_rows(path, rows[:size])
+        with path.open("ab") as stream:
+            stream.write(b'{"unfinished":')
+        assert files.snapshot() is None
+        write_rows(path, rows[:size])
+        progress._tick()
+        progress._tick()
+    with closing(NativeTraceSource(home, repository, RANGE)) as source:
+        assert source.inspect(lambda _: None).status == "corrupt"
+    progress.phase("cleanup")
+    progress.close()
+    output = sink.getvalue()
+    assert [line for line in output.splitlines() if line.startswith("OCR file")] == [
+        "OCR file checkpoints: selected=3 done=1 reused=0 failed=0",
+        "OCR file checkpoints: selected=3 done=1 reused=1 failed=0",
+        "OCR file checkpoints: selected=3 done=1 reused=1 failed=1",
+    ]
+    assert "task=review+analysis" in output
+    assert all(value not in output for value in (*selected, SENTINEL, SESSION, str(home)))
+    legacy = "".join(line for line in output.splitlines(True) if line.startswith("OCR progress:"))
+    parsed = parse_trace(output.encode())
+    assert parsed == parse_trace(legacy.encode())
+    assert parsed["timings"]["wait_subprocess"] == 26
+
+
+@pytest.mark.parametrize("fault", ["range", "path", "duplicate", "fingerprint", "limit", "chain"])
+def test_ambiguous_live_checkpoint_suppresses_whole_sample(native, monkeypatch, fault) -> None:
+    """One valid record cannot hide a later contradiction or a broken binding."""
+
+    from ocr_toolkit.review_progress import FileProgress
+
+    home, repository, path, rows = native
+    for index in (1, 2):
+        rows[index].update(type="review_item_done", filePath=f"{index}.py", fingerprint="a" * 64)
+    if fault == "range":
+        rows[0]["diffFrom"] = RANGE.head
+    elif fault == "path":
+        rows[2]["filePath"] = "elsewhere.py"
+    elif fault == "duplicate":
+        rows[2].update(type="review_item_failed", filePath="1.py")
+    elif fault == "fingerprint":
+        rows[2]["fingerprint"] = None
+    elif fault == "limit":
+        monkeypatch.setattr(review_trace, "MAX_SOURCE_BYTES", 1)
+    else:
+        rows[2]["parentUuid"] = None
+    write_rows(path, rows[:3])
+    assert FileProgress(home, repository, RANGE, frozenset({"1.py", "2.py"})).snapshot() is None

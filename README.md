@@ -7,12 +7,49 @@
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/xeonvs/open-code-review-toolkit/badge)](https://securityscorecards.dev/viewer/?uri=github.com/xeonvs/open-code-review-toolkit)
 [![CodeQL](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/xeonvs/open-code-review-toolkit/actions/workflows/codeql.yml)
 
-**Review local edits before you commit, check a branch or bring inline feedback to a GitLab merge request.**
-The toolkit gives [Alibaba Open Code Review](https://github.com/alibaba/open-code-review)
-(OCR) the exact Git revisions, project rules and repository context for each review.
-You get a report showing what was checked, what needs attention and where coverage fell short.
+**AI wrote the code? Get a second opinion.**
+
+Review your agent’s edits locally before you commit or check a GitLab merge
+request before you merge. The toolkit starts a separate
+[Alibaba Open Code Review](https://github.com/alibaba/open-code-review) (OCR)
+run with your Git changes, project rules and repository context.
+
+> **The retry test passed. Could the customer still pay twice?**
+>
+> Your agent tested a request that never reached the payment provider.
+> A reviewer asks what happens if the payment went through and only the
+> reply got lost. Simulate that timeout and count the charges after retrying.
+> [Follow the example from finding to regression test](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#turn-a-finding-into-a-test).
 
 [Watch the demo](https://open-code-review-toolkit.pages.dev/) · [Install](#install) · [Local review](#standalone-local-quick-start) · [Compare GitLab options](#compare-gitlab-options) · [GitLab CI](#gitlab-ci-quick-start) · [Documentation](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/README.md)
+
+## Choosing a review model
+
+**Nine of the author model’s ten review comments were correct. It missed
+both serious defects.** A model reviewing its own code may repeat the
+assumptions that led to a bug. In this [seven-model case study](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md),
+another model caught both. Across code and scripts, the author found 3 of
+16 reported defects and the other model found 15. Both finished all 28 selected
+files. The study cannot tell us why the author missed both serious defects.
+
+Test an approved model on a change with known defects. For high-risk changes,
+prefer a different model and ask a person to verify disputed findings.
+[Choose a model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#choose-the-reviewer)
+or copy the [instructions for a coding agent](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/ai-assisted-development.md#instructions-for-a-coding-agent).
+
+## What did the review buy?
+
+In that same case, two completed reviews cost an estimated **$1.55 and $1.85**¹.
+They found **3 and 28 distinct defects** across code, tests and documentation.
+A different pairing produced 32 comments each, yet only 14 were judged correct in one
+report and 30 in the other.
+
+¹ *Estimates use one provider’s rates for one merge request. Costs vary by provider.
+Both cost and findings depend on the code, model and settings.*
+
+[Budget for a complete review](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-budget-owners) · [Check feedback quality](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-review-leads) · [Verify a finding](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/model-study.md#for-developers)
+
+## What you can do with the Toolkit
 
 | Your next step | What you get |
 | --- | --- |
@@ -20,6 +57,7 @@ You get a report showing what was checked, what needs attention and where covera
 | 🔁 Check a fix | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review) and see which files needed a fresh review. |
 | 🔎 Trace the impact | Ask [Analysis](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#optional-behaviorimpact-analysis) about affected callers or add a [change diagram](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md). |
 | 💬 Review a merge request | Line-level discussions, a coverage summary and continuity across pushes. |
+| 🔁 Review a follow-up push | [Reuse clean files across disposable GitLab runners](#reuse-across-gitlab-pushes) while keeping open discussions visible. Experimental and off by default. |
 | 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) show reach, applied suggestions, turnaround, estimated cost and delivery failures. [Try the offline demo](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md#try-the-offline-demo). |
 
 This unofficial integration ships the `ocr-ci` command. Install the upstream
@@ -89,11 +127,14 @@ ocr-ci local workspace
 Open the printed `review.md` path. Each run gets a private folder under
 `~/.ocr-toolkit/reports/` with the report, JSON and diagnostics. Check
 coverage first. A review with unfinished files can have zero findings.
+If the agent created a new test, check that it was included. Reproduce
+the finding, run the test after the fix and review the updated change.
 
 | What to review | Command |
 | --- | --- |
 | Tracked edits plus one new file | `ocr-ci local workspace --include-untracked src/new.py` |
 | The latest commit | `ocr-ci local commit HEAD` |
+| A fresh review of the branch | `ocr-ci local range BASE HEAD` |
 | Successive fixes against the same ancestor | `ocr-ci local range BASE HEAD --reuse` |
 | Whether a deeper investigation would help | `ocr-ci local workspace --analysis=advice` |
 | Investigate only when recommended | `ocr-ci local range BASE HEAD --analysis=auto` |
@@ -105,7 +146,7 @@ Use the branch point as `BASE`. Keep `--reuse` from the first review to
 [continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
 Across commits, keep the same worktree and base. If DLP hides a finding,
 independent files can still qualify for [local reuse](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
-Analysis requests the full range. GitLab jobs start fresh.
+Analysis requests the full range. GitLab has a separate [opt-in workflow](#reuse-across-gitlab-pushes).
 Before a large review, use `ocr-ci local range main HEAD --reuse --preview` to [count files without calling the model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-limits.md).
 Local history accepts up to 512 files including exclusions. If the toolkit
 cannot prepare that history, `--reuse` stops before model work.
@@ -122,7 +163,7 @@ for full commands, report examples and troubleshooting.
 ## Compare GitLab options
 
 Both integrations use the same OCR engine, post inline discussions and
-summarize the review. The [official GitLab example](https://github.com/alibaba/open-code-review/blob/v1.15.1/examples/gitlab_ci/README.md)
+summarize the review. The [official GitLab example](https://github.com/alibaba/open-code-review/blob/v1.15.2/examples/gitlab_ci/README.md)
 has fewer moving parts. The toolkit adds checks for teams that review the
 same MR across several pushes or use review results for approval.
 
@@ -133,7 +174,7 @@ same MR across several pushes or use review results for approval.
 | Repeat findings | Optionally skip comments on overlapping lines with `OCR_INCREMENTAL`. | Match the finding and its location across pushes. Keep human replies and resolutions. |
 | Publishing | Post discussions directly and update a summary note. | Stage drafts by default, publish them in sequence and verify delivery. |
 | Team policy | Route by category or severity and optionally fail CI at a severity threshold. | Check coverage, evidence and target protection before allowing automatic approval. |
-| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.15.1/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
+| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.15.2/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
 
 Need a bot that also writes MR descriptions or runs commands from comments?
 [PR-Agent for GitLab](https://github.com/The-PR-Agent/pr-agent/blob/4cde855327df6ae430543c3a4f69e126844d9325/docs/docs/installation/gitlab.md)
@@ -163,8 +204,7 @@ review_result="/tmp/ocr-result-${CI_JOB_ID}.json"
 review_stderr="/tmp/ocr-stderr-${CI_JOB_ID}.log"
 ocr-ci review --result "$review_result" --stderr "$review_stderr" -- \
   --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" \
-  --rule examples/gitlab/rules.json --format json \
-  --max-tools "${OCR_MAX_TOOLS:-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET:-0}" || export OCR_EXIT_CODE=$?
+  --rule examples/gitlab/rules.json --format json || export OCR_EXIT_CODE=$?
 ocr-ci post --result "$review_result" --stderr "$review_stderr"
 ```
 
@@ -182,6 +222,29 @@ A confirmed partial or failure report also consumes the request.
 For a report on every run, set `OCR_ANALYSIS=true` and keep
 `ocr-ci post --include-analysis` in the review job. Omitting that flag
 keeps continuous Analysis private.
+
+### Reuse across GitLab pushes
+
+**New in 0.20.0 · experimental · off by default.** A fresh runner can use
+the previous job’s verified list of clean files. For example, in a six-file
+review, the next push changes one file. OCR checks that file, two files
+that depend on it and a fourth with a previous finding. Two independent
+files qualify to skip. The summary shows partial coverage, earlier threads
+stay open and automatic approval is blocked.
+
+Use the [trusted job example](https://github.com/xeonvs/open-code-review-toolkit/blob/main/examples/gitlab/README.md#reuse-across-disposable-runners)
+only when you control the pipeline on a protected ref and can isolate
+the bot token. Use this review command from the first run.
+
+```sh
+ocr-ci review --reuse --result "$review_result" --stderr "$review_stderr" -- \
+  --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to "$CI_COMMIT_SHA" \
+  --rule examples/gitlab/rules.json --format json || export OCR_EXIT_CODE=$?
+```
+
+Keep `ocr-ci post` unchanged in the same job. Only a full run can seed
+the next push. Budget for a full review if the history cannot be verified.
+See [requirements and recovery](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#experimental-file-reuse).
 
 ## How GitLab reviews evolve
 

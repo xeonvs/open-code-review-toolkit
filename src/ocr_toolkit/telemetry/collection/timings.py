@@ -13,6 +13,7 @@ from ocr_toolkit.common.review_spend import (
 )
 from ocr_toolkit.evidence.actions import MAX_ACTION_CALLS, STARTUP_EVENTS, STARTUP_TIMES
 from ocr_toolkit.reporting.model import FailureStage
+from ocr_toolkit.review_runtime import BYTE_FIELDS, trace_versions, valid_runtime
 
 from .facts import identity, instant, seconds
 
@@ -67,6 +68,9 @@ class ReviewSpend(TypedDict):
 
 
 class TraceObservations(TypedDict, total=False):
+    """Store independently verified job observations without retaining trace text."""
+
+    review_runtime: dict[str, Any]
     timings: dict[str, float | int]
     review_spend: ReviewSpend
 
@@ -77,7 +81,9 @@ def eligible_trace(run: dict[str, Any]) -> bool:
 
 
 def needs_trace(runs: list[dict[str, Any]]) -> bool:
-    return any(eligible_trace(run) and "timing_job_id" not in run for run in runs)
+    """Include eligible historical jobs whose earlier scan did not check versions."""
+
+    return any(eligible_trace(run) and run.get("version_trace_checked") is not True for run in runs)
 
 
 def _review(lines: list[str]) -> dict[str, float]:
@@ -174,12 +180,16 @@ def _review_spend(line: str) -> ReviewSpend | None:
 
 
 def parse_trace(raw: bytes) -> TraceObservations:
+    """Extract bounded observations from complete traces and omit ambiguous versions."""
+
     if not raw.endswith(b"\n"):
         return {}
     progress: list[str] = []
     startup: set[str] = set()
     posting: set[str] = set()
     spend: set[str] = set()
+    toolkit_versions: set[str] = set()
+    ocr_versions: set[str] = set()
     for wire in io.BytesIO(raw):
         line = _TRACE_COLOR.sub(b"", wire[:1024]).rstrip(b"\r\n")
         line = _RUNNER_PREFIX.sub(b"", line)
@@ -192,6 +202,13 @@ def parse_trace(raw: bytes) -> TraceObservations:
             posting.add(observed.decode("ascii", errors="replace"))
         elif line == _SPEND_PREFIX or line.startswith(_SPEND_PREFIX + b" "):
             spend.add(observed.decode("ascii", errors="replace"))
+        elif line.startswith((b"Successfully installed ", b"Open Code Review binary validated:")):
+            installed, validated = trace_versions(observed.decode("ascii", errors="replace"))
+            if len(toolkit_versions) < 2:
+                # Two distinct candidates are enough to reject version attribution.
+                toolkit_versions.update(sorted(installed)[:2])
+            if validated and len(ocr_versions) < 2:
+                ocr_versions.add(validated)
         if len(progress) + len(startup) + len(posting) + len(spend) > _MAX_OBSERVATIONS:
             return {}
     timings = {
@@ -204,6 +221,12 @@ def parse_trace(raw: bytes) -> TraceObservations:
         observations["timings"] = timings
     if len(spend) == 1 and (event := _review_spend(next(iter(spend)))) is not None:
         observations["review_spend"] = event
+    if len(toolkit_versions) == len(ocr_versions) == 1:
+        observations["review_runtime"] = {
+            "toolkit": next(iter(toolkit_versions)),
+            "ocr": next(iter(ocr_versions)),
+            **dict.fromkeys(BYTE_FIELDS),
+        }
     return observations
 
 
@@ -249,11 +272,18 @@ def _valid_review_spend(event: object) -> bool:
 
 
 def valid_trace(run: dict[str, Any]) -> bool:
-    if not {"timings", "timing_job_id", "review_spend"} & run.keys():
+    """Require a terminal job identity for saved observations while accepting unscanned jobs."""
+
+    if (
+        not {"timings", "timing_job_id", "review_spend", "review_runtime", "version_trace_checked"}
+        & run.keys()
+    ):
         return True
     return bool(
         eligible_trace(run)
         and identity(run.get("timing_job_id"))
         and ("timings" not in run or _valid_timings(run["timings"]))
         and ("review_spend" not in run or _valid_review_spend(run["review_spend"]))
+        and ("review_runtime" not in run or valid_runtime(run["review_runtime"]))
+        and ("version_trace_checked" not in run or run["version_trace_checked"] is True)
     )

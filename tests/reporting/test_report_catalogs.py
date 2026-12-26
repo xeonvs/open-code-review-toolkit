@@ -72,12 +72,14 @@ def test_local_and_gitlab_projection_follow_the_same_catalog(monkeypatch, langua
         0,
         0,
         carried_forward_count=2,
+        previous_open=True,
         outcome_status="partial",
         coverage_outcome=outcome,
         coverage_summary=outcome.coverage_summary,
     )
     assert labels["selected_coverage"].format(covered=1, selected=2) in summary
     assert labels["retained_label"] in summary
+    assert labels["outcome_text_previous_open"] in summary
     monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "English" if code == "ru" else "Russian")
     parsed = parse_publication(build_marked_note_body(summary))
     assert parsed and parsed["retained_findings"] == 2 and parsed["coverage"]["completed"] == 1
@@ -341,6 +343,36 @@ def test_diagnostics_distinguish_omitted_files_invalid_paths_and_empty_warnings(
     assert "- " + labels["section_omitted"].format(count=2) in lines
     assert lines[-2:] == ["- Visible", "- Другие предупреждения — 1"]
     assert "- " not in lines
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_grouped_budget_warnings_preserve_telemetry_and_distinct_messages(language):
+    """Group identical warnings without changing their count in telemetry."""
+    from ocr_toolkit.reporting.result import CoverageDiagnostics
+    from ocr_toolkit.reporting.sections import report_sections
+    from ocr_toolkit.telemetry.publications.metrics import presentation_signals
+
+    labels = catalog("reporting", language)
+    prefix = "reached the aggregate token budget before finishing; the grace round "
+    warnings = [
+        {
+            "type": "review_limit_reached",
+            "message": prefix + "completed the task",
+            "file": f"file-{i}.py",
+        }
+        for i in range(12)
+    ]
+    warnings.append(
+        {
+            "type": "review_limit_reached",
+            "message": prefix + "did not complete the task",
+            "file": "other.py",
+        }
+    )
+    lines = report_sections((), CoverageDiagnostics((), 0, 0, 0, 0), warnings, labels=labels)
+    assert len([line for line in lines if line.startswith("- ")]) == 2
+    assert "\\n" not in "\n".join(lines)
+    assert presentation_signals("", "\n".join(lines))["warning_count"] == 13
 
 
 def test_translated_and_legacy_metrics_ignore_unknown_finding_tags():

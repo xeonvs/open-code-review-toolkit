@@ -13,7 +13,11 @@ from ocr_toolkit.reporting.analysis_failure import AnalysisFailure
 from ocr_toolkit.reporting.dlp import admission_dlp_state, admitted_outcome_for_summary
 from ocr_toolkit.reporting.incremental import IncrementalReport
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
-from ocr_toolkit.reporting.result import CoverageDiagnostics, normalize_coverage_diagnostics
+from ocr_toolkit.reporting.result import (
+    CoverageDiagnostics,
+    normalize_coverage_diagnostics,
+    read_failed_coverage,
+)
 from ocr_toolkit.reporting.reuse_decision import ReuseDecision
 from ocr_toolkit.reporting.usage import (
     format_tool_calls_summary,
@@ -125,7 +129,10 @@ def report_from_result(
         outcome=outcome,
         comments=tuple(deepcopy(comments)),
         warnings=tuple(deepcopy(warnings)),
-        diagnostics=normalize_coverage_diagnostics(
+        diagnostics=read_failed_coverage(
+            execution.publication.get("coverage_diagnostics"), outcome.failed_count
+        )
+        or normalize_coverage_diagnostics(
             outcome, warnings, legacy_warning_fallback=state != "publication-filtered"
         ),
         reviewed_sha=reviewed_sha,

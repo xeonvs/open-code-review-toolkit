@@ -104,6 +104,7 @@ class Workload:
     skipped: int
     resumed: int
     reason: WorkReason | None
+    exclusion_reasons: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self) -> None:
         if self.reason is not None and self.reason not in get_args(WorkReason):

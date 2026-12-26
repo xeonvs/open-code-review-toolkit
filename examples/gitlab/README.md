@@ -17,10 +17,47 @@ threads. A gitlink-only diff starts no model review and posts an advisory
 status; set the existing `OCR_STRICT_POSTING=true` only if that advisory should
 fail the job. No extra CI variable or MCP capability is needed.
 
+## Reuse across disposable runners
+
+**Experimental since 0.20.0. Off by default.** Check the
+[protected configuration and token requirements](../../docs/gitlab.md#experimental-file-reuse)
+first. In the matching release template, keep preflight and configure.
+Use `ocr-ci review --reuse` for a protected target without custom rules.
+If your job uses `--rule`, keep it after `--` on both runs.
+
+```sh
+out="/tmp/ocr-${CI_JOB_ID}"
+ocr-ci review --reuse --result "$out.json" --stderr "$out.log" -- \
+  --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to "$CI_COMMIT_SHA" \
+  --format json || export OCR_EXIT_CODE=$?
+ocr-ci post --result "$out.json" --stderr "$out.log"
+```
+
+Merge these settings into `open_code_review` for cross-runner history.
+
+```yaml
+dependencies: []
+cache: []
+variables:
+  GIT_STRATEGY: clone
+  GIT_DEPTH: "0"
+  OCR_REVIEW_DIAGRAM_MODE: "off"
+  OCR_AUTO_APPROVE: "false"
+artifacts:
+  paths: [.ocr-ci-history.json]
+  expire_in: 5 days
+```
+
+Reserve the artifact path. Start the script with
+`test ! -e .ocr-ci-history.json && test ! -L .ocr-ci-history.json || exit 1`.
+After a full selection and successful post, push one fix and check the MR
+summary for verified skips. A narrowed review creates no new inventory.
+The five-day window covers a weekend. Keep private results and logs out
+of artifacts. See [retention and DLP limits](../../docs/gitlab.md#experimental-file-reuse).
+
 ## Review and Analysis in CI
 
-The standard job runs Review with drafts and progress enabled. No additional
-project variables are required when upgrading to 0.18.2. To request a
+The standard job runs Review with drafts and progress enabled. To request a
 separate impact report, replace the review job with the
 [serialized job](../../docs/gitlab.md#one-shot-analysis). It keeps the
 per-MR lock and publishes both results in the same job. Both triggers run

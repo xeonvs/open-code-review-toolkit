@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ocr_toolkit.ocr_result import MAX_TOOLKIT_MCP_USAGE_COUNT
+from ocr_toolkit.reporting.result import read_failed_coverage
 from ocr_toolkit.result_contract import (
     FORBIDDEN_SOURCE_CLASSES,
     MAX_COVERAGE_RECORDS,
@@ -98,6 +99,14 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
 
     versioned = isinstance(value, dict) and value.get("schema") == "ocr.publication/v2"
     private_fields = 0
+    coverage_diagnostics = None
+    if isinstance(value, dict) and "coverage_diagnostics" in value:
+        if not versioned or value.get("state") != "publication-filtered":
+            return None
+        coverage_diagnostics = value["coverage_diagnostics"]
+        if coverage_diagnostics is None:
+            return None
+        value = {key: item for key, item in value.items() if key != "coverage_diagnostics"}
     if isinstance(value, dict) and "source_attribution" in value:
         attribution = value["source_attribution"]
         if (
@@ -293,6 +302,10 @@ def _dlp_state(value: Any, *, allow_unknown_coverage: bool) -> str | None:
     ):
         derived_outcomes |= {"clean", "warning", "partial"}
     if selected != completed + reused + failed + waived or outcome not in derived_outcomes:
+        return None
+    if coverage_diagnostics is not None and (
+        failed == 0 or read_failed_coverage(coverage_diagnostics, failed) is None
+    ):
         return None
     return "publication-filtered"
 

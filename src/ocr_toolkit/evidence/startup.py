@@ -17,7 +17,7 @@ from typing import Any
 from ocr_toolkit.evidence.actions import PROBE_DIRECTORY_ENV, read_execution_receipt
 from ocr_toolkit.evidence.artifacts import EvidenceArtifacts
 from ocr_toolkit.evidence.mcp import MAX_RESPONSE_BYTES, PROTOCOL_VERSION, SERVER_NAME
-from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER, MCPComposition
+from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER, HISTORY_EVIDENCE_ARGS, MCPComposition
 
 # OCR shares 30 seconds between Connect and ListTools.
 HANDSHAKE_SECONDS = 25.0
@@ -133,7 +133,10 @@ def verify_startup(
     try:
         server = composition.payload[BUILTIN_EVIDENCE_SERVER]
         args = server["args"]
-        if server["command"] != sys.executable or args[:3] != ["-I", "-m", "ocr_toolkit.evidence"]:
+        if server["command"] != sys.executable or (
+            args[:3] != ["-I", "-m", "ocr_toolkit.evidence"]
+            and tuple(args[: len(HISTORY_EVIDENCE_ARGS)]) != HISTORY_EVIDENCE_ARGS
+        ):
             raise ValueError
         with (
             _probe_receipt(artifacts) as probe,

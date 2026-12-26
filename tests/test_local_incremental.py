@@ -166,6 +166,25 @@ def _review_preview(paths):
     ).encode()
 
 
+def test_preview_exports_only_closed_exclusion_counts():
+    """Keep private paths and unknown native reasons out of preview JSON."""
+    from ocr_toolkit.reporting.preview import Preview
+    from ocr_toolkit.review_controls import ReviewLimit, ReviewLimits
+
+    control = json.loads(
+        _review_preview({"sample.py": True, "extra.ext": False, "private.py": False})
+    )
+    control["files"][1]["exclude_reason"] = "unsupported_ext"
+    control["files"][2]["exclude_reason"] = "unrecognized detail"
+    work = local_incremental.fresh_workload(json.dumps(control).encode())
+    report = Preview(
+        work, "medium", ReviewLimits(budget=ReviewLimit(0, "cli")), "off", False, 0, False
+    ).payload()
+    assert report["exclusion_reasons"] == {"unsupported_ext": 1, "other": 1}
+    assert "private.py" not in json.dumps(report)
+    assert "unrecognized detail" not in json.dumps(report)
+
+
 def test_private_cache_rejects_injected_shape_and_link(tmp_path):
     path = tmp_path / "incremental.json"
     cache = ReviewCache(
@@ -833,6 +852,45 @@ def test_dependency_closure_and_current_finding_admission(tmp_path):
     )
     assert result[0].findings == (finding,)
     assert dropped == 3
+
+
+def test_clean_inventory_cannot_identify_which_group_read_a_changed_file(tmp_path):
+    """Identical clean paths and read counts can require different fresh reviews."""
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, base, prior, paths, original = _fixture(tmp_path, environment)
+    provider, left, right, *rest = paths
+    head = _edit(root, environment, {provider: original.replace("return 2 +", "return 3 +")})
+    reader = GitRepositoryReader(root)
+    preview = _review_preview(dict.fromkeys(paths, True))
+    digest = local_incremental._preview_digest(local_incremental._preview(preview))
+    entries = reader.list_objects(prior)
+
+    def selected_for_reuse(observed_reader):
+        files = {}
+        for entry in entries:
+            if entry.path not in paths:
+                continue
+            reads = (dependency_path(provider),) if entry.path == observed_reader else ()
+            scope = DependencyScope((entry.path,), reads)
+            files[entry.path] = CachedFile(entry.mode, entry.object_sha, prior, _RUN, (), scope)
+        cache = ReviewCache(ReviewRange(base, prior), "c" * 64, "d" * 64, files, digest)
+        session = local_incremental.IncrementalSession(
+            root,
+            tmp_path / "incremental.json",
+            ReviewRange(base, head),
+            [],
+            cache.inputs_digest,
+            (),
+            (),
+            ForbiddenMatcher.compile(()),
+            cache,
+        )
+        assert session.select(preview) is not None
+        return set(session.proposed or ())
+
+    assert selected_for_reuse(left) == {right, *rest}
+    assert selected_for_reuse(right) == {left, *rest}
 
 
 def test_a_removed_reference_keeps_the_old_callee_fresh(tmp_path):
@@ -1669,7 +1727,9 @@ def test_native_incremental_checkpoint_after_provider_failure(
         return json.loads(result.read_text()), report.read_text(), output.err
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}/v1"
     original_url_parser = provider_config._parse_https_url
@@ -2286,29 +2346,26 @@ def _native_incremental_case(
             broad_scope = cache.files[broad].scope
             assert broad_scope and {item.tool for item in broad_scope.replays} == {"code_search"}
             narrowed, markdown = run("same-head", first)
-            assert not seen
+            assert seen == Counter({diagram_owner: 1})
             assert narrowed["manifest"]["input"]["resolved_head"] == first
-            assert narrowed["manifest"]["coverage"]["completed"] == []
+            assert [item["path"] for item in narrowed["manifest"]["coverage"]["completed"]] == [
+                diagram_owner
+            ]
             carry = narrowed["toolkit_incremental"]
             assert carry["reused_count"] == len(paths) - 1 and carry["dropped_findings"] == 0
             assert {item["path"] for item in carry["reused"]} == set(paths) - {diagram_owner}
-            assert carry["skipped_files"] == [
-                {
-                    "path": diagram_owner,
-                    "source_head": first,
-                    "source_run": baseline["manifest"]["run_id"],
-                }
-            ]
+            assert not carry.get("skipped_files")
+            assert {item["path"] for item in narrowed["comments"]} == {diagram_owner}
             assert all(
                 item["source_head"] == first
                 and item["source_run"] == baseline["manifest"]["run_id"]
                 and len(item["findings"]) == 1
                 for item in carry["reused"]
             )
-            assert "Native Coverage: selected 0; completed 0; reused 0" in markdown
+            assert "Native Coverage: selected 1; completed 1; reused 0" in markdown
             assert "toolkit_analysis" not in narrowed and "```mermaid" not in markdown
             assert len(observed_backgrounds[True]) == 1
-            assert not observed_backgrounds[False]
+            assert observed_backgrounds[True] == observed_backgrounds[False]
 
             diagram_on = True
             refreshed, refreshed_report = run("refreshed", first)
@@ -2386,16 +2443,19 @@ def _native_incremental_case(
             assert narrowed["toolkit_analysis_advice"]["mode"] == "advice"
             assert "Keeping eligible reuse" in markdown
             assert "toolkit_analysis" not in narrowed
-        expected_fresh = changed_now
-        expected_skips = {direct_affected, broad} if source_reads and not mixed else set()
+        # Every group reported a finding. If proof fails the file must go
+        # back to the model even when its own diff is unchanged.
+        expected_fresh = changed_now.copy()
+        if source_reads and not mixed:
+            expected_fresh.update({direct_affected, broad})
         if diagram:
-            expected_skips.add(diagram_owner)
+            expected_fresh.add(diagram_owner)
         if bounded_tools:
-            expected_skips.update({changed_read, changed_search})
+            expected_fresh.update({changed_read, changed_search})
             assert compat.peer._StubHandler.request_stages.count("filter") == (
                 len(paths) + len(narrowed["groups"])
             )
-            assert not bounded_responses
+            assert set(bounded_responses) == {changed_read, changed_search}
         if (
             qualifying_candidate
             and narrowed["status"] == "complete"
@@ -2418,8 +2478,12 @@ def _native_incremental_case(
             updated_cache = read_cache(baseline_path)
             assert updated_cache is not None and updated_cache.files[corrupted_path].scope is None
             return
-        expected_carried = set(paths) - expected_fresh - expected_skips
-        assert {item["path"] for item in carry.get("skipped_files", ())} == expected_skips
+        expected_carried = set(paths) - expected_fresh
+        assert not carry.get("skipped_files")
+        # The synthetic peer comments on the first file in each native group.
+        assert {item["path"] for item in narrowed["comments"]} == {
+            group["files"][0] for group in narrowed["groups"]
+        }
         assert carry["reused_count"] == len(expected_carried)
         assert carry["dropped_findings"] == 0
         assert {item["path"] for item in carry["reused"]} == expected_carried
@@ -2457,12 +2521,13 @@ def _native_incremental_case(
             changed_now.add(paths[6])
             third = _edit(root, environment, {paths[6]: edited_texts[paths[6]]})
             followup, _ = run("linked", third)
-            assert seen == Counter({paths[6]: 1})
-            assert {item["path"] for item in followup["toolkit_incremental"]["skipped_files"]} == {
-                *paths[:2],
-                paths[7],
-                paths[9],
-            }
+            # The last group reviewed both edited files but reported only
+            # the first. Its clean sibling remains eligible for a plain skip.
+            assert {item["path"] for item in narrowed["comments"]} == {paths[0]}
+            assert seen == Counter(dict.fromkeys([paths[0], paths[6], paths[7], paths[9]], 1))
+            assert [item["path"] for item in followup["toolkit_incremental"]["skipped_files"]] == [
+                paths[1]
+            ]
             assert followup["toolkit_incremental"]["reused_count"] == 18
             return
         if advanced:

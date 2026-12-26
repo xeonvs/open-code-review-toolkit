@@ -37,9 +37,10 @@ def _template(label: str) -> re.Pattern[str]:
 
 def binary_exclusion_count(status_text: str) -> int | None:
     """Read the binary count from the final canonical producer phrase."""
-    ending = status_text.removesuffix("\n").removesuffix("**").rsplit("; ", 1)
+    labels = catalog("reporting", DEFAULT_LANGUAGE)
+    status = status_text.removesuffix("\n").removesuffix("**")
+    ending = status.removesuffix(f"; {labels['outcome_text_previous_open']}").rsplit("; ", 1)
     if len(ending) == 2:
-        labels = catalog("reporting", DEFAULT_LANGUAGE)
         for key in ("outcome_text_binary_excluded_one", "outcome_text_binary_excluded_many"):
             if match := _template(labels[key]).fullmatch(ending[-1]):
                 return int(match[1])
@@ -52,6 +53,15 @@ def warning_overflow(line: str) -> int | None:
         if match := pattern.fullmatch(line):
             return int(match[1])
     return None
+
+
+def warning_multiplicity(line: str) -> int:
+    """Read an explicit producer count or count one historical warning bullet."""
+    for code in LANGUAGES:
+        prefix, _, _ = catalog("reporting", code)["section_warning_group"].partition("{warning}")
+        if match := _template("- " + prefix).match(line):
+            return int(match[1])
+    return 1
 
 
 @cache
@@ -112,3 +122,34 @@ def coverage_patterns() -> tuple[re.Pattern[str], ...]:
                 )
             patterns.append(re.compile(r"^(?:- )?" + template + r"$", re.M))
     return tuple(patterns)
+
+
+def gitlab_history_counts(visible: str, technical: str, coverage: dict[str, int]) -> dict[str, int]:
+    """Accept one localized history statement corroborated by coverage and approval."""
+    excluded = coverage.get("excluded", 0)
+    if not excluded or coverage.get("reused") or not coverage.get("selected"):
+        return {}
+    matches = []
+    for code in LANGUAGES:
+        labels = catalog("reporting", code)
+        for key in ("gitlab_history", "gitlab_history_lost"):
+            pattern = _template(labels[key])
+            for line in visible.splitlines():
+                if match := pattern.fullmatch(line):
+                    matches.append((labels["gitlab_partial_approval"], key, int(match[1])))
+    if len(matches) != 1:
+        return {}
+    reason, phrase, files = matches[0]
+    approvals = [
+        line for line in technical.splitlines() if line.startswith("- Automatic approval:")
+    ]
+    if files != excluded or approvals != [f"- Automatic approval: `not eligible` — {reason}."]:
+        return {}
+    verified = phrase == "gitlab_history"
+    return {
+        "history_reviews": 1,
+        "history_fresh": coverage["completed"],
+        "history_verified": files if verified else 0,
+        "history_unverified": 0 if verified else files,
+        "history_lost_reviews": int(not verified),
+    }
