@@ -187,6 +187,30 @@ owning module. Write or update docstrings alongside the code to explain the
 function's contract, including limits and failure behavior where they matter.
 Preserve that information when moving or simplifying existing logic.
 
+<!-- ew:invariant id="engineering.defect-regression" -->
+### Fixing defects
+
+For every defect, including a Toolkit self-review finding, follow this order.
+
+1. Before changing the implementation, add or extend a regression test in
+   the Toolkit's own `tests/` suite. Run it against the unfixed code. If an
+   existing test already reproduces the defect, rerun it. Confirm the failure
+   comes from the reported behavior at the affected boundary. A setup error,
+   a skip or a passing test leaves the defect unconfirmed.
+2. Fix the cause and rerun the same test with its expected behavior intact.
+   Keep the regression in the repository with the fix. For private reports,
+   use a minimal synthetic case. A one-off experiment can guide the test.
+3. Before committing, inspect branch coverage for the affected code using
+   the [local validation](../development.md#local-validation) results and
+   `coverage report -m` on the relevant modules. Check the original failure
+   path and the neighboring success or refusal path. Add assertions for
+   missed cases and rerun the affected checks. Overall coverage alone cannot
+   establish which branch ran or whether the result was correct.
+
+If reproduction or branch verification is blocked, report the specific gap
+and leave the fix unverified. In the handoff, identify the regression, what
+failed before the fix, what passed afterwards and which branches were checked.
+
 <!-- ew:invariant id="workflow.efficient-execution" -->
 ### Efficient execution
 
@@ -199,6 +223,8 @@ Use the task's named checks as the acceptance contract. A green check requires a
 
 <!-- ew:invariant id="workflow.review-before-commit" -->
 ### Review before commit
+
+For a defect fix, verify the [regression and branch evidence](#fixing-defects).
 
 Before staging or committing each complete logical slice, perform a bounded semantic review against scope, requirements, ownership, trust boundaries, tests, and unrelated-diff risk. Correct findings and rerun affected checks. Review the aggregate final diff before staging or delivery so interactions among slices, generated artifacts, and status documentation are covered; automated green does not replace either review boundary.
 
