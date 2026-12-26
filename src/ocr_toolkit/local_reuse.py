@@ -77,6 +77,7 @@ class LocalReuse:
     key: bytes = field(repr=False)
     scope: str
     known: dict[str, tuple[str, str]] = field(default_factory=dict)
+    prior_paths: dict[str, str] = field(default_factory=dict)
     keys: dict[str, str] = field(default_factory=dict)
     manifest_items: dict[str, tuple[str, str]] = field(default_factory=dict)
     old_paths: dict[str, str] = field(default_factory=dict)
@@ -128,6 +129,16 @@ class LocalReuse:
                 if not SHA_1.fullmatch(head) or not RUN_ID.fullmatch(run):
                     return state
                 known[identity] = (head, run)
+            paths = record.get("paths", {})
+            if not isinstance(paths, dict) or len(paths) > MAX_FILES:
+                return state
+            if "paths" in record and (
+                len(paths) != len(known)
+                or set(paths.values()) != known.keys()
+                or not all(SHA_256.fullmatch(path) for path in paths)
+            ):
+                return state
+            state.prior_paths = paths
             state.known = known
             state.previous_shape = record["shape"]
             if isinstance(previous := record.get("preview"), str) and SHA_256.fullmatch(previous):
@@ -247,10 +258,25 @@ class LocalReuse:
     ) -> dict[str, object]:
         if len(files) > MAX_FILES or len(self.counts) > MAX_PREVIEW_ROWS:
             raise IncrementalError("file history exceeds the readback limits")
+        paths = {_digest(path): key for path, key in self.keys.items() if key in files}
+        # Reserve capacity even for unfinished assignments. Never revive a touched
+        # path on interruption, exclusion, rename or withheld publication.
+        touched = self.counts.keys() | {_digest(path) for path in self.old_paths.values()}
+        touched.update(_digest(path) for path in self.keys)
+        assigned = set(self.keys.values())
+        remaining = MAX_FILES - len(self.keys)
+        for path, key in self.prior_paths.items():
+            if remaining <= 0:
+                break
+            if path not in touched and key not in assigned:
+                paths[path] = key
+                files[key] = self.known[key]
+                remaining -= 1
         return {
             "schema": "ocr.local-reuse/v1",
             "scope": self.scope,
             "files": files,
+            "paths": paths,
             "shape": self.shape or _digest([]),
             **({"preview": self.preview} if self.preview else {}),
             "counts": self.counts,

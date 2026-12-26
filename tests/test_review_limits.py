@@ -73,7 +73,8 @@ def test_full_capacity_round_trip_and_refusal_before_invalidation(tmp_path, monk
         checkpoint_digest="d" * 64,
     )
     saved = state.path.read_bytes()
-    assert len(saved) < 150_000
+    # Each retained identity has a path digest for invalidation across ranges.
+    assert len(saved) < 150_000 + 512 * 134
     assert len(LocalReuse.load(slot, key, state.scope).known) == 512
     monkeypatch.setattr(local_reuse, "MAX_STATE_BYTES", len(saved) - 1)
     with pytest.raises(ReuseRefused, match="reuse_state_bytes") as projected:

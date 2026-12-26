@@ -397,11 +397,26 @@ stderr for confirmation of the subsequent write. Before saving, the toolkit
 rechecks the native account binding. If it changed during review or cannot
 be verified, stderr explains why new results and checkpoints were not saved.
 Even an identical replacement of the registration file changes its metadata.
+An automatic credential refresh and an account switch can both replace the
+file. Toolkit checks metadata only and cannot tell which occurred. The
+warning concerns saving history. It does not invalidate a completed review.
+The baseline group counts separately describe whether dependencies were
+verified for carrying findings. A group can have multiple rejection reasons.
 A replacement after saving can invalidate reuse on the next run.
-A write failure leaves the
-delivered report available. Rerun with fresh output paths to retry review.
+A write failure leaves the delivered report available. Keep that report.
+Before paying for another review, preview the intended range with the same
+settings and `--reuse --preview`. Check the fresh file count.
 Previously retained entries and an interruption checkpoint have separate
 checks. If no compatible history remains, expect a full review.
+
+For a long ChatGPT review that already needs fresh work, the optional
+`ocr llm models` check in [review preparation](#review-preparation) can
+let OCR refresh credentials before Toolkit binds the run. It contacts
+the provider and may invalidate earlier history, so repeat the preview
+afterwards. OCR 1.15.2 only refreshes when due. This cannot force a refresh
+or prevent one later in the review. Matching `ocr auth status` output
+before and after does not establish which registration handled the run.
+
 The line-count explanation requires matching completed files and the same
 prior preview used for finding carry. Older histories without this evidence
 can still match files.
@@ -421,6 +436,12 @@ files to OCR and skips 15. Check the skipped file count in the report.
 The number of model requests and the token cost can still vary.
 
 The file identity includes both paths, modes and blobs at the base and head.
+From 0.19.2, a narrower range can retain completions for files outside its
+diff. Returning to a wider range can skip those files with their original
+run IDs. This does not restore earlier findings. Current selections take
+priority within the 512-file limit. Reassigned files, excluded paths and
+rename sources lose their previous entries before review. Older records
+without a path index support direct matches only.
 With matching settings, changed or unfinished files go to OCR. Only an exact
 second native preview authorizes exclusions. Commas, case collisions, an
 oversized native argument, or an unexpected glob match require a full review.

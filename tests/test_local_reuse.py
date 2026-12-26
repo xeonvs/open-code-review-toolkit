@@ -263,10 +263,21 @@ def test_native_mixed_files_preserve_last_actual_review(
         git(["git", "switch", "main"], cwd=root, env=environment)
         git(["git", "merge", "--no-edit", "upstream"], cwd=root, env=environment)
         merged = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
-        review(merged, {"target.ts"})
+        merged_review = review(merged, {"target.ts"})
         review(merged, set(), start=upstream)
         # Revising the base changes the TypeScript and shell before-images.
-        review(merged, {"app.ts", "app.sh", "target.ts"}, start=first)
+        narrow = review(merged, {"app.ts", "app.sh"}, start=first)
+        assert [item["source_run"] for item in narrow["toolkit_incremental"]["skipped_files"]] == [
+            merged_review["manifest"]["run_id"]
+        ]
+        # A narrower range omitted App.cs entirely. Its original review still applies.
+        widened = review(merged, {"app.ts", "app.sh"})
+        origins = {
+            item["path"]: item["source_run"]
+            for item in widened["toolkit_incremental"]["skipped_files"]
+        }
+        assert origins["App.cs"] == original["manifest"]["run_id"]
+        review(merged, {"app.ts", "app.sh"}, start=first)
         git(["git", "mv", "app.sh", "runner.sh"], cwd=root, env=environment)
         git(["git", "commit", "-m", "rename shell entry point"], cwd=root, env=environment)
         renamed = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
@@ -314,6 +325,9 @@ def test_authenticated_history_rejects_modified_and_cross_slot_records(tmp_path)
         {"shape": "bad digest"},
         {"files": {"b" * 64: ["incomplete"]}},
         {"files": {"b" * 64: ["c" * 40, "invalid"]}},
+        {"paths": {"d" * 64: "b" * 64}},
+        {"paths": {"invalid": "a" * 64}},
+        {"paths": []},
     ],
 )
 def test_authenticated_malformed_history_discards_even_valid_entries(tmp_path, change):
@@ -338,6 +352,62 @@ def test_authenticated_malformed_history_discards_even_valid_entries(tmp_path, c
     write_reuse_record(state.path, key, record)
     cold = LocalReuse.load(slot, key, state.scope)
     assert not cold.known and not cold.checkpoint_digest and not cold.previous_shape
+
+
+def test_interrupted_range_preserves_only_untouched_history(tmp_path):
+    """Reassignment, exclusion and rename must retire old matches before any result."""
+
+    from ocr_toolkit.local_incremental_state import identity_key, write_reuse_record
+    from ocr_toolkit.local_reuse import LocalReuse, _digest
+
+    slot = tmp_path / "slot.json"
+    key = identity_key(slot)
+    state = LocalReuse.load(slot, key, "a" * 64)
+    origin = ("b" * 40, "12345678-0000-0000-0000-123456789abc")
+    state.keys = {name: _digest(name) for name in ("assigned", "excluded", "old", "outside")}
+    state.persist(dict.fromkeys(state.keys, origin))
+    legacy = json.loads(state.path.read_bytes())["record"]
+    legacy.pop("paths")
+    current = LocalReuse.load(slot, key, state.scope)
+    current.keys = {"assigned": _digest("new version"), "renamed": _digest("renamed")}
+    current.counts = {_digest("excluded"): _digest("counts")}
+    current.old_paths = {"renamed": "old"}
+    current.begin(set())
+    assert LocalReuse.load(slot, key, state.scope).known == {_digest("outside"): origin}
+    assert not LocalReuse.load(slot, key, "c" * 64).known
+    assert b"outside" not in state.path.read_bytes()
+
+    # Old records still match directly but cannot establish which paths were untouched.
+    write_reuse_record(state.path, key, legacy)
+    restored = LocalReuse.load(slot, key, state.scope)
+    assert restored.known == dict.fromkeys(state.keys.values(), origin)
+    restored.keys = current.keys
+    restored.begin(set())
+    assert not LocalReuse.load(slot, key, state.scope).known
+
+
+def test_current_range_reserves_capacity_before_old_history(tmp_path, monkeypatch):
+    """A full prior slot cannot crowd out fresh completions or restore unfinished ones."""
+
+    from ocr_toolkit import local_reuse
+    from ocr_toolkit.local_incremental_state import identity_key
+
+    monkeypatch.setattr(local_reuse, "MAX_FILES", 2)
+    slot = tmp_path / "slot.json"
+    key = identity_key(slot)
+    state = local_reuse.LocalReuse.load(slot, key, "a" * 64)
+    origin = ("b" * 40, "12345678-0000-0000-0000-123456789abc")
+    state.keys = {"one": "1" * 64, "two": "2" * 64}
+    state.persist(dict.fromkeys(state.keys, origin))
+    current = local_reuse.LocalReuse.load(slot, key, state.scope)
+    current.keys = {"three": "3" * 64}
+    current.begin(set())
+    remaining = local_reuse.LocalReuse.load(slot, key, state.scope).known
+    assert len(remaining) == 1 and remaining.keys() < set(state.keys.values())
+    current.persist({"three": origin})
+    assert local_reuse.LocalReuse.load(slot, key, state.scope).known == remaining | {
+        "3" * 64: origin
+    }
 
 
 def test_reuse_requires_ancestry_and_the_entire_immutable_preview(tmp_path):

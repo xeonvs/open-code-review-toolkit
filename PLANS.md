@@ -189,6 +189,12 @@ same initial native registration metadata. Recheck it after report delivery,
 before any history update. On change or failed verification, preserve the
 report, skip final history writes and explain the outcome on stderr.
 Keep the pre-delivery eligibility count separate from write confirmation.
+For WQ-08, distinguish observed registration metadata changes from a proven
+account switch. Preserve same-scope file origins outside a narrower range
+within the existing 512-file limit. Current assignments take priority.
+Invalidate touched paths before dispatch and never restore findings from
+file history. Check a narrow then wide range, interruption, scope changes,
+legacy records and capacity with synthetic inputs.
 
 Separate selection exclusions, unfinished selected work and filtered publication.
 Keep the path-free preview contract and add only closed reason counts if verified.
@@ -312,6 +318,19 @@ behavior before changing any persisted schema.
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+#### WQ-08 range retention and registration follow-up
+
+On OCR 1.15.2, returning to a wider synthetic range required two fresh
+files instead of three. Both skipped files retained their original run IDs.
+The native reuse and limits suite passed 59 tests. Additional checks covered
+legacy records, invalid indexes, interruptions and capacity. The private
+Toolkit review completed three selected files with no findings. Six excluded
+files received manual review.
+
+The same active registration appeared before and after a synthetic A to B
+to A switch. Keep the metadata check until OCR can bind the actual review
+to a registration. Follow [upstream #2497](https://github.com/alibaba/open-code-review/issues/2497).
 
 #### Draft checkpoint follow-up
 
