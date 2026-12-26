@@ -854,6 +854,45 @@ def test_dependency_closure_and_current_finding_admission(tmp_path):
     assert dropped == 3
 
 
+def test_clean_inventory_cannot_identify_which_group_read_a_changed_file(tmp_path):
+    """Identical clean paths and read counts can require different fresh reviews."""
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, base, prior, paths, original = _fixture(tmp_path, environment)
+    provider, left, right, *rest = paths
+    head = _edit(root, environment, {provider: original.replace("return 2 +", "return 3 +")})
+    reader = GitRepositoryReader(root)
+    preview = _review_preview(dict.fromkeys(paths, True))
+    digest = local_incremental._preview_digest(local_incremental._preview(preview))
+    entries = reader.list_objects(prior)
+
+    def selected_for_reuse(observed_reader):
+        files = {}
+        for entry in entries:
+            if entry.path not in paths:
+                continue
+            reads = (dependency_path(provider),) if entry.path == observed_reader else ()
+            scope = DependencyScope((entry.path,), reads)
+            files[entry.path] = CachedFile(entry.mode, entry.object_sha, prior, _RUN, (), scope)
+        cache = ReviewCache(ReviewRange(base, prior), "c" * 64, "d" * 64, files, digest)
+        session = local_incremental.IncrementalSession(
+            root,
+            tmp_path / "incremental.json",
+            ReviewRange(base, head),
+            [],
+            cache.inputs_digest,
+            (),
+            (),
+            ForbiddenMatcher.compile(()),
+            cache,
+        )
+        assert session.select(preview) is not None
+        return set(session.proposed or ())
+
+    assert selected_for_reuse(left) == {right, *rest}
+    assert selected_for_reuse(right) == {left, *rest}
+
+
 def test_a_removed_reference_keeps_the_old_callee_fresh(tmp_path):
     compat = load_script()
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
