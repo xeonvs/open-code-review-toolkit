@@ -1,6 +1,7 @@
 """Conservative cross-revision carry-forward for previously published inline roots."""
 
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from subprocess import TimeoutExpired
 from typing import Any
@@ -14,7 +15,18 @@ from ocr_toolkit.posting.suggestions import SuggestionState, evaluate_suggestion
 MAX_SOURCE_FILES = 32
 MAX_FILE_BYTES = 128 * 1024
 MAX_MATCHES = 256
-Anchor = tuple[str, str, int]
+
+
+@dataclass(frozen=True)
+class ProjectedAnchor:
+    """GitLab returned the current position without the original line."""
+
+    original_head: str
+    path: str
+    line: int
+
+
+Anchor = tuple[str, str, int] | ProjectedAnchor
 
 
 def _same_anchor(old: bytes, new: bytes, before: int, after: int, span: int) -> bool:
@@ -52,6 +64,7 @@ def filter_cross_revision_repeats(
     history: dict[str, set[Anchor]],
     head: str,
 ) -> tuple[list[dict[str, Any]], int]:
+    """Retain exact repeats only with a proven position and a valid suggestion."""
     if not history:
         return comments, 0
     files: dict[tuple[str, str], bytes | None] = {}
@@ -90,15 +103,23 @@ def filter_cross_revision_repeats(
         if anchors and isinstance(path, str) and line > 0:
             if (head, path, line) in anchors and not comment.get("suggestion_code"):
                 continue
-            for revision, previous_path, old_line in anchors:
+            for anchor in anchors:
                 if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
                     break
                 attempts += 1
+                if isinstance(anchor, ProjectedAnchor):
+                    if (path, line) != (anchor.path, anchor.line):
+                        continue
+                    revision, previous_path, old_line = anchor.original_head, path, line
+                else:
+                    revision, previous_path, old_line = anchor
                 if path != previous_path:
                     continue
                 if revision != head or line != old_line:
                     old, new = source(revision, path), source(head, path)
                     if old is None or new is None:
+                        continue
+                    if isinstance(anchor, ProjectedAnchor) and old != new:
                         continue
                     span = (
                         max(

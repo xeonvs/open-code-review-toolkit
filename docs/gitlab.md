@@ -8,10 +8,10 @@ See [review limits and cost checks](review-limits.md) for selection, independent
 
 Run `ocr-ci review` and `ocr-ci post` in the same job. The `--reuse`
 option is local only. Do not copy private results or local history through
-CI caches or artifacts. A retry runs a fresh review and can replace
-untouched bot findings on the same diff version. Reply in a discussion
-to preserve it for follow-up. A summary with no new findings does not
-mean that earlier discussions have been resolved.
+CI caches or artifacts. A retry runs a fresh review. With a validated review
+receipt, posting replaces the summary and keeps open findings. A missing
+finding does not mean the defect was fixed. Verify the fix before resolving
+the discussion. See [repeat handling](operations.md#will-ocr-report-the-same-bug-again).
 
 GitLab is the toolkit's first forge provider. The provider layer owns GitLab API identity, merge-request snapshots, discussions, notes, approval writes, and pagination semantics; the evidence, context broker, DLP, store, MCP, and review lifecycle remain provider-neutral. Merge-request code, metadata, discussions, and repository guidance are untrusted even when CI credentials are protected.
 

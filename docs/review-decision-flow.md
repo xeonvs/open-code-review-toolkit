@@ -529,7 +529,7 @@ flowchart TD
     action_ok --> cleanup{Old-review cleanup<br/>before each mutation}
     action_warn --> cleanup
     cleanup -- Before first mutation, stale --> action_stale
-    cleanup -- All confirmed --> complete[Replacement complete;<br/>partial gitlink, excluded or reused work preserves prior finding threads]
+    cleanup -- All confirmed --> complete[Summary replaced;<br/>published finding threads preserved]
     cleanup -- After cleanup starts, drift or unconfirmed write --> cleanup_partial[Stop nonzero; old cleanup partial;<br/>retain current-run comments]
 
     classDef success fill:#d1fae5,stroke:#15803d,color:#14532d,stroke-width:2px;
@@ -575,7 +575,7 @@ blockers groups exclusions with their dependent coverage and uses findings
 before suppression and publication caps. Both the provisional and final note
 carry the same refusal.
 
-Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set.
+Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat on a retry or across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set. Unmatched open bot findings on the current revision also block approval. Summary replacement preserves published findings even when a full repeat review omits them.
 
 The draft publication sequence below applies to findings on the reviewed MR version.
 

@@ -1540,6 +1540,18 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 f"Preserved {carried_forward_count} matching finding(s) from the previous "
                 "OCR review instead of publishing duplicates."
             )
+    if receipt_identity and previous_bot_comment_refs.current_findings:
+        comments, current_matches = filter_cross_revision_repeats(
+            comments, previous_bot_comment_refs.current_inline_roots, receipt_identity.source_sha
+        )
+        carried_forward_count += current_matches
+        if not preserves_previous_findings(outcome, receipt_identity):
+            comments, fallback_matches = filter_previously_published_comments(
+                comments, previous_bot_comment_refs, fallback_only=True
+            )
+            carried_forward_count += fallback_matches
+    # Older revisions cannot account for an unmatched finding on this revision.
+    previous_open = previous_bot_comment_refs.current_findings > carried_forward_count
     diff_line_cache: DiffLineCache = {}
     file_line_cache: FileLineCache = {}
     changed_path_cache: ChangedPathCache = {}
@@ -1612,6 +1624,13 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         omitted_count + stub_count,
         result.get(TOOLKIT_RESULT_KEY),
     )
+    if previous_open and approval_eligibility.eligible:
+        approval_eligibility = ApprovalEligibility(
+            False,
+            ApprovalResult(
+                ApprovalStatus.NOT_ELIGIBLE, report_labels()["outcome_text_previous_open"]
+            ),
+        )
     summary_run_id = secrets.token_hex(16)
     receipt_sha, reviewed_author_id = approval_receipt_identity(result.get(TOOLKIT_RESULT_KEY))
     reviewed_commit = receipt_sha or reviewed_sha()
@@ -1741,6 +1760,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 warnings=warnings,
                 suppressed_count=suppressed_count,
                 carried_forward_count=carried_forward_count,
+                previous_open=previous_open,
                 approval_result=approval_result,
                 unprotected_target=constrained_target,
                 protected_policy_anchor_sha=policy_anchor_sha,
@@ -1952,10 +1972,12 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             with posting_stage(finding_stage):
                 if not before_create():
                     return 1
-                if post_mode() == "draft":
+                draft_fallback = post_mode() == "draft"
+                if receipt_identity or draft_fallback:
                     marker = secrets.token_hex(16)
                     content = f"{fallback_title}\n\n{fallback_body}"
                     fallback_title = f"{build_write_marker(marker)}\n{fallback_manifest(identities, content)}\n{fallback_title}"
+                if draft_fallback:
                     fallback_bodies[marker] = build_marked_note_body(
                         gitlab_api.bounded_note_text(fallback_title, fallback_body)
                     )
@@ -2044,6 +2066,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             warnings=warnings,
             suppressed_count=suppressed_count,
             carried_forward_count=carried_forward_count,
+            previous_open=previous_open,
             approval_result=approval_result,
             unprotected_target=constrained_target,
             protected_policy_anchor_sha=policy_anchor_sha,

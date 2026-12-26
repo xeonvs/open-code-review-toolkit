@@ -13,6 +13,10 @@ from tests.test_posting_v11_flow import _result
 @pytest.mark.parametrize(
     ("change", "visible", "scenario"),
     [
+        pytest.param({}, None, "retry", id="same-version-exact"),
+        pytest.param({}, None, "miss", id="same-version-missing"),
+        pytest.param({}, None, "projected", id="gitlab-ce-current-position"),
+        pytest.param({}, "Close the file.", "moved", id="projected-changed-blob"),
         pytest.param({}, None, "push", id="exact-repeat"),
         pytest.param({}, None, "version-only", id="new-version-same-head"),
         pytest.param({}, None, "shift", id="unique-shift"),
@@ -60,7 +64,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     first_head = _commit(tmp_path, "add reviewed line")
 
     monkeypatch.setenv("OCR_POST_MODE", "draft")
-    monkeypatch.setenv("OCR_AUTO_APPROVE", "true" if scenario == "push" else "false")
+    monkeypatch.setenv("OCR_AUTO_APPROVE", "true" if scenario in {"push", "miss"} else "false")
     monkeypatch.setattr(
         gitlab, "approve_merge_request", lambda *_: pytest.fail("finding allowed approval")
     )
@@ -151,7 +155,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         result["_ocr_toolkit"]["range"].update(
             base_sha=base, head_sha=head, exact_range=f"{base}..{head}"
         )
-        result["comments"] = [comment.copy()]
+        result["comments"] = [comment.copy()] if comment else []
         if scenario == "remap":
             for field in ("line", "start_line", "end_line"):
                 result["comments"][0].pop(field, None)
@@ -207,7 +211,19 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert first["id"] == 101 and markers.note_review_revision(first["body"]) == (first_head, 7)
     assert ("with_file(data)" in first["body"]) == (scenario != "omitted")
 
+    if scenario in {"retry", "miss"}:
+        review(first_head, 7, finding if scenario == "retry" else None)
+        assert discussions == [original]
+        if scenario == "miss":
+            assert "previous findings remain open" in summaries[-1]
+        else:
+            assert "1 matching previous finding retained" in summaries[-1]
+        return
+
     line = 1
+    if scenario == "moved":
+        (tmp_path / "module.py").write_text(source + "# changed\n", encoding="utf-8")
+        _git(tmp_path, "add", "module.py")
     if scenario in {"shift", "ambiguous", "reanchored"}:
         (tmp_path / "module.py").write_text("# new line\n" + source, encoding="utf-8")
         _git(tmp_path, "add", "module.py")
@@ -216,6 +232,9 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         (tmp_path / "module.py").write_bytes(b"write(data)\n#\xff\n")
         _git(tmp_path, "add", "module.py")
     second_head = first_head if scenario == "version-only" else _commit(tmp_path, "second push")
+    if scenario in {"projected", "moved"}:
+        note["position"]["head_sha"] = second_head
+        original = deepcopy(discussions[0])
     if scenario == "reanchored":
         note["original_position"] = deepcopy(note["position"])
         note["position"].update(head_sha=second_head, new_line=line)
@@ -229,6 +248,11 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert discussions[0] == original
     if visible is None:
         assert len(discussions) == 1
+        if scenario == "projected":
+            assert "1 matching previous finding retained" in summaries[-1]
+            review(second_head, 8, None)
+            assert discussions == [original]
+            assert "previous findings remain open" in summaries[-1]
         if scenario in {"push", "version-only", "shift", "reanchored"}:
             assert "1 matching previous finding retained" in summaries[-1]
         return

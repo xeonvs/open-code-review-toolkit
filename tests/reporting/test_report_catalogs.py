@@ -72,12 +72,14 @@ def test_local_and_gitlab_projection_follow_the_same_catalog(monkeypatch, langua
         0,
         0,
         carried_forward_count=2,
+        previous_open=True,
         outcome_status="partial",
         coverage_outcome=outcome,
         coverage_summary=outcome.coverage_summary,
     )
     assert labels["selected_coverage"].format(covered=1, selected=2) in summary
     assert labels["retained_label"] in summary
+    assert labels["outcome_text_previous_open"] in summary
     monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "English" if code == "ru" else "Russian")
     parsed = parse_publication(build_marked_note_body(summary))
     assert parsed and parsed["retained_findings"] == 2 and parsed["coverage"]["completed"] == 1

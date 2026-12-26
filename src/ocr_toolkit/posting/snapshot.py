@@ -11,6 +11,7 @@ from typing import Any
 
 from ocr_toolkit.common.posting_timing import posting_stage
 from ocr_toolkit.posting.comments import comment_line, line_number
+from ocr_toolkit.posting.fallback import fallback_title_pattern
 from ocr_toolkit.posting.formatting import rendered_finding_severity
 from ocr_toolkit.posting.gitlab import (
     GitLabConfig,
@@ -43,7 +44,7 @@ from ocr_toolkit.posting.markers import (
     reviewer_command_from_body,
     write_id_from_body,
 )
-from ocr_toolkit.posting.repeats import Anchor
+from ocr_toolkit.posting.repeats import Anchor, ProjectedAnchor
 from ocr_toolkit.posting.settings import post_mode, strict_posting
 from ocr_toolkit.posting.transaction import PostingTransaction
 from ocr_toolkit.reporting.metadata import finding_metadata
@@ -70,6 +71,8 @@ class BotCommentRefs:
     suppressed_fingerprints: set[str] = field(default_factory=set)
     # Carry-forward requires the same rendered severity as well as the stable finding identity.
     published_finding_counts: dict[tuple[str, str], int] = field(default_factory=dict)
+    current_inline_roots: dict[str, set[Anchor]] = field(default_factory=dict)
+    current_findings: int = 0
     previous_inline_roots: dict[str, set[Anchor]] = field(default_factory=dict)
     summary_plain_note_ids: list[int] = field(default_factory=list)
     summary_draft_note_ids: list[int] = field(default_factory=list)
@@ -134,8 +137,9 @@ def filter_previously_published_comments(
     previous_refs: BotCommentRefs | None,
     *,
     review_comments: Sequence[dict[str, Any]] | None = None,
+    fallback_only: bool = False,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Avoid duplicating prior findings when a partial review preserves old notes."""
+    """Match exact fallback identities. Only partial reviews also use legacy fingerprints."""
 
     if previous_refs is None or not previous_refs.published_finding_counts:
         return list(comments), 0
@@ -156,7 +160,7 @@ def filter_previously_published_comments(
             available[exact, severity] -= 1
             dropped += 1
             continue
-        if occurrences[base] > 1:
+        if fallback_only or occurrences[base] > 1:
             kept.append(comment)
             continue
         current = comment.get("_ocr_fingerprint") or base
@@ -259,6 +263,31 @@ def _unedited_root(note: dict[str, Any]) -> bool:
         return False
 
 
+def _fallback_note(body: str) -> bool:
+    """Preserve even legacy or truncated fallback notes without granting repeat credit."""
+    lines = body.split("\n", 4)
+    title = 3 if write_id_from_body(body) else 1
+    return len(lines) > title and bool(fallback_title_pattern().match(lines[title].rstrip("\r")))
+
+
+def _published_anchor(note: dict[str, Any], original: str, current: str) -> Anchor | None:
+    """Prefer original coordinates. A projected line needs identical blobs."""
+    position = note.get("original_position")
+    projected = position is None
+    if projected:
+        position = note.get("position")
+    if not isinstance(position, dict) or position.get("position_type") != "text":
+        return None
+    path, line = position.get("new_path"), position.get("new_line")
+    if not isinstance(path, str) or not path or type(line) is not int or line <= 0:
+        return None
+    if position.get("head_sha") == original:
+        return original, path, line
+    if projected and position.get("head_sha") == current:
+        return ProjectedAnchor(original, path, line)
+    return None
+
+
 def process_discussion_for_refs(
     config: GitLabConfig,
     refs: BotCommentRefs,
@@ -279,8 +308,8 @@ def process_discussion_for_refs(
     - unresolved threads with any human reply: preserve the full discussion
       and suppress duplicates, because reviewer-visible context now belongs
       to that conversation even without an explicit `/ocr` command;
-    - everything else (plain unresolved bot threads): mark for deletion
-      as before, so a fresh review replaces the previous one.
+    - keep published findings on a retry even if the new review misses them;
+    - leave non-finding cleanup and unscoped legacy callers unchanged.
     """
 
     bot_notes: list[dict[str, Any]] = []
@@ -342,35 +371,32 @@ def process_discussion_for_refs(
             refs.discussions_to_resolve.append(discussion_id)
         return
 
-    if (
-        scope_review
-        and len(notes) == 1
-        and REVIEW_REVISION.get()
-        and type(first_note.get("id")) is int
-        and first_note["id"] > 0
-        and not first_note.get("last_edited_at")
-        and not first_note.get("last_edited_by")
-        and _unedited_root(first_note)
-    ):
-        body = first_note["body"]
-        revision = note_review_revision(body)
-        digest = published_repeat_digest(body)
-        if digest and revision and revision != REVIEW_REVISION.get():
-            for position in (first_note.get("original_position"), first_note.get("position")):
-                if not isinstance(position, dict) or position.get("head_sha") != revision[0]:
-                    continue
-                path, line = position.get("new_path"), position.get("new_line")
-                if (
-                    position.get("position_type") == "text"
-                    and isinstance(path, str)
-                    and path
-                    and type(line) is int
-                    and line > 0
-                ):
-                    refs.previous_inline_roots.setdefault(digest, set()).add(
-                        (revision[0], path, line)
-                    )
-                    break
+    current = REVIEW_REVISION.get() if scope_review else None
+    body = first_note["body"]
+    revision = note_review_revision(body)
+    if current and revision and fingerprint_from_marker(body):
+        # GitLab may keep a thread attached to the new head without exposing
+        # its original position. Its open state is not proof of an exact repeat.
+        position = first_note.get("position")
+        active = revision == current or (
+            isinstance(position, dict) and position.get("head_sha") == current[0]
+        )
+        if active:
+            refs.current_findings += 1
+        if (
+            len(notes) == 1
+            and type(first_note.get("id")) is int
+            and first_note["id"] > 0
+            and not first_note.get("last_edited_at")
+            and not first_note.get("last_edited_by")
+            and _unedited_root(first_note)
+            and (digest := published_repeat_digest(body))
+        ):
+            roots = refs.current_inline_roots if active else refs.previous_inline_roots
+            anchor = _published_anchor(first_note, revision[0], current[0])
+            if anchor:
+                roots.setdefault(digest, set()).add(anchor)
+        return
 
     for note in bot_notes:
         note_id = note.get("id")
@@ -466,23 +492,32 @@ def collect_previous_bot_comment_refs(
 
         refs.all_plain_note_ids.append(note_id)
         if is_own_bot_note(config, note, body_field="body"):
-            if replaceable(note, "body"):
-                refs.plain_note_ids.append(note_id)
-            if replaceable(note, "body") and has_summary_run_marker(str(note.get("body") or "")):
+            body = str(note.get("body") or "")
+            same_revision = replaceable(note, "body")
+            if same_revision:
+                fallback = published_fallback_identities(body)
+                if (
+                    scope_review
+                    and revision
+                    and (fallback or fingerprint_from_marker(body) or _fallback_note(body))
+                ):
+                    refs.current_findings += len(fallback) or 1
+                else:
+                    refs.plain_note_ids.append(note_id)
+            if same_revision and has_summary_run_marker(body):
                 refs.summary_plain_note_ids.append(note_id)
             if has_setup_pending_marker(str(note.get("body") or "")):
                 refs.setup_plain_note_ids.append(note_id)
             if has_terminal_mr_marker(str(note.get("body") or "")):
                 refs.terminal_plain_note_ids.append(note_id)
-            if not replaceable(note, "body"):
+            if not same_revision:
                 continue
-            body = str(note.get("body") or "")
             if (
                 _unedited_root(note)
                 and not note.get("last_edited_at")
                 and not note.get("last_edited_by")
             ):
-                for identity in published_fallback_identities(body):
+                for identity in fallback:
                     refs.published_finding_counts[identity] = (
                         refs.published_finding_counts.get(identity, 0) + 1
                     )

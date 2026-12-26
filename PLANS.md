@@ -139,6 +139,12 @@ branch. Bring it into the delivery after approval or verify it has landed.
   require the run-specific proof, preserve it in authenticated checkpoints
   and check the active registration again before saving. Keep the metadata
   path for released OCR versions and leave API authentication unchanged.
+- WQ-26 posting follow-up `done` — Preserve open findings independently of summary cleanup.
+  Keep exact matches visible once. An unmatched finding on the current diff
+  must prevent automatic approval. When CE only supplies a moved position,
+  require the current head, matching path and line and identical source blobs.
+  Verify retries, unrelated pushes and changed findings through review and post
+  before reconsidering the separate history transport gate.
 - WQ-26 `blocked` — REQ-030. Reuse the two-runner fixture to test the
   normal GitLab review and post commands. Require the producer, current
   diff, findings and approval checks in WQ-24 before shipping an opt-in.
@@ -462,6 +468,23 @@ Fresh disposable runners on that same head first reported the defect and then
 omitted it. The second full post deleted the untouched inline note from
 the first retry (note 9), leaving only the earlier revisions' discussions.
 This replacement behavior cannot guarantee retention across retries.
+
+#### WQ-26 — Posting follow-up
+
+With GitLab CE 19.7.0 and OCR 1.15.2, a synthetic HTTPS model first
+published a finding through the previous wheel. The initial peer omitted
+the required evidence call and review refused it with exit 76. The peer
+then called the real evidence tool. No admission setting was relaxed.
+
+On fresh runners the new direct post kept note 1 when a retry missed it,
+matched it once after unrelated edits, and flagged it as open after a
+further miss at the new head. A different finding at the same line created
+note 9. A final same-head retry completed all six files without findings.
+The MR still had both original open notes, a replacement summary reporting
+open findings and zero approvals. Live automatic approval was disabled.
+Focused tests covered draft posting, approval refusal, fallback notes,
+changed files, localization and telemetry (983 tests and 311 subtests).
+These changes concern publication only.
 
 #### WQ-08 range retention and registration follow-up
 

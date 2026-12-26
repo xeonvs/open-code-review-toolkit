@@ -350,7 +350,7 @@ flowchart LR
 
 If posting fails, the transition does not complete: the previous review and every human-owned, suppressed, or resolve-requested discussion keep their prior state. Matching findings remain suppressed on later runs.
 
-An untouched open OCR discussion is bot-owned. On the same diff version a successful complete rerun can replace untouched bot notes. Earlier-version discussions stay in the MR. Once a person replies, the discussion becomes human-owned: the toolkit preserves the complete conversation and suppresses a finding at the recorded inline position on the same diff version or with a compatible fingerprint across revisions.
+An untouched open OCR discussion is bot-owned. With a validated review receipt, a successful rerun replaces the summary and keeps published findings, even when the new review misses them. The summary flags unmatched bot findings on this revision, including discussions GitLab has moved to the current head. They block automatic approval for this run. Check the code before resolving a discussion. Earlier-version discussions stay in the MR. Once a person replies, the discussion becomes human-owned: the toolkit preserves the complete conversation and suppresses a finding at the recorded inline position on the same diff version or with a compatible fingerprint across revisions.
 
 A discussion resolved with GitLab's normal Resolve action is also preserved and suppresses a matching future finding. The toolkit never reopens a discussion.
 
@@ -380,7 +380,12 @@ compares its exact finding digest (including severity, suggestion and code white
 and its position. The same head, path and line can qualify after a version-only
 change. Across distinct heads, both regular files must be available locally
 within the per-file 128 KiB and shared lookup budgets; missing objects are
-never fetched for this proof. An unchanged file at the same line qualifies. In a changed file the anchor must be unique in both
+never fetched for this proof. An unchanged file at the same line qualifies.
+If GitLab returns only the current position, the toolkit requires identical
+old and new file contents at the same path and an exact match at the
+reported line. A new finding on that line can still be published.
+On a retry, fallback notes with verified exact identities can also match.
+Legacy fallback notes without those identities are preserved but can repeat. In a changed file the anchor must be unique in both
 blobs and its entire range must belong to a matching prefix or suffix. If OCR omits the line, the toolkit uses normal location remapping and can post another note. A suggested edit must still be actionable at the current location. Old notes
 without an exact digest, ambiguous or unavailable source, and changed findings
 remain eligible for publication. The summary counts retained findings before the
