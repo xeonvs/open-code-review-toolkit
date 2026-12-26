@@ -145,9 +145,10 @@ branch. Bring it into the delivery after approval or verify it has landed.
   require the current head, matching path and line and identical source blobs.
   Verify retries, unrelated pushes and changed findings through review and post
   before reconsidering the separate history transport gate.
-- WQ-26 `blocked` — REQ-030. Reuse the two-runner fixture to test the
-  normal GitLab review and post commands. Require the producer, current
-  diff, findings and approval checks in WQ-24 before shipping an opt-in.
+- WQ-26 `blocked` — REQ-030. Trust project CI administrators and their
+  runners for the pinned configuration profile. Test history transfer
+  under Developer permissions and require the current diff, findings
+  and approval checks in WQ-24 before shipping an opt-in.
   Keep CI history disabled if the checks cannot be demonstrated.
 
 - WQ-23 `done` — REQ-027. Bind finding presence to authenticated
@@ -501,12 +502,46 @@ no bot credential. It published a synthetic inventory. Both jobs had the
 same name, ref, SHA, pipeline source and success status. Pipeline and
 runner IDs differed. The inspected job and pipeline responses did not
 bind either job to a configuration revision. The current project setting
-therefore cannot authenticate a past producer. This control required
-administrative access and does not demonstrate a bypass by an MR author.
+therefore cannot authenticate a past producer. This control used an
+administrator. The role check below narrows the actual permission needed.
 
 On fresh runners post rejected both another job's result and a copy
 with its comments removed. CI review still rejected `--reuse`. Neither
 test admitted a baseline or saved model work. Keep REQ-030 blocked.
+
+#### WQ-26 — Developer boundary on GitLab CE 19.7.0
+
+Two non-admin accounts had project roles Developer and Maintainer.
+Maintainer could select the same project's review YAML on protected main.
+Developer could edit both CI files in the unprotected source branch, but
+the automatic MR pipeline ran the main configuration. Writing to main,
+changing the CI path or variable permissions, creating a project variable
+and registering a project runner returned 403. Developer could start
+another MR pipeline, retry and cancel jobs. These were synthetic permission
+checks with no checkout, model or bot secrets.
+
+The test project's initial pipeline variable minimum was Developer.
+The MR-only workflow refused an API pipeline. The MR pipeline endpoint
+ignored the test variable. With API pipelines separately enabled,
+Developer could supply it. Raising the minimum to Maintainer prevented
+that override and preserved automatic MR pipelines. A protected marker
+was absent in the unprotected MR job.
+
+Developer could download ordinary artifacts. With
+`artifacts:access: maintainer`, Developer received 403 and Maintainer received 200. A
+declared same-pipeline dependency received the restricted test file.
+On the next MR push, its job token received 403 for the restricted file
+and 200 for the ordinary file by job ID. Direct artifact deletion returned
+403, but erasing the Developer's own completed job returned 201 and the
+file subsequently returned 404 even for Maintainer.
+
+For this profile, trust those who control project settings, protected
+configuration and runners. Start with empty history on enrollment or a
+change of trust. Keep review execution independent of branch-controlled
+scripts and includes. Do not require detection of a dishonest Maintainer.
+Only consider non-sensitive inventory from an active successful review
+job bound to this MR and its expected prior head. Never rely on author-
+supplied job IDs or grant coverage for missing or unverified data.
 
 #### WQ-08 range retention and registration follow-up
 
@@ -888,9 +923,10 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 ### Resume Point
 
 WQ-25 is complete locally. WQ-26 did not qualify CI reuse. Keep it disabled.
-First distinguish the two same-head producers above using independent
-evidence of the executed configuration. Stop on unknown provenance.
-Then require a current receipt covering omitted work, fewer dispatches and
+Check whether a Developer-readable inventory can safely prove reusable
+clean work without exposing source, findings or private review state.
+If it cannot, keep full review. Require the current receipt to cover
+omitted work, demonstrate fewer dispatches and pass
 the WQ-24 negative controls before opt-in. Rejecting every input cannot
 demonstrate safe reuse.
 Reconcile branch, milestone, draft and release metadata before promotion.
