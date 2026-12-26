@@ -11,11 +11,11 @@ import secrets
 import stat
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ocr_toolkit import __version__
+from ocr_toolkit import __version__, local_registration
 from ocr_toolkit.common.filesystem import fsync_directory, open_private_parent_directory
 from ocr_toolkit.context.contracts import TextBudgets
 from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue, check_text
@@ -254,6 +254,7 @@ class Snapshot:
     selected: dict[str, WorkItem]
     reusable: dict[str, WorkItem]
     findings: tuple[dict[str, str | int], ...]
+    binding: dict[str, str] | None = None
 
     @classmethod
     def build(
@@ -263,6 +264,7 @@ class Snapshot:
         selected: dict[str, WorkItem],
         reusable: dict[str, WorkItem],
         findings: object,
+        binding: dict[str, str] | None = None,
     ) -> Snapshot:
         if not selected or not reusable or reusable.keys() >= selected.keys():
             raise ContinuationError("checkpoint requires both completed and outstanding items")
@@ -283,6 +285,7 @@ class Snapshot:
             selected,
             reusable,
             normalized,
+            binding,
         )
 
     def identity(self) -> dict[str, str]:
@@ -302,6 +305,7 @@ class Snapshot:
             "selected": [item.payload() for item in self.selected.values()],
             "completed": [item.payload() for item in self.reusable.values()],
             "findings": self.findings,
+            **({"chatgpt_binding": self.binding} if self.binding is not None else {}),
         }
 
     def digest(self, scope: str) -> str:
@@ -388,6 +392,7 @@ class Continuation:
     pending: Snapshot | None = None
     settled: bool = False
     bridge_id: str | None = None
+    registration: str | None = field(default=None, repr=False)
 
     @classmethod
     def prepare(
@@ -402,6 +407,7 @@ class Continuation:
         runtime: Mapping[str, object],
         auth_scope: object,
         child_environment: Mapping[str, str],
+        registration: str | None = None,
     ) -> Continuation:
         checkout = checkout.resolve(strict=True)
         path = checkpoint_path(home, checkout)
@@ -426,7 +432,9 @@ class Continuation:
                 "dlp-enabled",
             ]
         )
-        session = cls(path, checkout, review_range, native_version, scope)
+        session = cls(
+            path, checkout, review_range, native_version, scope, registration=registration
+        )
         session.load()
         return session
 
@@ -460,10 +468,18 @@ class Continuation:
                     raise ContinuationError("checkpoint authentication failed")
             finally:
                 os.close(parent)
-            data = _fields(document, "schema scope identity selected completed findings")
+            keys = "schema scope identity selected completed findings"
+            data = _fields(document, keys + (" chatgpt_binding" if self.registration else ""))
             if data["schema"] != SCHEMA or _digest(data["scope"]) != _scope_tag(key, self.scope):
                 return
+            binding = None
+            if self.registration:
+                proof = _fields(data["chatgpt_binding"], "run_id sha256")
+                binding = local_registration.verified_binding(
+                    self.registration, proof, proof["run_id"]
+                )
             self.prior = Snapshot.build(
+                binding=binding,
                 identity=_fields(
                     data["identity"], "repository_digest source_digest rule_digest provider model"
                 ),
@@ -532,6 +548,7 @@ class Continuation:
                         "source_artifact_sha256": snapshot.source_digest,
                     },
                     "execution": {
+                        **({"chatgpt_binding": snapshot.binding} if snapshot.binding else {}),
                         "rule_config_sha256": snapshot.rule_digest,
                         "provider": snapshot.provider,
                         "model": snapshot.model,
@@ -601,7 +618,13 @@ class Continuation:
                 if isinstance(item.get("path"), str) and item["path"] in paths
             ]
             snapshot = Snapshot.build(
-                identity=identity, selected=selected, reusable=reusable, findings=findings
+                binding=local_registration.manifest_binding(self.registration, payload["manifest"])
+                if self.registration
+                else None,
+                identity=identity,
+                selected=selected,
+                reusable=reusable,
+                findings=findings,
             )
             matcher = ForbiddenMatcher.compile(forbidden)
             labels = {snapshot.provider, snapshot.model}

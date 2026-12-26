@@ -358,6 +358,16 @@ Future candidate receipts record supported and unsupported reuse handoffs
 against the hosted Linux amd64 executable. A refresh rejects a fresh
 unsupported outcome that contradicts a retained proof for the same executable.
 
+ChatGPT registration binding requires a separate per-executable supplement
+linked by `chatgpt_registration_evidence` at
+`compatibility/evidence/ocr-VERSION-chatgpt-registration.json`. Use the
+same signed-off asset identity as for local recovery. Verify all observations
+in `CHATGPT_REGISTRATION_HANDOFF` for that binary. Check the original
+parent proof after reconstruction and count actual file requests. Switch
+clients with the same subject and check that changing registration during
+requests cannot mix credentials. A development transport or a matching
+version string alone cannot qualify a release asset.
+
 The local gitlink consumer records whether the verified candidate omitted a
 tracked Git-ignored path from its production manifest. Only the successful
 immutable preview and result exchange can add the handoff for the exercised

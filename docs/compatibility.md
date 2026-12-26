@@ -6,7 +6,7 @@ Preflight accepts only tested patches in the recommended major/minor line.
 The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
-**Toolkit 0.19.2 recommends OCR 1.15.2 and supports OCR 1.15.0 and 1.15.1** for local and GitLab reviews, including runs without Analysis. Upgrade the wheel and binary together before running preflight.
+**Toolkit 0.20.0 recommends OCR 1.15.2 and supports OCR 1.15.0 and 1.15.1** for local and GitLab reviews, including runs without Analysis. Upgrade the wheel and binary together before running preflight.
 Keep the published GitLab example paired with its matching wheel.
 
 The runtime minimum is `runtime_support.rejected_before`. Discovery has its

@@ -8,7 +8,7 @@ owns completed milestones and releases. The [backlog](docs/codex/TASKS_BACKLOG.m
 keeps stable task IDs, dependencies, activation signals, next actions and exit
 criteria.
 
-## Milestones through 0.19.2
+## Milestones through 0.20.0
 
 The [release index](docs/engineering/execution_history/README.md#release-index)
 tracks delivery by version. This table uses the historical M0–M8 identifiers
@@ -26,7 +26,7 @@ to show which capabilities teams can rely on and where work remains.
 | M7 · Governed federation | Established | A [registry and gateway](docs/engineering/governed_federation_contracts.md) enforce tool admission, resource limits and accounting. HTTPS authentication uses operator-supplied credentials. |
 | M8 · Further extensions | Partly delivered | Bounded fuzzing (BL-019) is complete. [GitHub Actions evidence](docs/review-context.md#github-actions-references) shipped in 0.19.0. Verification of declared MR stacks remains conditional. |
 
-### What 0.19.2 adds
+### What 0.20.0 adds
 
 - **Developers** can distinguish selected files from exclusions, see why
   history could not be saved and [evaluate a reviewer](docs/model-study.md)

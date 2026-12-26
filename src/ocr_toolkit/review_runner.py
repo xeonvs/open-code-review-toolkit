@@ -29,6 +29,7 @@ from ocr_toolkit import (
     local_chatgpt,
     local_continuation,
     local_incremental,
+    local_registration,
     mcp_config,
     preflight,
     review_analysis,
@@ -560,13 +561,19 @@ class ReviewRunState:
     reuse: bool = False
     incremental_session: local_incremental.IncrementalSession | None = None
     history_binding: tuple[Path | None, object] | None = dataclass_field(default=None, repr=False)
+    registration: local_registration.Registration | None = dataclass_field(default=None, repr=False)
     native_root: Path | None = None
     darwin_ocr: DarwinOCR | None = None
 
     def bind_history(self, native_store: Path | None) -> object:
         """Bind all local history consumers to one registration without reading credentials."""
 
-        binding = (native_store, local_continuation.operator_auth_scope(native_store))
+        scope = (
+            self.registration.identifier
+            if self.registration is not None
+            else local_continuation.operator_auth_scope(native_store)
+        )
+        binding = (native_store, scope)
         if self.history_binding is not None and self.history_binding != binding:
             raise local_continuation.ContinuationError("registration changed during preparation")
         self.history_binding = binding
@@ -2190,6 +2197,13 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR native manifest did not prove the review range"
                 ) from exc
+        if state is not None and state.registration is not None:
+            try:
+                local_registration.manifest_binding(
+                    state.registration.identifier, payload.get("manifest")
+                )
+            except ValueError as exc:
+                raise ReviewRunnerError("OCR did not prove the ChatGPT registration") from exc
         if state is not None and state.continuation is not None:
             try:
                 state.continuation.verify_native(payload)
@@ -4241,12 +4255,17 @@ def _save_local_history(state: ReviewRunState, code: int) -> bool:
         return False
     store, original = state.history_binding
     try:
-        current = local_continuation.operator_auth_scope(store)
+        current = (
+            state.registration.current()
+            if state.registration is not None
+            else local_continuation.operator_auth_scope(store)
+        )
     except (OSError, ValueError):
         print(report_labels()["history_auth_unverified"], file=sys.stderr)
         return False
     if current != original:
-        print(report_labels()["history_auth_changed"], file=sys.stderr)
+        key = "history_registration_changed" if state.registration else "history_auth_changed"
+        print(report_labels()[key], file=sys.stderr)
         return False
 
     if state.obsolete_checkpoint is not None and code == 0 and state.result_admitted:
@@ -5304,6 +5323,18 @@ def _run_evidence_review(
                 raise ReuseRefused("gitlink")
             if reuse_binary is None or file_asset is None:
                 raise ReuseRefused("executable")
+        if native_store is not None and native_version is not None and reuse_binary is not None:
+            try:
+                state.registration = local_registration.Registration.prepare(
+                    native_store, ocr_binary, reuse_binary, native_version, state.darwin_ocr
+                )
+                if state.registration is not None:
+                    update_ocr_config(
+                        {"expected_chatgpt_registration": state.registration.identifier}
+                    )
+                    ocr_binary = reuse_binary
+            except (OSError, ValueError, OCRConfigError) as exc:
+                raise ReviewRunnerError("Cannot verify the OCR ChatGPT registration") from exc
         continuation_qualified = (
             state.reuse
             and not state.analysis.enabled
@@ -5332,6 +5363,7 @@ def _run_evidence_review(
                         bootstrap=bootstrap,
                         runtime=read_ocr_config(),
                         auth_scope=state.bind_history(native_store),
+                        registration=state.registration.identifier if state.registration else None,
                         child_environment=_ocr_child_environment(),
                     )
                 except (OCRConfigError, OSError, ValueError, RuntimeError):
@@ -5586,6 +5618,8 @@ def _run_evidence_review(
                     ForbiddenValue(v, "operator_secret") for v in composition.secret_values
                 )
                 forbidden += federation_forbidden
+                if state.registration is not None:
+                    forbidden += (ForbiddenValue(state.registration.identifier, "operator_secret"),)
                 if enrichment is not None:
                     forbidden += enrichment.forbidden_sources or tuple(
                         ForbiddenValue(v, "other") for v in enrichment.forbidden_publication

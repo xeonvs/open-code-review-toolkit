@@ -40,7 +40,7 @@ Starting with 0.18.2, look for `OCR progress:` in the job log after
 preflight. A supported Linux runner shows major stages and a line every
 30 seconds during long waits. The [progress fields](configuration.md#review-progress)
 include elapsed time and, when available, completed evidence calls.
-From 0.19.2, `OCR file checkpoints:` shows how many selected files OCR has
+From 0.20.0, `OCR file checkpoints:` shows how many selected files OCR has
 finished, reused or marked failed. Analysis can still be running.
 An unchanged count can be normal while OCR waits for a model response.
 No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
@@ -217,7 +217,7 @@ enter the ordinary diff. Advice and auto are local-only modes.
 
 A successful rerun may replace the previous review of the same source commit. A new source commit starts a new review history entry. Human discussions and old notes lacking verifiable revision metadata are preserved.
 
-Since 0.19.2, Toolkit reads `OCR_MAX_TOOLS` and `OCR_MAX_TOKENS_BUDGET` directly.
+Since 0.20.0, Toolkit reads `OCR_MAX_TOOLS` and `OCR_MAX_TOKENS_BUDGET` directly.
 The example keeps explicit flags for compatibility with earlier wheels.
 The shell fallback `-0` applies only to unset variables. Earlier templates
 using `:-0` also replace an empty value with zero, which removes the Review

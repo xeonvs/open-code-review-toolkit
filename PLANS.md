@@ -2,13 +2,13 @@
 
 plan_schema_version: 2
 
-## Active Plan: Toolkit 0.19.2 — review diagnostics and telemetry
+## Active Plan: Toolkit 0.20.0 — review reuse, diagnostics and telemetry
 
 Status: active
 Owner: root
 Last Updated: 2026-12-26
 Release classification: release-required
-Target release: 0.19.2
+Target release: 0.20.0
 
 ### Goal
 
@@ -20,6 +20,10 @@ through publication filtering. Make telemetry easier to read and compare across 
 direct_execution
 
 ### Requested Scope
+
+Carry the former 0.19.2 scope into 0.20.0. Integrate the OCR #2497
+registration protocol for local ChatGPT history without raising the OCR
+floor. Keep the GitLab experiment separate and off by default. No push.
 
 Prevent file-only reuse from silently omitting earlier findings. Assess
 whether the disposable GitLab runner experiment can preserve that guarantee
@@ -64,6 +68,8 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
 | REQ-027 | Preserve visibility of prior findings during local reuse. | WQ-23 | done |
 | REQ-028 | Assess secure GitLab history and findings continuity before a version decision. | WQ-24 | done |
+| REQ-029 | Preserve local history across refresh with native registration proof. | WQ-25 | done |
+| REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | pending |
 
 ### Explicit Non-Goals
 
@@ -80,6 +86,10 @@ approved paths and closed diagnostic classifications. Keep reports offline.
 
 ### Inputs And Sources
 
+Upstream [issue #2497](https://github.com/alibaba/open-code-review/issues/2497)
+and [PR #2498](https://github.com/alibaba/open-code-review/pull/2498)
+define the proposed local registration contract. Check the merged protocol
+and release binaries before enabling any packaged asset.
 Open issues #477–#482 and #484–#487, related #129, #149, #307, #445, #447 and #451, the v0.19.1 immutable tag,
 the compatibility manifest, docs/release.md, docs/local.md, docs/security.md,
 docs/review-decision-flow.md and docs/telemetry.md. See the [hosted qualification](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/51817289921) and [OCR changes](https://github.com/alibaba/open-code-review/compare/v1.15.1...v1.15.2).
@@ -95,7 +105,8 @@ and [review defaults](https://github.com/alibaba/open-code-review/blob/v1.15.2/c
 
 The owner proposed rechecking files with findings and a conditional 0.20.0
 experiment, disabled by default, with possible activation in 0.20.1. Keep
-the current release target unless CI integration is demonstrated. No push.
+the experiment disabled pending CI proof. The owner subsequently selected
+0.20.0. Earlier references to 0.19.2 record the intake and draft history.
 
 Plan Toolkit 0.19.2 and assign its open issues to the milestone now. Replace
 the outdated local OCR and remove stale local binaries. Full release closure
@@ -116,11 +127,22 @@ Stable v0.19.1 and upstream toolkit main and dev agree at 1575d32.
 There was no open toolkit or site PR at intake. Open older milestones
 v0.16.2 and v0.16.3 are unrelated.
 At intake the latest published OCR was 1.15.1, already recommended and qualified
-in v0.19.1. Stable and proposed rejected_before are both 1.15.0, so 0.19.2
-is a patch release. Local cleanup process commit e6c2951 remains on its own
+in v0.19.1. Stable and proposed rejected_before are both 1.15.0.
+The owner's explicit 0.20.0 target overrides the default 0.19.2 patch.
+Local cleanup process commit e6c2951 remains on its own
 branch. Bring it into the delivery after approval or verify it has landed.
 
 ### Current Work Queue
+
+- WQ-25 `done` — REQ-029. Use only a qualified executable with native
+  registration support. Pin the original registration before reviewing,
+  require the run-specific proof, preserve it in authenticated checkpoints
+  and check the active registration again before saving. Keep the metadata
+  path for released OCR versions and leave API authentication unchanged.
+- WQ-26 `pending` — REQ-030. Reuse the two-runner fixture to test the
+  normal GitLab review and post commands. Require the producer, current
+  diff, findings and approval checks in WQ-24 before shipping an opt-in.
+  Keep CI history disabled if the checks cannot be demonstrated.
 
 - WQ-23 `done` — REQ-027. Bind finding presence to authenticated
   completion identities. Require proven carry or native review. Preserve
@@ -155,6 +177,12 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-06 `pending` — REQ-008 run protected delivery and verify cleanup, site and receipts.
 
 ### Locked Decisions
+
+Use the native host, issuer, issued client and verified subject binding.
+Reauthorization with the same binding preserves history. A separate local
+registration UUID would invalidate valid work. Never synthesize proof for
+an old parent from the current login. A missing or malformed proof on the
+new path cannot authorize reuse. Do not promote a development build.
 
 Deliver WQ-19 through WQ-22 to draft #483 after Toolkit review and fixes.
 For #487 reuse the existing
@@ -255,6 +283,11 @@ behavior before changing any persisted schema.
 
 ### Verification
 
+- WQ-25 test a real local range after a synthetic refresh, including 3/17
+  completed files, 14 fresh files, retained findings, reconstructed
+  parent, clean file reuse, preview, different clients with the same subject,
+  invalid proof and unchanged legacy behavior. Verify privacy at delivery.
+
 - WQ-23 exercise real preview and dispatch after a different file changes,
   group replay failures, exact resume, state tampering and interrupted writes.
 - WQ-24 compare same-project artifact selection, stale and foreign controls,
@@ -343,6 +376,23 @@ behavior before changing any persisted schema.
 
 ### Latest Validation Results
 
+2026-12-26 — WQ-25. Six local CLI scenarios passed on a disposable
+copy with only the test executable admitted for the new capability.
+On the synthetic ChatGPT transport, refresh and reauthorization preserved
+three completed files and their findings. Preview and actual dispatch
+agreed on 14 fresh files. A different issued client with the same subject,
+a different host or a missing parent proof required all 17 files. A clean
+repeat reused 17 files without inference. No provider credentials or real
+requests were used. This does not qualify a published executable.
+
+The separate recovery and provider suite passed 360 tests with installed
+OCR 1.15.2. Inventory checks kept 1.15.0 and 1.15.1 on the legacy path.
+The source gate passed 9,033 tests and 366 subtests with 218 skips and
+90.98% coverage. Its only failure was the missing route for the new module.
+After correcting AGENTS.md all five route tests and the instruction contract
+passed. The coverage gate reused the measured source data and passed all
+module thresholds. No runtime or test sources changed during this repair.
+
 2026-12-26 — The combined local gate passed 9,017 tests and 366 subtests,
 with 218 skips and 91.03% coverage. Separate OCR 1.15.2 loopback checks
 covered fresh dispatch, mixed clean and marked files, exact continuation,
@@ -367,7 +417,7 @@ posting without a CI profile previously called full cleanup for a complete
 manifest with reused work. A regression observed that deletion before the
 fix. The posting, freshness and approval suites passed 471 tests afterward.
 
-Keep the 0.19.2 target. Neither a shared local key nor a runner re-signing
+At WQ-24 the target remained 0.19.2. Neither a shared local key nor a runner re-signing
 downloaded state supplies producer proof. The observed job-list access is
 outside the documented [job token contract](https://docs.gitlab.com/ci/jobs/ci_job_token/).
 Before considering CI opt-in, demonstrate independent producer verification
@@ -757,12 +807,17 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+WQ-25 is complete locally. For WQ-26, first verify producer identity for
+a specific artifact from a disposable runner under the documented GitLab
+permissions. Stop if a competing job can supply accepted history.
+Reconcile branch, milestone, draft and release metadata before promotion.
+
 WQ-23 and WQ-24 are local only. Wait for authorization before pushing
 the outstanding commits to draft #483. CI history remains disabled.
 
 WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22
 and their review corrections are part of the Toolkit draft checkpoint.
-Resume WQ-06 after draft #483 is approved for promotion. Verify the guide
+Resume WQ-06 after the WQ-26 decision and draft #483 approval. Verify the guide
 anchor on main before the site goes live. Run a fresh full gate before
 promotion. Advance the GitLab example with its matching wheel in WQ-06.
 

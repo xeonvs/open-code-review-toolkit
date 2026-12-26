@@ -19,6 +19,16 @@ ANALYSIS_PLAN_HANDOFF = {
     "claims_only_in_analysis": True,
     "workspace_cli_comparison": "reported",
 }
+CHATGPT_REGISTRATION_HANDOFF = {
+    "consumer": "toolkit-local",
+    "refresh_resumed": 3,
+    "refresh_fresh": 14,
+    "prior_findings_preserved": True,
+    "client_switch_fresh": 17,
+    "missing_proof_fresh": 17,
+    "file_reuse_after_refresh": 17,
+    "registration_enforced_during_requests": True,
+}
 LOCAL_REVIEW_HANDOFFS = {
     "local_review_continuation": {
         "consumer": "toolkit-local",

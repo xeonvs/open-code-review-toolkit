@@ -206,7 +206,7 @@ OCR file checkpoints: selected=12 done=5 reused=1 failed=0
   tool observed so far. The count is provisional. It can stay unchanged
   while OCR waits for a provider, uses other tools or works through a
   review round. A missing or unreadable count is omitted.
-- From 0.19.2, a separate line shows changes in the file checkpoints OCR
+- From 0.20.0, a separate line shows changes in the file checkpoints OCR
   has written so far. Here OCR finished five files and reused one through
   native continuation. It has recorded no failures yet. The other six files
   have no observed outcome. Groups can advance together. OCR may report
@@ -359,7 +359,7 @@ Three independent controls must not be substituted for one another:
 - OCR's own `max_tokens`/`--max-tokens` controls its prompt/context ceiling. The toolkit does not add an environment alias or change that OCR-owned default.
 - `OCR_MAX_TOKENS_BUDGET` is an operator-owned cost ceiling for the aggregate diff review, not a quality profile or per-request limit.
 
-Since 0.19.2, local and GitLab reviews both read `OCR_MAX_TOKENS_BUDGET`
+Since 0.20.0, local and GitLab reviews both read `OCR_MAX_TOKENS_BUDGET`
 and `OCR_MAX_TOOLS`. Check inherited variables when upgrading. Each explicit
 `--max-tokens-budget` or `--max-tools` after `--` wins over its variable, even
 at zero. A conflicting value produces a warning. Without either input OCR

@@ -932,6 +932,14 @@ billing fallback. The native auth directory remains sensitive persistent state;
 keep it private on the trusted host. Filesystem checks do not defend against
 same-user host compromise or a malicious native executable.
 
+On separately qualified OCR builds the private registration ID binds local
+history to the verified account, issued client and host. A matching email or
+subject alone cannot bridge registrations. OCR owns token refresh and
+authorization. Toolkit passes the expected ID in the temporary configuration
+and checks the run receipt on return. Only the original run ID and its scoped
+digest accompany admitted work in the authenticated checkpoint. This proof
+does not authorize GitLab publication or access to another user's history.
+
 Optional remote finding images add a separate disclosure boundary. External finding images are disabled by default. Enabling them does not send finding prose,
 repository paths, project identifiers, or arbitrary OCR metadata in the image URL,
 but viewer and network metadata can reach the image service. Keep text badges when

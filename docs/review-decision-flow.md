@@ -184,7 +184,7 @@ flowchart TD
     selected -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
     reuse_check -- Yes --> reuse_stop[Exit 2 before model dispatch with a localized reason]
     reuse_check -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
-    incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
+    incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?<br/>Original registration proof when qualified}
     continuation -- Yes --> handshake
     continuation -- No --> incremental_preview[Verify strict group carry. Skip only clean file matches.<br/>Recheck other findings and confirm exclusions with a second preview]
     incremental_preview -- Confirmed --> handshake

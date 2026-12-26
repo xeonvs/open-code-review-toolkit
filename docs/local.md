@@ -268,7 +268,7 @@ review and are rejected before OCR runs. Check `ocr-ci review --help`, the
 [local input contract](#inputs-and-isolation), and the exact invocation before
 starting the model.
 
-Since 0.19.2, `ocr-ci local` and `ocr-ci review --local` read the same
+Since 0.20.0, `ocr-ci local` and `ocr-ci review --local` read the same
 [Review limits](configuration.md#token-controls) as GitLab. Check inherited
 `OCR_MAX_TOKENS_BUDGET` and `OCR_MAX_TOOLS` with `--preview` before running.
 Explicit `--max-tokens-budget` and `--max-tools` after `--` take precedence.
@@ -383,7 +383,7 @@ Markdown for the complete admitted findings and file origins. **Reviewed now** c
 **Carried with proof** means the whole group passed input and dependency
 checks, and the toolkit revalidated its findings against current source and
 disclosure rules. **Not reviewed again** identifies unchanged files with their
-last head and OCR run recorded by an eligible reuse review. From 0.19.2 a
+last head and OCR run recorded by an eligible reuse review. From 0.20.0 a
 file with a reported finding cannot enter this category. If the finding
 cannot be carried with proof or restored by exact native continuation,
 OCR reviews the file again. **Unfinished** identifies outstanding native work. A cross-file edit
@@ -404,7 +404,8 @@ invalidate primary findings. The eligibility count precedes delivery. Check
 stderr for confirmation of the subsequent write. Before saving, the toolkit
 rechecks the native account binding. If it changed during review or cannot
 be verified, stderr explains why new results and checkpoints were not saved.
-Even an identical replacement of the registration file changes its metadata.
+With OCR 1.15.0 through 1.15.2, even an identical replacement of the
+registration file changes its metadata.
 An automatic credential refresh and an account switch can both replace the
 file. Toolkit checks metadata only and cannot tell which occurred. The
 warning concerns saving history. It does not invalidate a completed review.
@@ -416,6 +417,15 @@ Before paying for another review, preview the intended range with the same
 settings and `--reuse --preview`. Check the fresh file count.
 Previously retained entries and an interruption checkpoint have separate
 checks. If no compatible history remains, expect a full review.
+
+For binaries separately qualified for ChatGPT registration binding, Toolkit
+asks OCR for a private registration ID during local history preparation,
+including preview. A refresh or sign-in under the same registration can
+preserve history. OCR checks the requested registration during review.
+Toolkit verifies the run-specific proof and keeps the original proof with
+an interrupted review. A different registration starts fresh. If the ID
+cannot be verified before dispatch, restore access or run without reuse.
+No currently recommended binary has this capability.
 
 For a long ChatGPT review that already needs fresh work, the optional
 `ocr llm models` check in [review preparation](#review-preparation) can
@@ -445,7 +455,7 @@ files to OCR and skips 15. Check the skipped file count in the report.
 The number of model requests and the token cost can still vary.
 
 The file identity includes both paths, modes and blobs at the base and head.
-From 0.19.2, a narrower range can retain completions for files outside its
+From 0.20.0, a narrower range can retain completions for files outside its
 diff. Returning to a wider range can skip those files with their original
 run IDs if they have no recorded findings. Current selections take
 priority within the 512-file limit. Reassigned files, excluded paths and
