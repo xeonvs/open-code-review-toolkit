@@ -943,3 +943,21 @@ def test_zero_legacy_headline_never_proves_retention():
         None,
         True,
     )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "Review complete — no findings published; previous findings remain open on this revision",
+        "Ревью завершено — замечаний не опубликовано; на этой версии остались открытые замечания прошлого ревью",
+    ],
+)
+def test_unmatched_open_finding_prevents_clean_result(status):
+    """Use the published status even when the approval section is absent."""
+    from ocr_toolkit.telemetry.metrics.technical import technical_summary
+
+    note = f"<!-- open-code-review-summary run=historic_synthetic -->\n## Open Code Review\n\n**{status}**\n"
+    parsed = parse_publication(note)
+    assert parsed and parsed["outcome"] == "complete"
+    assert parsed.get("previous_open") is True
+    assert technical_summary([parsed], {}, prices={}, costs=False)["clean_model_results"] == 0

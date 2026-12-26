@@ -3,6 +3,7 @@
 import re
 from typing import Any
 
+from ocr_toolkit.common.catalogs import DEFAULT_LANGUAGE, catalog
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
 from ocr_toolkit.review_runtime import parse_runtime
 
@@ -142,6 +143,9 @@ def parse_publication(body: str) -> dict[str, Any] | None:
     status_text = (
         canonical_outcome_line(canonical[0]) if canonical else "\n".join(visible.splitlines()[:12])
     )
+    previous_open = canonical_status and status_text.rstrip().endswith(
+        f"; {catalog('reporting', DEFAULT_LANGUAGE)['outcome_text_previous_open']}**"
+    )
     metrics_text = visible if technical is None else technical
     outcome, shared_filtering_heading = _summary_outcome(status_text, layout)
     model_identity = (
@@ -233,6 +237,7 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "findings": findings,
         "findings_reported": findings is not None,
         "retained_findings": retained,
+        **({"previous_open": True} if previous_open else {}),
         **({"retained_findings_invalid": True} if retained_invalid else {}),
         "model_started": False if outcome == "skipped" else None,
         "severity": {key: value for key, value in counts.items() if key in SEVERITIES},

@@ -386,10 +386,16 @@ old and new file contents at the same path and an exact match at the
 reported line. A new finding on that line can still be published.
 On a retry, fallback notes with verified exact identities can also match.
 Legacy fallback notes without those identities are preserved but can repeat. In a changed file the anchor must be unique in both
-blobs and its entire range must belong to a matching prefix or suffix. If OCR omits the line, the toolkit uses normal location remapping and can post another note. A suggested edit must still be actionable at the current location. Old notes
+blobs and its entire range must belong to a matching prefix or suffix. If OCR omits the line, an exact retry on the same revision can match after
+location remapping. A later push can still produce another note. A suggested edit must still be actionable at the current location. Old notes
 without an exact digest, ambiguous or unavailable source, and changed findings
 remain eligible for publication. The summary counts retained findings before the
 posting limit. Existing threads remain visible if the new run fails.
+
+An ordinary reply keeps an unresolved current finding open and blocks
+automatic approval even if the retry misses it. A resolved thread or an
+explicit suppression has different semantics. For a shortened review,
+[check the parent evidence](gitlab.md#experimental-file-reuse) before retrying.
 
 For reviewer-touched threads, suppression checks the inline position on the same
 diff version and compatible fingerprints across revisions. Within the same diff version a new finding anchored to the same recorded path and line is suppressed even if its text changes; elsewhere, the fingerprint prevents ordinary line movement from bypassing the decision. Suppression is intentionally not a permanent rule for an entire file: a materially different explanation, code fragment, path, or duplicate occurrence at another location can become a new finding and receive a new discussion. When identical findings occur more than once, occurrence-aware fingerprints prevent suppressing every occurrence after a reviewer acts on only one of them.

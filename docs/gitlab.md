@@ -35,6 +35,8 @@ In 0.20.0, add `--reuse` to **review** before the native argument separator.
 Keep `post` in the same job. Without the flag the job neither requests nor
 produces history. This experiment can save work on the next push when
 only a few files change. Budget for a full review on every run.
+Use the [changes to the standard job](../examples/gitlab/README.md#reuse-across-disposable-runners)
+with a matching installer. Leave older pipelines unchanged until you upgrade.
 
 Use a same-project detached MR pipeline with a protected target and trusted
 runners. Pin the entire job configuration to a protected ref, including its
@@ -45,27 +47,31 @@ are unavailable. Never expose a protected credential to untrusted jobs.
 
 Keep DLP and strict posting enabled. Use `OCR_REVIEW_CONTEXT_MODE=off`,
 `OCR_REVIEW_DIAGRAM_MODE=off`, the built-in evidence server and a qualified
-OCR binary without Analysis. Retain the complete Git history. Configure the
-existing job to upload only the following inventory on success. Choose
-artifact access that allows the bot to read it. Reserve the filename and
-start with a clean checkout without downloads from earlier jobs.
-
-```yaml
-artifacts:
-  paths: [.ocr-ci-history.json]
-  expire_in: 1 day
-```
+OCR binary without Analysis. Retain the complete Git history. Upload only
+`.ocr-ci-history.json` on success as shown in the example.
+Allow the bot to read it. Reserve the filename and start with a clean
+checkout without downloads from earlier jobs.
 
 The first full review can seed the next push. The bot reads the current
 commit, MR pipelines, active jobs and the named artifact by job ID.
 It requires one successful pipeline on the sole parent and one matching
-successful job. The current review must have the same base, target, policy,
+successful job. If the MR list omits the pipeline source or project,
+the bot must also be able to read pipeline details. The artifact must be
+served directly by GitLab. [Artifact redirects](https://docs.gitlab.com/api/job_artifacts/)
+trigger a full review. If the second check encounters a redirect during
+posting, the lost-proof rules below apply. The current review must have the same base, target, policy,
 model, credentials, rules, shared evidence and file set. Only unchanged
 files reviewed alone without findings, extra reads or replay requirements
-can qualify. The toolkit checks dependencies and confirms the exact exclusions
+can qualify. Both full selections must contain the same added or modified
+regular files with no pre-existing exclusions. A new path, a
+merge commit or a changed target can require a full review.
+The toolkit checks dependencies and confirms the exact exclusions
 in a second OCR preview. Static analysis cannot establish semantic independence
 for every change. Omit `--reuse` for a fresh assessment of every selected file.
 
+Look for **GitLab history** in the MR summary. Compare the number of skipped
+files with [offline telemetry](telemetry.md#gitlab-file-reuse). These skips
+are exclusions from fresh review. OCR’s native reuse counter can stay zero.
 A narrowed review reports partial coverage, retains open threads, cannot
 approve and does not seed another job. The runner can report a missing
 optional artifact. A failed upload or expired inventory costs a full review

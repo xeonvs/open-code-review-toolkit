@@ -1,6 +1,7 @@
 """Conservative cross-revision carry-forward for previously published inline roots."""
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import TimeoutExpired
@@ -63,6 +64,8 @@ def filter_cross_revision_repeats(
     comments: list[dict[str, Any]],
     history: dict[str, set[Anchor]],
     head: str,
+    *,
+    locate_missing: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Retain exact repeats only with a proven position and a valid suggestion."""
     if not history:
@@ -95,6 +98,11 @@ def filter_cross_revision_repeats(
         if attempts >= MAX_MATCHES or time.monotonic() >= deadline:
             kept.extend(comments[index:])
             break
+        original = comment
+        if locate_missing and comment_line(comment) <= 0:
+            # Keep the original coordinates for fallback matching and publication.
+            attempts += 1
+            comment = locate_missing(comment.copy())
         digest = repeat_digest(comment)
         anchors = history.get(digest) if digest else None
         matched = False
@@ -148,5 +156,5 @@ def filter_cross_revision_repeats(
                 matched = True
                 break
         if not matched:
-            kept.append(comment)
+            kept.append(original)
     return kept, len(comments) - len(kept)

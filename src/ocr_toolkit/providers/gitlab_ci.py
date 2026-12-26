@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import time
 import urllib.error
@@ -87,7 +88,7 @@ def _read_page(
     except urllib.error.HTTPError as exc:
         _close_http_error(exc)
         raise GitLabProviderError("GitLab CI outcomes are unavailable") from exc
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+    except (http.client.HTTPException, OSError) as exc:
         raise GitLabProviderError("GitLab CI outcome request failed") from exc
     if next_page and (not next_page.isascii() or not next_page.isdecimal() or len(next_page) > 4):
         raise GitLabProviderError("GitLab CI outcome pagination is invalid")
@@ -356,11 +357,22 @@ def previous_inventory(head: str, environment: Mapping[str, str]) -> tuple[str, 
     pid = _positive_id(pipeline["id"])
     if (
         pipeline.get("status") != "success"
-        or pipeline.get("source") != "merge_request_event"
-        or pipeline.get("project_id") != int(project)
+        or ("source" in pipeline and pipeline["source"] != "merge_request_event")
+        or ("project_id" in pipeline and pipeline["project_id"] != int(project))
         or pid >= int(_numeric_identifier(environment, "CI_PIPELINE_ID"))
     ):
         raise GitLabProviderError("ineligible history pipeline")
+    if "source" not in pipeline or "project_id" not in pipeline:
+        detail = fetch(f"/pipelines/{pid}")
+        if (
+            not isinstance(detail, dict)
+            or _positive_id(detail.get("id")) != pid
+            or detail.get("sha") != parent
+            or detail.get("status") != "success"
+            or detail.get("source") != "merge_request_event"
+            or detail.get("project_id") != int(project)
+        ):
+            raise GitLabProviderError("unverified history pipeline")
     jobs = fetch(f"/pipelines/{pid}/jobs?per_page=100")
     if not isinstance(jobs, list) or not all(isinstance(row, dict) for row in jobs):
         raise GitLabProviderError("invalid history jobs")

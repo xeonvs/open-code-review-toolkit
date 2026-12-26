@@ -76,7 +76,9 @@ See [configuration](configuration.md) for mode-specific requirements.
 [GitLab CI job](gitlab.md#first-integration-sequence) using API authentication.
 The job reviews a specific revision. Check the coverage summary, discuss
 findings on the merge request and verify fixes against the updated revision.
-Keep the merge decision with your team.
+On trusted runners, [experimental GitLab reuse](gitlab.md#experimental-file-reuse)
+can skip previously clean files after a push. Check the partial coverage
+and earlier discussions before deciding to merge. Keep the merge decision with your team.
 
 **Does a clean report mean the change is safe?** Even complete coverage
 only describes the work performed. Keep tests and human review in the process.

@@ -513,7 +513,7 @@ administrator. The role check below narrows the actual permission needed.
 
 On fresh runners post rejected both another job's result and a copy
 with its comments removed. CI review still rejected `--reuse`. Neither
-test admitted a baseline or saved model work. Keep REQ-030 blocked.
+test admitted a baseline or saved model work. REQ-030 remained blocked at this stage.
 
 #### WQ-26 — Developer boundary on GitLab CE 19.7.0
 
@@ -606,7 +606,7 @@ duplicates. Live automatic approval was disabled.
 All narrowed receipts reported user exclusions and zero native reuse.
 This confirms selection in a fixed fixture only. It does not qualify
 cross-job reuse, configuration changes, hostile history, real credential
-delivery or savings with a live model. Keep REQ-030 blocked.
+delivery or savings with a live model. REQ-030 remained blocked at this stage.
 
 #### WQ-26 — Opt-in implementation and permission changes
 
@@ -1018,6 +1018,15 @@ cohorts. Mark unavailable results explicitly. Revalidate exact refs before
 protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
+
+WQ-26 follow-up completed locally. Toolkit reviewed 26 selected files
+across the 15 pending commits. No prior history matched. Regression tests
+cover sparse pipeline lists, interrupted transfers, same-revision inferred
+positions, human replies and localized telemetry. Redirects still require
+a full review. The README, trusted job changes and site describe the same
+opt-in. Keep published install pins until WQ-06. Verify the GitLab guide
+anchor on main before site rollout. The CE evidence above predates these
+follow-up fixes. No new live CE run or production rollout was performed.
 
 WQ-25 and WQ-26 are complete locally. The CE permission-loss and successful
 retry summaries each reported four completions and two exclusions. Offline

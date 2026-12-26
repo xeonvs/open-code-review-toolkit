@@ -212,7 +212,7 @@ OCR file checkpoints: selected=12 done=5 reused=1 failed=0
   have no observed outcome. Groups can advance together. OCR may report
   additional failures only in its final result.
 - `selected` counts files in the preview for this invocation. Local `--reuse`
-  can narrow that selection. Files carried by Toolkit outside this invocation
+  and [GitLab history](gitlab.md#experimental-file-reuse) can narrow that selection. Files carried by Toolkit outside this invocation
   do not count as `done` or native `reused`. A run served entirely from history
   has no new file checkpoints. Analysis can continue after all files finish.
   Use the final report for coverage and the Analysis outcome.
@@ -229,6 +229,10 @@ update. Native stderr and result files are never used for progress.
 Switching it off leaves normal diagnostics and final reports intact.
 
 ## GitLab and provider variables
+
+Experimental file reuse uses `ocr-ci review --reuse` before `--` in the
+[trusted job](../examples/gitlab/README.md#reuse-across-disposable-runners).
+There is no separate environment switch. Keep `post` in the same job.
 
 GitLab supplies the `CI_*` values in merge-request pipelines. The operator supplies the dedicated API token.
 

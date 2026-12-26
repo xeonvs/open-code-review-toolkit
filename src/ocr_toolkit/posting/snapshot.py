@@ -355,34 +355,32 @@ def process_discussion_for_refs(
         # synthesize one with the bot note as the leading element.
         inline_key = discussion_inline_key({"notes": [first_note]})
 
-    if preserve_human_touched and (
-        is_resolved or reviewer_command in {"suppress", "resolve"} or human_reply
-    ):
-        if inline_key is not None and (
-            not scope_review
-            or (
-                REVIEW_REVISION.get() is not None
-                and note_review_revision(str(first_note.get("body") or "")) == REVIEW_REVISION.get()
-            )
-        ):
-            refs.suppressed_inline_keys.add(inline_key)
-        refs.suppressed_fingerprints.update(fingerprints)
-        if reviewer_command == "resolve" and not is_resolved:
-            refs.discussions_to_resolve.append(discussion_id)
-        return
-
     current = REVIEW_REVISION.get() if scope_review else None
     body = first_note["body"]
     revision = note_review_revision(body)
-    if current and revision and fingerprint_from_marker(body):
+    active = False
+    finding = fingerprint_from_marker(body) if current and revision else None
+    if current and revision and finding:
         # GitLab may keep a thread attached to the new head without exposing
         # its original position. Its open state is not proof of an exact repeat.
         position = first_note.get("position")
         active = revision == current or (
             isinstance(position, dict) and position.get("head_sha") == current[0]
         )
-        if active:
+        if active and not is_resolved and reviewer_command not in {"suppress", "resolve"}:
             refs.current_findings += 1
+
+    if preserve_human_touched and (
+        is_resolved or reviewer_command in {"suppress", "resolve"} or human_reply
+    ):
+        if inline_key is not None and (not scope_review or (current and revision == current)):
+            refs.suppressed_inline_keys.add(inline_key)
+        refs.suppressed_fingerprints.update(fingerprints)
+        if reviewer_command == "resolve" and not is_resolved:
+            refs.discussions_to_resolve.append(discussion_id)
+        return
+
+    if current and revision and finding:
         if (
             len(notes) == 1
             and type(first_note.get("id")) is int

@@ -284,6 +284,10 @@ Select a table heading to sort. Hover over a chart or focus it and use the arrow
 
 The collector verifies the configured bot's identity before interpreting its messages. A human quoting an entire Toolkit summary contributes no bot publication. Review and posting modes can expose different fields; the report records what GitLab actually received.
 
+A complete rerun with no new findings can still have open findings on the
+current revision. When the status reports this, the result does not count
+as clean, even if automatic approval is disabled.
+
 ### GitLab file reuse
 
 The Operations panel and `technical.counts.gitlab_history` cover only

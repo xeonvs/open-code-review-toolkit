@@ -57,6 +57,7 @@ Both cost and findings depend on the code, model and settings.*
 | 🔁 Check a fix | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review) and see which files needed a fresh review. |
 | 🔎 Trace the impact | Ask [Analysis](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#optional-behaviorimpact-analysis) about affected callers or add a [change diagram](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md). |
 | 💬 Review a merge request | Line-level discussions, a coverage summary and continuity across pushes. |
+| 🔁 Review a follow-up push | [Reuse clean files across disposable GitLab runners](#reuse-across-gitlab-pushes) while keeping open discussions visible. Experimental and off by default. |
 | 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) show reach, applied suggestions, turnaround, estimated cost and delivery failures. [Try the offline demo](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md#try-the-offline-demo). |
 
 This unofficial integration ships the `ocr-ci` command. Install the upstream
@@ -145,7 +146,7 @@ Use the branch point as `BASE`. Keep `--reuse` from the first review to
 [continue unfinished work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#continue-an-interrupted-review-on-the-same-commit).
 Across commits, keep the same worktree and base. If DLP hides a finding,
 independent files can still qualify for [local reuse](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
-Analysis requests the full range. GitLab jobs start fresh.
+Analysis requests the full range. GitLab has a separate [opt-in workflow](#reuse-across-gitlab-pushes).
 Before a large review, use `ocr-ci local range main HEAD --reuse --preview` to [count files without calling the model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-limits.md).
 Local history accepts up to 512 files including exclusions. If the toolkit
 cannot prepare that history, `--reuse` stops before model work.
@@ -203,8 +204,7 @@ review_result="/tmp/ocr-result-${CI_JOB_ID}.json"
 review_stderr="/tmp/ocr-stderr-${CI_JOB_ID}.log"
 ocr-ci review --result "$review_result" --stderr "$review_stderr" -- \
   --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA}" --to "${CI_COMMIT_SHA}" \
-  --rule examples/gitlab/rules.json --format json \
-  --max-tools "${OCR_MAX_TOOLS-0}" --max-tokens-budget "${OCR_MAX_TOKENS_BUDGET-0}" || export OCR_EXIT_CODE=$?
+  --rule examples/gitlab/rules.json --format json || export OCR_EXIT_CODE=$?
 ocr-ci post --result "$review_result" --stderr "$review_stderr"
 ```
 
@@ -222,6 +222,29 @@ A confirmed partial or failure report also consumes the request.
 For a report on every run, set `OCR_ANALYSIS=true` and keep
 `ocr-ci post --include-analysis` in the review job. Omitting that flag
 keeps continuous Analysis private.
+
+### Reuse across GitLab pushes
+
+**New in 0.20.0 · experimental · off by default.** A fresh runner can use
+the previous job’s verified list of clean files. For example, in a six-file
+review, the next push changes one file. OCR checks that file, two files
+that depend on it and a fourth with a previous finding. Two independent
+files qualify to skip. The summary shows partial coverage, earlier threads
+stay open and automatic approval is blocked.
+
+Use the [trusted job example](https://github.com/xeonvs/open-code-review-toolkit/blob/main/examples/gitlab/README.md#reuse-across-disposable-runners)
+only when you control the pipeline on a protected ref and can isolate
+the bot token. Use this review command from the first run.
+
+```sh
+ocr-ci review --reuse --result "$review_result" --stderr "$review_stderr" -- \
+  --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to "$CI_COMMIT_SHA" \
+  --rule examples/gitlab/rules.json --format json || export OCR_EXIT_CODE=$?
+```
+
+Keep `ocr-ci post` unchanged in the same job. Only a full run can seed
+the next push. Budget for a full review if the history cannot be verified.
+See [requirements and recovery](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#experimental-file-reuse).
 
 ## How GitLab reviews evolve
 

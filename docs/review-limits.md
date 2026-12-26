@@ -15,6 +15,7 @@ Keep raw previews, paths, reports and state private.
 | Require impact analysis | Add `--analysis` | Full selected Review **and** Analysis. A requested diagram also requires full Review. Both can seed eligible file history. |
 | Compare implementation with a plan | Add `--analysis --plan PLANS.md` | Full Review and Analysis using configured API authentication. Local ChatGPT and per-run model/provider overrides cannot carry the plan. Use one UTF-8 Markdown file up to 512,000 bytes and 8,192 lines. |
 | Review a GitLab MR | Use the [serialized job](gitlab.md#one-shot-analysis) | Each fresh review covers the MR. `OCR_ANALYSIS=true` or a qualifying `label` request adds Analysis. The label alone starts no pipeline. There is no shared local history or Analysis-only mode. |
+| Recheck a GitLab push | [Trusted job with `ocr-ci review --reuse`](gitlab.md#experimental-file-reuse) | Experimental and off by default. A verified parent can reduce fresh work. Allow for full cost when settings change or history is unavailable. |
 
 ## Estimate the selection without reviewing
 

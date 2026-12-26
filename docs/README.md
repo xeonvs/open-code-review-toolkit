@@ -34,6 +34,7 @@ This page routes readers to the canonical document for each topic. It does not r
 - [Standalone local review](local.md) — review workspace edits or commits, check a fix, resume interrupted work or compare against a plan.
 - [GitLab integration](gitlab.md) — installation, operating modes, bot setup, and provider behavior.
 - [Environment configuration](configuration.md) — supported variables, owners, exact defaults, and trust boundaries.
+- [Experimental GitLab file reuse](gitlab.md#experimental-file-reuse) — trusted job setup, eligible files and recovery across disposable runners.
 - [GitLab review operations](operations.md) — posting, approval, discussion commands, reruns, and failure handling.
 - [Optional change diagrams](diagrams.md) — flow/sequence selection, modes, budgets and failure behavior.
 - [Review decision flow](review-decision-flow.md) — canonical Mermaid maps for execution, diagnostics, DLP, publication, and later actions.

@@ -14,6 +14,8 @@ from tests.test_posting_v11_flow import _result
     ("change", "visible", "scenario"),
     [
         pytest.param({}, None, "retry", id="same-version-exact"),
+        pytest.param({}, None, "retry-remap", id="retry-inferred-line"),
+        pytest.param({}, None, "reply-miss", id="miss-with-human-reply"),
         pytest.param({}, None, "miss", id="same-version-missing"),
         pytest.param({}, None, "projected", id="gitlab-ce-current-position"),
         pytest.param({}, "Close the file.", "moved", id="projected-changed-blob"),
@@ -156,7 +158,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
             base_sha=base, head_sha=head, exact_range=f"{base}..{head}"
         )
         result["comments"] = [comment.copy()] if comment else []
-        if scenario == "remap":
+        if scenario in {"remap", "retry-remap"}:
             for field in ("line", "start_line", "end_line"):
                 result["comments"][0].pop(field, None)
         if scenario == "limit" and version == 8:
@@ -191,7 +193,7 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     review(first_head, 7, finding)
     assert len(discussions) == 1
     note = discussions[0]["notes"][0]
-    if scenario == "reply":
+    if scenario in {"reply", "reply-miss"}:
         discussions[0]["notes"].append({"id": 512, "body": "Investigating.", "author": {"id": 41}})
     if scenario == "resolved":
         note["resolved"] = True
@@ -211,10 +213,10 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
     assert first["id"] == 101 and markers.note_review_revision(first["body"]) == (first_head, 7)
     assert ("with_file(data)" in first["body"]) == (scenario != "omitted")
 
-    if scenario in {"retry", "miss"}:
-        review(first_head, 7, finding if scenario == "retry" else None)
+    if scenario in {"retry", "miss", "reply-miss", "retry-remap"}:
+        review(first_head, 7, finding if scenario.startswith("retry") else None)
         assert discussions == [original]
-        if scenario == "miss":
+        if scenario in {"miss", "reply-miss"}:
             assert "previous findings remain open" in summaries[-1]
         else:
             assert "1 matching previous finding retained" in summaries[-1]

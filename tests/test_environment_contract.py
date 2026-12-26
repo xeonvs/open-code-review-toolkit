@@ -460,3 +460,31 @@ def test_documented_analysis_job_reuses_the_pinned_pipeline_and_serializes_reque
         "OCR_REVIEW_DIAGRAM_MODE": "spoiler",
         "OCR_REVIEW_PROGRESS": "false",
     }
+
+
+def test_gitlab_reuse_recipe_keeps_history_separate_from_private_results() -> None:
+    """Parse the documented opt-in and verify the standard job stays fresh."""
+    import shlex
+
+    from ocr_toolkit import cli
+
+    examples = PROJECT_ROOT / "examples/gitlab"
+    pipeline = yaml.safe_load((examples / "ocr-review.gitlab-ci.yml").read_text())
+    guide = (examples / "README.md").read_text().split("## Reuse across disposable runners", 1)[1]
+    overlay = yaml.safe_load(guide.split("```yaml", 1)[1].split("```", 1)[0])
+    standard = pipeline["open_code_review"]
+    assert set(overlay) == {"dependencies", "cache", "variables", "artifacts"}
+    assert overlay["dependencies"] == overlay["cache"] == []
+    assert overlay["artifacts"]["paths"] == [".ocr-ci-history.json"]
+    assert overlay["artifacts"].get("when", "on_success") == "on_success"
+    settings = {**pipeline["variables"], **overlay["variables"]}
+    assert settings["GIT_DEPTH"] == "0"
+    assert settings["OCR_REVIEW_DIAGRAM_MODE"] == settings["OCR_REVIEW_CONTEXT_MODE"] == "off"
+    assert settings["OCR_STRICT_POSTING"] == settings["OCR_DLP_ENABLED"] == "true"
+    assert settings["OCR_ANALYSIS"] == "false"
+    command = standard["script"][-2].split(" || ", 1)[0]
+    assert "`ocr-ci review --reuse`" in guide
+    opted_in = command.replace("ocr-ci review ", "ocr-ci review --reuse ", 1)
+    parser = cli.build_parser()
+    assert not parser.parse_args(shlex.split(command)[1:]).reuse
+    assert parser.parse_args(shlex.split(opted_in)[1:]).reuse

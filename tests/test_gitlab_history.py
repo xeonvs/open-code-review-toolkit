@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -63,7 +65,8 @@ def test_only_active_parent_job(job: dict[str, str], monkeypatch: pytest.MonkeyP
     )
     pages: dict[str, Any] = {
         f"repository/commits/{HEAD}": dict(id=HEAD, parent_ids=[PARENT]),
-        "merge_requests/9/pipelines?per_page=100": [pipeline],
+        "merge_requests/9/pipelines?per_page=100": [dict(id=11, sha=PARENT, status="success")],
+        "pipelines/11": pipeline,
         "pipelines/11/jobs?per_page=100": [producer],
         "jobs/21/artifacts/.ocr-ci-history.json": {"payload": "sample"},
     }
@@ -81,6 +84,17 @@ def test_only_active_parent_job(job: dict[str, str], monkeypatch: pytest.MonkeyP
                 with pytest.raises(ValueError):
                     gitlab_ci.previous_inventory(HEAD, job)
             pages[key] = value
+    for mismatch in (
+        dict(id=12),
+        dict(project_id=8),
+        dict(sha=HEAD),
+        dict(source="push"),
+        dict(status="running"),
+    ):
+        pages["pipelines/11"] = {**pipeline, **mismatch}
+        with pytest.raises(gitlab_ci.GitLabProviderError):
+            gitlab_ci.previous_inventory(HEAD, job)
+    pages["pipelines/11"] = pipeline
     producer["erased_at"] = "today"
     with pytest.raises(ValueError):
         gitlab_ci.previous_inventory(HEAD, job)
@@ -149,3 +163,17 @@ def test_finding_and_dlp_exclusions(job: dict[str, str]) -> None:
     metadata["publication"]["state"] = "passed"
     run.seal(result)
     assert history.verify(result)["body"]["clean"] == history._paths({"a.py"})
+
+
+def test_interrupted_inventory_is_unavailable(
+    job: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Map interrupted transfer to the same fallback as a denied artifact."""
+    opener = MagicMock()
+    response = opener.open.return_value.__enter__.return_value
+    response.headers.get_content_type.return_value = "application/json"
+    response.read.side_effect = http.client.IncompleteRead(b"partial")
+    monkeypatch.setattr(gitlab_ci.urllib.request, "build_opener", lambda *_: opener)
+    with pytest.raises(gitlab_ci.GitLabProviderError) as failure:
+        gitlab_ci.previous_inventory(HEAD, job)
+    assert isinstance(failure.value.__cause__, http.client.IncompleteRead)

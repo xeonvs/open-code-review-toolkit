@@ -1551,18 +1551,6 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 f"Preserved {carried_forward_count} matching finding(s) from the previous "
                 "OCR review instead of publishing duplicates."
             )
-    if receipt_identity and previous_bot_comment_refs.current_findings:
-        comments, current_matches = filter_cross_revision_repeats(
-            comments, previous_bot_comment_refs.current_inline_roots, receipt_identity.source_sha
-        )
-        carried_forward_count += current_matches
-        if not preserves_previous_findings(outcome, receipt_identity):
-            comments, fallback_matches = filter_previously_published_comments(
-                comments, previous_bot_comment_refs, fallback_only=True
-            )
-            carried_forward_count += fallback_matches
-    # Older revisions cannot account for an unmatched finding on this revision.
-    previous_open = previous_bot_comment_refs.current_findings > carried_forward_count
     diff_line_cache: DiffLineCache = {}
     file_line_cache: FileLineCache = {}
     changed_path_cache: ChangedPathCache = {}
@@ -1593,6 +1581,22 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
         return raw_comment
 
+    if receipt_identity and previous_bot_comment_refs.current_findings:
+        current_refs = exact_receipt_diff_refs(receipt_identity)
+        comments, current_matches = filter_cross_revision_repeats(
+            comments,
+            previous_bot_comment_refs.current_inline_roots,
+            receipt_identity.source_sha,
+            locate_missing=lambda item: locate_comment(item, current_refs),
+        )
+        carried_forward_count += current_matches
+        if not preserves_previous_findings(outcome, receipt_identity):
+            comments, fallback_matches = filter_previously_published_comments(
+                comments, previous_bot_comment_refs, fallback_only=True
+            )
+            carried_forward_count += fallback_matches
+    # Older revisions cannot account for an unmatched finding on this revision.
+    previous_open = previous_bot_comment_refs.current_findings > carried_forward_count
     if receipt_identity is not None:
         comments, cross_revision_count = filter_cross_revision_repeats(
             comments,
@@ -1852,12 +1856,14 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             return lifecycle_exit
         if publication_lifecycle is not None and publication_lifecycle.state != "opened":
             approval_eligibility = terminal_approval_eligibility(publication_lifecycle.state)
-    finding_digests = (
-        {id(comment): repeat_digest(comment) for comment in comments} if receipt_identity else {}
-    )
     for comment in comments:
         comment["_ocr_fallback_digest"] = fallback_digest(comment)
     located_comments = [locate_comment(comment, refs) for comment in comments]
+    finding_digests = (
+        {id(comment): repeat_digest(comment) for comment in located_comments}
+        if receipt_identity
+        else {}
+    )
     suggestion_sources = SuggestionSourceReader(
         Path.cwd(), refs["head_sha"] if refs else "", located_comments
     )

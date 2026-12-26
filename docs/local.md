@@ -430,7 +430,14 @@ Changing the schema label cannot recover the missing finding information.
 For v2 records, `reuse_settings` means the combined fingerprint changed.
 Preview and review cannot identify which input changed from that value
 alone. Compare rules, flags, model and provider settings, the qualified
-binary, toolkit version, checkout and registration. A warning **during**
+binary, toolkit version, checkout and registration. Keep the same installed
+environment across runs. Rebuilding an isolated environment (for example
+with `uvx`) can change the Python executable path used by the built-in
+evidence server even at the same Toolkit version. That path is part of
+the runtime fingerprint. Try the original trusted installation with
+`--reuse --preview` before starting another paid run.
+
+A warning **during**
 review concerns a separate binding check before saving. Zero qualified
 groups rules out carrying their findings but can still leave clean files
 eligible for skipping.
