@@ -1045,6 +1045,34 @@ job IDs separately. A regression checks different job paths, IDs and heads
 against changed version, model and rules. Existing native exclusions still
 prevent GitLab seeding and narrowing. No change to that trust boundary.
 
+#### WQ-27 — Cross-version experiment and decision
+
+Keep exact Toolkit version checks in 0.20.0. The isolated prototype relaxed
+only file skips within a stable minor series. It compared installed content
+after normalizing generated version literals, wheel metadata paths, the
+version header and the README body. Group carry and interrupted reviews
+kept their original checks.
+
+Two independent synthetic wheels with different patch numbers and READMEs
+ran with OCR 1.15.2 and a loopback model. After one edit, local review
+assigned 2 of 17 files, including the file with a withheld finding. On
+GitLab CE 19.7.0 two isolated shell environments took real MR jobs through
+the runner API. Review and post assigned 2 of 6 files on the child and
+left one open thread. Adding the finding file to the uploaded clean list
+without a valid signature forced all 6 files to run on another MR.
+
+Changing the DLP module, dependency tracking, review execution, report
+rendering, catalog bytes or generated version source restored full selection
+in local preview and GitLab review. A third wheel changing one coverage
+label also changed both identities. Even a publication-only numeric fix
+changed admission of a synthetic measurement in a replay argument. The
+stored clean flag cannot establish which earlier decisions would change.
+
+Every same-series patch transition since file reuse shipped (0.18.2 to
+0.18.3, 0.18.3 to 0.18.4 and 0.19.0 to 0.19.1) changed runtime code.
+The prototype would have saved no reviews across those upgrades. Do not
+ship extra installation scanning or exempt entire reporting or DLP modules.
+
 ### Risks And Recovery
 
 Re-review can cost more and can miss a previous finding. Never infer

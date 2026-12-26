@@ -435,7 +435,11 @@ binary, toolkit version, checkout and registration.
 From 0.20.0 a rebuilt isolated wheel environment (for example with `uvx`)
 can reuse local file history and checkpoints at a different path. Keep the
 same base Python installation and the same Toolkit and dependency contents.
-The first run after upgrading may need a fresh baseline. Editable installs,
+Changing the Toolkit version, even for a patch release, requires a fresh
+baseline. A preview preserves the previous history. A new review can replace
+it, so check the fresh count before running. For a series of edits, use a
+fixed, trusted reviewer installation separate from the checkout being edited.
+Editable installs,
 extra startup hooks and environments that cannot be compared keep their
 original path requirement. Try the original trusted installation with
 `--reuse --preview` before starting another paid run. Never edit a stored

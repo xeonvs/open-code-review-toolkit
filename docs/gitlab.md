@@ -68,6 +68,9 @@ merge commit or a changed target can require a full review.
 For example, if the rules exclude tests and the MR changes a test file,
 the job reviews the full selected set. Moving to a different checkout path
 alone does not invalidate the inventory. Keep the Toolkit version pinned.
+After a Toolkit upgrade, even a patch, budget for a full review. The new
+job can seed its direct child if it meets the same publication requirements.
+If DLP withheld a finding, the job produces no clean-file inventory.
 The toolkit checks dependencies and confirms the exact exclusions
 in a second OCR preview. Static analysis cannot establish semantic independence
 for every change. Omit `--reuse` for a fresh assessment of every selected file.
