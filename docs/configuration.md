@@ -294,6 +294,13 @@ only credential names dynamically referenced by operator registry.
 
 ## Governed MCP federation and trust boundary
 
+The 300-second external MCP window includes time spent waiting for the model.
+After expiry, OCR can finish without further external access. Toolkit keeps
+admissible findings if it can verify cleanup and accounting. Look for
+`External MCP deadline reached` in the federation details. Automatic approval
+is disabled. Expiry alone does not retry the model or discard the review.
+A missing result or unverified cleanup still blocks normal publication.
+
 The toolkit always installs the fixed `ocr_toolkit_evidence` server and requires successful evidence use independently of federation. Operator configuration cannot remove, replace, rename, or shadow it. External upstreams are not passed through to OCR. The toolkit starts one bounded federation gateway, discovers and freezes each explicit allowlist, and exposes only `server__tool` aliases through a fixed private relay. The gateway owns schema and argument validation, URL origins, outbound and inbound DLP, byte/item/time/call budgets, cache accounting, and cleanup.
 
 The compact bootstrap preserves a count-only external capability summary under

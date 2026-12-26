@@ -171,6 +171,7 @@ from ocr_toolkit.evidence.startup import StartupError, verify_startup
 from ocr_toolkit.evidence.store import EvidenceStore, EvidenceStoreError
 from ocr_toolkit.evidence.workspace import WorkspaceRange
 from ocr_toolkit.federation import start_gateway
+from ocr_toolkit.federation.contracts import RUN_SECONDS as FEDERATION_RUN_SECONDS
 from ocr_toolkit.federation.contracts import Registry
 from ocr_toolkit.local_incremental_state import CACHE_NAME as INCREMENTAL_CACHE_NAME
 from ocr_toolkit.local_incremental_state import IncrementalError
@@ -5596,8 +5597,14 @@ def _run_evidence_review(
                     state.incremental_session.observe_rule_inputs()
                 if gateway is not None:
                     try:
-                        federation_forbidden = gateway.forbidden_publication
                         receipt = gateway.close()
+                        federation_forbidden = gateway.forbidden_publication
+                        if receipt["state"] == "finalized_timeout":
+                            print(
+                                f"MCP federation reached its {FEDERATION_RUN_SECONDS:g}-second limit. "
+                                "External tools closed. Automatic approval disabled.",
+                                file=sys.stderr,
+                            )
                         composition = replace(composition, federation_receipt=receipt)
                     except (ValueError, OSError):
                         cleanup_error = OSError("federation cleanup could not be verified")

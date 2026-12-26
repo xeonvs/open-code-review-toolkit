@@ -1100,6 +1100,16 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+Verified the production 300-second deadline on local GitLab CE 19.7.0
+with two disposable GitLab Runner 19.7.0 containers, the working-tree wheel,
+OCR 1.15.2 and synthetic HTTPS model and MCP services. The control job
+published one finding. A manual retry on the same MR head finished review
+in 310 seconds. The gateway deleted its session before the model submitted
+findings. Post retained the open discussion, added one new inline finding
+and withheld the protected text again. The MR summary parsed as degraded.
+The receipt recorded verified cleanup and an independent MCP approval
+blocker alongside the DLP blocker. Neither job approved the MR.
+
 WQ-26 follow-up verified on isolated GitLab CE 19.7.0. Two registered
 runners took real MR jobs through the runner API. Each job used a fresh
 container, a synthetic model and OCR 1.15.2. With 6310844, a full retry

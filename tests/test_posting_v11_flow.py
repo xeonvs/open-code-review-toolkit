@@ -2408,3 +2408,51 @@ def test_lost_parent_keeps_fresh_findings_without_granting_approval(
     assert workflow.post_results(gitlab_config(), result) == 1
     assert writes == ([] if fail_summary else ["finding", "finish"])
     assert "Run a full review" in notes[0]
+
+
+def test_expired_federation_posts_findings_without_approval(monkeypatch: pytest.MonkeyPatch):
+    """Preserve valid findings but refuse a clean verdict after the gateway expires."""
+    from ocr_toolkit.review_receipt import toolkit_receipt_is_valid
+    from ocr_toolkit.telemetry.publications.signals import parse_ocr_federation
+
+    result = _result("clean", comments=True)
+    metadata = result["_ocr_toolkit"] = publishable_receipt_current(external=True)
+    federation = metadata["mcp"]["federation"]
+    federation["receipt"]["state"] = "finalized_timeout"
+    assert not toolkit_receipt_is_valid(metadata)
+    federation["state"] = "degraded"
+    assert toolkit_receipt_is_valid(metadata)
+    clean = evaluate_approval_policy(BooleanSetting(True), _outcome("clean"), [], [], 0, metadata)
+    assert not clean.eligible and "external MCP" in clean.result.reason
+    monkeypatch.setattr(workflow, "parse_result_outcome", lambda _: _outcome("clean"))
+    monkeypatch.setattr(
+        workflow,
+        "validate_review_freshness",
+        lambda *_: freshness.ReviewFreshnessResult("b" * 40, False),
+    )
+    monkeypatch.setattr(workflow, "collect_previous_bot_comment_refs", lambda _: BotCommentRefs())
+    monkeypatch.setattr(workflow, "post_mode", lambda: "direct")
+    findings = []
+    summaries = []
+
+    def discussion(*args, **kwargs):
+        findings.append(args)
+        return gitlab.GitLabWriteResult("posted")
+
+    def note(_config, _title, body, _transaction):
+        summaries.append(body)
+        return {"id": 1}
+
+    def finalize(*args, **kwargs):
+        assert not args[4].eligible
+        return 0
+
+    monkeypatch.setattr(workflow, "post_review_discussion", discussion)
+    monkeypatch.setattr(workflow, "post_review_note_bounded", note)
+    monkeypatch.setattr(workflow, "finalize_review_approval", finalize)
+    assert workflow.post_results(gitlab_config(), result) == 0
+    assert len(findings) == len(summaries) == 1
+    assert "External MCP deadline reached" in summaries[0]
+    signal, malformed = parse_ocr_federation(summaries[0])
+    assert not malformed and signal is not None
+    assert signal["state"] == "degraded" and signal["used"]

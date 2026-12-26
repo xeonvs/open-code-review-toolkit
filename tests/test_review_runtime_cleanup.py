@@ -647,3 +647,24 @@ def test_invalid_preview_budget_gives_safe_reason(review_peer, monkeypatch, caps
     info = json.loads(output.out)
     assert info["decision"] == "refused" and info["reason"] == "invalid_limits"
     assert not review_peer.events.exists()
+
+
+def test_federation_deadline_preserves_verified_output(review_peer, monkeypatch, capsys):
+    """Expiry ends external access without rerunning OCR or discarding valid output."""
+    from ocr_toolkit.federation import runtime
+    from tests.federation.test_gateway import registry_value
+
+    monkeypatch.setenv("OCR_MCP_SERVERS_JSON", json.dumps(registry_value()))
+    prepare = runtime.Gateway.prepare
+
+    async def expire_after_discovery(gateway, stack):
+        """Move the run clock past its limit with the upstream already open."""
+        await prepare(gateway, stack)
+        gateway.budget.started -= runtime.RUN_SECONDS
+
+    monkeypatch.setattr(runtime.Gateway, "prepare", expire_after_discovery)
+    assert review_peer.run() == 0
+    assert "300-second limit" in capsys.readouterr().err
+    assert sum("--preview" not in call["args"] for call in review_peer.invocations()) == 1
+    assert all(not Path(call["home"]).exists() for call in review_peer.invocations())
+    assert json.loads(review_peer.result.read_text())["status"] == "skipped"

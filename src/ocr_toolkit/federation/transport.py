@@ -40,12 +40,12 @@ class WireBudget:
     notifications: int = 0
     cleanup_failed: bool = False
 
-    def charge(self, count: int, *, request: bool = False) -> None:
-        """Reject excess work before yielding bytes into an SDK parser."""
+    def charge(self, count: int, *, request: bool = False, cleanup: bool = False) -> None:
+        """Allow only session deletion past expiry, still charging requests and bytes."""
         self.bytes += count
         self.requests += int(request)
         if (
-            time.monotonic() - self.started > RUN_SECONDS
+            (not cleanup and time.monotonic() - self.started > RUN_SECONDS)
             or self.bytes > WIRE_BYTES
             or self.requests > WIRE_REQUESTS
         ):
@@ -246,7 +246,7 @@ class BoundedBody(httpx2.AsyncByteStream):
         try:
             async for chunk in self.inner:
                 total += len(chunk)
-                self.budget.charge(len(chunk))
+                self.budget.charge(len(chunk), cleanup=self.cleanup)
                 if total > RESPONSE_BYTES:
                     raise FederationError("oversized")
                 yield chunk
@@ -290,7 +290,7 @@ class BoundedHTTP(httpx2.AsyncBaseTransport):
             # The SDK may retain cookies; they never become authority for a later request.
             request.headers.pop("cookie", None)
             request.headers["accept-encoding"] = "identity"
-            self.budget.charge(len(request.content), request=True)
+            self.budget.charge(len(request.content), request=True, cleanup=cleanup)
             response = await self.inner.handle_async_request(request)
             if (
                 300 <= response.status_code < 400

@@ -83,3 +83,25 @@ def test_v2_rejects_foreign_or_inconsistent_gate_counts() -> None:
     assert valid_receipt(receipt)
     entry["dlp_gates"]["result"]["pii"] = True
     assert not valid_receipt(receipt)
+
+
+def test_deadline_is_not_a_tool_failure_or_a_clean_unused_run() -> None:
+    """A closed v2 gateway can expire while idle, without fabricating a call."""
+    from ocr_toolkit.telemetry.publications.signals import parse_ocr_federation
+
+    receipt = _receipt()
+    receipt["state"] = "finalized_timeout"
+    assert not valid_receipt(receipt)
+    receipt["schema"] = "ocr.federation/v2"
+    receipt["tools"]["docs__read"]["dlp_gates"] = {
+        gate: dict.fromkeys(("forbidden", "invalid_text", "limit", "pii", "secret"), 0)
+        for gate in ("arguments", "result")
+    }
+    summary = format_federation(reconcile(receipt, {}, {"docs__read"}))
+    signal, malformed = parse_ocr_federation(summary)
+    assert not malformed and signal is not None
+    assert signal["state"] == "degraded" and not signal["used"]
+    assert signal["timed_out"] == signal["attempted"] == 0
+    assert parse_ocr_federation(summary.replace("degraded", "complete")) == (None, True)
+    receipt["cleanup"] = "failed"
+    assert not valid_receipt(receipt)

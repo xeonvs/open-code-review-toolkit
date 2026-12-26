@@ -395,3 +395,25 @@ def test_registry_rejects_unicode_hostnames(endpoint: str, resource_origin: str 
         value["servers"]["synthetic"]["tools"]["echo"]["resource_origins"] = [resource_origin]
     with pytest.raises(FederationError, match="registry_invalid"):
         parse_registry(json.dumps(value))
+
+
+def test_expired_session_only_permits_bounded_cleanup(tmp_path: Path) -> None:
+    """Expiry still requires successful DELETE and forbids subsequent upstream reads."""
+    from ocr_toolkit.federation.contracts import RUN_SECONDS
+
+    with tls_peer(tmp_path / "expired", "legacy") as (url, observed):
+        gateway = start_gateway(
+            parse_registry(registry(url), profile="gitlab_mr"),
+            environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
+            run_id="a" * 32,
+        )
+        assert gateway._gateway is not None
+        budget = gateway._gateway.budget
+        budget.started -= RUN_SECONDS
+        before = len(observed)
+        with pytest.raises(FederationError, match="budget_exceeded"):
+            budget.charge(0, request=True)
+        receipt = gateway.close()
+        assert receipt["cleanup"] == "clean"
+        assert receipt["state"] == "finalized_timeout"
+        assert [item["method"] for item in observed[before:]] == ["DELETE"]
