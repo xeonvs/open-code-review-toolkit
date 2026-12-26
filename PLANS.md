@@ -1100,6 +1100,22 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+WQ-26 follow-up verified on isolated GitLab CE 19.7.0. Two registered
+runners took real MR jobs through the runner API. Each job used a fresh
+container, a synthetic model and OCR 1.15.2. With 6310844, a full retry
+missed an open finding, signed its path as clean and skipped it after
+the next push. Post now removes current open paths before signing and
+withholds export when a current finding lacks a reliable position.
+
+With the fix, the parent exported three clean files out of six. After
+one edit the child reviewed the changed file and all three open paths.
+Two independent files were skipped. Deleting the parent artifact on the
+original build and injecting HTTP 403 at the test proxy on the fixed
+build both preserved fresh findings and failed post. A simultaneous
+summary refusal failed even with non-strict post. A 403 before selection
+restored all six files. All four distinct threads stayed open with their
+original IDs, and the new artifact contained only the two clean paths.
+
 The owner authorized updating Toolkit draft #483 only. WQ-23 through
 WQ-28 are included. Keep GitLab reuse off by default. Keep the companion
 site draft unchanged and retain the published install pins until WQ-06.
@@ -1110,7 +1126,8 @@ Toolkit self-review with `--reuse` from d584d8b to 5ce83a4 covered all
 batches, the combined binary and open status, partial handoffs, lost parent
 evidence on posting errors, staged OCR and stale Python bytecode. The CE
 experiments above predate these corrections. Regression tests exercise
-these cases locally. No new live CE run or production rollout.
+these cases locally. The follow-up above covers live CE posting and
+history. Production rollout remains pending.
 
 WQ-25 and WQ-26 are complete locally. The CE permission-loss and successful
 retry summaries each reported four completions and two exclusions. Offline

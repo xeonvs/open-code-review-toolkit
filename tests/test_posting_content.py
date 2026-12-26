@@ -349,6 +349,8 @@ def test_direct_fallback_survives_repeat_and_missing_finding(monkeypatch, set_po
         refs = snapshot.collect_review_refs(config)
         assert refs is not None
         assert 1 not in refs.plain_note_ids
+        if notes:
+            assert refs.open_finding_paths is None
         return refs
 
     monkeypatch.setattr(

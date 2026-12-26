@@ -374,8 +374,15 @@ def producer_available(proof: dict[str, Any]) -> bool:
         return False
 
 
-def publish(body: dict[str, Any]) -> None:
-    """Create a fresh public inventory only after successful full publication."""
+def publish(body: dict[str, Any], *, open_paths: set[str] | None) -> None:
+    """Only subtract open findings from verified candidates before signing."""
+    if open_paths is None:
+        return
+    blocked = set(_paths(open_paths))
+    clean = [digest for digest in body["clean"] if digest not in blocked]
+    if not clean:
+        return
+    body = {**body, "clean": clean}
     data = canonical_json(dict(body=body, mac=_mac("inventory", body)))
     with ARTIFACT.open("xb") as stream:
         stream.write(data)

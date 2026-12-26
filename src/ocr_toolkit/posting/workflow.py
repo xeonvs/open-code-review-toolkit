@@ -1738,7 +1738,9 @@ def _publish_results(
         """Only successful publication can seed a future job."""
         if code == 0 and history and not history["skipped"]:
             try:
-                gitlab_history.publish(history["body"])
+                gitlab_history.publish(
+                    history["body"], open_paths=previous_bot_comment_refs.open_finding_paths
+                )
             except gitlab_history.UNAVAILABLE:
                 print("GitLab history could not be exported.", file=sys.stderr)
         return code

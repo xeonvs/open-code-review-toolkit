@@ -1,5 +1,7 @@
 """Two publications against the same synthetic GitLab MR and its retained discussions."""
 
+import hashlib
+import json
 from copy import deepcopy
 
 import pytest
@@ -57,6 +59,7 @@ from tests.test_posting_v11_flow import _result
     ],
 )
 def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, scenario):
+    """Keep prior discussions and exclude their open files from the next inventory."""
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q")
     base = _commit(tmp_path, "base")
@@ -185,6 +188,18 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
 
         with monkeypatch.context() as invocation:
             invocation.setattr(gitlab, "api_request", version_detail)
+            if scenario in {"miss", "reply-miss"} and not comment:
+                # The full retry saw no findings on either file.
+                history = workflow.gitlab_history
+                result[history.KEY] = {}
+                invocation.setenv("GITLAB_API_TOKEN", "synthetic-runner")
+
+                def verify(payload):
+                    payload.pop(history.KEY)
+                    clean = history._paths({"module.py", "other.py"})
+                    return {"skipped": [], "body": {"clean": clean}}
+
+                invocation.setattr(history, "verify", verify)
             if scenario == "omitted" and version == 7:
                 invocation.chdir(tmp_path.parent)  # Simulate unavailable suggestion source.
             assert workflow.post_results(gitlab_config(), result) == expected_exit
@@ -218,6 +233,8 @@ def test_cross_push_visible_discussions(tmp_path, monkeypatch, change, visible, 
         assert discussions == [original]
         if scenario in {"miss", "reply-miss"}:
             assert "previous findings remain open" in summaries[-1]
+            inventory = json.loads(workflow.gitlab_history.ARTIFACT.read_text())
+            assert inventory["body"]["clean"] == [hashlib.sha256(b"other.py").hexdigest()]
         else:
             assert "1 matching previous finding retained" in summaries[-1]
         return

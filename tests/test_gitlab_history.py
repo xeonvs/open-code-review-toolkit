@@ -111,7 +111,7 @@ def test_history_is_job_bound_and_rechecked(
         paths=history._paths({"a.py", "b.py"}),
         clean=history._paths({"a.py"}),
     )
-    history.publish(body)
+    history.publish(body, open_paths=set())
     raw = json.loads(history.ARTIFACT.read_bytes())
     assert "a.py" not in history.ARTIFACT.read_text()
     assert job["GITLAB_API_TOKEN"] not in history.ARTIFACT.read_text()
@@ -217,8 +217,16 @@ def test_filtered_inventory_requires_attributed_loss(job, loss):
         history.verify({**result, "comments": [{"path": "c.py", "content": "Changed."}]})
     body = history.verify(result)["body"]
     assert body["clean"] == history._paths({"b.py", "c.py"} if loss == "all_hidden" else {"c.py"})
-    history.publish(body)
+    history.publish(body, open_paths=set())
     assert all(value not in history.ARTIFACT.read_text() for value in (*full, secret, "Safe."))
+
+
+@pytest.mark.parametrize("open_paths", [None, {"a.py"}])
+def test_unmapped_or_last_open_finding_prevents_export(job, open_paths):
+    """Do not publish uncertain or empty inventories after a successful retry."""
+    body = {"clean": history._paths({"a.py"})}
+    history.publish(body, open_paths=open_paths)
+    assert not history.ARTIFACT.exists()
 
 
 def test_interrupted_inventory_is_unavailable(

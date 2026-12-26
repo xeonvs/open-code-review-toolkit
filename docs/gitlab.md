@@ -70,6 +70,10 @@ the job reviews the full selected set. Moving to a different checkout path
 alone does not invalidate the inventory. Keep the Toolkit version pinned.
 After a Toolkit upgrade, even a patch, budget for a full review. The new
 job can seed its direct child if it meets the same publication requirements.
+If a full retry misses an open finding on the current revision, its file
+still needs review on the next push. Other clean files remain eligible.
+If an open finding lacks a current GitLab file position, for example in a
+fallback note, the job does not export an inventory.
 If DLP withholds a finding, the report stays incomplete. When every loss
 is attributable to a finding and every original finding has a verified
 group, the job can still save independent clean files. The next review

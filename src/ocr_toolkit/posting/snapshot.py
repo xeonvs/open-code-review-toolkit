@@ -73,6 +73,8 @@ class BotCommentRefs:
     published_finding_counts: dict[tuple[str, str], int] = field(default_factory=dict)
     current_inline_roots: dict[str, set[Anchor]] = field(default_factory=dict)
     current_findings: int = 0
+    # None means at least one open finding cannot be mapped to a current file.
+    open_finding_paths: set[str] | None = field(default_factory=set)
     previous_inline_roots: dict[str, set[Anchor]] = field(default_factory=dict)
     summary_plain_note_ids: list[int] = field(default_factory=list)
     summary_draft_note_ids: list[int] = field(default_factory=list)
@@ -369,6 +371,12 @@ def process_discussion_for_refs(
         )
         if active and not is_resolved and reviewer_command not in {"suppress", "resolve"}:
             refs.current_findings += 1
+            if refs.open_finding_paths is not None:
+                path = position.get("new_path") if isinstance(position, dict) else None
+                if isinstance(path, str) and path and position.get("head_sha") == current[0]:
+                    refs.open_finding_paths.add(path)
+                else:
+                    refs.open_finding_paths = None
 
     if preserve_human_touched and (
         is_resolved or reviewer_command in {"suppress", "resolve"} or human_reply
@@ -503,6 +511,8 @@ def collect_previous_bot_comment_refs(
                     # sections, but grant repeat credit only for verified IDs.
                     sections = body.replace("\r\n", "\n").count("\n\n---\n\n") + 1
                     refs.current_findings += max(len(fallback), sections)
+                    # A fallback digest does not establish a GitLab file position.
+                    refs.open_finding_paths = None
                 else:
                     refs.plain_note_ids.append(note_id)
             if same_revision and has_summary_run_marker(body):
