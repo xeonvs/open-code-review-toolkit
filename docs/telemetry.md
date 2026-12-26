@@ -284,6 +284,22 @@ Select a table heading to sort. Hover over a chart or focus it and use the arrow
 
 The collector verifies the configured bot's identity before interpreting its messages. A human quoting an entire Toolkit summary contributes no bot publication. Review and posting modes can expose different fields; the report records what GitLab actually received.
 
+### GitLab file reuse
+
+The Operations panel and `technical.counts.gitlab_history` cover only
+[shortened MR reviews](gitlab.md#experimental-file-reuse) with an explicit
+history statement, matching file counts and blocked approval. They show
+fresh completions, skipped files with verified evidence and skipped files
+whose evidence could no longer be verified at publication. The last case
+also increments the count of reviews with lost proof. Counts are per
+observed summary. A file can appear in more than one review.
+
+Skipped files are already included in exclusions. Do not add them to native
+OCR reuse or count them as completed. Ordinary full reviews, including
+fallbacks before dispatch, cannot establish how often reuse was requested.
+Older notes without these signals supply no observation. The report cannot
+infer savings from skipped files or recover results that never reached GitLab.
+
 ### Cost and model coverage
 
 Collection uses the configured provider's model catalog and headers, including `OCR_LLM_MODELS_URL` or the catalog derived from `OCR_LLM_URL`, and `OCR_LLM_TOKEN`. Catalogs can publish per-token `prompt`, `completion`, `input_cache_read` and `input_cache_write` prices. The snapshot stores normalized rates and capture time. Existing rates carry their original timestamp when an update cannot refresh them. Prices can change and are estimates for the recorded usage, not invoices.

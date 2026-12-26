@@ -42,6 +42,13 @@ _GROUPS = {
         "carried_forward",
         "publication_limit",
     ),
+    "gitlab_history": (
+        "history_reviews",
+        "history_fresh",
+        "history_verified",
+        "history_unverified",
+        "history_lost_reviews",
+    ),
     "coverage": ("selected", "completed", "reused", "failed", "waived", "excluded"),
     "tool_calls_by_name": (*sorted(PUBLIC_REVIEW_TOOL_CALL_NAMES), "other"),
     "mcp": ("servers", "calls"),

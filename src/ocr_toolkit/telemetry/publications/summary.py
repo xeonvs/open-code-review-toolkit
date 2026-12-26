@@ -27,7 +27,7 @@ from .status import (
     parse_status_note,
     publication_body,
 )
-from .translations import binary_exclusion_count, canonical_outcome_line
+from .translations import binary_exclusion_count, canonical_outcome_line, gitlab_history_counts
 from .usage import parse_ocr_token_usage, parse_review_model, parse_usage
 
 
@@ -195,6 +195,11 @@ def parse_publication(body: str) -> dict[str, Any] | None:
             and coverage.get("selected") == coverage.get("completed")
         ):
             coverage, coverage_invalid = {}, True
+    history = (
+        gitlab_history_counts(visible, technical, coverage)
+        if current_summary and technical and outcome == "incomplete"
+        else {}
+    )
     findings, counts = finding_counts(status_text, visible, metrics_text)
     if outcome == "skipped":
         findings = None
@@ -234,6 +239,7 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "categories": {key: value for key, value in counts.items() if key not in SEVERITIES},
         "posting": posting,
         "coverage": coverage,
+        **({"gitlab_history": history} if history else {}),
         **({"coverage_invalid": True} if coverage_invalid else {}),
         "federation": federation,
         "publication_filter": publication_filter,

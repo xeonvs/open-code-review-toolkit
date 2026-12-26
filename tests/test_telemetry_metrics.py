@@ -1228,3 +1228,49 @@ def test_cache_premium_keeps_its_sign_in_html(lang, rate, display):
     html, report = build_report(source, anonymize=True, costs=True, lang=lang)
     assert report["technical"]["cost"]["cache_effect"]["cache_difference_usd"] < 0
     assert display in html
+
+
+@pytest.mark.parametrize("language", ["ru", "en"])
+@pytest.mark.parametrize("lost", [False, True])
+def test_gitlab_history_reports_only_proven_exclusions(monkeypatch, language, lost):
+    """Round-trip the current MR phrases through the offline JSON and HTML report."""
+    from ocr_toolkit.common.catalogs import catalog
+    from ocr_toolkit.posting.approval import ApprovalResult, ApprovalStatus
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+    labels = catalog("reporting", language)
+    text = labels["gitlab_history_lost" if lost else "gitlab_history"].format(count=2)
+    note = summarize_result(
+        0,
+        0,
+        0,
+        0,
+        outcome_status="partial",
+        reviewer_guide=text,
+        approval_result=ApprovalResult(
+            ApprovalStatus.NOT_ELIGIBLE, labels["gitlab_partial_approval"]
+        ),
+        coverage_summary="Coverage: selected 4; completed 4; reused 0; failed 0; waived 0; excluded 2.",
+    )
+    body = build_marked_note_body(summary_with_run_marker(note, "a" * 32))
+    publication = parse_publication(body)
+    assert publication and publication["coverage"]["reused"] == 0
+    assert publication["approval_primary_reason"] == "paths_excluded"
+    for altered in (
+        body.replace(text, "> " + text),
+        body.replace(text, text + "\n" + text),
+        body.replace("excluded 2", "excluded 1"),
+    ):
+        assert "gitlab_history" not in parse_publication(altered)
+    snapshot = _snapshot()
+    snapshot["records"][0]["reviews"] = [publication]
+    for costs in (False, True):
+        html, report = build_report(snapshot, anonymize=True, costs=costs, lang=language)
+        assert report["technical"]["counts"]["gitlab_history"] == {
+            "history_reviews": 1,
+            "history_fresh": 4,
+            "history_verified": 0 if lost else 2,
+            "history_unverified": 2 if lost else 0,
+            "history_lost_reviews": int(lost),
+        }
+        assert html.count(catalog("telemetry", language)["history_note"]) == 1

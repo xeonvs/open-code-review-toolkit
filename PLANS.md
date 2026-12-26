@@ -69,7 +69,7 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-027 | Preserve visibility of prior findings during local reuse. | WQ-23 | done |
 | REQ-028 | Assess secure GitLab history and findings continuity before a version decision. | WQ-24 | done |
 | REQ-029 | Preserve local history across refresh with native registration proof. | WQ-25 | done |
-| REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | in_progress |
+| REQ-030 | Qualify experimental cross-runner GitLab reuse before opt-in delivery. | WQ-26 | done |
 
 ### Explicit Non-Goals
 
@@ -151,7 +151,7 @@ branch. Bring it into the delivery after approval or verify it has landed.
   Measure actual dispatch, signed coverage and live discussions. Treat
   user exclusions as partial coverage only. Keep the fixture outside
   production and stop if identical histories permit different decisions.
-- WQ-26 `in_progress` — REQ-030. Trust project CI administrators and their
+- WQ-26 `done` — REQ-030. Trust project CI administrators and their
   runners for the pinned configuration profile. Test history transfer
   under Developer permissions and require the current diff, findings
   and approval checks in WQ-24 before shipping an opt-in.
@@ -1019,10 +1019,13 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-WQ-25 is complete locally. WQ-26 has an opt-in implementation and CE
-qualification. Complete the reporting check by separating GitLab history
-from native reuse in offline telemetry. Check the producer, current and
-older summaries, and both languages without estimating saved spending.
+WQ-25 and WQ-26 are complete locally. The CE permission-loss and successful
+retry summaries each reported four completions and two exclusions. Offline
+telemetry separated the two verified skips from the two unverified skips,
+with zero native reuse. The retry preserved three open threads. Only
+observed narrowed summaries count. Full fallback frequency and cost savings
+remain unknown. Shared limits and progress retain their existing preview
+and job-log surfaces. Private local account state stays out of GitLab.
 Reconcile branch, milestone, draft and release metadata before promotion.
 
 WQ-23 and WQ-24 are local only. Wait for authorization before pushing
@@ -1030,7 +1033,7 @@ the outstanding commits to draft #483. GitLab history remains off by default.
 
 WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22
 and their review corrections are part of the Toolkit draft checkpoint.
-Resume WQ-06 after the WQ-26 decision and draft #483 approval. Verify the guide
+Resume WQ-06 after draft #483 approval. Verify the guide
 anchor on main before the site goes live. Run a fresh full gate before
 promotion. Advance the GitLab example with its matching wheel in WQ-06.
 

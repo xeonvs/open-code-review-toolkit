@@ -705,6 +705,12 @@ def technical_section(
 
     delivery, technical = report["delivery"], report["technical"]
     weekly = report["trends"]["weekly"]
+    history = technical["counts"].get("gitlab_history")
+    history_panel = (
+        _panel(ui, "gitlab_history", _cards(ui, history) + ui.note("history_note"))
+        if history
+        else ""
+    )
     resources = _panel(ui, "ops_review_usage", _usage(ui, technical, weekly), kind="ops-usage")
     if costs:
         resources = (
@@ -735,6 +741,7 @@ def technical_section(
         + '<div class="panel ops-calendar">'
         + activity_calendar(ui, report)
         + "</div>"
+        + history_panel
         + resources
         + _panel(
             ui,

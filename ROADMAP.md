@@ -31,6 +31,9 @@ to show which capabilities teams can rely on and where work remains.
 - **Developers** can distinguish selected files from exclusions, see why
   history could not be saved and [evaluate a reviewer](docs/model-study.md)
   against known defects.
+- **GitLab teams** can opt into [file reuse on disposable runners](docs/gitlab.md#experimental-file-reuse).
+  Shortened reviews keep prior discussions open and block automatic approval.
+  [Telemetry](docs/telemetry.md#gitlab-file-reuse) distinguishes verified skips from lost history.
 - **Teams** can see repeated warning counts and admitted unfinished-file
   details even when publication filters other text. Ambiguous credential-like
   test counts remain protected. [Use unambiguous wording](docs/local.md#offline-dlp-audits).

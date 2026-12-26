@@ -1,4 +1,11 @@
 {
+  "gitlab_history": "GitLab file reuse",
+  "history_reviews": "Narrowed reviews",
+  "history_fresh": "Fresh file completions",
+  "history_verified": "Files skipped with verified history",
+  "history_unverified": "Skipped files without renewed proof",
+  "history_lost_reviews": "Reviews with unverified history",
+  "history_note": "These counts cover published summaries with explicit history evidence. Skipped files are part of exclusions. Native OCR reuse is counted separately. File counts cannot establish token or cost savings.",
   "partial_period_note": "Shaded areas mark partial weeks.",
   "matrix_scroll_note": "Scroll the table horizontally to see any columns beyond the right edge.",
   "rating_sample": "Rated {rated} of {total}",
