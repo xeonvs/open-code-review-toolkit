@@ -161,6 +161,12 @@ one run. Each caller, including a cache hit or shared-flight waiter, gets its ow
 attempt and terminal outcome and consumes delivery budgets. One waiter's cancellation
 does not silently cancel the other waiters' shared operation.
 
+File selection does not isolate an external result. OCR may group the remaining
+files differently after an exclusion, and the gateway tracks publication and
+cross-server restrictions across the run. A file with no direct calls in the
+previous trace is insufficient proof of independence. With external MCP enabled,
+local `--reuse` refuses before inference and GitLab falls back to full review.
+
 ## Receipts and outcomes
 
 `ocr.federation/v2` is a closed content-free finalized receipt bound to run_id.

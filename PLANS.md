@@ -1100,6 +1100,27 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+WQ-26 external MCP experiment completed. For 0.20.0, local `--reuse`
+with external MCP stops before inference. GitLab performs a full review.
+[OCR #2500](https://github.com/alibaba/open-code-review/issues/2500)
+proposes preserving review groups on retries of the same revisions.
+That alone cannot establish independence across pushes.
+
+On a fixed synthetic range, OCR 1.15.2 and a scripted model reviewed four
+files separately. Excluding one file with no findings or external calls
+put the other three in one conversation. A comment on `prior.py` then
+reflected a tool reply for `example.py`. Restoring all four files restored
+the original separation. This tested `--exclude`. Native preview reports
+selection but cannot predict the final groups. Even when reducing five
+files to four, two valid grouping policies gave different results.
+
+The real gateway also changed publication and second-server admission
+after a first-server reply. One native comment call produced two findings.
+A cross-group batch correctly invalidated attribution. In synthetic traces
+equal call counts did not establish equality of requested and executed
+paths. A safe skip needs a verified partition before dispatch, complete
+per-group tool and finding attribution, and no reuse of run-wide context.
+
 Verified the production 300-second deadline on local GitLab CE 19.7.0
 with two disposable GitLab Runner 19.7.0 containers, the working-tree wheel,
 OCR 1.15.2 and synthetic HTTPS model and MCP services. The control job
@@ -1109,6 +1130,27 @@ findings. Post retained the open discussion, added one new inline finding
 and withheld the protected text again. The MR summary parsed as degraded.
 The receipt recorded verified cleanup and an independent MCP approval
 blocker alongside the DLP blocker. Neither job approved the MR.
+
+WQ-26 federation prototype on GitLab CE 19.7.0 and OCR 1.15.2. Two runner
+registrations used the jobs API, disposable checkouts and real artifacts.
+An isolated prototype bound the HTTPS registry and credential digest to the
+existing private scope and checked gateway counts against native tool calls.
+With a scripted model, the second run reviewed four of six files after an edit.
+Both external searches (zero and one hit) ran again. Changing a tool
+description restored 6/6. The open discussion survived without a duplicate.
+
+In the prototype, an external call disqualified its group from reuse. Requiring that same
+qualification to attribute a withheld finding initially lost the whole
+inventory. In a separate singleton probe, matching one observed comment
+call per finding owner to the original paths allowed attribution only.
+Two copied passages stayed withheld, including one in a different group.
+The next runner repeated 5/7 files and kept one open discussion. No
+external result or finding text crossed jobs in the history.
+
+Publication checks use material from the whole run. In fresh
+synthetic model runs a normalized 24-character overlap with the manual
+blocked one finding while a paraphrase passed. Earlier omitted wording
+was unavailable.
 
 WQ-26 follow-up verified on isolated GitLab CE 19.7.0. Two registered
 runners took real MR jobs through the runner API. Each job used a fresh
