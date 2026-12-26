@@ -1624,7 +1624,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         else "partial"
         if summary_outcome.excluded_count
         or summary_outcome.waived_count
-        or (ordinary_coverage is not None and summary_outcome.reused_count)
+        or summary_outcome.reused_count
         else "publication-filtered"
         if publication_state == "publication-filtered"
         and summary_outcome.kind in {"clean", "warning"}
@@ -2102,17 +2102,17 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 def preserves_previous_findings(
     outcome: ReviewOutcome, review_identity: ReceiptReviewIdentity | None
 ) -> bool:
-    """Share the prior finding policy between carry-forward and cleanup."""
+    """Preserve prior findings even for direct native reuse without a CI receipt."""
 
     return (
         outcome.kind == "partial"
         or outcome.publication_incomplete
+        or outcome.reused_count > 0
         or (
             review_identity is not None
             and (
                 outcome.excluded_count > 0
                 or outcome.waived_count > 0
-                or outcome.reused_count > 0
                 or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
             )
         )

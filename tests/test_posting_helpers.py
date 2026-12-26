@@ -1490,6 +1490,7 @@ class PostingIdentityTests(unittest.TestCase):
         self.assertEqual(calls, ["fields 'status' and 'summary.budget_exceeded' disagree"])
 
     def test_manifest_partial_preserves_previous_review_and_reports_coverage(self) -> None:
+        """Both incomplete and reused native work must preserve prior findings."""
         notes: list[str] = []
         cleanup_calls: list[str] = []
         summary_cleanup_calls: list[str] = []
@@ -1543,13 +1544,23 @@ class PostingIdentityTests(unittest.TestCase):
             ),
             patched_attr(workflow, "resolve_requested_discussions", lambda *_args: None),
         ):
-            exit_code = workflow.post_results(gitlab_config(), result_data)
+            self.assertEqual(workflow.post_results(gitlab_config(), result_data), 0)
+            # Direct native posting outside CI has no Toolkit receipt to
+            # prove that a reused item replaced its previous findings.
+            result_data["status"] = "complete"
+            manifest = result_data["manifest"]
+            manifest["terminal_state"] = "complete"
+            manifest["coverage"]["failed"] = []
+            manifest["coverage"]["reused"] = [{"item_id": "b"}]
+            self.assertEqual(workflow.post_results(gitlab_config(), result_data), 0)
 
-        self.assertEqual(exit_code, 0)
         self.assertEqual(cleanup_calls, [])
-        self.assertEqual(summary_cleanup_calls, ["summary"])
-        self.assertIn("Coverage: selected 2; completed 1", notes[0])
-        self.assertNotIn("No issues found", notes[0])
+        self.assertEqual(summary_cleanup_calls, ["summary", "summary"])
+        self.assertEqual(len(notes), 2)
+        for note in notes:
+            self.assertIn("Coverage: selected 2; completed 1", note)
+            self.assertNotIn("No issues found", note)
+        self.assertIn("reused 1", notes[1])
 
     def test_filtered_publication_posts_safe_new_findings_and_preserves_previous(self) -> None:
         notes: list[str] = []

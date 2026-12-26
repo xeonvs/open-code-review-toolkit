@@ -6,7 +6,7 @@ plan_schema_version: 2
 
 Status: active
 Owner: root
-Last Updated: 2026-12-25
+Last Updated: 2026-12-26
 Release classification: release-required
 Target release: 0.19.2
 
@@ -20,6 +20,10 @@ through publication filtering. Make telemetry easier to read and compare across 
 direct_execution
 
 ### Requested Scope
+
+Prevent file-only reuse from silently omitting earlier findings. Assess
+whether the disposable GitLab runner experiment can preserve that guarantee
+and authenticate the producer in normal CI. Commit locally without pushing.
 
 Include a second opinion on agent-written code as the central message of
 the README, practical guide and companion landing. Keep the #484 calculations intact.
@@ -58,6 +62,8 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-026 | Distinguish reproduced steps from code inspection, link prior decisions and require feature safety notes. | WQ-22 | done |
 | REQ-025 | Help operators investigate inference 404s without leaking model identifiers or silently changing network behavior (#487). | WQ-21 | done |
 | REQ-008 | Deliver through protected PRs, stable publication, site checks and verified cleanup. | WQ-06 | pending |
+| REQ-027 | Preserve visibility of prior findings during local reuse. | WQ-23 | done |
+| REQ-028 | Assess secure GitLab history and findings continuity before a version decision. | WQ-24 | done |
 
 ### Explicit Non-Goals
 
@@ -87,6 +93,10 @@ and [review defaults](https://github.com/alibaba/open-code-review/blob/v1.15.2/c
 
 ### User Decisions And Answers
 
+The owner proposed rechecking files with findings and a conditional 0.20.0
+experiment, disabled by default, with possible activation in 0.20.1. Keep
+the current release target unless CI integration is demonstrated. No push.
+
 Plan Toolkit 0.19.2 and assign its open issues to the milestone now. Replace
 the outdated local OCR and remove stale local binaries. Full release closure
 includes the previously requested site rollout and repository cleanup.
@@ -111,6 +121,15 @@ is a patch release. Local cleanup process commit e6c2951 remains on its own
 branch. Bring it into the delivery after approval or verify it has landed.
 
 ### Current Work Queue
+
+- WQ-23 `done` — REQ-027. Bind finding presence to authenticated
+  completion identities. Require proven carry or native review. Preserve
+  exact continuation and clean file skips. Older ambiguous history starts cold.
+- WQ-24 `done` — REQ-028. Compare the synthetic GitLab transfer with
+  production review, posting and approval. Document blockers and conditions
+  for opt-in without granting publication rights to a local result. Check
+  direct native posting without a CI profile too. Preserve previous findings
+  and show partial coverage whenever a native result includes reused work.
 
 - WQ-01 `done` — REQ-001 confirm live refs and issues, assign milestone 44 and update the local OCR.
 - WQ-02 `done` — REQ-005 and REQ-009 verified publishable test-count wording and corrected the network benchmark interval. Ambiguous credential input remains denied and the #478 admission request remains open. Toolkit self-review passed on the original stage. The aggregate review included the measurement change.
@@ -236,6 +255,11 @@ behavior before changing any persisted schema.
 
 ### Verification
 
+- WQ-23 exercise real preview and dispatch after a different file changes,
+  group replay failures, exact resume, state tampering and interrupted writes.
+- WQ-24 compare same-project artifact selection, stale and foreign controls,
+  previous findings, missing evidence and the production posting boundary.
+
 - WQ-19 check live transitions, privacy, invalid snapshots and unchanged telemetry parsing. Exercise local and CI dispatch with Analysis and narrowed local reuse against synthetic peers.
 - WQ-20 drive both review and post with a synthetic GitLab job and supported OCR. Cover off, on, label absent and label matched, including direct and draft recovery. Check closed reasons, tampered signatures, missing and legacy reasons, operational partials, label consumption, no new approval, no private text and unchanged failure exits. The issue's local stub stops at reading the artifact.
 - WQ-21 use a counting synthetic peer. Test validation off, on and auto, allowlists, preflight refusal, exact model override, provider override, ambiguous models, missing URL, unsupported auth, mixed failures, pagination, redirects, malformed or oversized responses, timeout and hostile identifiers. Assert zero extra inference calls and at most one opted-in metadata request. Only a complete valid list can support a negative hint. Keep unknown on ambiguity and verify job log redaction and unchanged post behavior. Check the existing validation setting and ID disclosure conditions.
@@ -318,6 +342,41 @@ behavior before changing any persisted schema.
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+2026-12-26 — The combined local gate passed 9,017 tests and 366 subtests,
+with 218 skips and 91.03% coverage. Separate OCR 1.15.2 loopback checks
+covered fresh dispatch, mixed clean and marked files, exact continuation,
+edited heads, invalidated dependency proof and both installed distributions.
+With a visible finding after filtered review, each distribution dispatched
+one file and skipped 16. All 30 installed native GitLab scenarios passed.
+These checks do not qualify cross-runner reuse for CI.
+
+2026-12-26 — WQ-23 and WQ-24. The baseline disposable GitLab CE 19.7
+experiment used a local-mode adapter inside isolated jobs. A second run
+reviewed one file of five. After an unrelated edit it missed the earlier
+defect while a cold run still found it. The adapter compared two downloads
+of one artifact, rejected another MR and a stale generation, and required a
+specific parent and synthetic provider. That proves transport under those
+conditions only. A Developer could download the metadata. The experiment
+did not establish trusted production, CI posting or automatic approval.
+
+The local fix binds finding presence to each completed file before filtering.
+An unproven match with findings stays in the fresh selection. Exact native
+resume and proven group carry keep their own validation. Direct native
+posting without a CI profile previously called full cleanup for a complete
+manifest with reused work. A regression observed that deletion before the
+fix. The posting, freshness and approval suites passed 471 tests afterward.
+
+Keep the 0.19.2 target. Neither a shared local key nor a runner re-signing
+downloaded state supplies producer proof. The observed job-list access is
+outside the documented [job token contract](https://docs.gitlab.com/ci/jobs/ci_job_token/).
+Before considering CI opt-in, demonstrate independent producer verification
+and a current receipt covering the original diff and each omitted file in
+the normal review and post commands. Include competing and retried jobs,
+changed policy and credentials, a concurrent push, an unresolved finding
+on an unchanged file, and a missing artifact. Untrusted history must give
+no coverage credit. A narrowed run must preserve earlier threads and never
+approve. The private local result remains ineligible for posting.
 
 #### WQ-08 range retention and registration follow-up
 
@@ -684,6 +743,10 @@ No new upstream OCR patch and no active competing release PR at intake.
 
 ### Risks And Recovery
 
+Re-review can cost more and can miss a previous finding. Never infer
+resolution from omission. Reject unsupported state and keep CI reuse off
+when producer identity or current coverage cannot be established.
+
 #477 crosses DLP and historical telemetry readers. Prefer a separately
 validated diagnostic projection and keep global or unproven loss conservative.
 #478 can weaken detection if accepted by shape alone. Keep existing admission
@@ -693,6 +756,9 @@ cohorts. Mark unavailable results explicitly. Revalidate exact refs before
 protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
+
+WQ-23 and WQ-24 are local only. Wait for authorization before pushing
+the outstanding commits to draft #483. CI history remains disabled.
 
 WQ-12 through WQ-18 reached drafts #483 and site #20. WQ-19 through WQ-22
 and their review corrections are part of the Toolkit draft checkpoint.

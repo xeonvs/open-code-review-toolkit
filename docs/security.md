@@ -210,6 +210,21 @@ automatic approval while preserving publication of the safely reviewed subset.
 Any reused native work blocks a new automatic GitLab approval and preserves
 prior finding threads.
 
+Do not import a runner's local history into another job. Two matching
+downloads by MR ref and job ID can both come from the same untrusted
+producer. A job name, a successful pipeline and a matching commit alone
+cannot establish which configuration, executable, rules or provider ran.
+Artifact readers can also learn which files had findings if they can
+reconstruct file identities. Keep completion records private, including
+their finding flags. Never export the local signing key or re-sign downloaded
+state with a new runner's key.
+
+The current job must establish its own immutable selection, policy and DLP
+decisions. A local exclusion does not count as a native completion or a
+verified CI reuse event. Posting rejects local incremental results and CI
+requires a current receipt. An earlier receipt cannot authorize publication,
+cleanup or approval in a later job.
+
 GitLab Runner may externalize checkout credentials and Git settings through an
 unconditional `include.path` in the direct checkout's local config. Runner
 owns that configuration. Its settings grant no authority to select fewer files

@@ -29,6 +29,13 @@ Each job starts a fresh review of the selected MR changes. A later push
 can reuse earlier discussion decisions. It cannot load the file history
 of a [local review](local.md#review-a-fix-after-an-earlier-review).
 
+Keep the private local state and report out of CI artifacts and caches.
+If a native result includes reused work, the summary indicates partial
+coverage and the bot preserves prior findings, even when the new result
+contains no comments. Automatic approval stays blocked. A missing comment
+does not establish that the defect was fixed. Check the original discussion
+against the current diff before resolving it.
+
 Starting with 0.18.2, look for `OCR progress:` in the job log after
 preflight. A supported Linux runner shows major stages and a line every
 30 seconds during long waits. The [progress fields](configuration.md#review-progress)
