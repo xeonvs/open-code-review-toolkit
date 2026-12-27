@@ -96,7 +96,7 @@ Set `OCR_REVIEW_LANGUAGE=Russian` or `ru-RU` for Russian Analysis labels
 and diagnostics. Other languages without a catalog use English labels.
 The toolkit preserves the model's admitted text.
 The explicit forms `--analysis=true` and `--analysis=false` also work.
-The separate Analysis budget defaults to **100,000 tokens** in 0.18.2.
+The separate Analysis budget defaults to **100,000 tokens**.
 `--analysis-max-tokens-budget` overrides `OCR_ANALYSIS_MAX_TOKENS_BUDGET`.
 Setting a budget alone leaves Analysis off. Explicit `0` keeps unlimited
 Analysis with `--analysis` or `OCR_ANALYSIS=true`. Auto rejects zero.
@@ -268,7 +268,7 @@ review and are rejected before OCR runs. Check `ocr-ci review --help`, the
 [local input contract](#inputs-and-isolation), and the exact invocation before
 starting the model.
 
-Since 0.20.0, `ocr-ci local` and `ocr-ci review --local` read the same
+`ocr-ci local` and `ocr-ci review --local` read the same
 [Review limits](configuration.md#token-controls) as GitLab. Check inherited
 `OCR_MAX_TOKENS_BUDGET` and `OCR_MAX_TOOLS` with `--preview` before running.
 Explicit `--max-tokens-budget` and `--max-tools` after `--` take precedence.
@@ -383,7 +383,7 @@ Markdown for the complete admitted findings and file origins. **Reviewed now** c
 **Carried with proof** means the whole group passed input and dependency
 checks, and the toolkit revalidated its findings against current source and
 disclosure rules. **Not reviewed again** identifies unchanged files with their
-last head and OCR run recorded by an eligible reuse review. From 0.20.0 a
+last head and OCR run recorded by an eligible reuse review. A
 file with a reported finding cannot enter this category. If the finding
 cannot be carried with proof or restored by exact native continuation,
 OCR reviews the file again. **Unfinished** identifies outstanding native work. A cross-file edit
@@ -404,7 +404,7 @@ invalidate primary findings. The eligibility count precedes delivery. Check
 stderr for confirmation of the subsequent write. Before saving, the toolkit
 rechecks the native account binding. If it changed during review or cannot
 be verified, stderr explains why new results and checkpoints were not saved.
-With OCR 1.15.0 through 1.15.2, even an identical replacement of the
+When Toolkit relies on registration metadata, even an identical replacement of the
 registration file changes its metadata.
 An automatic credential refresh and an account switch can both replace the
 file. Toolkit checks metadata only and cannot tell which occurred. The
@@ -418,8 +418,8 @@ settings and `--reuse --preview`. Check the fresh file count.
 Previously retained entries and an interruption checkpoint have separate
 checks. If no compatible history remains, expect a full review.
 
-**Upgrading from 0.19.1.** The old `ocr.local-reuse/v1` file history
-does not say whether each file had findings. Version 0.20.0 requires
+**Upgrading file history.** The old `ocr.local-reuse/v1` file history
+does not say whether each file had findings. Toolkit requires
 `ocr.local-reuse/v2` for file skips. An authenticated v1 record can
 therefore produce `reuse_no_prior` even when its file still exists. Keep
 the previous report. Run `ocr-ci local range BASE HEAD --reuse --preview`
@@ -432,7 +432,7 @@ Preview and review cannot identify which input changed from that value
 alone. Compare rules, flags, model and provider settings, the qualified
 binary, toolkit version, checkout and registration.
 
-From 0.20.0 a rebuilt isolated wheel environment (for example with `uvx`)
+A rebuilt isolated wheel environment (for example with `uvx`)
 can reuse local file history and checkpoints at a different path. Keep the
 same base Python installation and the same Toolkit and dependency contents.
 Changing the Toolkit version, even for a patch release, requires a fresh
@@ -463,7 +463,7 @@ For a long ChatGPT review that already needs fresh work, the optional
 `ocr llm models` check in [review preparation](#review-preparation) can
 let OCR refresh credentials before Toolkit binds the run. It contacts
 the provider and may invalidate earlier history, so repeat the preview
-afterwards. OCR 1.15.2 only refreshes when due. This cannot force a refresh
+afterwards. OCR refreshes credentials only when due. This cannot force a refresh
 or prevent one later in the review. Matching `ocr auth status` output
 before and after does not establish which registration handled the run.
 
@@ -487,7 +487,7 @@ files to OCR and skips 15. Check the skipped file count in the report.
 The number of model requests and the token cost can still vary.
 
 The file identity includes both paths, modes and blobs at the base and head.
-From 0.20.0, a narrower range can retain completions for files outside its
+A narrower range can retain completions for files outside its
 diff. Returning to a wider range can skip those files with their original
 run IDs if they have no recorded findings. Current selections take
 priority within the 512-file limit. Reassigned files, excluded paths and

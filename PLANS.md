@@ -6,7 +6,7 @@ plan_schema_version: 2
 
 Status: active
 Owner: root
-Last Updated: 2026-12-26
+Last Updated: 2026-12-27
 Release classification: release-required
 Target release: 0.20.0
 
@@ -21,13 +21,15 @@ direct_execution
 
 ### Requested Scope
 
-Carry the former 0.19.2 scope into 0.20.0. Integrate the OCR #2497
-registration protocol for local ChatGPT history without raising the OCR
-floor. Keep the GitLab experiment separate and off by default. Push only the reviewed Toolkit changes to draft #483.
+Carry the former 0.19.2 scope into 0.20.0. Recommend OCR 1.15.3 and
+retain 1.15.0 as the minimum. Ship without waiting for OCR #2498 or #2503.
+Keep registration binding gated by executable evidence and experimental
+GitLab history off by default. Update Toolkit draft #483 and site draft #20.
+Stable publication and site deployment remain separate decisions.
 
 Prevent file-only reuse from silently omitting earlier findings. Assess
 whether the disposable GitLab runner experiment can preserve that guarantee
-and authenticate the producer in normal CI. Commit locally without pushing.
+and authenticate the producer in normal CI.
 
 Include a second opinion on agent-written code as the central message of
 the README, practical guide and companion landing. Keep the #484 calculations intact.
@@ -53,13 +55,13 @@ implementation and stable delivery. Open the plan-only draft against dev.
 | REQ-012 | Verify the original registration before saving local recovery state and warn on changes or failed verification. | WQ-08 | done |
 | REQ-013 | Explain model selection using the reported case in #484, with limits and a repeatable local recipe. | WQ-09 | done |
 | REQ-014 | Verify OCR cache counters, compare matched review costs and coverage, extend #484 and coordinate site navigation. | WQ-10 | done |
-| REQ-015 | Qualify OCR 1.15.2 as recommended in #485, preserve minimum 1.15.0 and replace the local 1.15.1 executable. | WQ-11 | done |
+| REQ-015 | Qualify OCR 1.15.2 (#485) and 1.15.3 (#488), recommend and install 1.15.3, preserve minimum 1.15.0. | WQ-11 | done |
 | REQ-016 | Bound the additional findings and cost in #484, update the site and guide, and scope three inactive analytics proposals. | WQ-12 | done |
 | REQ-017 | Require feasibility evidence before recommending work and reassess BL-027 to BL-029. | WQ-13 | done |
 | REQ-018 | Remove BL-027 through BL-029, reassess BL-026 and require evidence before backlog admission. | WQ-14 | done |
 | REQ-019 | Investigate the four retired questions and assess the seven remaining items against the admission criteria. | WQ-15 | done |
 | REQ-020 | Retire six proposals, narrow BL-025 to a declared nested stack and assess consistent local and CI limits for 0.19.2. | WQ-16 | done |
-| REQ-021 | Apply shared Review limits locally and in CI, including older templates. Keep local. | WQ-17 | done |
+| REQ-021 | Apply shared Review limits locally and in CI, including older templates. | WQ-17 | done |
 | REQ-022 | Define how AI agents submit issues and PRs, including human authorization, evidence, privacy and disclosure. | WQ-18 | done |
 | REQ-023 | Show observed file checkpoints during local and CI reviews, without ETA. | WQ-19 | done |
 | REQ-024 | Preserve provider failure guidance through GitLab Analysis label recovery (#486). | WQ-20 | done |
@@ -104,6 +106,12 @@ Limit assessment used the GitLab review recipe and OCR 1.15.2
 and [review defaults](https://github.com/alibaba/open-code-review/blob/v1.15.2/cmd/opencodereview/review_cmd.go).
 
 ### User Decisions And Answers
+
+On 2026-12-27 the owner approved OCR 1.15.3 and both draft updates.
+This supersedes earlier local-only checkpoints below. Reassess the two
+upstream changes independently at 0.20.1 intake using the
+[qualification steps](docs/development.md#rechecking-ocr-registration-and-resume).
+Neither upstream merge enables a capability by itself.
 
 The owner proposed rechecking files with findings and a conditional 0.20.0
 experiment, disabled by default, with possible activation in 0.20.1. Keep
@@ -210,9 +218,9 @@ branch. Bring it into the delivery after approval or verify it has landed.
 - WQ-08 `done` — REQ-012 protect history and checkpoint updates after report delivery.
 - WQ-09 `done` — REQ-013 document #484 and link the case from the README and companion site.
 - WQ-10 `done` — REQ-014 verified native usage and delivered local cache comparisons, #484 estimates and companion llms.txt.
-- WQ-11 `done` — REQ-015 qualified OCR 1.15.2, verified the unchanged floor and replaced the local executable.
+- WQ-11 `done` — REQ-015 qualified OCR through 1.15.3, verified the unchanged floor and replaced the local executable.
 - WQ-12 `done` — REQ-016 verify both endpoints against category and unique counts. Check measurement boundaries against current telemetry and BL-026.
-- WQ-13 `done` — REQ-017 route proposals to feasibility review, check current data and explicit stop conditions, and reconcile the roadmap. Keep local.
+- WQ-13 `done` — REQ-017 route proposals to feasibility review, check current data and explicit stop conditions, and reconcile the roadmap.
 - WQ-14 `done` — REQ-018 retire unsupported entries, reconcile references and verify the admission rule. Preserve #484 and the site.
 - WQ-15 `done` — REQ-019 tested existing capabilities and ambiguous cases with synthetic inputs. Recorded evidence and recommendations only.
 - WQ-16 `done` — REQ-020 reconciled backlog, roadmap, strategy, signal audit and documentation checks. Evaluated limit precedence without changing runtime behavior.
@@ -430,6 +438,37 @@ behavior before changing any persisted schema.
   production, then apply bounded cleanup and recheck.
 
 ### Latest Validation Results
+
+#### WQ-11 follow-up — OCR 1.15.3
+
+[Hosted qualification](https://github.com/xeonvs/open-code-review-toolkit/actions/runs/52089242243)
+opened #488 against the published 1.15.1 baseline. Its contract observations
+and asset digests match the local adjacent qualification against 1.15.2.
+Default discovery found both patches on main and none in the draft.
+Keep default inputs for routine runs. The form now explains how to select
+main and discover releases. General guides refer to behavior and the
+release manifest. The site links to the stable tag at build time.
+
+The [adjacent diff](https://github.com/alibaba/open-code-review/compare/v1.15.2...v1.15.3)
+leaves preview status, provider filters, exclusion priority, size and deletion
+gates, rename handling, rules and reviewable extensions unchanged. Session
+responses add `request_no` for concurrent viewer requests. Toolkit reads the
+response tool calls and still requires independent proof for history.
+Upstream viewer comparison of running sessions, Windows summary caching,
+ACP, DeepSeek Harness, Pages and documentation changes require no adaptation.
+The optional inclusive line overlap in the upstream GitLab example cannot
+prove finding identity. Keep Toolkit's cross-push matching and readback.
+
+Local Linux amd64 Docker qualification and the installed Darwin arm64
+probes passed. Both reused 15 of 17 files after two edits and recovered
+three completed files after interruption. Rule changes required a full
+review. The owner selected 1.15.3 with the 1.15.0 floor. Update the
+example with its wheel in WQ-06. All 36 Linux provider, cache and read
+checks passed. The focused Darwin suite passed 769 tests.
+[OCR #2498](https://github.com/alibaba/open-code-review/pull/2498) and
+[OCR #2503](https://github.com/alibaba/open-code-review/pull/2503) are
+absent from this tag. Retain the registration metadata check and the external
+MCP restrictions. Revisit each capability on a released, verified binary.
 
 2026-12-26 — WQ-25. Six local CLI scenarios passed on a disposable
 copy with only the test executable admitted for the new capability.
@@ -1100,6 +1139,19 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
+The owner approved both draft updates with OCR 1.15.3. Keep the published
+example paired with its existing wheel until WQ-06. Before promotion,
+review both draft heads, reconcile the remaining admission request in #478,
+and verify the protected checks. Revisit OCR #2498 and #2503 independently
+at the next intake using the [recorded procedure](docs/development.md#rechecking-ocr-registration-and-resume).
+Neither blocks 0.20.0. The full local gate passed 9,118 tests and 366
+subtests with 219 skips and 90.83% coverage. The site passed a clean
+installation, audit, Astro check, four tests and a strict build. The
+release-specific compatibility link and GitLab disclosure were checked
+at 375 and 1440 px.
+
+#### Earlier draft checkpoints
+
 Toolkit self-review of b545b0b..f432719 with `--reuse` reviewed six of six
 selected files fresh. Reviewed the excluded HTTPS tests separately. Both
 findings reproduced before correction. An unread relay buffer blocked
@@ -1208,9 +1260,8 @@ summary refusal failed even with non-strict post. A 403 before selection
 restored all six files. All four distinct threads stayed open with their
 original IDs, and the new artifact contained only the two clean paths.
 
-The owner authorized updating Toolkit draft #483 only. WQ-23 through
-WQ-28 are included. Keep GitLab reuse off by default. Keep the companion
-site draft unchanged and retain the published install pins until WQ-06.
+The Toolkit-only checkpoint included WQ-23 through WQ-28. GitLab reuse
+remained off by default.
 
 Toolkit self-review with `--reuse` from d584d8b to 5ce83a4 covered all
 33 selected files across 21 commits. No prior history matched. OCR excluded
@@ -1247,7 +1298,7 @@ rollout and cleanup have explicit steps.
 
 ### Reconciliation Check
 
-Milestone 44 contains #477–#482 and #484–#487. Draft #483 targets dev from the checked
+Milestone 44 contains #477–#482 and #484–#488. Draft #483 targets dev from the checked
 release branch and carries the same milestone. Keep the cleanup-only commit
 separate until delivery.
 

@@ -115,7 +115,7 @@ def test_save_requires_the_original_active_registration(tmp_path, monkeypatch, c
     assert REGISTRATION not in stderr and OTHER not in stderr
 
 
-@pytest.mark.parametrize("version", ["1.15.0", "1.15.1", "1.15.2"])
+@pytest.mark.parametrize("version", ["1.15.0", "1.15.1", "1.15.2", "1.15.3"])
 def test_released_binaries_keep_the_metadata_contract(version):
     """Native ChatGPT login support alone cannot qualify registration binding."""
 

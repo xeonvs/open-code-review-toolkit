@@ -1,6 +1,6 @@
 {
-  "monitoring_floor": "1.15.2",
-  "recommended_version": "1.15.2",
+  "monitoring_floor": "1.15.3",
+  "recommended_version": "1.15.3",
   "releases": [
     {
       "assets": [
@@ -1233,6 +1233,71 @@
       "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.15.2",
       "status": "tested",
       "version": "1.15.2"
+    },
+    {
+      "assets": [
+        {
+          "name": "opencodereview-darwin-amd64",
+          "sha256": "c39e9d0ec1fe2845ec1627d341215f9f320a4848285bd32d9a878cdee04cfeeb",
+          "size": 64642384
+        },
+        {
+          "name": "opencodereview-darwin-arm64",
+          "sha256": "887e67dddeff606f0b23af561dbecdd99aae6fe7ce9865048ca1e2ca6b948148",
+          "size": 61332338
+        },
+        {
+          "name": "opencodereview-linux-amd64",
+          "sha256": "ca3f77c790137bfd1bd0488c945540162f35c236ef6a433e205b93c9da57aef4",
+          "size": 62783650
+        },
+        {
+          "name": "opencodereview-linux-arm64",
+          "sha256": "45bed6266f43c6ffc0331ced2fd7a1d6562ea049b89276c9b1b65b7823731780",
+          "size": 59113634
+        },
+        {
+          "name": "opencodereview-windows-amd64.exe",
+          "sha256": "8870e903462b9c80fbf45646098728a006cc4411ee945e66d78ac05526ff165f",
+          "size": 64353280
+        },
+        {
+          "name": "opencodereview-windows-arm64.exe",
+          "sha256": "eab8d2d99d396776dd5f5bc64c6364aa83f9de6b1910e820b76456b3c0917f0b",
+          "size": 59870720
+        },
+        {
+          "name": "sha256sum.txt",
+          "sha256": "45337d9055467b306d10b86ca2ae78a7729bb11b26a7922cdf3027a70d06076e",
+          "size": 572
+        }
+      ],
+      "capabilities": [
+        "llm_result_identity",
+        "per_run_model_override",
+        "per_run_provider_override",
+        "review_effort",
+        "semantic_grouping"
+      ],
+      "evidence": "compatibility/evidence/ocr-1.15.3.json",
+      "evidence_sha256": "20324867b51f1a1c39d79194cb53b28a03ef0878b9ed8aa1ff8764733761c587",
+      "file_read_misses_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.3-file-read-misses.json",
+        "evidence_sha256": "0082a64d1c222f4583851ab61c79badb85d19e15ece13a839fbc81b5b0531f61"
+      },
+      "gitignore_preview_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.3-gitignore-preview.json",
+        "evidence_sha256": "6c999be4467afcb6926a5f949b3ed55c32c26ee4574e184a393c9f78e7d49c82"
+      },
+      "human_conclusion": "The added session response number is compatible with trace consumers. The optional GitLab overlap mode belongs to the upstream example. Selection, Analysis and local recovery remain compatible. Keep the 1.15.0 floor.",
+      "local_review_evidence": {
+        "evidence": "compatibility/evidence/ocr-1.15.3-local-review.json",
+        "evidence_sha256": "ba9400dff0c1922214e57c2d3d7d0e3b3f434e8c6afb4bd0fb2f3a0802d0e67c"
+      },
+      "published_at": "2026-12-27T05:03:41Z",
+      "release_url": "https://github.com/alibaba/open-code-review/releases/tag/v1.15.3",
+      "status": "tested",
+      "version": "1.15.3"
     }
   ],
   "runtime_support": {

@@ -461,6 +461,40 @@ with real no-LLM OCR runs and adversarial verifier tests. Separate those proofs
 from model-quality qualification in a configured external environment.
 
 <!-- ew:invariant id="development.status-reconciliation" -->
+### Rechecking OCR registration and resume
+
+At release intake, check each change below against the actual stable tag.
+Start a new **OCR compatibility** workflow on `main` for that tag. Retrying
+an earlier run repeats its inputs. Confirm the job name, candidate version,
+asset digests and evidence before changing any runtime capability. If a
+change is absent, keep its existing fallback and proceed with the other one.
+
+1. **ChatGPT registration** ([#2497](https://github.com/alibaba/open-code-review/issues/2497),
+   [#2498](https://github.com/alibaba/open-code-review/pull/2498)).
+   Compare the released status, request pin and parent manifest proof with
+   `local_registration.py` and `local_continuation.py`. Use a synthetic store
+   and a loopback provider. Interrupt `ocr-ci local range BASE HEAD --reuse`,
+   refresh the same account and restore the checkpoint through Toolkit's
+   reconstructed session. Verify actual file requests and the next preview.
+   Repeat with a different workspace, client or subject, a switch from A to B
+   and back during requests, and missing or altered parent proof. Require
+   that no request uses the wrong account and no unverified work is reused.
+   Only then record the per-asset supplement described above. Keep metadata
+   checks for older binaries.
+2. **Review groups** ([#2500](https://github.com/alibaba/open-code-review/issues/2500),
+   [#2503](https://github.com/alibaba/open-code-review/pull/2503)).
+   Replay the four-file fixture from #2500 on identical commits. Compare the
+   original groups and tool replies with native resume and Toolkit resume.
+   Check missing checkpoints, changed settings and cross-group comments.
+   Then change the head and test explicit exclusions separately. A same-range
+   resume cannot establish independence on the next push.
+   Before allowing skips with external MCP, repeat locally and through
+   `review` and `post` on two disposable GitLab runners. Vary catalog contents,
+   access and search results, including an empty result. Check shared server
+   state, DLP omissions and ambiguous finding ownership against a full control.
+   Require isolated context and preserved findings without duplicates. If
+   independence remains unproven, retain local refusal and GitLab full review.
+
 ## Planning and documentation lifecycle
 
 `PLANS.md` contains active or blocked repository work. Before every repository-changing task, materialize the full active-plan schema from the installed `engineering-workflow` planning reference, including requirement and queue mapping, decisions, validation, recovery, and the first safe resume action. Read-only work needs no plan. During execution, update only materially changed plan facts rather than repeating unchanged evidence.

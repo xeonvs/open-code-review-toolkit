@@ -84,7 +84,7 @@ These are the complete supported toolkit-owned runtime inputs. `Required` is sco
 | `OCR_MAX_RESULT_BYTES` | Operator / result loader | No | `2000000` | Positive result byte limit, capped at `20000000`. |
 | `OCR_EXIT_CODE` | Review job handoff / posting | No | `0` | `ocr-ci review` exit code passed to `ocr-ci post`; code `75` means this process did not claim the checkout's private handoff and `post` must not read its status or contact GitLab. |
 
-Since 0.8.0, `OCR_USE_ANTHROPIC` is not a compatibility alias. Any presence fails configuration with an explicit request to set `OCR_LLM_PROTOCOL=anthropic`, preventing a stale false value from silently selecting the default OpenAI protocol.
+`OCR_USE_ANTHROPIC` is not a compatibility alias. Any presence fails configuration with an explicit request to set `OCR_LLM_PROTOCOL=anthropic`, preventing a stale false value from silently selecting the default OpenAI protocol.
 
 `OCR_LLM_AUTH_TOKEN`, `OPENAI_API_KEY`, and `ANTHROPIC_API_KEY` are redaction sentinels, not supported toolkit configuration. They stay in secret filtering so inherited process values cannot leak. `HOME` and `PATH` are process inputs used for the isolated OCR home and binary lookup; optional local ChatGPT mode also uses the original HOME to validate and link only OCR's native private auth directory. `LANG`, `LC_ALL`, and `TMPDIR` are child-process mechanics set by the toolkit rather than public configuration.
 
@@ -184,7 +184,7 @@ Effort controls review depth, not the prompt/context ceiling, per-call completio
 
 ### Review progress
 
-From 0.18.2, `ocr-ci local` and `ocr-ci review` print progress to stderr
+`ocr-ci local` and `ocr-ci review` print progress to stderr
 by default. Set `OCR_REVIEW_PROGRESS=false` to hide it. Unset, empty and
 `true` enable it. Boolean values are case-insensitive. Other values stop
 the review before OCR execution without echoing the setting.
@@ -206,7 +206,7 @@ OCR file checkpoints: selected=12 done=5 reused=1 failed=0
   tool observed so far. The count is provisional. It can stay unchanged
   while OCR waits for a provider, uses other tools or works through a
   review round. A missing or unreadable count is omitted.
-- From 0.20.0, a separate line shows changes in the file checkpoints OCR
+- A separate line shows changes in the file checkpoints OCR
   has written so far. Here OCR finished five files and reused one through
   native continuation. It has recorded no failures yet. The other six files
   have no observed outcome. Groups can advance together. OCR may report
@@ -381,7 +381,7 @@ Three independent controls must not be substituted for one another:
 - OCR's own `max_tokens`/`--max-tokens` controls its prompt/context ceiling. The toolkit does not add an environment alias or change that OCR-owned default.
 - `OCR_MAX_TOKENS_BUDGET` is an operator-owned cost ceiling for the aggregate diff review, not a quality profile or per-request limit.
 
-Since 0.20.0, local and GitLab reviews both read `OCR_MAX_TOKENS_BUDGET`
+Local and GitLab reviews both read `OCR_MAX_TOKENS_BUDGET`
 and `OCR_MAX_TOOLS`. Check inherited variables when upgrading. Each explicit
 `--max-tokens-budget` or `--max-tools` after `--` wins over its variable, even
 at zero. A conflicting value produces a warning. Without either input OCR

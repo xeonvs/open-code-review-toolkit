@@ -19,7 +19,7 @@ fail the job. No extra CI variable or MCP capability is needed.
 
 ## Reuse across disposable runners
 
-**Experimental since 0.20.0. Off by default.** Check the
+**Experimental. Off by default.** Check the
 [protected configuration and token requirements](../../docs/gitlab.md#experimental-file-reuse)
 first. In the matching release template, keep preflight and configure.
 Use `ocr-ci review --reuse` for a protected target without custom rules.

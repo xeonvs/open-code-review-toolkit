@@ -31,7 +31,7 @@ binary.
 
 ## Experimental file reuse
 
-In 0.20.0, add `--reuse` to **review** before the native argument separator.
+Add `--reuse` to **review** before the native argument separator.
 Keep `post` in the same job. Without the flag the job neither requests nor
 produces history. This experiment can save work on the next push when
 only a few files change. Budget for a full review on every run.
@@ -47,7 +47,8 @@ are unavailable. Never expose a protected credential to untrusted jobs.
 
 Keep DLP and strict posting enabled. Use `OCR_REVIEW_CONTEXT_MODE=off`,
 `OCR_REVIEW_DIAGRAM_MODE=off`, the built-in evidence server and a qualified
-OCR binary without Analysis. Retain the complete Git history. Upload only
+OCR binary without Analysis. With external MCP servers, GitLab runs the
+full review even when `--reuse` is set. Retain the complete Git history. Upload only
 `.ocr-ci-history.json` on success as shown in the example.
 Allow the bot to read it. Reserve the filename and start with a clean
 checkout without downloads from earlier jobs.
@@ -116,11 +117,11 @@ contains no comments. Automatic approval stays blocked. A missing comment
 does not establish that the defect was fixed. Check the original discussion
 against the current diff before resolving it.
 
-Starting with 0.18.2, look for `OCR progress:` in the job log after
+Look for `OCR progress:` in the job log after
 preflight. A supported Linux runner shows major stages and a line every
 30 seconds during long waits. The [progress fields](configuration.md#review-progress)
 include elapsed time and, when available, completed evidence calls.
-From 0.20.0, `OCR file checkpoints:` shows how many selected files OCR has
+`OCR file checkpoints:` shows how many selected files OCR has
 finished, reused or marked failed. Analysis can still be running.
 An unchanged count can be normal while OCR waits for a model response.
 No new CI variable is required. Set `OCR_REVIEW_PROGRESS: "false"` to
@@ -197,7 +198,7 @@ job with this example. Keep the installer, lint stage, protected credentials
 and manual self-test. A label does not start a pipeline. The next eligible
 MR job rechecks the live label and its event history, even with review
 context off. Restrict who can request paid work. The example uses the
-0.18.2 default of 100,000 tokens. The last request can overshoot it.
+default of 100,000 tokens. The last request can overshoot it.
 
 ```yaml
 open_code_review:
@@ -297,7 +298,7 @@ enter the ordinary diff. Advice and auto are local-only modes.
 
 A successful rerun may replace the previous review of the same source commit. A new source commit starts a new review history entry. Human discussions and old notes lacking verifiable revision metadata are preserved.
 
-Since 0.20.0, Toolkit reads `OCR_MAX_TOOLS` and `OCR_MAX_TOKENS_BUDGET` directly.
+Toolkit reads `OCR_MAX_TOOLS` and `OCR_MAX_TOKENS_BUDGET` directly.
 The example keeps explicit flags for compatibility with earlier wheels.
 The shell fallback `-0` applies only to unset variables. Earlier templates
 using `:-0` also replace an empty value with zero, which removes the Review
@@ -562,7 +563,7 @@ Use the authenticated current MR diff base and source SHAs, never a synthetic me
 ## Retry an unconfirmed evidence review
 
 The CI template carries the review exit status in `OCR_EXIT_CODE` to `ocr-ci post`.
-Starting in release 0.17.0, both commands return **76** for `evidence-use-unconfirmed`. Posting preserves the previous review and approval.
+Both commands return **76** for `evidence-use-unconfirmed`. Posting preserves the previous review and approval.
 To retry this outcome once, put the following on the review job:
 
 ```yaml

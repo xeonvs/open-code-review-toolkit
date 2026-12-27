@@ -221,6 +221,7 @@ def test_runtime_window_preserves_patch_floor_on_promotion_and_skips_untested() 
     assert rules._rolling_runtime_support("1.15.0")["rejected_before"] == "1.15.0"
     assert rules._rolling_runtime_support("1.15.1")["rejected_before"] == "1.15.0"
     assert rules._rolling_runtime_support("1.15.2")["rejected_before"] == "1.15.0"
+    assert rules._rolling_runtime_support("1.15.3")["rejected_before"] == "1.15.0"
     del manifest["runtime_support"]["rejected_before"]
     with pytest.raises(module.core.CompatibilityError, match="patch floor"):
         rules.qualified_runtime_versions(manifest)

@@ -6,15 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Optional exact stable upstream tag to qualify against the current contract
+        description: Use main and leave all fields at their defaults to discover new stable OCR releases. Enter a tag here to check just one release.
         required: false
         type: string
       through_tag:
-        description: Optional stable upper bound for one contiguous unseen-release chain
+        description: Optional last stable tag to include in discovery
         required: false
         type: string
       after_tag:
-        description: Continue discovery after this already classified release
+        description: Optional last processed tag when continuing a long queue
         required: false
         type: string
       qualification_only:

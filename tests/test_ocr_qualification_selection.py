@@ -9,7 +9,7 @@ import pytest
 from tests.test_ocr_compat import load_script
 from tests.test_result_contract import manifest_result
 
-_CHECKPOINT_PATCHES = {"1.15.0", "1.15.1", "1.15.2"}
+_CHECKPOINT_PATCHES = {"1.15.0", "1.15.1", "1.15.2", "1.15.3"}
 _GROUPING_PATCHES = {"1.14.15", "1.14.16", "1.14.17", *_CHECKPOINT_PATCHES}
 _TERA_PATCHES = {"1.14.14", *_GROUPING_PATCHES}
 
