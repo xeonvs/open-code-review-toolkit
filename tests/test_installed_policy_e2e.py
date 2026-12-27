@@ -1132,12 +1132,19 @@ def test_installation_without_runtime_lock_fails_functional_mcp_probe(
 
 
 def _install_artifact(artifact: Path, requirements: Path, root: Path) -> tuple[Path, Path]:
+    """Install a wheel without inheriting shared Linux interpreter permissions."""
     uv = shutil.which("uv")
     assert uv is not None
     environment = root / "venv"
     _run([uv, "venv", "--python", sys.executable, "--no-project", str(environment)], cwd=root)
     binary_directory = environment / ("Scripts" if os.name == "nt" else "bin")
     python = binary_directory / ("python.exe" if os.name == "nt" else "python")
+    if sys.platform == "linux":
+        # uv links to the host tool cache. Never chmod the shared target.
+        private_python = binary_directory / "private-python"
+        shutil.copyfile(python, private_python)
+        private_python.chmod(0o700)
+        private_python.replace(python)
     cli = binary_directory / ("ocr-ci.exe" if os.name == "nt" else "ocr-ci")
     _run(
         [
@@ -2154,6 +2161,14 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
             installed = python
             python = clone / "bin" / "python"
             assert run(head, preview=True) == 2
+            if sys.platform == "linux":
+                assert not python.is_symlink()
+                python.chmod(0o775)
+                try:
+                    assert run(head, preview=True) == len(paths)
+                finally:
+                    python.chmod(0o700)
+                assert run(head, preview=True) == 2
             module = next(clone.glob("lib/python*/site-packages/ocr_toolkit/evidence/__init__.py"))
             original = module.read_bytes()
             module.write_bytes(original + b"\n# different build at the same version\n")
