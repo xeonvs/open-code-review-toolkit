@@ -1,3 +1,64 @@
+## 0.20.0 - 2026-12-27
+
+### 🚀 Features
+
+- Group repeated review warnings and preserve their counts in the updated telemetry collector. Budget-limited summaries retain independently admitted unfinished-file diagnostics after publication filtering and list additional files in a bounded expandable section. ([#477](https://github.com/xeonvs/open-code-review-toolkit/issues/477))
+- Improve responsive telemetry reports with reaction and stage charts, clearer weekly labels, and comparable spend views that work offline.
+  Compare full input prices with reported cache charges on the same reviews, including read and write coverage and any extra cost. ([#479](https://github.com/xeonvs/open-code-review-toolkit/issues/479))
+- Record verified Toolkit and OCR versions and input sizes in review telemetry, and compare token use for a common workload within each model. ([#480](https://github.com/xeonvs/open-code-review-toolkit/issues/480))
+- Local and GitLab reviews now read `OCR_MAX_TOKENS_BUDGET` and `OCR_MAX_TOOLS` directly. After upgrading, check inherited values with `ocr-ci local commit HEAD --preview` before running a review. Explicit flags still win, including zero. The updated GitLab example rejects empty limits where older templates substituted zero.
+
+  Long local and GitLab reviews now show file counts as OCR records completions, native reuse and failures. With `--reuse`, the counts cover the current OCR selection. Analysis may still be running after all selected files finish.
+
+  Local ChatGPT reviews now warn when the account binding changes before history is saved. With OCR 1.15.0 through 1.15.3, a token refresh can still invalidate history. The completed report remains available.
+
+  GitLab MR jobs can opt into experimental file reuse with `ocr-ci review --reuse` and same-job `post`. Only independent clean files from a verified parent job can be skipped. If DLP withholds an attributable finding, unrelated files can still qualify. Narrowed reviews retain partial coverage and block approval. See the GitLab guide for trusted configuration and artifact requirements.
+
+  Local `--reuse` can recognize the same installed Toolkit and dependencies after a virtual environment moves. Check `--reuse --preview` before paying for another full review. ([#483](https://github.com/xeonvs/open-code-review-toolkit/issues/483))
+- After HTTP 404 failures, review logs help distinguish model ID checks from endpoint and access checks. With `OCR_LLM_VALIDATE_MODEL=true` or `auto`, review can query the provider catalog once. The default remains `false` and sends no catalog request. ([#487](https://github.com/xeonvs/open-code-review-toolkit/issues/487))
+
+### 🐛 Bug Fixes
+
+- Mark local review complete when OCR completed all selected files, with selection exclusions shown separately. Local JSON previews include path-free exclusion counts by reason. ([#481](https://github.com/xeonvs/open-code-review-toolkit/issues/481))
+- Recognize elapsed intervals alongside typed measurements during publication DLP. The same check applies across network benchmarks and other structured measurement output.
+
+  Skip local history and checkpoint updates with a warning if the OCR account binding changes during review or cannot be verified before saving.
+
+  Keep eligible file completions outside a narrower local review range so a later wider review can skip unchanged work. Explain why a ChatGPT credential refresh can prevent saving history.
+
+  Recheck files with earlier findings when local `--reuse` cannot restore them with proof. The first review after upgrading from the old file history runs fresh.
+
+  Preserve previous GitLab findings and report partial coverage when directly posting a native result with reused work outside CI.
+
+  Keep published GitLab findings when a repeat review misses them. Avoid duplicate inline comments when GitLab moves the same discussion to an unchanged file after a push.
+
+  Keep unresolved findings with ordinary replies out of automatic approval and clean telemetry counts. Match inline retries after recovering a missing line. Handle incomplete GitLab pipeline listings and interrupted history transfers.
+
+  Keep files with open GitLab findings out of the next reuse inventory even if a full retry misses them. Withhold the inventory when a current open finding has no GitLab file position.
+
+  Keep verified review findings when the external MCP deadline expires. Report degraded context and disable automatic GitLab approval without retrying the model.
+
+  Honor Retry-After on HTTP 429 and 503 when deleting an MCP session. Retry at most once within the original deadline and require confirmation before publishing findings.
+
+  Close MCP sessions in parallel and discard unread relay output during shutdown so slow peers do not delay cleanup of other sessions. ([#483](https://github.com/xeonvs/open-code-review-toolkit/issues/483))
+- GitLab jobs using `OCR_ANALYSIS=label` now retain provider failure guidance in `ocr-ci post` with or without a matching label. Analysis recovery keeps the reason out of merge request notes. ([#486](https://github.com/xeonvs/open-code-review-toolkit/issues/486))
+
+### 🛠 Maintenance
+
+- Refresh compatible Python dependencies and pin uv 0.13.17 across CI and local dependency auditing. ([#483](https://github.com/xeonvs/open-code-review-toolkit/issues/483))
+- Qualify Open Code Review 1.15.2 and 1.15.3. We recommend 1.15.3 for its session tracking fixes. The minimum remains 1.15.0. ([#485](https://github.com/xeonvs/open-code-review-toolkit/issues/485))
+
+### 📖 Documentation
+
+- Explain how to report test counts near credential names without creating an ambiguous assignment. Existing DLP checks still apply. ([#478](https://github.com/xeonvs/open-code-review-toolkit/issues/478))
+- Clarify that each OCR file read takes one exact repository-relative path. Verified missing-file diagnostics suggest separate calls when multiple files were intended. ([#482](https://github.com/xeonvs/open-code-review-toolkit/issues/482))
+- Get a second opinion on agent-written code with the new guide to choosing a reviewer, checking coverage and turning a finding into a regression test.
+
+  The contributor guide and GitHub templates explain when AI agents may post issues and PRs and how to distinguish agent checks from human verification. ([#483](https://github.com/xeonvs/open-code-review-toolkit/issues/483))
+- Compare review models using the Toolkit maintainer’s experiment and a local procedure for testing against known defects.
+  See how provider rates affected the estimated cost of six reviews with reported cache reads. ([#484](https://github.com/xeonvs/open-code-review-toolkit/issues/484))
+
+
 ## 0.19.1 - 2026-12-23
 
 ### 🚀 Features
