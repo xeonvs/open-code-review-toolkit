@@ -172,13 +172,15 @@ def test_qualification_closes_descriptor_if_fdopen_fails(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("version", [None, "1.14.11", "1.14.999", "1.14.12"])
-def test_recovery_stages_only_bytes_qualified_for_the_patch(tmp_path, monkeypatch, version):
+@pytest.mark.parametrize("capability", ["local_review_continuation", "local_review_incremental"])
+def test_recovery_stages_only_bytes_qualified_for_the_patch(
+    tmp_path, monkeypatch, version, capability
+):
     source = tmp_path / "ocr"
     payload = b"official release fixture"
     source.write_bytes(payload)
     home = tmp_path / "private"
     home.mkdir(mode=0o700)
-    capability = "local_review_continuation"
     identity = len(payload), hashlib.sha256(payload).hexdigest()
     monkeypatch.setitem(
         native_capabilities._QUALIFIED_LOCAL_ASSETS, "1.14.12", {capability: frozenset({identity})}

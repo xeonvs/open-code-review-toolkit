@@ -251,6 +251,8 @@ def normalize_dlp_v4(signal: dict[str, Any], counts: Any) -> tuple[dict[str, Any
 def parse_ocr_federation(body: str) -> tuple[dict[str, Any] | None, bool]:
     """Read bounded public federation v1/v2 accounting; discard tool aliases."""
 
+    from ocr_toolkit.reporting.federation import TIMEOUT_SUFFIX
+
     prefixes = re.findall(r"(?m)^- Federation v[^\r\n]*$", body)
     if not prefixes:
         return None, False
@@ -260,6 +262,11 @@ def parse_ocr_federation(body: str) -> tuple[dict[str, Any] | None, bool]:
     if not match:
         return None, True
     version, state, details = match.groups()
+    expired = details.endswith(TIMEOUT_SUFFIX)
+    if expired:
+        if version != "v2" or state != "degraded":
+            return None, True
+        details = details.removesuffix(TIMEOUT_SUFFIX)
     legacy_suffix = "; External MCP DLP rejection; exact boundary/reason unavailable"
     has_legacy_suffix = details.endswith(legacy_suffix)
     if has_legacy_suffix:
@@ -276,7 +283,7 @@ def parse_ocr_federation(body: str) -> tuple[dict[str, Any] | None, bool]:
         return None, True
     gates = {gate: Counter() for gate in OCR_FEDERATION_GATES}
     if details == "unused":
-        if state != "complete" or has_legacy_suffix or result_suffix:
+        if (state != "complete" and not expired) or has_legacy_suffix or result_suffix:
             return None, True
         return {
             "state": state,
@@ -378,7 +385,7 @@ def parse_ocr_federation(body: str) -> tuple[dict[str, Any] | None, bool]:
         else bool(response_total)
     ):
         return None, True
-    derived_degraded = any(
+    derived_degraded = expired or any(
         ocr_attempts != counters["attempted"]
         or counters["attempted"] != counters["completed"]
         or (ocr_attempts > 0 and assurance == "advisory")

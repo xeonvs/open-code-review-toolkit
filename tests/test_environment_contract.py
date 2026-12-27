@@ -21,6 +21,8 @@ from tests.support import PROJECT_ROOT
 STABLE_TOOLKIT_VERSION = (PROJECT_ROOT / ".release-version").read_text(encoding="utf-8").strip()
 
 RUNTIME_DEFAULTS = {
+    "OCR_MAX_TOOLS": "0",
+    "OCR_MAX_TOKENS_BUDGET": "0",
     "OCR_HOME": "Unset",
     "OCR_LLM_AUTH_MODE": "api-key",
     "OCR_LLM_URL": "None",
@@ -76,6 +78,9 @@ GITLAB_DEFAULTS = {
     "CI_MERGE_REQUEST_EVENT_TYPE": "None",
     "CI_PIPELINE_ID": "Omitted",
     "CI_JOB_ID": "Omitted",
+    "CI_JOB_NAME": "Omitted",
+    "CI_MERGE_REQUEST_PROJECT_ID": "Omitted",
+    "CI_MERGE_REQUEST_SOURCE_PROJECT_ID": "Omitted",
     "CI_PIPELINE_SOURCE": "None",
     "OCR_GITLAB_TARGET_PROTECTION_MODE": "auto",
 }
@@ -88,8 +93,6 @@ EXAMPLE_DEFAULTS = {
     "OCR_TOOLKIT_CHECKSUMS_URL": "Release URL derived from `OCR_TOOLKIT_VERSION`",
     "OCR_TOOLKIT_WHEEL": "open_code_review_toolkit-${OCR_TOOLKIT_VERSION}-py3-none-any.whl",
     "OCR_TOOLKIT_WHEEL_SHA256": "Matching value from `SHA256SUMS`",
-    "OCR_MAX_TOOLS": "0",
-    "OCR_MAX_TOKENS_BUDGET": "0",
 }
 
 DYNAMIC_INPUTS = {
@@ -363,7 +366,7 @@ def test_example_local_defaults_match_the_pipeline() -> None:
         in workflow
     )
     assert 'export OCR_TOOLKIT_WHEEL_SHA256="$(awk ' in workflow
-    assert '--max-tools "${OCR_MAX_TOOLS:-0}"' in workflow
+    assert '--max-tools "${OCR_MAX_TOOLS-0}"' in workflow
 
 
 def test_example_manual_self_test_inherits_install_without_model_call() -> None:
@@ -457,3 +460,32 @@ def test_documented_analysis_job_reuses_the_pinned_pipeline_and_serializes_reque
         "OCR_REVIEW_DIAGRAM_MODE": "spoiler",
         "OCR_REVIEW_PROGRESS": "false",
     }
+
+
+def test_gitlab_reuse_recipe_keeps_history_separate_from_private_results() -> None:
+    """Parse the documented opt-in and verify the standard job stays fresh."""
+    import shlex
+
+    from ocr_toolkit import cli
+
+    examples = PROJECT_ROOT / "examples/gitlab"
+    pipeline = yaml.safe_load((examples / "ocr-review.gitlab-ci.yml").read_text())
+    guide = (examples / "README.md").read_text().split("## Reuse across disposable runners", 1)[1]
+    overlay = yaml.safe_load(guide.split("```yaml", 1)[1].split("```", 1)[0])
+    standard = pipeline["open_code_review"]
+    assert set(overlay) == {"dependencies", "cache", "variables", "artifacts"}
+    assert overlay["dependencies"] == overlay["cache"] == []
+    assert overlay["artifacts"]["paths"] == [".ocr-ci-history.json"]
+    assert overlay["artifacts"]["expire_in"] == "5 days"
+    assert overlay["artifacts"].get("when", "on_success") == "on_success"
+    settings = {**pipeline["variables"], **overlay["variables"]}
+    assert settings["GIT_DEPTH"] == "0"
+    assert settings["OCR_REVIEW_DIAGRAM_MODE"] == settings["OCR_REVIEW_CONTEXT_MODE"] == "off"
+    assert settings["OCR_STRICT_POSTING"] == settings["OCR_DLP_ENABLED"] == "true"
+    assert settings["OCR_ANALYSIS"] == "false"
+    command = standard["script"][-2].split(" || ", 1)[0]
+    assert "`ocr-ci review --reuse`" in guide
+    opted_in = command.replace("ocr-ci review ", "ocr-ci review --reuse ", 1)
+    parser = cli.build_parser()
+    assert not parser.parse_args(shlex.split(command)[1:]).reuse
+    assert parser.parse_args(shlex.split(opted_in)[1:]).reuse

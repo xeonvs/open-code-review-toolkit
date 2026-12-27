@@ -216,7 +216,9 @@ def test_qualified_native_diagram_handoff_preserves_review_and_checkout(
         handoffs = native_capabilities._QUALIFIED_HANDOFFS
         monkeypatch.setitem(handoffs, version, handoffs[version] - {"diagram_output"})
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), DiagramPeer)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     worker.start()
     url = f"http://127.0.0.1:{server.server_port}/v1"
     parse_url = provider_config._parse_https_url

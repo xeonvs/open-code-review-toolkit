@@ -100,8 +100,8 @@ The share of total spending covered is unknown. A change with several delivered 
 reach. A partial result still counts as delivery. For the typical time,
 half of the merged changes with known dates took this long or less.
 
-**Print summary** prints Impact from any view. It shows the first six
-projects in each list and indicates when more are available on screen.
+**Print current section** prints the open view and any expanded details.
+Open **Impact** to print the summary with the first six projects in each list.
 Blue marks activity, green marks confirmed success, amber marks constraints
 and red marks failures. Text, counts and line styles also carry meaning.
 
@@ -241,6 +241,8 @@ Guide text and additional blockers do not contribute primary reasons.
 The Operations job trace panel shows median, p90 and sample coverage per
 observed timing. Review phase times are differences between observed
 milestones, and an unobserved endpoint leaves the interval unavailable.
+The timing reader ignores separate `OCR file checkpoints:` lines. Only
+final coverage contributes file outcomes.
 Periodic waits show the longest observed elapsed wait for that phase per
 job. They are separate from milestone intervals. Evidence MCP store read
 can include both stores, and time to readiness requires a successful store
@@ -282,9 +284,29 @@ Select a table heading to sort. Hover over a chart or focus it and use the arrow
 
 The collector verifies the configured bot's identity before interpreting its messages. A human quoting an entire Toolkit summary contributes no bot publication. Review and posting modes can expose different fields; the report records what GitLab actually received.
 
+A complete rerun with no new findings can still have open findings on the
+current revision. When the status reports this, the result does not count
+as clean, even if automatic approval is disabled.
+
+### GitLab file reuse
+
+The Operations panel and `technical.counts.gitlab_history` cover only
+[shortened MR reviews](gitlab.md#experimental-file-reuse) with an explicit
+history statement, matching file counts and blocked approval. They show
+fresh completions, skipped files with verified evidence and skipped files
+whose evidence could no longer be verified at publication. The last case
+also increments the count of reviews with lost proof. Counts are per
+observed summary. A file can appear in more than one review.
+
+Skipped files are already included in exclusions. Do not add them to native
+OCR reuse or count them as completed. Ordinary full reviews, including
+fallbacks before dispatch, cannot establish how often reuse was requested.
+Older notes without these signals supply no observation. The report cannot
+infer savings from skipped files or recover results that never reached GitLab.
+
 ### Cost and model coverage
 
-Collection uses the configured provider's model catalog and headers, including `OCR_LLM_MODELS_URL` or the catalog derived from `OCR_LLM_URL`, and `OCR_LLM_TOKEN`. Catalogs can publish per-token `prompt`, `completion` and `input_cache_read` prices. The snapshot stores normalized rates and capture time. Existing rates carry their original timestamp when an update cannot refresh them. Prices can change and are estimates for the recorded usage, not invoices.
+Collection uses the configured provider's model catalog and headers, including `OCR_LLM_MODELS_URL` or the catalog derived from `OCR_LLM_URL`, and `OCR_LLM_TOKEN`. Catalogs can publish per-token `prompt`, `completion`, `input_cache_read` and `input_cache_write` prices. The snapshot stores normalized rates and capture time. Existing rates carry their original timestamp when an update cannot refresh them. Prices can change and are estimates for the recorded usage, not invoices.
 
 New GitLab review summaries can include the model selected for that run alongside token usage in Technical details. The toolkit publishes the model name when the native result agrees with the run's configured model and the field passes DLP. Some legitimate IDs, including certain dated identifiers, can resemble protected values. In that case the review continues with the model field omitted. A provider may route a model alias internally. The report uses the published name for pricing and preserves it in the private snapshot.
 
@@ -323,6 +345,60 @@ the result stays unpriced. Old summaries without cache counters may
 overestimate costs because all unclassified input uses the prompt price.
 Check the coverage alongside daily totals and the most expensive reviews.
 An estimate excludes unpriced results.
+
+### How caching affects estimated spend
+
+In the cost panel, first check how many priced reviews report reads, writes
+or either counter. The comparison uses only reviews reporting at least one.
+For example, if 12 reviews have prices and eight report cache activity, both
+amounts cover the same eight. The total above the panel still covers all 12.
+
+- **Full price** charges every input token at the standard rate.
+- **With cache** applies the recorded read and write rates to those tokens.
+  Both estimates charge the same output. Unclassified input uses the standard rate.
+- **Estimated savings** subtracts the second amount from the first. A write
+  premium can make this negative. The percentage uses the full price as its
+  denominator and stays blank when that price is zero.
+
+The cached input share divides reported reads by all input tokens on reviews
+with a read counter. It measures tokens, not the share of requests hitting
+the cache. See the [six-run example](model-study.md#how-much-did-caching-change-the-estimate).
+
+In loopback checks with OCR 1.15.1, the native summary omitted both absent
+and zero cache counters for Chat Completions, Responses and Anthropic Messages.
+An omitted counter cannot confirm zero usage. An explicit zero in a stored
+summary counts as reported. If neither counter is available anywhere, the
+report leaves savings unknown. Use `technical.cost.cache_effect` in the
+offline JSON. The calculation uses existing snapshots and needs no provider calls.
+
+### Compare review versions
+
+New review summaries record the running toolkit release and the verified OCR
+version. They also report UTF-8 bytes for the prepared instructions, the
+prepared context store and the serialized built-in evidence MCP tool replies.
+The last counter excludes line delimiters and is kept separately from the
+size of the static inputs. These measurements do not measure how many tokens
+the provider receives. Unknown sizes remain distinct from observed zeros.
+Older snapshots remain readable. Optional job-trace collection recovers
+historical versions when one authenticated job with matching setup lines and
+revision covers the creation time of an unchanged review summary.
+
+Upgrade Review and Post together. The Post command from 0.19.1 rejects
+receipts containing the new runtime observation. Use the updated collector
+for summaries with grouped warning counts.
+
+The version comparison groups complete reviews by observed model and version
+pair. It fits log tokens against log completed files with a common slope
+within each model and reports the estimate for five files. It resamples merge
+requests for the 90% interval. A group needs five distinct merge requests and
+observations covering the reference size. Tool calls use the same reference
+size with a log-plus-one transform. The change estimate describes the selected
+reviews. A controlled comparison requires the same changes reviewed by both
+versions.
+
+When any priced review lacks cache-read counts, comparison totals by day,
+model and version use full input prices for every priced review. The observed
+cost estimate and its coverage remain available separately.
 
 ## Private files and access
 

@@ -71,6 +71,7 @@ def test_changed_boundaries_select_their_behavioral_guards():
     ]
     expected = {
         "scripts/quality_inputs.py": "test:tests/test_quality_script.py",
+        "src/ocr_toolkit/review_controls.py": "test:tests/test_review_limits.py",
         "src/ocr_toolkit/review_limits.py": "test:tests/test_review_limits.py",
         "src/ocr_toolkit/providers/plan_relay.py": "test:tests/test_analysis_plan_wire.py",
         "src/ocr_toolkit/review_debug.py": "test:tests/test_analysis_plan_wire.py",

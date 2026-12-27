@@ -21,6 +21,8 @@ from ocr_toolkit.federation.registry import parse_registry
 MAX_MCP_CONFIG_BYTES = 64 * 1024
 MAX_MCP_SERVERS = 16
 BUILTIN_EVIDENCE_SERVER = "ocr_toolkit_evidence"
+# -B alone permits stale cache reads. Both supported platforms have /dev/null.
+HISTORY_EVIDENCE_ARGS = ("-I", "-B", "-X", "pycache_prefix=/dev/null", "-m", "ocr_toolkit.evidence")
 FEDERATION_SERVER = "ocr_toolkit_federation"
 MCP_PROFILES = frozenset({"local", "gitlab_mr"})
 MCPServerConfig = ServerSpec
@@ -90,6 +92,7 @@ def compose_mcp_servers(
     gateway: Any = None,
     diagram_run_id: str = "",
     artifact_root: str = "",
+    history: bool = False,
 ) -> MCPComposition:
     """Expose mandatory evidence and only a ready governed federation relay."""
 
@@ -132,7 +135,7 @@ def compose_mcp_servers(
         raise MCPConfigError(
             "the running Python executable must be absolute for built-in MCP launch"
         )
-    builtin_args = ["-I", "-m", "ocr_toolkit.evidence"]
+    builtin_args = list(HISTORY_EVIDENCE_ARGS) if history else ["-I", "-m", "ocr_toolkit.evidence"]
     if artifact_root:
         if not os.path.isabs(artifact_root):
             raise MCPConfigError("built-in artifact root must be absolute")
@@ -220,6 +223,7 @@ def build_mcp_composition(
     gateway: Any = None,
     diagram_run_id: str = "",
     artifact_root: str = "",
+    history: bool = False,
 ) -> MCPComposition:
     return compose_mcp_servers(
         parse_mcp_servers(profile=profile),
@@ -229,6 +233,7 @@ def build_mcp_composition(
         gateway=gateway,
         diagram_run_id=diagram_run_id,
         artifact_root=artifact_root,
+        history=history,
     )
 
 

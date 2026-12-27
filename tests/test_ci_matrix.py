@@ -260,11 +260,13 @@ def runner(monkeypatch, version, platform="Linux"):
 
 @pytest.mark.parametrize("version", ci.VERSIONS)
 def test_base_manifest_only_invalidates_the_selected_asset(monkeypatch, version):
+    """Reuse base-independent proofs unless the runner's selected native asset changes."""
+
     runner(monkeypatch, version)
     monkeypatch.setattr(
         ci.sys, "version_info", type("Python", (), {"major": 3, "minor": int(version[2:])})
     )
-    monkeypatch.setattr(ci.subprocess, "check_output", lambda *a, **k: "uv 0.13.10")
+    monkeypatch.setattr(ci.subprocess, "check_output", lambda *a, **k: "uv 0.13.17")
     monkeypatch.setenv("PR_BASE", "a" * 40)
     key, digest = ci.identity()
     evidence = {"proofs": {key: digest}}

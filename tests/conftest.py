@@ -27,6 +27,15 @@ settings.load_profile("ocr-ci")
 
 
 @pytest.fixture
+def fresh_auto_approve(request: pytest.FixtureRequest) -> None:
+    """Keep the CLI approval cache local to the job that sets OCR_AUTO_APPROVE."""
+    from ocr_toolkit.posting.settings import auto_approve
+
+    auto_approve.cache_clear()
+    request.addfinalizer(auto_approve.cache_clear)
+
+
+@pytest.fixture
 def set_post_mode(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> Callable[[str], None]:
@@ -208,3 +217,37 @@ def qualified_native_ocr(
 
 class NativeProbe(Protocol):
     def __call__(self, variable: str, *, handoff: str | None = None) -> tuple[str, str]: ...
+
+
+@pytest.fixture
+def checkpoint_output(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Sample short native reviews just before cleanup without sleeping for a heartbeat."""
+
+    import io
+
+    from ocr_toolkit import review_runner
+    from ocr_toolkit.review_progress import ReviewProgress
+
+    lines: list[str] = []
+
+    class SampledProgress(ReviewProgress):
+        """Use the production phase transitions and a supported memory stream."""
+
+        def __init__(self, _stream: object) -> None:
+            self.sink = io.StringIO()
+            super().__init__(self.sink)
+
+        def phase(self, stage: str, *, native: Any = None) -> None:
+            """Read the actual private session before the runner drops it."""
+
+            if stage == "cleanup":
+                self._tick()
+                lines.extend(
+                    line
+                    for line in self.sink.getvalue().splitlines()
+                    if line.startswith("OCR file checkpoints:")
+                )
+            super().phase(stage, native=native)
+
+    monkeypatch.setattr(review_runner, "ReviewProgress", SampledProgress)
+    return lines

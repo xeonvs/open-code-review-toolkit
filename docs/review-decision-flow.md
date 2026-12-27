@@ -43,7 +43,10 @@ views.
 and elapsed time. The native step may also expose the verified preview size
 and the sum of completed built-in evidence actions in a validated, bounded
 receipt. These provisional counts grant no coverage or publication authority.
-The observer cannot read OCR results, session text or native diagnostics.
+The observer can count distinct file checkpoints in a stable prefix of this
+run's private session. It checks repository, range, record chain and membership
+in the dispatched selection. This does not satisfy the terminal trace check
+for reuse. The observer never forwards native text or reads the review result.
 
 ```mermaid
 flowchart TD
@@ -110,7 +113,7 @@ flowchart TD
     auth -- Yes --> local_auth{Local profile, qualified binary,<br/>native store and config valid?}
     local_auth -- No --> preflight_error[Review blocked before OCR]
     local_auth -- Yes --> native_auth[Isolate runtime config; link only native auth;<br/>OCR owns grant checks and refresh]
-    api --> input{Configuration, immutable B/H and ancestry,<br/>merge-base B, target state and paths valid?}
+    api --> input{Review limits, configuration, immutable B/H and ancestry,<br/>merge-base B, target state and paths valid?}
     native_auth --> input
     input -- No --> preflight_error
     input -- Yes --> profile{Local or GitLab MR?}
@@ -178,12 +181,15 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
+    selected -- No --> gitlab_history{GitLab --reuse and verified parent inventory,<br/>settings, dependencies and second preview?}
+    gitlab_history -- Yes --> ci_partial[Exclude independent clean files.<br/>Keep partial coverage and block approval]
+    ci_partial --> handshake
+    gitlab_history -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
     reuse_check -- Yes --> reuse_stop[Exit 2 before model dispatch with a localized reason]
     reuse_check -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
-    incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?}
+    incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?<br/>Original registration proof when qualified}
     continuation -- Yes --> handshake
-    continuation -- No --> incremental_preview[Verify strict group carry and mark other unchanged files as skipped;<br/>confirm exact exclusions against a second native preview]
+    continuation -- No --> incremental_preview[Verify strict group carry. Skip only clean file matches.<br/>Recheck other findings and confirm exclusions with a second preview]
     incremental_preview -- Confirmed --> handshake
     incremental_preview -- Execution or artifact failure --> preview_error
     incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> reuse_full[Keep full native selection]
@@ -271,7 +277,7 @@ flowchart TD
     local_file --> local_delivery{Artifact and console delivery succeed?}
     local_delivery -- Yes --> workspace_local{Workspace snapshot?}
     workspace_local -- Yes --> local_done
-    workspace_local -- No --> checkpoint[Write eligible file history and confirm success separately.<br/>Only an admitted full-selection provider partial can seed<br/>a checkpoint for verified groups.<br/>A narrowed partial leaves the existing checkpoint unchanged.]
+    workspace_local -- No --> checkpoint[Recheck account binding before saving history or checkpoints.<br/>Skip saving and warn if changed or unverifiable.<br/>Confirm successful writes separately.<br/>Only an admitted full-selection provider partial can seed<br/>a checkpoint for verified groups.<br/>A narrowed partial leaves the existing checkpoint unchanged.]
     checkpoint --> local_done[Local delivery complete with the admitted status;<br/>no platform actions]
     local_delivery -- No --> local_error[Nonzero delivery failure;<br/>preserve any completed artifact]
     runtime_error -- Explicit local --> local_failure[Closed failure summary to console;<br/>artifact if destination was accepted]
@@ -287,7 +293,8 @@ flowchart TD
     consume_request{Same event before removal<br/>and bot removal confirmed?} -- Yes --> retire_attempt[Retire only this reservation]
     consume_request -- No --> retain_attempt[Keep attempt and report conflict<br/>Ask to reapply a lost label]
     mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
-    receipt --> post{Posting input valid at readback?}
+    receipt --> history_readback[Authenticate any private history handoff.<br/>If only parent evidence is lost, publish fresh findings<br/>as partial and fail the job. Only full selection and successful post<br/>can seed clean singletons after attributed finding loss.]
+    history_readback --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
     post -- Yes --> diagram_post[Revalidate the same source bounds and DLP;<br/>render flowchart with deterministic LR/TB or sequence;<br/>fault omits diagram, findings continue]
     diagram_post --> live_state{Current MR diff, target T,<br/>policy P and lifecycle valid?}
@@ -348,6 +355,11 @@ count, never raw stderr. Generic OCR, parse, schema and provider failures
 without a posting-eligible full identity remain in the job. A current result whose
 MR becomes terminal before posting does not publish a new normal review; the
 pre-execution terminal-status note is a separate path.
+
+On provider failure in label mode, a job without a matching label passes
+only the closed failure reason to post. A reserved request binds the reason
+inside its signed recovery envelope. Post verifies it before printing guidance
+in the job. Only the Analysis status can reach the MR through recovery.
 
 Evidence keeps the reviewed `B..H` delta, the actual target T, and the selected
 policy commit P distinct. The optional bounded `ref=target` snapshot exposes
@@ -521,7 +533,7 @@ flowchart TD
     action_ok --> cleanup{Old-review cleanup<br/>before each mutation}
     action_warn --> cleanup
     cleanup -- Before first mutation, stale --> action_stale
-    cleanup -- All confirmed --> complete[Replacement complete;<br/>partial gitlink, excluded or reused work preserves prior finding threads]
+    cleanup -- All confirmed --> complete[Summary replaced;<br/>published finding threads preserved]
     cleanup -- After cleanup starts, drift or unconfirmed write --> cleanup_partial[Stop nonzero; old cleanup partial;<br/>retain current-run comments]
 
     classDef success fill:#d1fae5,stroke:#15803d,color:#14532d,stroke-width:2px;
@@ -567,7 +579,7 @@ blockers groups exclusions with their dependent coverage and uses findings
 before suppression and publication caps. Both the provisional and final note
 carry the same refusal.
 
-Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set.
+Within a single review, GitLab posting keeps the first copy of each exact finding before partial-review matching and the posting limit. If a reviewer suppressed any occurrence, all exact copies stay suppressed. Historical occurrence markers and the ambiguity check for partial retries use the original finding list. Distinct findings at the same location each retain a slot. With a current review receipt, a verified exact repeat on a retry or across diff versions in an untouched published inline root is counted as retained before the posting limit. If all findings are retained, only the new summary is written. Unknown identity or location leaves the finding eligible for publication. Receipt-free standalone posting does not match cross-revision discussions. Approval evaluates the full input finding set. Unmatched open bot findings on the current revision also block approval. Summary replacement preserves published findings even when a full repeat review omits them.
 
 The draft publication sequence below applies to findings on the reviewed MR version.
 

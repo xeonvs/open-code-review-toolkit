@@ -213,9 +213,9 @@ Metadata is optional and unknown fields do not invalidate the document. Only dec
 
 The evidence engine selects applicable root and ancestor guidance before immutable policy-authority P blob reads, excludes guidance touched by the current merge request, and orders it root-to-file with deterministic same-directory precedence. An explicit policy-document budget and domain-isolated store admission prevent unrelated guidance from evicting applicable or sibling evidence. Bootstrap carries only safely rendered policy paths, scopes, and toolkit-generated applicability hints; full redacted text remains available through the built-in evidence MCP. Schema-v3 readback rebinds structured policy provenance and applicability to the atomic snapshots, while historical text records retain explicit legacy provenance. Guidance is non-authoritative repository evidence and cannot change policy, permissions, posting, findings, or authorize actions. The evidence MCP is the complete delivery contract. Stable v0.6.0 and its independently verified publication receipts establish this policy-and-guidance milestone; later target-policy identity improvements extend the established boundary rather than reopening it. A future native OCR adapter is justified only by a demonstrated target-ref-aware capability.
 
-## Conditional profiles and quality measurement
+## Model selection and quality measurement
 
-Qualified OCR releases expose explicit per-run provider/model overrides, additive result identity, and an independent aggregate review budget. Toolkit v0.7.1 normalizes only closed privacy-safe token buckets and distinguishes OCR-wide tool totals from verified MCP-server and evidence-action counts; OCR remains authoritative for provider telemetry, and the toolkit adds no exporter. Direct operator settings remain the current contract. Model-profile aliases such as `economy`, `standard`, or `strong` are parked until repeated use demonstrates that aliases are needed and the owner approves a closed matrix. A profile cannot hide aggregate, per-file, or tool limits that change review completeness; those remain explicit inputs with partial coverage reported normally.
+Qualified OCR releases expose explicit per-run provider/model overrides, additive result identity, and an independent aggregate review budget. Toolkit v0.7.1 normalizes only closed privacy-safe token buckets and distinguishes OCR-wide tool totals from verified MCP-server and evidence-action counts; OCR remains authoritative for provider telemetry, and the toolkit adds no exporter. Direct operator settings remain the current contract. Aggregate, per-file and tool limits remain explicit inputs. Report partial coverage even when OCR exits successfully.
 
 The completed [BL-017 signal-ownership audit](review_signal_ownership.md) reaches
 `no-new-layer`. OCR owns provider, request, latency, cost, grouping, round, and
@@ -226,8 +226,6 @@ session can retain provider-native reasoning/tool state, so none becomes a
 toolkit metric, routing input, public summary, or approval authority. A single bounded
 toolkit-authored failure diagnostic derived from closed retry-report enums and
 counts is operator feedback, not a second telemetry or exporter layer.
-
-Automatic routing is conditional on stable evidence, latency, token, and review-quality metrics. If activated, it is deterministic, conservative, observable, never changes explicit coverage controls, and never routes a merge request to a full-repository scan.
 
 ## OCR compatibility policy
 

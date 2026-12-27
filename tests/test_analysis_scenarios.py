@@ -120,6 +120,7 @@ def test_native_analysis_request_delta(
     qualified_native_ocr,
     capsys,
     workspace_session,
+    checkpoint_output,
     source,
     before,
     after,
@@ -238,6 +239,7 @@ def test_native_analysis_request_delta(
         if not workspace:
             modes.extend(["advice", "auto", "reuse-advice", "reuse-auto"])
         for mode in modes:
+            checkpoint_output.clear()
             capsys.readouterr()
             stages.clear()
             observations.clear()
@@ -314,6 +316,12 @@ def test_native_analysis_request_delta(
             elapsed = perf_counter() - started
             wall_end = time_ns()
             assert status == 0, mode
+            if mode.startswith("reuse-"):
+                assert not checkpoint_output
+            else:
+                assert checkpoint_output[-1:] == [
+                    "OCR file checkpoints: selected=1 done=1 reused=0 failed=0"
+                ], mode
             output = capsys.readouterr()
             payload = json.loads(result.read_text())
             if workspace:
@@ -421,6 +429,7 @@ def test_native_analysis_request_delta(
                 )
 
         if source == "counter.py":
+            monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "1")
             # The dispatch estimate can stop review before its first request.
             capsys.readouterr()
             stages.clear()
@@ -444,8 +453,6 @@ def test_native_analysis_request_delta(
                     str(report_path),
                     "--",
                     "--no-filter",
-                    "--max-tokens-budget",
-                    "1",
                 ]
             )
             output = capsys.readouterr()

@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import pytest
+
 from ocr_toolkit import cli, provider_config
 from ocr_toolkit.config_writer import write_ocr_config
 from ocr_toolkit.evidence.actions import read_action_receipt
@@ -36,8 +38,9 @@ from tests.federation.test_gateway import tool_policy
 from tests.test_ocr_compat import load_script
 
 
+@pytest.mark.parametrize("expire", [False, True])
 def test_local_reuse_refuses_federation_before_second_model_call(
-    tmp_path: Path, qualified_native_ocr, monkeypatch, capsys
+    tmp_path: Path, qualified_native_ocr, monkeypatch, capsys, expire
 ) -> None:
     """Observe the ordinary and incremental CLI artifacts across the real relay and gateway."""
     binary, _ = qualified_native_ocr("OCR_FEDERATION_QUALIFY_BINARY")
@@ -74,6 +77,18 @@ def test_local_reuse_refuses_federation_before_second_model_call(
     tool = "tracker__echo"
     external_text = "synthetic external review context"
     answered: list[str] = []
+    gateways = []
+    if expire:
+        from ocr_toolkit import review_runner
+        from ocr_toolkit.federation import runtime
+
+        def observe_gateway(*args, **kwargs):
+            """Expose the real gateway only to advance its clock during inference."""
+            gateway = start_gateway(*args, **kwargs)
+            gateways.append(gateway)
+            return gateway
+
+        monkeypatch.setattr(review_runner, "start_gateway", observe_gateway)
 
     def tool_script(request):
         messages = request["messages"]
@@ -87,6 +102,8 @@ def test_local_reuse_refuses_federation_before_second_model_call(
         elif names == ["ocr_toolkit_evidence"]:
             name, arguments = tool, {"text": external_text}
         else:
+            if names == ["ocr_toolkit_evidence", tool, "code_comment"]:
+                return {"name": "task_done", "arguments": "{}"}, "finished"
             assert names == ["ocr_toolkit_evidence", tool]
             assert any(
                 external_text in message.get("content", "")
@@ -94,6 +111,24 @@ def test_local_reuse_refuses_federation_before_second_model_call(
                 if message.get("role") == "tool"
             )
             answered.append(tool)
+            if expire:
+                gateway = gateways[0]
+                gateway._gateway.budget.started -= runtime.RUN_SECONDS
+                gateway._request_stop()
+                name = "code_comment"
+                arguments = {
+                    "comments": [
+                        {
+                            "path": "example.py",
+                            "existing_code": "    return 2",
+                            "content": content,
+                            "severity": "high",
+                            "category": "bug",
+                        }
+                        for content in ("Check the returned value.", external_text)
+                    ]
+                }
+                return {"name": name, "arguments": json.dumps(arguments)}, "submit"
             name, arguments = "task_done", {}
         return {"name": name, "arguments": json.dumps(arguments)}, f"federation-{len(names)}"
 
@@ -112,6 +147,7 @@ def test_local_reuse_refuses_federation_before_second_model_call(
             "OCR_LLM_TOKEN": "synthetic-token",
             "OCR_LLM_PROTOCOL": "openai",
             "OCR_TELEMETRY_ENABLED": "false",
+            "OCR_REVIEW_EFFORT": "low",
             "OCR_MCP_SERVERS_JSON": json.dumps(registry),
         }.items():
             monkeypatch.setenv(name, value)
@@ -150,9 +186,17 @@ def test_local_reuse_refuses_federation_before_second_model_call(
             markdown = report.read_text()
             result_text = result.read_text()
             native = json.loads(result_text)
-            assert native["status"] == "complete"
+            if expire:
+                assert "External MCP deadline reached" in markdown
+                assert [c["content"] for c in native["comments"]] == ["Check the returned value."]
+                assert "external_context=1" in markdown
+                assert native["warnings"] == []
+                assert native["tool_calls"]["failure"] == 0
+            else:
+                assert native["status"] == "complete"
             federation = next(line for line in markdown.splitlines() if "- Federation " in line)
-            assert f"complete; {tool}[review_read;ocr_attempts=1;attempted=1," in federation
+            state = "degraded" if expire else "complete"
+            assert f"{state}; {tool}[review_read;ocr_attempts=1;attempted=1," in federation
             assert "completed=1," in federation
             assert external_text not in markdown and external_text not in result_text
             return native, markdown, federation, captured.err
@@ -366,7 +410,9 @@ server.run()
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), ModelPeer)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     env.update(
         OCR_LLM_URL=f"http://127.0.0.1:{server.server_port}/v1",

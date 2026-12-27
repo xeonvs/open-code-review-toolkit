@@ -52,7 +52,7 @@ Research the three original directions and all four open issues, prepare and sel
 
 ### Inputs And Sources
 
-- [Roadmap](../../../../ROADMAP.md), [BL-010](../../../codex/TASKS_BACKLOG.md#bl-010-add-evidence-packs-from-demonstrated-use-cases), [activation and cost criteria](../../../development.md#planning-and-documentation-lifecycle), [project principles](../../project_principles.md).
+- [Roadmap](../../../../ROADMAP.md), [BL-010](https://github.com/xeonvs/open-code-review-toolkit/blob/ebb4eadb678eec529a7b6bb559e7cb2b9eb311dc/docs/codex/TASKS_BACKLOG.md#bl-010-add-evidence-packs-from-demonstrated-use-cases), [activation and cost criteria](../../../development.md#planning-and-documentation-lifecycle), [project principles](../../project_principles.md).
 - [Local review](../../../local.md), [current cost checks](../../../review-limits.md), [decision flow](../../../review-decision-flow.md), [signal ownership](../../review_signal_ownership.md), [security](../../../security.md), [limits](../../../../src/ocr_toolkit/review_limits.py).
 - [Evidence contracts](../../../review-context.md), [ecosystem extension rules](../../../development.md#extending-ecosystem-evidence), [GitHub workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), [existing dependency updates](../../../../.github/dependabot.yml).
 - [Release procedure](../../../release.md), [compatibility](../../../compatibility.md), [validation stages](../../../development.md#qualification-stages) and [current CI reuse policy](../../../release.md#reuse-of-source-tests).

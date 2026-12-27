@@ -22,6 +22,7 @@ TERMINAL = frozenset({"completed", "denied", "failed", "timed_out"})
 DENIAL_DIAGNOSTICS = frozenset({"dlp_rejected", "oversized"})
 DLP_CALL_GATES = frozenset({"arguments", "result"})
 DLP_GATE_REASONS = frozenset({"forbidden", "invalid_text", "limit", "pii", "secret"})
+TIMEOUT_SUFFIX = "; External MCP deadline reached. Automatic approval disabled."
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
 
 
@@ -31,7 +32,12 @@ def valid_receipt(value: Any) -> bool:
         or set(value) != {"schema", "run_id", "state", "cleanup", "tools"}
         or not isinstance(value["schema"], str)
         or value["schema"] not in {"ocr.federation/v1", "ocr.federation/v2"}
-        or value["state"] != "finalized"
+        or (
+            value["state"] != "finalized"
+            and not (
+                value["schema"] == "ocr.federation/v2" and value["state"] == "finalized_timeout"
+            )
+        )
         or value["cleanup"] != "clean"
         or not isinstance(value["run_id"], str)
         or re.fullmatch(r"[a-f0-9]{32}", value["run_id"]) is None
@@ -108,7 +114,7 @@ def reconcile(receipt: Any, attempts: Any, expected: set[str]) -> dict[str, Any]
     counts = {alias: attempts.get(alias, 0) for alias in sorted(expected)}
     if any(type(n) is not int or not 0 <= n <= 1_000_000 for n in counts.values()):
         raise ValueError("federation OCR accounting is invalid")
-    degraded = any(
+    degraded = receipt["state"] == "finalized_timeout" or any(
         counts[alias] != entry["attempted"]
         or entry["attempted"] != entry["completed"]
         or (counts[alias] > 0 and entry["assurance"] == "advisory")
@@ -173,4 +179,6 @@ def format_federation(value: Any) -> str:
                 f"; External context: {result_denials} call attempt(s) denied at response admission "
                 "by DLP; that context was unavailable to this review"
             )
+    if value["receipt"]["state"] == "finalized_timeout":
+        line += TIMEOUT_SUFFIX
     return line

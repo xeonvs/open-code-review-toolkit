@@ -35,6 +35,7 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     labels = labels or report_labels()
     incomplete = report.incremental is not None and report.incremental.incomplete
     unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
+    history_skipped = bool(report.incremental and report.incremental.skipped_files)
     reused_paths = {file.path for file in report.incremental.files} if report.incremental else set()
     reused_exclusions = sum(
         entry.path in reused_paths and entry.reason == "user_exclude"
@@ -42,6 +43,18 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     )
     effective = replace(
         report.outcome, excluded_count=report.outcome.excluded_count - reused_exclusions
+    )
+    selection_only = (
+        effective.status == "complete"
+        and effective.manifest_present
+        and effective.selected_count == effective.completed_count + effective.reused_count > 0
+        and not (
+            effective.failed_count
+            or effective.waived_count
+            or incomplete
+            or unconfirmed
+            or history_skipped
+        )
     )
     unreviewed = report.diagnostics.unreviewed_file_count(effective)
     if unconfirmed:
@@ -52,6 +65,22 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
             else (unreviewed or 0) + unconfirmed
         )
 
+    outcome_status = effective.status
+    skipped = effective.kind == "skipped"
+    if effective.kind == "failed" or (skipped and not reused_exclusions and not incomplete):
+        outcome_status = effective.kind
+    elif effective.budget_exceeded:
+        outcome_status = "budget_exceeded"
+    elif (effective.excluded_count and not selection_only) or effective.waived_count or incomplete:
+        outcome_status = "partial"
+    elif (
+        effective.kind in {"clean", "warning"}
+        and admission_dlp_state(report.publication) == "publication-filtered"
+    ):
+        outcome_status = "admission-filtered"
+    elif skipped:
+        outcome_status = "complete"
+
     lines = [
         "## Open Code Review",
         "",
@@ -59,23 +88,10 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
             labels=labels,
             findings=FindingVisibility(count=len(report.comments)),
             warning_count=len(report.warnings),
-            outcome_status=(
-                effective.kind
-                if effective.kind == "failed"
-                or (effective.kind == "skipped" and not reused_exclusions and not incomplete)
-                else "budget_exceeded"
-                if effective.budget_exceeded
-                else "partial"
-                if effective.excluded_count or effective.waived_count or incomplete
-                else "admission-filtered"
-                if admission_dlp_state(report.publication) == "publication-filtered"
-                and effective.kind in {"clean", "warning"}
-                else "complete"
-                if effective.kind == "skipped"
-                else effective.status
-            ),
+            outcome_status=outcome_status,
             outcome_message=report.outcome_message,
             unreviewed_file_count=unreviewed,
+            selection_excluded_count=effective.excluded_count if selection_only else 0,
         ),
     ]
     if (
@@ -193,6 +209,8 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
             lines.append(
                 labels["history_" + reuse.history_reason].format(count=reuse.history_eligible)
             )
+        if reuse.history_constraint:
+            lines.append(labels["history_constraint_" + reuse.history_constraint])
         if reuse.full_reason and not reuse.resumed_files:
             lines.append(labels["reuse_full"].format(reason=reuse.full_reason))
         if reuse.baseline_qualified_files is not None:

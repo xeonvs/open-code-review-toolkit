@@ -81,7 +81,9 @@ def test_native_concurrency_bounds_coverage_and_read_only_session_lookup(
                 self.complete_pending()
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     worker.start()
     write_ocr_config(
         {

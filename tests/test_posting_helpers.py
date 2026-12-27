@@ -1490,6 +1490,7 @@ class PostingIdentityTests(unittest.TestCase):
         self.assertEqual(calls, ["fields 'status' and 'summary.budget_exceeded' disagree"])
 
     def test_manifest_partial_preserves_previous_review_and_reports_coverage(self) -> None:
+        """Both incomplete and reused native work must preserve prior findings."""
         notes: list[str] = []
         cleanup_calls: list[str] = []
         summary_cleanup_calls: list[str] = []
@@ -1543,13 +1544,23 @@ class PostingIdentityTests(unittest.TestCase):
             ),
             patched_attr(workflow, "resolve_requested_discussions", lambda *_args: None),
         ):
-            exit_code = workflow.post_results(gitlab_config(), result_data)
+            self.assertEqual(workflow.post_results(gitlab_config(), result_data), 0)
+            # Direct native posting outside CI has no Toolkit receipt to
+            # prove that a reused item replaced its previous findings.
+            result_data["status"] = "complete"
+            manifest = result_data["manifest"]
+            manifest["terminal_state"] = "complete"
+            manifest["coverage"]["failed"] = []
+            manifest["coverage"]["reused"] = [{"item_id": "b"}]
+            self.assertEqual(workflow.post_results(gitlab_config(), result_data), 0)
 
-        self.assertEqual(exit_code, 0)
         self.assertEqual(cleanup_calls, [])
-        self.assertEqual(summary_cleanup_calls, ["summary"])
-        self.assertIn("Coverage: selected 2; completed 1", notes[0])
-        self.assertNotIn("No issues found", notes[0])
+        self.assertEqual(summary_cleanup_calls, ["summary", "summary"])
+        self.assertEqual(len(notes), 2)
+        for note in notes:
+            self.assertIn("Coverage: selected 2; completed 1", note)
+            self.assertNotIn("No issues found", note)
+        self.assertIn("reused 1", notes[1])
 
     def test_filtered_publication_posts_safe_new_findings_and_preserves_previous(self) -> None:
         notes: list[str] = []
@@ -4764,7 +4775,9 @@ class GitLabReconciliationTests(unittest.TestCase):
                 return
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         root = f"http://127.0.0.1:{server.server_port}"
         config = gitlab_config()
@@ -5165,7 +5178,9 @@ class GitLabSnapshotTests(unittest.TestCase):
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         server.write_ids = []  # type: ignore[attr-defined]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         root = f"http://127.0.0.1:{server.server_port}"
         refs = {"base_sha": "a", "start_sha": "b", "head_sha": "c"}
@@ -5292,7 +5307,9 @@ class GitLabSnapshotTests(unittest.TestCase):
                 return
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         root = f"http://127.0.0.1:{server.server_port}"
         try:
@@ -5862,6 +5879,9 @@ class ApiErrorRedactionTests(unittest.TestCase):
         self.assertIsNone(config)
 
     def test_api_error_body_is_redacted_before_logging(self) -> None:
+        """Verify the final redacted error after both scheduled retry delays."""
+        sleeps: list[float] = []
+
         class FakeResponse:
             def __init__(self, body: bytes) -> None:
                 self._body = body
@@ -5886,7 +5906,11 @@ class ApiErrorRedactionTests(unittest.TestCase):
             )
 
         stderr = io.StringIO()
-        with redirect_stderr(stderr), patched_attr(gitlab, "_open_gitlab_request", fake_urlopen):
+        with (
+            redirect_stderr(stderr),
+            patched_attr(gitlab, "_open_gitlab_request", fake_urlopen),
+            patched_attr(gitlab.time, "sleep", sleeps.append),
+        ):
             response = gitlab.api_request_url(
                 "https://gitlab.example.com/api",
                 "token",
@@ -5894,6 +5918,7 @@ class ApiErrorRedactionTests(unittest.TestCase):
                 method="GET",
             )
 
+        self.assertEqual(sleeps, [1.0, 2.0])
         self.assertIsNone(response)
         logged = stderr.getvalue()
         self.assertNotIn("abc123", logged)
@@ -6015,6 +6040,9 @@ class ApiErrorRedactionTests(unittest.TestCase):
         self.assertTrue(write_result.write_failed)
 
     def test_gitlab_api_error_body_is_bounded_after_redaction(self) -> None:
+        """Verify the final redacted error after both scheduled retry delays."""
+        sleeps: list[float] = []
+
         class FakeResponse:
             def read(self, _limit: int = -1) -> bytes:
                 return b'{"message":"token=abc123 ' + (b"x" * 5000) + b'"}'
@@ -6032,7 +6060,11 @@ class ApiErrorRedactionTests(unittest.TestCase):
             )
 
         stderr = io.StringIO()
-        with redirect_stderr(stderr), patched_attr(gitlab, "_open_gitlab_request", fake_urlopen):
+        with (
+            redirect_stderr(stderr),
+            patched_attr(gitlab, "_open_gitlab_request", fake_urlopen),
+            patched_attr(gitlab.time, "sleep", sleeps.append),
+        ):
             response = gitlab.api_request_url(
                 "https://gitlab.example.com/api",
                 "token",
@@ -6040,6 +6072,7 @@ class ApiErrorRedactionTests(unittest.TestCase):
                 method="GET",
             )
 
+        self.assertEqual(sleeps, [1.0, 2.0])
         self.assertIsNone(response)
         logged = stderr.getvalue()
         self.assertNotIn("abc123", logged)

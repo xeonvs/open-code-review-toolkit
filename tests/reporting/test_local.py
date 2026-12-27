@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 from tests.test_result_contract import manifest_result
 
+from ocr_toolkit import review_runner
+from ocr_toolkit.common.catalogs import catalog
 from ocr_toolkit.evidence.actions import EVIDENCE_ACTIONS
 from ocr_toolkit.providers.local import local_summary, write_local_report
 from ocr_toolkit.reporting.incremental import IncrementalReport, ReusedFile
@@ -111,6 +113,8 @@ def test_local_waived_files_join_exclusions_only_with_known_paths(waived_path) -
 def test_local_incremental_coverage_reconciles_matching_native_exclusions(
     native_status, additional_exclusion
 ) -> None:
+    """Count a reused file once while preserving unrelated native exclusions."""
+
     fresh = ["fresh"] if native_status == "complete" else []
     result = manifest_result(native_status, selected=fresh, completed=fresh)
     exclusions = [{"item_id": "prior", "path": "prior.py", "exclude_reason": "user_exclude"}]
@@ -126,9 +130,13 @@ def test_local_incremental_coverage_reconciles_matching_native_exclusions(
     stream = io.StringIO()
     write_local_report(report, stream)
     summary = stream.getvalue()
-    expected = "Review incomplete" if additional_exclusion else "Review complete"
+    partial = additional_exclusion and native_status == "skipped"
+    expected = "Review incomplete" if partial else "Review complete"
     assert expected in summary
-    assert ("1 file not reviewed" in summary) is additional_exclusion
+    assert ("1 file not reviewed" in summary) is partial
+    assert ("1 file excluded at selection" in summary) is (
+        additional_exclusion and native_status == "complete"
+    )
     assert f"; excluded {len(exclusions)}." in summary
     assert "Toolkit coverage: reused 1." in summary
 
@@ -143,6 +151,90 @@ def test_local_native_skipped_review_retains_excluded_coverage_details() -> None
     assert "Review skipped — no supported files changed" in summary
     assert "Review incomplete" not in summary
     assert "; excluded 1." in summary
+
+
+@pytest.mark.parametrize(
+    ("language", "title"), [("en", "Review complete"), ("ru", "Ревью завершено")]
+)
+def test_local_completion_describes_unsupported_extension_as_selection(language, title):
+    """Keep the rendered outcome complete when only selection excluded a file."""
+    result = manifest_result("complete", selected=["source"], completed=["source"])
+    result["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "extra", "path": "sample.unknown", "exclude_reason": "unsupported_ext"}
+    ]
+    report = report_from_result(result, execution=execution_facts())
+    assert title in local_summary(report, labels=catalog("reporting", language)).splitlines()[2]
+
+
+@pytest.mark.parametrize("history_skipped", (False, True))
+def test_local_completion_distinguishes_native_reuse_from_history_only_skips(history_skipped):
+    """Treat verified native reuse as coverage and retain unreviewed history-only paths."""
+    result = manifest_result(
+        "complete", selected=["fresh", "recovered"], completed=["fresh"], reused=["recovered"]
+    )
+    result["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "extra", "path": "asset.bin", "exclude_reason": "binary"}
+    ]
+    report = report_from_result(result, execution=execution_facts())
+    if history_skipped:
+        report = replace(
+            report,
+            incremental=IncrementalReport(
+                (), 0, skipped_files=(("asset.bin", "a" * 40, "synthetic"),)
+            ),
+        )
+    expected = "Review incomplete" if history_skipped else "Review complete"
+    assert expected in local_summary(report).splitlines()[2]
+
+
+def test_coverage_detail_limit_is_cumulative():
+    """Bound the combined details and retain the known count of distinct files."""
+    directory = "synthetic-coverage-directory/" * 7
+    names = [f"{directory}file-{index}.py" for index in range(150)]
+    result = manifest_result(
+        "partial",
+        selected=[*names, "finished"],
+        completed=["finished"],
+        failed=[(name, "timeout") for name in names],
+    )
+    for row in result["manifest"]["coverage"]["selected"]:
+        row["path"] = row["item_id"]
+    for row in result["manifest"]["coverage"]["failed"]:
+        row["reason"] = "Read timed out while processing a review response. " * 7
+    diagnostics = report_from_result(result, execution=execution_facts()).diagnostics
+    assert diagnostics.unique_file_count == len(names)
+    assert diagnostics.omitted > 0
+    assert len(diagnostics.records) + diagnostics.omitted == len(names)
+
+
+def test_filtered_budget_report_keeps_only_admitted_paths_from_manifest():
+    """Show retained paths and count denied paths without disclosing them."""
+    failed = [f"file-{index}.py" for index in range(156)] + ["owner@example.invalid.py"]
+    result = manifest_result(
+        "partial",
+        selected=["reviewed", *failed],
+        completed=["reviewed"],
+        failed=[(name, "budget") for name in failed],
+        budget_exceeded=True,
+    )
+    for row in result["manifest"]["coverage"]["selected"]:
+        row["path"] = row["item_id"]
+    result["comments"] = [{"path": "reviewed", "content": "Contact reviewer@example.invalid."}]
+    projected, publication, filtered = review_runner._publication_projection(
+        result, forbidden=(), allowed_tools=frozenset()
+    )
+    assert filtered and "manifest" not in projected
+    assert publication["original"]["failed"] == 157
+    diagnostics = publication["coverage_diagnostics"]
+    assert len(diagnostics["records"]) == 156 and diagnostics["invalid"] == 1
+    report = report_from_result(
+        projected, execution=replace(execution_facts(), publication=publication)
+    )
+    summary = local_summary(report)
+    assert "Selected files left unfinished at the token limit — 157." in summary
+    assert "<summary>More unreviewed files (146)</summary>" in summary
+    assert all(f"`{name}`" in summary for name in failed[:-1])
+    assert "@example.invalid" not in summary
 
 
 def test_all_findings_ignore_posting_environment(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -8,6 +8,7 @@ from typing import Any
 from ocr_toolkit.ocr_result import PUBLIC_REVIEW_TOOL_CALL_NAMES
 from ocr_toolkit.posting.fallback import FALLBACK_REASONS
 from ocr_toolkit.reporting.metadata import OCR_FINDING_CATEGORY_ORDER, OCR_FINDING_SEVERITY_ORDER
+from ocr_toolkit.review_runtime import valid_runtime
 from ocr_toolkit.telemetry.assumptions import ModelAssumption
 from ocr_toolkit.telemetry.publications.approval import PRIMARY_REFUSAL_CODES
 from ocr_toolkit.telemetry.publications.grammar import (
@@ -23,7 +24,7 @@ from ocr_toolkit.telemetry.publications.grammar import (
 from ocr_toolkit.telemetry.rates import cost_token_counts, publication_model
 
 from .common import closed, count, data, distribution, quantile, ratio, sum_fields, timestamp
-from .cost import COST_SOURCES, observe_cost
+from .cost import COST_SOURCES, CacheCosts, observe_cost
 from .delivery import OUTCOMES, PARTIAL_OUTCOMES, SUCCESS_OUTCOMES
 
 _GROUPS = {
@@ -40,6 +41,13 @@ _GROUPS = {
         "failed",
         "carried_forward",
         "publication_limit",
+    ),
+    "gitlab_history": (
+        "history_reviews",
+        "history_fresh",
+        "history_verified",
+        "history_unverified",
+        "history_lost_reviews",
     ),
     "coverage": ("selected", "completed", "reused", "failed", "waived", "excluded"),
     "tool_calls_by_name": (*sorted(PUBLIC_REVIEW_TOOL_CALL_NAMES), "other"),
@@ -76,6 +84,8 @@ def technical_summary(
     project_model_hints: list[str | None] | None = None,
     assumption: ModelAssumption | None = None,
 ) -> dict[str, Any]:
+    """Aggregate review signals and keep pricing coverage separate from cache coverage."""
+
     recognized = [row for row in reviews if row.get("recognized", True) is True]
     hints = project_model_hints if project_model_hints is not None else repeat(None, len(reviews))
     model_entries = [
@@ -95,7 +105,15 @@ def technical_summary(
     source_costs: dict[str, Decimal] = defaultdict(Decimal)
     amounts: list[float] = []
     daily: dict[str, Decimal] = defaultdict(Decimal)
-    missing_cache = missing_writes = assumable = 0
+    daily_models: list[tuple[str, str, str, str, Decimal, Decimal]] = []
+    configured_models = {
+        model: f"Configuration price {index:02d}"
+        for index, model in enumerate(
+            sorted({model for model in project_model_hints or [] if model}), 1
+        )
+    }
+    cache_costs = CacheCosts()
+    assumable = 0
     for row in recognized:
         if row.get("approval_state") == "not eligible":
             observed["recognized_refusals"] += 1
@@ -268,9 +286,34 @@ def technical_summary(
             if observation.estimate is not None:
                 amounts.append(float(observation.estimate))
                 day = timestamp(row.get("created_at"))
-                daily[day.date().isoformat() if day else "unknown"] += observation.estimate
-                missing_cache += "cached" not in row["tokens"]
-                missing_writes += "cache_write" not in row["tokens"]
+                day_label = day.date().isoformat() if day else "unknown"
+                daily[day_label] += observation.estimate
+                if observation.undiscounted is not None:
+                    cache_costs.add(row["tokens"], observation.estimate, observation.undiscounted)
+                    runtime = row.get("review_runtime")
+                    toolkit, ocr = (
+                        (runtime["toolkit"], runtime["ocr"])
+                        if valid_runtime(runtime)
+                        else (
+                            "unknown",
+                            "unknown",
+                        )
+                    )
+                    comparison_label = label
+                    if observation.source == "operator_assumed_model":
+                        comparison_label = "Operator price"
+                    elif observation.source == "current_project_configuration" and project_model:
+                        comparison_label = configured_models[project_model]
+                    daily_models.append(
+                        (
+                            day_label,
+                            comparison_label,
+                            toolkit,
+                            ocr,
+                            observation.estimate,
+                            observation.undiscounted,
+                        )
+                    )
                 if closed(row.get("outcome"), SUCCESS_OUTCOMES) in SUCCESS_OUTCOMES:
                     priced_successful += 1
                     successful_cost += observation.estimate
@@ -303,6 +346,7 @@ def technical_summary(
             and not data(row.get("posting")).get("omitted")
             and count(row.get("retained_findings")) == 0
             and not row.get("retained_findings_invalid")
+            and not row.get("previous_open")
             and not row.get("reviewer_suppressed_findings")
             and not row.get("repository_coverage")
             and not row.get("repository_coverage_invalid")
@@ -351,11 +395,21 @@ def technical_summary(
     }
     if costs:
         priced = sum(values["priced_results"] for values in by_cost_source.values())
+        missing_cache = priced - cache_costs.reads
         with_usage = sum(values["usage_available"] for values in by_cost_source.values())
         amounts.sort()
+        common_daily: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+        common_versions: dict[tuple[str, str, str], Decimal] = defaultdict(Decimal)
+        review_prices = []
+        for day, model, toolkit, ocr, estimate, undiscounted in daily_models:
+            price = undiscounted if missing_cache else estimate
+            common_daily[day, model] += price
+            common_versions[model, toolkit, ocr] += price
+            review_prices.append({"model": model, "usd": float(price)})
         result["cost"] = {
             "cache_unknown": missing_cache,
-            "writes_unknown": missing_writes,
+            "writes_unknown": priced - cache_costs.writes,
+            "cache_effect": cache_costs.summary(priced),
             "unpriced_results": len(model_rows) - priced,
             "assumable_results": assumable,
             "budget_stops": sum(row.get("outcome") == "budget_exceeded" for row in model_rows),
@@ -366,6 +420,19 @@ def technical_summary(
             "daily_spend": [
                 {"date": day, "estimated_usd": float(value)} for day, value in sorted(daily.items())
             ],
+            "comparison": {
+                "basis": "full_input_price" if missing_cache else "observed_cache",
+                "total_usd": float(sum(common_daily.values())) if common_daily else None,
+                "daily": [
+                    {"date": day, "model": model, "estimated_usd": float(value)}
+                    for (day, model), value in sorted(common_daily.items())
+                ],
+                "versions": [
+                    {"model": model, "toolkit": toolkit, "ocr": ocr, "estimated_usd": float(value)}
+                    for (model, toolkit, ocr), value in sorted(common_versions.items())
+                ],
+                "reviews": review_prices,
+            },
             "priced_successful_results": priced_successful,
             "estimated_cost_per_100_priced_successful_results": float(
                 successful_cost * 100 / priced_successful

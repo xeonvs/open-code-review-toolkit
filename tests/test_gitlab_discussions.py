@@ -216,7 +216,9 @@ def gitlab_peer(tmp_path: Path, *, mode: str = "stable") -> Iterator[str]:
     server.socket = context.wrap_socket(server.socket, server_side=True)
     DiscussionHandler.mode = mode
     DiscussionHandler.requests = []
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     previous = os.environ.get("SSL_CERT_FILE")
     os.environ["SSL_CERT_FILE"] = str(cert)

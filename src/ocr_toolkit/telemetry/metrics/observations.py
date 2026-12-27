@@ -243,6 +243,7 @@ def confirmed_no_findings(record: dict[str, Any], findings: Observations[Finding
             review.get(key) is None or review.get(key) is False
             for key in (
                 "retained_findings_invalid",
+                "previous_open",
                 "coverage_invalid",
                 "repository_coverage_invalid",
                 "limited_comment_only",
