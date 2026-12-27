@@ -460,7 +460,6 @@ unconsumed upstream wording/features into mandatory checks. Prove preservation
 with real no-LLM OCR runs and adversarial verifier tests. Separate those proofs
 from model-quality qualification in a configured external environment.
 
-<!-- ew:invariant id="development.status-reconciliation" -->
 ### Rechecking OCR registration and resume
 
 At release intake, check each change below against the actual stable tag.
@@ -495,6 +494,7 @@ change is absent, keep its existing fallback and proceed with the other one.
    Require isolated context and preserved findings without duplicates. If
    independence remains unproven, retain local refusal and GitLab full review.
 
+<!-- ew:invariant id="development.status-reconciliation" -->
 ## Planning and documentation lifecycle
 
 `PLANS.md` contains active or blocked repository work. Before every repository-changing task, materialize the full active-plan schema from the installed `engineering-workflow` planning reference, including requirement and queue mapping, decisions, validation, recovery, and the first safe resume action. Read-only work needs no plan. During execution, update only materially changed plan facts rather than repeating unchanged evidence.

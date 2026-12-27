@@ -69,7 +69,8 @@ The delivery sequence is:
 6. require the release CI jobs to independently compare artifact hashes and smoke-install every supported Python boundary;
 7. require CI readback of the immutable `release-receipt.json`, then close the tracked issues and milestone;
 8. independently read back the exact external state against the immutable receipt and issue comments, then [align dev with the published commit](#align-dev-after-publication) without another repository pull request for the toolkit.
-9. [Complete the website rollout](#complete-the-website-rollout) before closing the full delivery objective.
+9. [Complete the website rollout](#complete-the-website-rollout).
+10. [Clean up the release](#clean-up-the-release) and verify the result before closing delivery.
 
 For a full release, confirm the target, upstream decision, current PR and
 [alignment scope](#align-dev-after-publication) at intake. Resolve outstanding
@@ -265,6 +266,56 @@ behavior. Record the PRs, deployed commit, workflow and observations. With no
 related drafts, still verify the refresh and production version. If a check
 fails, retain the website step as pending and resume at the failed step.
 Never republish toolkit artifacts to retry a website deployment.
+
+## Clean up the release
+
+Each owner-requested full release authorizes the following routine cleanup
+without a separate request. Track the cycle's PRs, worktrees and temporary
+paths from intake. Start cleanup after receipt verification, restored branch
+protection, dev alignment and production website checks. Keep this step in
+the plan's Post-Close Delivery section.
+
+1. **Branches.** Fetch and prune stale remote-tracking refs. Check local and
+   remote feature and release branches against this cycle's merged PRs in
+   the toolkit and site repositories. Exclude forks. Verify the exact
+   head SHA against the merged PR, including for squash merges. A superseded
+   draft branch also qualifies if closed and its tip is an ancestor of the
+   merged replacement's reviewed head. Check each local and remote tip
+   separately. Preserve permanent, protected, archived, unrelated or moved
+   branches, branches in use by worktrees and either side of any open PR.
+   Switch a clean release checkout to synchronized main first. Verify that
+   `origin` is the intended repository. Recheck open PRs immediately before
+   deletion. Use the reviewed short branch name and full expected SHA for
+   each eligible ref, running only its applicable command.
+
+   ```sh
+   git push --force-with-lease="refs/heads/${branch:?}:${expected:?}" origin ":refs/heads/${branch:?}"
+   git update-ref -d "refs/heads/${branch:?}" "${expected:?}"
+   ```
+
+   Treat absent refs as complete. On a mismatch stop and reassess that ref.
+2. **Temporary files.** Wait for task processes to finish. Remove only clean,
+   task-created worktrees and known disposable build, test and qualification
+   files or environments after extracting required evidence. Inspect ignored
+   files too. Prefer recoverable removal. Preserve user changes, active
+   environments, credentials, private inputs and diagnostic or recovery
+   evidence. Avoid blanket workspace cleanup.
+3. **GitHub Actions.** On synchronized toolkit main, use the existing
+   [storage policy](development.md#hosted-checks-and-publication-boundaries).
+   With the toolkit repository and token supplied through `GITHUB_REPOSITORY`
+   and `GITHUB_TOKEN`, preview `python3 scripts/actions_cleanup.py --skip-logs`.
+   Review eligible caches and artifacts for ongoing use or recovery needs.
+   If the set is safe and nonempty, run
+   `python3 scripts/actions_cleanup.py --skip-logs --execute` and repeat the
+   preview. Execution recomputes the set, so avoid concurrent runs and defer
+   if the inventory is unstable. Preserve logs, runs, checks, tags, published
+   packages, Release assets, attestations and receipts.
+
+Recheck remote and local refs, worktrees, working tree status, removed paths
+and Actions inventory. Confirm toolkit main and dev still match the release
+with protection restored. Report removals, retained exceptions and any
+remaining eligible items. Leave uncertain items intact. Resume incomplete
+cleanup from a fresh inventory without repeating publication or deployment.
 
 ## Align dev after publication
 

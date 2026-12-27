@@ -139,8 +139,7 @@ v0.16.2 and v0.16.3 are unrelated.
 At intake the latest published OCR was 1.15.1, already recommended and qualified
 in v0.19.1. Stable and proposed rejected_before are both 1.15.0.
 The owner's explicit 0.20.0 target overrides the default 0.19.2 patch.
-Local cleanup process commit e6c2951 remains on its own
-branch. Bring it into the delivery after approval or verify it has landed.
+The cleanup procedure from e6c2951 is included in #483 for full delivery.
 
 ### Current Work Queue
 
@@ -1139,10 +1138,13 @@ protected writes. Resume failed cleanup or site rollout without republishing.
 
 ### Resume Point
 
-The owner approved both draft updates with OCR 1.15.3. Keep the published
-example paired with its existing wheel until WQ-06. Before promotion,
-review both draft heads, reconcile the remaining admission request in #478,
-and verify the protected checks. Revisit OCR #2498 and #2503 independently
+The owner approved full delivery with OCR 1.15.3. Both draft suites passed.
+Issue #478 was declined with guidance and is outside receipt tracking.
+Verify protected CI on #483 after isolating the installed test interpreter.
+On Linux a group-writable Python reproduced the full 17-file review.
+The private copy admitted reuse with two fresh files and the negative
+control restored the full review. Keep the published example paired with
+its existing wheel until the release PR. Revisit OCR #2498 and #2503 independently
 at the next intake using the [recorded procedure](docs/development.md#rechecking-ocr-registration-and-resume).
 Neither blocks 0.20.0. The full local gate passed 9,118 tests and 366
 subtests with 219 skips and 90.83% coverage. The site passed a clean
