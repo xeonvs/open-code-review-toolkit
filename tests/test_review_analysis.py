@@ -238,7 +238,9 @@ def test_native_analysis_keeps_a_missing_promisor_blob_local(
         }, "partial-analysis"
 
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Promisor) as server:
-        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         worker.start()
         try:
             remote = f"http://127.0.0.1:{server.server_port}/source.git"

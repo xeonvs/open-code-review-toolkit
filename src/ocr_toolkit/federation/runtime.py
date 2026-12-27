@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
 from pathlib import Path
@@ -160,6 +161,7 @@ class RunningGateway:
         self._gateway = gateway
         stack = AsyncExitStack()
         listener: asyncio.Server | None = None
+        expired = False
         try:
             await gateway.prepare(stack)
             listener = await asyncio.start_unix_server(
@@ -168,9 +170,11 @@ class RunningGateway:
             os.chmod(self._socket, 0o600)
             self._ready.set()
             try:
-                await asyncio.wait_for(self._stop.wait(), RUN_SECONDS)
+                remaining = RUN_SECONDS - (time.monotonic() - gateway.budget.started)
+                await asyncio.wait_for(self._stop.wait(), remaining)
+                expired = time.monotonic() - gateway.budget.started >= RUN_SECONDS
             except TimeoutError:
-                self._error = FederationError("timed_out")
+                expired = True
         except FederationError as error:
             self._error = error
         except BaseException:
@@ -178,8 +182,10 @@ class RunningGateway:
         finally:
             if listener is not None:
                 listener.close()
-                await listener.wait_closed()
+            # wait_closed can also wait for the relay that stop() disconnects.
             await gateway.stop()
+            if listener is not None:
+                await listener.wait_closed()
             try:
                 await stack.aclose()
             except BaseException:
@@ -187,6 +193,8 @@ class RunningGateway:
             if self._error is None:
                 try:
                     self._receipt = gateway.receipt()
+                    if expired:
+                        self._receipt["state"] = "finalized_timeout"
                 except FederationError:
                     self._error = FederationError("cleanup_failed")
             self._ready.set()

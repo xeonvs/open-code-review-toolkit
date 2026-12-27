@@ -109,6 +109,8 @@ class CheckpointReport:
 
 @dataclass(frozen=True, slots=True)
 class IncrementalReport:
+    """Separate work completed now from reused findings and future history eligibility."""
+
     files: tuple[ReusedFile, ...]
     dropped_findings: int
     full_reason: str = ""
@@ -127,6 +129,7 @@ class IncrementalReport:
     carry_reason: str = ""
     history_reason: str = ""
     history_eligible: int = 0
+    history_constraint: str = ""
     assignment: Workload | None = None
 
     def assignment_counts(self) -> dict[str, object]:
@@ -167,9 +170,18 @@ class IncrementalReport:
         return self.dropped_findings > 0
 
     def _history(self) -> dict[str, object]:
+        """Include a constraint only when the history decision supplies one."""
+
         if not self.history_reason:
             return {}
-        return {"file_history": {"reason": self.history_reason, "eligible": self.history_eligible}}
+        return {
+            "file_history": {"reason": self.history_reason, "eligible": self.history_eligible},
+            **(
+                {"file_history_constraint": self.history_constraint}
+                if self.history_constraint
+                else {}
+            ),
+        }
 
     def compact_payload(self, *, native_findings_omitted: int = 0) -> dict[str, object]:
         return {

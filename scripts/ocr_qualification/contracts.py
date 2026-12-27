@@ -609,6 +609,11 @@ def effective_native_handoffs(
         executable_proofs[hosted["name"]] = {**hosted, "capabilities": sorted(local_qualified)}
     supplements = (
         (
+            "chatgpt_registration_evidence",
+            "chatgpt-registration",
+            {"chatgpt_registration": settings.CHATGPT_REGISTRATION_HANDOFF},
+        ),
+        (
             "file_read_misses_evidence",
             "file-read-misses",
             {"file_read_misses": settings.FILE_READ_MISSES_HANDOFF},

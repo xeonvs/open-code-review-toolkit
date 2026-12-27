@@ -19,9 +19,16 @@ from tests.test_local_incremental import _edit, load_script
         ("Russian", "изменённом файле поменялось количество строк"),
     ],
 )
-@pytest.mark.parametrize("filtered", [False, True])
+@pytest.mark.parametrize("finding", ["none", "filtered", "visible"])
 def test_native_mixed_files_preserve_last_actual_review(
-    tmp_path, monkeypatch, qualified_native_ocr, language, explanation, filtered, capsys
+    tmp_path,
+    monkeypatch,
+    qualified_native_ocr,
+    language,
+    explanation,
+    finding,
+    capsys,
+    checkpoint_output,
 ):
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
@@ -59,13 +66,14 @@ def test_native_mixed_files_preserve_last_actual_review(
     )
     monkeypatch.chdir(root)
     seen = set()
-    withhold = filtered
+    withhold = finding == "filtered"
+    visible = finding == "visible"
 
     def reply(request):
         assert "binary-sentinel" not in json.dumps(request)
         messages = request["messages"]
         if any(message.get("tool_calls") for message in messages):
-            if withhold and "code_comment" not in json.dumps(
+            if (withhold or visible) and "code_comment" not in json.dumps(
                 [m.get("tool_calls") for m in messages]
             ):
                 return {
@@ -76,7 +84,11 @@ def test_native_mixed_files_preserve_last_actual_review(
                                 {
                                     "path": "app.ts",
                                     "existing_code": "export const x = 2;",
-                                    "content": "Contact synthetic@example.invalid.",
+                                    "content": (
+                                        "Contact synthetic@example.invalid."
+                                        if withhold
+                                        else "Check the exported value."
+                                    ),
                                     "category": "bug",
                                     "severity": "low",
                                 }
@@ -107,9 +119,13 @@ def test_native_mixed_files_preserve_last_actual_review(
         }.items():
             monkeypatch.setenv(key, value)
 
+        monkeypatch.setenv("OCR_MAX_TOKENS_BUDGET", "1000000")
+        monkeypatch.setenv("OCR_MAX_TOOLS", "75")
+
         def review(head, expected, *, start=base, check_reason=False):
             seen.clear()
-            if language == "English" and not filtered:
+            checkpoint_output.clear()
+            if language == "English" and not withhold:
                 capsys.readouterr()
                 requests = compat.peer._StubHandler.request_count
                 state = tmp_path / "home" / ".ocr-toolkit-state"
@@ -125,6 +141,9 @@ def test_native_mixed_files_preserve_last_actual_review(
                             "--preview=json",
                             "--",
                             "--no-filter",
+                            "--max-tokens-budget=1000000",
+                            "--max-tools",
+                            "75",
                         ]
                     )
                     == 0
@@ -167,6 +186,13 @@ def test_native_mixed_files_preserve_last_actual_review(
             )
             payload = json.loads(result.read_text())
             assert seen == expected
+            if expected:
+                count = len(expected)
+                assert checkpoint_output[-1:] == [
+                    f"OCR file checkpoints: selected={count} done={count} reused=0 failed=0"
+                ]
+            else:
+                assert not checkpoint_output
             console = capsys.readouterr()
             if withhold:
                 assert payload["toolkit_incremental"]["file_history"] == {
@@ -194,7 +220,42 @@ def test_native_mixed_files_preserve_last_actual_review(
             return payload
 
         original = review(first, {"app.ts", "app.sh", "App.cs"})
-        if filtered:
+        if visible:
+            assert {item["path"] for item in original["comments"]} == {"app.ts"}
+            edited = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\necho 4\n"})
+            followup = review(edited, {"app.sh", "app.ts"})
+            assert {item["path"] for item in followup["comments"]} == {"app.ts"}
+            assert [item["path"] for item in followup["toolkit_incremental"]["skipped_files"]] == [
+                "App.cs"
+            ]
+            visible = False
+            assert not review(edited, {"app.ts"})["comments"]
+            review(edited, set())
+            return
+        if language == "English" and not withhold:
+            # Identical files cannot justify reuse under a different Review budget.
+            requests = compat.peer._StubHandler.request_count
+            assert (
+                cli.main(
+                    [
+                        "local",
+                        "range",
+                        base,
+                        first,
+                        "--reuse",
+                        "--preview=json",
+                        "--",
+                        "--no-filter",
+                        "--max-tokens-budget=999999",
+                    ]
+                )
+                == 0
+            )
+            changed_limit = json.loads(capsys.readouterr().out)
+            assert changed_limit["decision"] == "full"
+            assert changed_limit["reason"] == "reuse_settings"
+            assert compat.peer._StubHandler.request_count == requests
+        if withhold:
             withhold = False
             edited = _edit(root, environment, {"app.sh": "#!/bin/sh\nset -eu\necho 3\n"})
             retry = review(edited, {"app.ts", "app.sh", "App.cs"})
@@ -219,10 +280,21 @@ def test_native_mixed_files_preserve_last_actual_review(
         git(["git", "switch", "main"], cwd=root, env=environment)
         git(["git", "merge", "--no-edit", "upstream"], cwd=root, env=environment)
         merged = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
-        review(merged, {"target.ts"})
+        merged_review = review(merged, {"target.ts"})
         review(merged, set(), start=upstream)
         # Revising the base changes the TypeScript and shell before-images.
-        review(merged, {"app.ts", "app.sh", "target.ts"}, start=first)
+        narrow = review(merged, {"app.ts", "app.sh"}, start=first)
+        assert [item["source_run"] for item in narrow["toolkit_incremental"]["skipped_files"]] == [
+            merged_review["manifest"]["run_id"]
+        ]
+        # A narrower range omitted App.cs entirely. Its original review still applies.
+        widened = review(merged, {"app.ts", "app.sh"})
+        origins = {
+            item["path"]: item["source_run"]
+            for item in widened["toolkit_incremental"]["skipped_files"]
+        }
+        assert origins["App.cs"] == original["manifest"]["run_id"]
+        review(merged, {"app.ts", "app.sh"}, start=first)
         git(["git", "mv", "app.sh", "runner.sh"], cwd=root, env=environment)
         git(["git", "commit", "-m", "rename shell entry point"], cwd=root, env=environment)
         renamed = git(["git", "rev-parse", "HEAD"], cwd=root, env=environment).strip()
@@ -267,9 +339,14 @@ def test_authenticated_history_rejects_modified_and_cross_slot_records(tmp_path)
     "change",
     [
         {"counts": {"a" * 64: "invalid"}},
+        {"schema": "ocr.local-reuse/v1"},
+        {"files": {"a" * 64: ["b" * 40, "12345678-0000-0000-0000-123456789abc", 0]}},
         {"shape": "bad digest"},
         {"files": {"b" * 64: ["incomplete"]}},
         {"files": {"b" * 64: ["c" * 40, "invalid"]}},
+        {"paths": {"d" * 64: "b" * 64}},
+        {"paths": {"invalid": "a" * 64}},
+        {"paths": []},
     ],
 )
 def test_authenticated_malformed_history_discards_even_valid_entries(tmp_path, change):
@@ -294,6 +371,65 @@ def test_authenticated_malformed_history_discards_even_valid_entries(tmp_path, c
     write_reuse_record(state.path, key, record)
     cold = LocalReuse.load(slot, key, state.scope)
     assert not cold.known and not cold.checkpoint_digest and not cold.previous_shape
+
+
+def test_interrupted_range_preserves_only_untouched_history(tmp_path):
+    """Reassignment, exclusion and rename must retire old matches before any result."""
+
+    from ocr_toolkit.local_incremental_state import identity_key, write_reuse_record
+    from ocr_toolkit.local_reuse import LocalReuse, _digest
+
+    slot = tmp_path / "slot.json"
+    key = identity_key(slot)
+    state = LocalReuse.load(slot, key, "a" * 64)
+    origin = ("b" * 40, "12345678-0000-0000-0000-123456789abc")
+    state.keys = {name: _digest(name) for name in ("assigned", "excluded", "old", "outside")}
+    state.requires_proof = {_digest("outside"), _digest("assigned")}
+    state.persist(dict.fromkeys(state.keys, origin))
+    legacy = json.loads(state.path.read_bytes())["record"]
+    legacy.pop("paths")
+    current = LocalReuse.load(slot, key, state.scope)
+    current.keys = {"assigned": _digest("new version"), "renamed": _digest("renamed")}
+    current.counts = {_digest("excluded"): _digest("counts")}
+    current.old_paths = {"renamed": "old"}
+    current.begin(set())
+    remaining = LocalReuse.load(slot, key, state.scope)
+    assert remaining.known == {_digest("outside"): origin}
+    assert remaining.requires_proof == {_digest("outside")}
+    assert not LocalReuse.load(slot, key, "c" * 64).known
+    assert b"outside" not in state.path.read_bytes()
+
+    # Old records still match directly but cannot establish which paths were untouched.
+    write_reuse_record(state.path, key, legacy)
+    restored = LocalReuse.load(slot, key, state.scope)
+    assert restored.known == dict.fromkeys(state.keys.values(), origin)
+    restored.keys = current.keys
+    restored.begin(set())
+    assert not LocalReuse.load(slot, key, state.scope).known
+
+
+def test_current_range_reserves_capacity_before_old_history(tmp_path, monkeypatch):
+    """A full prior slot cannot crowd out fresh completions or restore unfinished ones."""
+
+    from ocr_toolkit import local_reuse
+    from ocr_toolkit.local_incremental_state import identity_key
+
+    monkeypatch.setattr(local_reuse, "MAX_FILES", 2)
+    slot = tmp_path / "slot.json"
+    key = identity_key(slot)
+    state = local_reuse.LocalReuse.load(slot, key, "a" * 64)
+    origin = ("b" * 40, "12345678-0000-0000-0000-123456789abc")
+    state.keys = {"one": "1" * 64, "two": "2" * 64}
+    state.persist(dict.fromkeys(state.keys, origin))
+    current = local_reuse.LocalReuse.load(slot, key, state.scope)
+    current.keys = {"three": "3" * 64}
+    current.begin(set())
+    remaining = local_reuse.LocalReuse.load(slot, key, state.scope).known
+    assert len(remaining) == 1 and remaining.keys() < set(state.keys.values())
+    current.persist({"three": origin})
+    assert local_reuse.LocalReuse.load(slot, key, state.scope).known == remaining | {
+        "3" * 64: origin
+    }
 
 
 def test_reuse_requires_ancestry_and_the_entire_immutable_preview(tmp_path):

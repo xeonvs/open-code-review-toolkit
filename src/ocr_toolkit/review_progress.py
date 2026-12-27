@@ -6,6 +6,7 @@ import io
 import os
 import threading
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO, get_args
@@ -13,6 +14,8 @@ from typing import TextIO, get_args
 from ocr_toolkit.common.diagnostics import nonblocking_writer
 from ocr_toolkit.evidence.actions import read_receipt_snapshot
 from ocr_toolkit.reporting.model import FailureStage
+from ocr_toolkit.review_range import ReviewRange
+from ocr_toolkit.review_trace import FileCheckpoints, NativeTraceSource
 
 HEARTBEAT_SECONDS = 30.0
 MAX_PROGRESS_MESSAGES = 120
@@ -29,12 +32,32 @@ def progress_enabled(value: str) -> bool:
 
 
 @dataclass(frozen=True, slots=True)
+class FileProgress:
+    """Bind the native session to the verified selection for this dispatch."""
+
+    home: Path
+    repository: Path
+    review_range: ReviewRange
+    selected: frozenset[str]
+
+    def snapshot(self) -> FileCheckpoints | None:
+        """Release the session handle on each tick, including during cleanup."""
+
+        try:
+            with closing(NativeTraceSource(self.home, self.repository, self.review_range)) as trace:
+                return trace.file_checkpoints(self.selected)
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+
+@dataclass(frozen=True, slots=True)
 class NativeProgress:
-    """Only preview counts and the toolkit's private count-only receipt."""
+    """Optional counts from preview, toolkit evidence and native checkpoints."""
 
     receipt: Path
     selected_files: int | None
     analysis: bool
+    files: FileProgress | None = None
 
     def completed_calls(self) -> int | None:
         try:
@@ -60,6 +83,7 @@ class ReviewProgress:
         self._owned_descriptor: int | None = None
         self._started = self._entered = time.monotonic()
         self._native: NativeProgress | None = None
+        self._last_files: FileCheckpoints | None = None
 
     def start(self) -> None:
         """Start optional observation; resource failures cannot reject a review."""
@@ -120,6 +144,13 @@ class ReviewProgress:
                 message += f" selected_files={self._native.selected_files}"
             if calls is not None:
                 message += f" evidence_calls={calls}"
+        self._send_locked(message)
+
+    def _send_locked(self, message: str) -> None:
+        """Share the output budget and transport failure policy across record types."""
+
+        if self._stop.is_set():
+            return
         try:
             if not self._write(message + "\n"):
                 self._stop.set()
@@ -142,6 +173,7 @@ class ReviewProgress:
             self._stage = stage
             self._entered = time.monotonic()
             self._native = native
+            self._last_files = None
             if not self._messages or stage in _MILESTONES:
                 self._emit_locked(waiting=False)
 
@@ -151,9 +183,17 @@ class ReviewProgress:
         with self._lock:
             observed = self._native
         calls = observed.completed_calls() if observed is not None else None
+        files = observed.files if observed else None
+        counts = files.snapshot() if files else None
         with self._lock:
             if observed is self._native:
                 self._emit_locked(waiting=True, calls=calls)
+                if files and counts and counts != self._last_files:
+                    self._last_files = counts
+                    self._send_locked(
+                        f"OCR file checkpoints: selected={len(files.selected)} done={counts.done}"
+                        f" reused={counts.reused} failed={counts.failed}"
+                    )
 
     def _heartbeat(self) -> None:
         while not self._stop.wait(self._interval):

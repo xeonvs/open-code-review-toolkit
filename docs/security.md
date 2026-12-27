@@ -89,6 +89,7 @@ approval adapter. Each row describes a property to preserve across upgrades.
 | Review selection and exclusions | Compare selected and excluded entries to the immutable diff. Excluded or unaccounted changes prevent automatic approval. Recheck the reviewed identity at posting. |
 | Interrupted local review | Authenticate the private checkpoint and bind it to its original baseline, range, review inputs and preview. Recheck each completed group's dependencies before excluding its files from another model request. Preserve the incomplete outcome of the interrupted run. |
 | Native session trace | Bound input, record size, record count and retained diagnostic output. Verify the source identity and terminal record before trusting group observations. An incomplete trace requires fresh review. |
+| Live file progress | Read only a stable snapshot of the private session bound to this run. Expose aggregate checkpoint counts without file names, content or native error text. A prefix cannot authorize reuse, publication or approval. |
 | Provider billing errors | Bind diagnostics to the failed request. Expose a recognized category, counters and a validated reset time. Keep raw provider messages and private native traces out of published diagnostics. |
 | Analysis in a partial Git clone | Disable lazy fetch and Git transports in the native Analysis process. A missing object can limit the investigation. It cannot authorize contact with the configured remote. |
 | MCP tool discovery | Bind the exposed description and argument contract to operator policy. Live server metadata cannot add a model-facing capability. |
@@ -208,6 +209,36 @@ limits, secrets, provider directories, defaults, or user exclusions, blocks
 automatic approval while preserving publication of the safely reviewed subset.
 Any reused native work blocks a new automatic GitLab approval and preserves
 prior finding threads.
+
+Do not import a runner's local history into another job. Two matching
+downloads by MR ref and job ID can both come from the same untrusted
+producer. A job name, a successful pipeline and a matching commit alone
+cannot establish which configuration, executable, rules or provider ran.
+Artifact readers can also learn which files had findings if they can
+reconstruct file identities. Keep completion records private, including
+their finding flags. Never export the local signing key or re-sign downloaded
+state with a new runner's key.
+
+[Experimental GitLab reuse](gitlab.md#experimental-file-reuse) assumes a
+trusted CI configuration, runner and dedicated bot token. Separate HMAC
+domains bind settings, the current private result and the job inventory.
+Anyone holding the token can produce valid inventories. A successful job
+alone does not establish that the job definition was trusted. Rotating the
+token invalidates prior inventories. The artifact discloses path membership
+to readers able to enumerate the diff. Grant access accordingly.
+
+Before publication removes a finding, verified comment positions can
+qualify unrelated clean files. Every original finding must map to a
+verified group. GitLab admits only singletons without head reads or
+tool replays and removes every original finding path. Unattributed
+losses and warnings prevent export. No new fields identify hidden
+findings in the artifact. Partial publication still blocks approval.
+
+The current job must establish its own immutable selection, policy and DLP
+decisions. A local exclusion does not count as a native completion or a
+verified CI reuse event. Posting rejects local incremental results and CI
+requires a current receipt. An earlier receipt cannot authorize publication,
+cleanup or approval in a later job.
 
 GitLab Runner may externalize checkout credentials and Git settings through an
 unconditional `include.path` in the direct checkout's local config. Runner
@@ -529,6 +560,11 @@ Independent security views still inspect Markdown/HTML obfuscation, compatibilit
 Unicode, configured secret values, credential literals, contacts and forbidden
 source text. Configured values are checked before whitespace/NFC normalization
 as well as afterwards. An exact code match does not exempt sensitive material.
+
+A code-spanned credential identifier followed by a colon and a small integer
+can become an assignment in the rendered security view. A test-count phrase
+after that integer gives no proof about the value's origin. Publication keeps
+this case subject to the same credential checks in prose and literal source.
 
 Publication prose has a separate safe presentation step that remains mandatory when
 semantic DLP is disabled. HTTP/HTTPS, relative and anchor Markdown links remain links
@@ -911,6 +947,14 @@ billing fallback. The native auth directory remains sensitive persistent state;
 keep it private on the trusted host. Filesystem checks do not defend against
 same-user host compromise or a malicious native executable.
 
+On separately qualified OCR builds the private registration ID binds local
+history to the verified account, issued client and host. A matching email or
+subject alone cannot bridge registrations. OCR owns token refresh and
+authorization. Toolkit passes the expected ID in the temporary configuration
+and checks the run receipt on return. Only the original run ID and its scoped
+digest accompany admitted work in the authenticated checkpoint. This proof
+does not authorize GitLab publication or access to another user's history.
+
 Optional remote finding images add a separate disclosure boundary. External finding images are disabled by default. Enabling them does not send finding prose,
 repository paths, project identifiers, or arbitrary OCR metadata in the image URL,
 but viewer and network metadata can reach the image service. Keep text badges when
@@ -924,3 +968,24 @@ The controls align with [MCP authorization](https://modelcontextprotocol.io/spec
 
 Repository contribution and vulnerability reporting requirements are in
 [SECURITY.md](../SECURITY.md).
+
+### Local Python environments
+
+OCR still launches the built-in evidence server with the absolute Python
+executable and isolated mode. Only the private comparison for local history
+can replace that command with an installation identity. It binds the base
+Python installation, interpreter version and binary contents, and hashes
+installed file names and contents, including dependencies. Installer records
+(`RECORD`, `direct_url.json`, `uv_cache.json`) and generated bytecode in
+`__pycache__` do not identify a build. For local history the built-in server
+runs with bytecode writes disabled and a cache prefix under `/dev/null`.
+This keeps stale timestamp-based cache entries out of its imports. Only
+this launch qualifies for path normalization. As with the running CLI, use a
+trusted installation and keep it stable during review. This comparison
+cannot authenticate a compromised interpreter or package cache.
+
+The check requires a single isolated package tree without startup path
+hooks or symlinked entries. Uncertain layouts and installations over
+12,000 entries or 256 MiB retain the exact command path. The other MCP
+arguments, provider settings, account, checkout, rules, OCR qualification
+and signed history checks remain in force. GitLab has a separate contract.

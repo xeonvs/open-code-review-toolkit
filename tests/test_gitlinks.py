@@ -1744,7 +1744,9 @@ def test_installed_ocr_toolkit_local_gitlink_route(
         return original_url_parser(value, name)
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), EvidenceStub)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     local_url = f"http://127.0.0.1:{server.server_port}/v1"
     monkeypatch.setenv("OCR_LLM_URL", local_url)

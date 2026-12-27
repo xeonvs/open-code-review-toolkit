@@ -33,6 +33,7 @@ ACTION_RECEIPT_BUCKETS = (*EVIDENCE_ACTIONS, UNATTRIBUTED_ACTION)
 ACTION_RECEIPT_STATES = ("attempted", "completed")
 MAX_ACTION_CALLS = 1_000_000_000
 MAX_ACTION_RECEIPT_BYTES = 4_096
+MAX_REPLY_BYTES = 2**53 - 1
 
 
 def _locked_receipt_path(path: Path) -> Path:
@@ -42,7 +43,7 @@ def _locked_receipt_path(path: Path) -> Path:
 
 
 @contextmanager
-def _serialized_receipt_update(path: Path) -> Iterator[None]:
+def _serialized_receipt_update(path: Path, *, authoritative: bool = True) -> Iterator[None]:
     """Serialize sibling receipt updates through one private regular lock file."""
 
     lock_path = _locked_receipt_path(path)
@@ -60,13 +61,16 @@ def _serialized_receipt_update(path: Path) -> Iterator[None]:
             yield
         except OSError:
             # A prior snapshot can no longer establish absence of calls.
-            os.ftruncate(descriptor, 1)
+            if authoritative:
+                os.ftruncate(descriptor, 1)
             raise
     finally:
         os.close(descriptor)
 
 
 def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
+    """Reject the entire receipt if any counter violates its schema or bounds."""
+
     if not isinstance(value, dict):
         return None
     schema = value.get("schema_version")
@@ -78,6 +82,18 @@ def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
             startup = value.get("startup")
             if not isinstance(startup, dict) or set(startup) != {*STARTUP_EVENTS, *STARTUP_TIMES}:
                 return None
+            if "usage" in value:
+                keys.add("usage")
+                usage = value["usage"]
+                if (
+                    not isinstance(usage, dict)
+                    or set(usage) != {"tool_reply_bytes", "sessions_measured"}
+                    or type(usage["tool_reply_bytes"]) is not int
+                    or not 0 <= usage["tool_reply_bytes"] <= MAX_REPLY_BYTES
+                    or type(usage["sessions_measured"]) is not int
+                    or not 1 <= usage["sessions_measured"] <= MAX_ACTION_CALLS
+                ):
+                    return None
             if any(type(n) is not int or not 0 <= n <= MAX_ACTION_CALLS for n in startup.values()):
                 return None
         if set(value) != keys:
@@ -93,6 +109,8 @@ def _validated_receipt(value: Any) -> dict[str, dict[str, int]] | None:
         counts["protocol"] = protocol
         if schema == STARTUP_SCHEMA:
             counts["startup"] = value["startup"]
+            if "usage" in value:
+                counts["usage"] = value["usage"]
     return counts
 
 
@@ -165,6 +183,7 @@ def read_execution_receipt(
         return None, None
     protocol = snapshot.pop("protocol", None)
     snapshot.pop("startup", None)
+    snapshot.pop("usage", None)
     if protocol is not None:
         try:
             lock = _locked_receipt_path(path).lstat()
@@ -182,11 +201,56 @@ def read_execution_receipt(
 
 
 def read_action_receipt(path: Path) -> dict[str, dict[str, int]] | None:
+    """Return action counts without session diagnostics, or None for an unsafe receipt."""
+
     snapshot = read_receipt_snapshot(path)
     if snapshot is not None:
         snapshot.pop("protocol", None)
         snapshot.pop("startup", None)
+        snapshot.pop("usage", None)
     return snapshot
+
+
+def _write_receipt(path: Path, counts: dict[str, dict[str, int]]) -> None:
+    """Write the compatible wire shape for the parts present in the receipt."""
+    payload = {
+        "schema_version": PROTOCOL_SCHEMA if "protocol" in counts else ACTION_RECEIPT_SCHEMA,
+        **({"protocol": counts["protocol"]} if "protocol" in counts else {}),
+        "actions": {state: counts[state] for state in ACTION_RECEIPT_STATES},
+    }
+    if "startup" in counts:
+        payload.update(schema_version=STARTUP_SCHEMA, startup=counts["startup"])
+    if "usage" in counts:
+        payload["usage"] = counts["usage"]
+    atomic_write(path, lambda: json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
+
+
+def record_tool_reply_usage(path: Path, size_bytes: int) -> None:
+    """Record all reply bytes at successful session exit without changing action proof."""
+    if type(size_bytes) is not int or not 0 <= size_bytes <= MAX_REPLY_BYTES:
+        raise ValueError("invalid evidence tool reply size")
+    with _serialized_receipt_update(path, authoritative=False):
+        counts = read_receipt_snapshot(path)
+        if counts is None or "startup" not in counts:
+            raise ValueError("tool reply has no evidence startup receipt")
+        usage = counts.setdefault("usage", {})
+        total = usage.get("tool_reply_bytes", 0) + size_bytes
+        sessions = usage.get("sessions_measured", 0) + 1
+        if total > MAX_REPLY_BYTES or sessions > counts["protocol"]["sessions_started"]:
+            raise ValueError("evidence reply size exceeds the receipt bound")
+        usage["tool_reply_bytes"] = total
+        usage["sessions_measured"] = sessions
+        _write_receipt(path, counts)
+
+
+def measured_tool_reply_bytes(
+    snapshot: dict[str, dict[str, int]], protocol: dict[str, int] | None
+) -> int | None:
+    """Require one completed measurement for every started protocol session."""
+    usage = snapshot.get("usage")
+    if protocol and usage and usage["sessions_measured"] == protocol["sessions_started"]:
+        return usage["tool_reply_bytes"]
+    return None
 
 
 def record_action(
@@ -250,17 +314,4 @@ def record_action(
         if completed and counts["completed"][action] >= counts["attempted"][action]:
             raise ValueError("completed evidence action has no authenticated attempt")
         counts[state][action] += 1
-        payload = {
-            "schema_version": PROTOCOL_SCHEMA if "protocol" in counts else ACTION_RECEIPT_SCHEMA,
-            **({"protocol": counts["protocol"]} if "protocol" in counts else {}),
-            "actions": {
-                "attempted": {name: counts["attempted"][name] for name in ACTION_RECEIPT_BUCKETS},
-                "completed": {name: counts["completed"][name] for name in EVIDENCE_ACTIONS},
-            },
-        }
-        if "startup" in counts:
-            payload.update(schema_version=STARTUP_SCHEMA, startup=counts["startup"])
-        atomic_write(
-            path,
-            lambda: json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n",
-        )
+        _write_receipt(path, counts)

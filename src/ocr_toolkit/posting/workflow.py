@@ -15,7 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from ocr_toolkit import review_analysis
+from ocr_toolkit import gitlab_history, review_analysis
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.common.git import isolated_git_environment, read_only_git_prefix
 from ocr_toolkit.common.markdown import neutralize_quick_actions
@@ -129,7 +129,7 @@ from ocr_toolkit.posting.payloads import (
     truncate_note_body,
 )
 from ocr_toolkit.posting.reconciliation import published_writes
-from ocr_toolkit.posting.repeats import filter_cross_revision_repeats
+from ocr_toolkit.posting.repeats import Anchor, filter_cross_revision_repeats
 from ocr_toolkit.posting.result import (
     llm_billing_failure_reason,
     normalize_coverage_diagnostics,
@@ -185,6 +185,7 @@ from ocr_toolkit.providers.gitlab import (
     parse_merge_request_lifecycle,
 )
 from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
+from ocr_toolkit.reporting.result import read_failed_coverage
 from ocr_toolkit.reporting.sections import coverage_description
 from ocr_toolkit.reporting.setup import missing_rules_body
 from ocr_toolkit.repository_coverage import (
@@ -1185,6 +1186,16 @@ def verified_review_coverage(
                 raise RepositoryEvidenceError("ordinary review coverage is invalid") from exc
             if claimed != actual:
                 raise RepositoryEvidenceError("ordinary review coverage disagrees with Git and OCR")
+            if filtered and isinstance(publication, dict) and "coverage_diagnostics" in publication:
+                details = read_failed_coverage(
+                    publication["coverage_diagnostics"], publication["original"]["failed"]
+                )
+                if details is None or not {record.path for record in details.records} <= {
+                    entry.path for entry in selection.selected
+                }:
+                    raise RepositoryEvidenceError(
+                        "OCR coverage diagnostics are outside the verified selection"
+                    )
             verify_gitlink_projection(reader, projection)
             return actual
     except OSError as exc:
@@ -1277,6 +1288,36 @@ def post_results(
 
 
 def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analysis: bool) -> int:
+    """Validate publication evidence before writing findings and return the posting exit code."""
+
+    history = None
+    if gitlab_history.KEY in result:
+        result = result.copy()
+        try:
+            history = gitlab_history.verify(result)
+        except gitlab_history.UNAVAILABLE:
+            print(
+                "GitLab history could not be verified. Run a full review before posting.",
+                file=sys.stderr,
+            )
+            return 1
+    lost_history = bool(
+        history and history["skipped"] and not gitlab_history.producer_available(history)
+    )
+    if lost_history:
+        print("GitLab history changed or became unavailable. Run a full review.", file=sys.stderr)
+    code = _publish_results(config, result, include_analysis, history, lost_history)
+    return 1 if lost_history and code == 0 else code
+
+
+def _publish_results(
+    config: GitLabConfig,
+    result: dict[str, Any],
+    include_analysis: bool,
+    history: dict[str, Any] | None,
+    lost_history: bool,
+) -> int:
+    """Publish fresh findings even if a narrowed review lost its parent."""
     if INCREMENTAL_RESULT_KEY in result:
         return invalid_ocr_schema_exit(config, "incremental local review is private")
     try:
@@ -1402,6 +1443,9 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     mcp_usage_summary = format_mcp_usage_summary(result.get(TOOLKIT_RESULT_KEY))
     token_usage_summary = format_token_usage_summary(result)
     review_model = toolkit_metadata.get("review_model") if toolkit_metadata is not None else None
+    review_runtime = (
+        toolkit_metadata.get("review_runtime") if toolkit_metadata is not None else None
+    )
     analysis = None
     if (
         receipt_identity is not None
@@ -1459,7 +1503,12 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         return invalid_ocr_schema_exit(config, str(exc))
     if ordinary_coverage is not None:
         summary_outcome = replace(summary_outcome, excluded_count=ordinary_coverage.excluded)
-    coverage_diagnostics = normalize_coverage_diagnostics(
+    filtered_diagnostics = (
+        read_failed_coverage(publication.get("coverage_diagnostics"), summary_outcome.failed_count)
+        if ordinary_coverage is not None and isinstance(publication, dict)
+        else None
+    )
+    coverage_diagnostics = filtered_diagnostics or normalize_coverage_diagnostics(
         summary_outcome,
         warnings,
         legacy_warning_fallback=publication_state != "publication-filtered",
@@ -1549,6 +1598,28 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
 
         return raw_comment
 
+    matched_roots: set[tuple[str, Anchor]] = set()
+    fallback_matches = 0
+    if receipt_identity and previous_bot_comment_refs.current_findings:
+        current_refs = exact_receipt_diff_refs(receipt_identity)
+        comments, current_matches = filter_cross_revision_repeats(
+            comments,
+            previous_bot_comment_refs.current_inline_roots,
+            receipt_identity.source_sha,
+            matched_roots=matched_roots,
+            locate_missing=lambda item: locate_comment(item, current_refs),
+        )
+        carried_forward_count += current_matches
+        if not preserves_previous_findings(outcome, receipt_identity):
+            comments, fallback_matches = filter_previously_published_comments(
+                comments, previous_bot_comment_refs, fallback_only=True
+            )
+            carried_forward_count += fallback_matches
+    # Several incoming comments can resolve to one root. Legacy suppression
+    # without a proven current position cannot clear an open finding.
+    previous_open = (
+        previous_bot_comment_refs.current_findings > len(matched_roots) + fallback_matches
+    )
     if receipt_identity is not None:
         comments, cross_revision_count = filter_cross_revision_repeats(
             comments,
@@ -1591,6 +1662,13 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         omitted_count + stub_count,
         result.get(TOOLKIT_RESULT_KEY),
     )
+    if previous_open and approval_eligibility.eligible:
+        approval_eligibility = ApprovalEligibility(
+            False,
+            ApprovalResult(
+                ApprovalStatus.NOT_ELIGIBLE, report_labels()["outcome_text_previous_open"]
+            ),
+        )
     summary_run_id = secrets.token_hex(16)
     receipt_sha, reviewed_author_id = approval_receipt_identity(result.get(TOOLKIT_RESULT_KEY))
     reviewed_commit = receipt_sha or reviewed_sha()
@@ -1603,7 +1681,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         else "partial"
         if summary_outcome.excluded_count
         or summary_outcome.waived_count
-        or (ordinary_coverage is not None and summary_outcome.reused_count)
+        or summary_outcome.reused_count
         else "publication-filtered"
         if publication_state == "publication-filtered"
         and summary_outcome.kind in {"clean", "warning"}
@@ -1646,6 +1724,26 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         readback_omitted_count=readback_omitted,
         carried_forward_count=carried_forward_count,
     )
+
+    if history and history["skipped"]:
+        key = "gitlab_history_lost" if lost_history else "gitlab_history"
+        note = report_labels()[key].format(count=len(history["skipped"]))
+        reviewer_guide = f"{note}\n\n{reviewer_guide}"
+        approval_eligibility = ApprovalEligibility(
+            False,
+            ApprovalResult(ApprovalStatus.NOT_ELIGIBLE, report_labels()["gitlab_partial_approval"]),
+        )
+
+    def finish(code: int) -> int:
+        """Only successful publication can seed a future job."""
+        if code == 0 and history and not history["skipped"]:
+            try:
+                gitlab_history.publish(
+                    history["body"], open_paths=previous_bot_comment_refs.open_finding_paths
+                )
+            except gitlab_history.UNAVAILABLE:
+                print("GitLab history could not be exported.", file=sys.stderr)
+        return code
 
     attempted_write = False
 
@@ -1697,6 +1795,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 mcp_usage_summary=mcp_usage_summary,
                 token_usage_summary=token_usage_summary,
                 review_model=review_model,
+                review_runtime=review_runtime,
                 ocr_core_advisory_summary=ocr_core_advisory_summary,
                 publication_dlp_details=dlp_details,
                 reviewer_guide=reviewer_guide,
@@ -1719,6 +1818,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
                 warnings=warnings,
                 suppressed_count=suppressed_count,
                 carried_forward_count=carried_forward_count,
+                previous_open=previous_open,
                 approval_result=approval_result,
                 unprotected_target=constrained_target,
                 protected_policy_anchor_sha=policy_anchor_sha,
@@ -1741,20 +1841,22 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         if response is None:
             print("Failed to create OCR no-comments note.", file=sys.stderr)
             return posting_failure_exit(config, previous_bot_comment_refs, transaction)
-        return finalize_review_approval(
-            config,
-            previous_bot_comment_refs,
-            outcome,
-            transaction,
-            approval_eligibility,
-            reviewed_commit,
-            reviewed_author_id,
-            summary_run_id,
-            render_no_comments_summary,
-            publication=publication,
-            review_identity=receipt_identity,
-            verify_summary=bool(transaction.draft_note_ids),
-            **({"analysis": analysis} if analysis is not None else {}),
+        return finish(
+            finalize_review_approval(
+                config,
+                previous_bot_comment_refs,
+                outcome,
+                transaction,
+                approval_eligibility,
+                reviewed_commit,
+                reviewed_author_id,
+                summary_run_id,
+                render_no_comments_summary,
+                publication=publication,
+                review_identity=receipt_identity,
+                verify_summary=bool(transaction.draft_note_ids),
+                **({"analysis": analysis} if analysis is not None else {}),
+            )
         )
 
     if receipt_identity is not None:
@@ -1771,12 +1873,14 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             return lifecycle_exit
         if publication_lifecycle is not None and publication_lifecycle.state != "opened":
             approval_eligibility = terminal_approval_eligibility(publication_lifecycle.state)
-    finding_digests = (
-        {id(comment): repeat_digest(comment) for comment in comments} if receipt_identity else {}
-    )
     for comment in comments:
         comment["_ocr_fallback_digest"] = fallback_digest(comment)
     located_comments = [locate_comment(comment, refs) for comment in comments]
+    finding_digests = (
+        {id(comment): repeat_digest(comment) for comment in located_comments}
+        if receipt_identity
+        else {}
+    )
     suggestion_sources = SuggestionSourceReader(
         Path.cwd(), refs["head_sha"] if refs else "", located_comments
     )
@@ -1930,10 +2034,12 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             with posting_stage(finding_stage):
                 if not before_create():
                     return 1
-                if post_mode() == "draft":
+                draft_fallback = post_mode() == "draft"
+                if receipt_identity or draft_fallback:
                     marker = secrets.token_hex(16)
                     content = f"{fallback_title}\n\n{fallback_body}"
                     fallback_title = f"{build_write_marker(marker)}\n{fallback_manifest(identities, content)}\n{fallback_title}"
+                if draft_fallback:
                     fallback_bodies[marker] = build_marked_note_body(
                         gitlab_api.bounded_note_text(fallback_title, fallback_body)
                     )
@@ -1998,6 +2104,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             mcp_usage_summary=mcp_usage_summary,
             token_usage_summary=token_usage_summary,
             review_model=review_model,
+            review_runtime=review_runtime,
             ocr_core_advisory_summary=ocr_core_advisory_summary,
             publication_dlp_details=dlp_details,
             reviewer_guide=reviewer_guide,
@@ -2021,6 +2128,7 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
             warnings=warnings,
             suppressed_count=suppressed_count,
             carried_forward_count=carried_forward_count,
+            previous_open=previous_open,
             approval_result=approval_result,
             unprotected_target=constrained_target,
             protected_policy_anchor_sha=policy_anchor_sha,
@@ -2073,23 +2181,23 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
         f"fallback={len(failed_comments)}, omitted={omitted_count}, "
         f"total={publishable_comment_count}"
     )
-    return approval_exit
+    return finish(approval_exit)
 
 
 def preserves_previous_findings(
     outcome: ReviewOutcome, review_identity: ReceiptReviewIdentity | None
 ) -> bool:
-    """Share the prior finding policy between carry-forward and cleanup."""
+    """Preserve prior findings even for direct native reuse without a CI receipt."""
 
     return (
         outcome.kind == "partial"
         or outcome.publication_incomplete
+        or outcome.reused_count > 0
         or (
             review_identity is not None
             and (
                 outcome.excluded_count > 0
                 or outcome.waived_count > 0
-                or outcome.reused_count > 0
                 or review_identity.schema_version == PARTIAL_TOOLKIT_RESULT_SCHEMA_VERSION
             )
         )
@@ -2251,6 +2359,13 @@ def post_llm_provider_failure(
 ) -> int:
     """Keep an unbound provider failure in the job, with a closed reason."""
 
+    _print_provider_failure(reason, recovery=False)
+    return 1
+
+
+def _print_provider_failure(reason: ProviderFailureReason, *, recovery: bool) -> None:
+    """Keep operator guidance accurate even when Analysis may publish a status note."""
+
     summary, remediation = {
         ProviderFailureReason.AUTHENTICATION: (
             "The LLM provider did not accept the configured credential.",
@@ -2278,7 +2393,7 @@ def post_llm_provider_failure(
         ),
         ProviderFailureReason.ENDPOINT_OR_MODEL_NOT_FOUND: (
             "The LLM provider reported that the configured endpoint or model was not found.",
-            "Verify both the provider API root and model identifier; the safe diagnostic cannot distinguish which one was absent.",
+            "Verify both the provider API root and model identifier. If the review log includes model_listed, use it as a hint. A 404 alone cannot distinguish which one was absent.",
         ),
         ProviderFailureReason.REQUEST_REJECTED: (
             "The LLM provider rejected the review request.",
@@ -2306,12 +2421,15 @@ def post_llm_provider_failure(
         ),
     }[reason]
 
+    outcome = (
+        "Previous review preserved."
+        if recovery
+        else "No merge-request note was written; previous review preserved."
+    )
     print(
-        f"Open Code Review provider failure ({reason.value}): {summary} {remediation} "
-        "No merge-request note was written; previous review preserved.",
+        f"Open Code Review provider failure ({reason.value}): {summary} {remediation} {outcome}",
         file=sys.stderr,
     )
-    return 1
 
 
 def _filtered_handoff_matches(
@@ -2448,6 +2566,13 @@ def post_ocr_failure(
     if status is not None:
         return post_pre_execution_status(config, status)
     if isinstance(result, dict) and analysis_job.RECOVERY_KEY in result:
+        try:
+            _, _, reason = analysis_job.verified_recovery(result)
+        except Unconfirmed as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if reason is not None:
+            _print_provider_failure(reason, recovery=True)
         if include_analysis:
             with posting_stage("summary"):
                 try:

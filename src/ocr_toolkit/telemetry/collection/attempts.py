@@ -182,10 +182,26 @@ def read_attempts(
             run[key] == older.get(key) for key in ("started_at", "finished_at", "status")
         ):
             run["timing_job_id"] = job_id
-            run.update({key: older[key] for key in ("timings", "review_spend") if key in older})
-        elif collect_timings and (raw := client.trace(project_id, job_id)) is not None:
+            run.update(
+                {
+                    key: older[key]
+                    for key in (
+                        "timings",
+                        "review_spend",
+                        "review_runtime",
+                        "version_trace_checked",
+                    )
+                    if key in older
+                }
+            )
+        if (
+            collect_timings
+            and run.get("version_trace_checked") is not True
+            and (raw := client.trace(project_id, job_id)) is not None
+        ):
             # An attempted read consumes the job's turn even when its log has expired.
             run["timing_job_id"] = job_id
+            run["version_trace_checked"] = True
             run.update(parse_trace(raw))
     return sorted(
         attempts,
@@ -208,6 +224,39 @@ def _execution(run: dict[str, Any]) -> tuple[str, str] | None:
     start, end = times[-2:]
     present = [value for value in times if value]
     return (start, end) if start and end and present == sorted(present) else None
+
+
+def correlate_runtime(
+    attempts: list[tuple[dict[str, Any], str]],
+    reviews: list[dict[str, Any]],
+    head: str,
+    current_head_notes: set[int],
+) -> None:
+    """Recover versions only for an unedited note and one matching finished job."""
+    for review in reviews:
+        # A previous trace match may disappear after a rerun or after the head changes.
+        if review.pop("review_runtime_from_trace", False):
+            review.pop("review_runtime", None)
+        if (
+            "review_runtime" in review
+            or review.get("result_kind") != "model"
+            or review.get("recognized") is not True
+            or review.get("source_note_id") not in current_head_notes
+            or not (created := review.get("created_at"))
+            or created != review.get("updated_at")
+        ):
+            continue
+        candidates = [
+            run
+            for run, sha in attempts
+            if sha == head and (window := _execution(run)) and window[0] <= created <= window[1]
+        ]
+        if len(candidates) != 1:
+            continue
+        matched = candidates[0]
+        if valid_trace(matched) and "review_runtime" in matched:
+            review["review_runtime"] = matched["review_runtime"]
+            review["review_runtime_from_trace"] = True
 
 
 def correlate(

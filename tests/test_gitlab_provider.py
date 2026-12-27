@@ -342,7 +342,9 @@ def _https_gitlab(
     _GitLabHandler.target_sha = target_sha
     _GitLabHandler.diff_base_sha = diff_base_sha
     _GitLabHandler.diff_start_sha = diff_start_sha
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
     thread.start()
     previous = os.environ.get("SSL_CERT_FILE")
     os.environ["SSL_CERT_FILE"] = str(cert)
@@ -1633,6 +1635,7 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
 
+    from ocr_toolkit import __version__ as toolkit_version
     from ocr_toolkit import review_runner
 
     with _https_gitlab(
@@ -1717,6 +1720,11 @@ def test_evidence_review_crosses_provider_git_store_mcp_and_subprocess_boundarie
         "selection_sha256": review_coverage["selection_sha256"],
     }
     assert len(review_coverage["selection_sha256"]) == 64
+    runtime = metadata.pop("review_runtime")
+    assert runtime["toolkit"] == toolkit_version.partition("+")[0]
+    assert runtime["ocr"] == RECOMMENDED_OCR_VERSION
+    assert runtime["context_bytes"] == 0
+    assert runtime["instructions_bytes"] > 0 and runtime["tool_reply_bytes"] > 0
     assert metadata == {
         "schema_version": 16,
         "range": {

@@ -3,7 +3,9 @@
 import re
 from typing import Any
 
+from ocr_toolkit.common.catalogs import DEFAULT_LANGUAGE, catalog
 from ocr_toolkit.reporting.metadata import OCR_FINDING_SEVERITIES as SEVERITIES
+from ocr_toolkit.review_runtime import parse_runtime
 
 from .approval import primary_approval
 from .metrics import (
@@ -26,7 +28,7 @@ from .status import (
     parse_status_note,
     publication_body,
 )
-from .translations import binary_exclusion_count, canonical_outcome_line
+from .translations import binary_exclusion_count, canonical_outcome_line, gitlab_history_counts
 from .usage import parse_ocr_token_usage, parse_review_model, parse_usage
 
 
@@ -141,12 +143,18 @@ def parse_publication(body: str) -> dict[str, Any] | None:
     status_text = (
         canonical_outcome_line(canonical[0]) if canonical else "\n".join(visible.splitlines()[:12])
     )
+    previous_open = canonical_status and status_text.rstrip().endswith(
+        f"; {catalog('reporting', DEFAULT_LANGUAGE)['outcome_text_previous_open']}**"
+    )
     metrics_text = visible if technical is None else technical
     outcome, shared_filtering_heading = _summary_outcome(status_text, layout)
     model_identity = (
         parse_review_model(technical)
         if current_summary and technical is not None and outcome != "skipped"
         else {}
+    )
+    runtime = (
+        parse_runtime(technical) if current_summary and technical and outcome != "skipped" else None
     )
     publication_filter, invalid_publication_filter = parse_ocr_publication_dlp_signal(signal_lines)
     federation, invalid_federation = parse_ocr_federation(metrics_text)
@@ -191,6 +199,11 @@ def parse_publication(body: str) -> dict[str, Any] | None:
             and coverage.get("selected") == coverage.get("completed")
         ):
             coverage, coverage_invalid = {}, True
+    history = (
+        gitlab_history_counts(visible, technical, coverage)
+        if current_summary and technical and outcome == "incomplete"
+        else {}
+    )
     findings, counts = finding_counts(status_text, visible, metrics_text)
     if outcome == "skipped":
         findings = None
@@ -224,12 +237,14 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "findings": findings,
         "findings_reported": findings is not None,
         "retained_findings": retained,
+        **({"previous_open": True} if previous_open else {}),
         **({"retained_findings_invalid": True} if retained_invalid else {}),
         "model_started": False if outcome == "skipped" else None,
         "severity": {key: value for key, value in counts.items() if key in SEVERITIES},
         "categories": {key: value for key, value in counts.items() if key not in SEVERITIES},
         "posting": posting,
         "coverage": coverage,
+        **({"gitlab_history": history} if history else {}),
         **({"coverage_invalid": True} if coverage_invalid else {}),
         "federation": federation,
         "publication_filter": publication_filter,
@@ -239,6 +254,7 @@ def parse_publication(body: str) -> dict[str, Any] | None:
         "repository_coverage": repository_coverage,
         "repository_coverage_invalid": repository_coverage_invalid,
         **model_identity,
+        **({"review_runtime": runtime} if runtime is not None else {}),
         **parse_usage(metrics_text),
         **operational,
         **presentation_signals(metrics_text, visible),

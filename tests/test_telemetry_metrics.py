@@ -1142,3 +1142,135 @@ def test_spend_cohort_and_missing_model_hint():
     assert result["assumable_results"] == 2
     assert result["incomplete_results"] == result["budget_stops"] == 1
     assert result["unpriced_results"] == result["cache_unknown"] == 3
+
+
+def test_cache_effect_matches_priced_rows_and_keeps_write_premiums():
+    """Exclude unknown cache activity and missing rates from both price totals."""
+
+    reviews = [
+        {"model": "m", "tokens": {"input": 100, "output": 10, **extra}}
+        for extra in ({"cached": 40}, {"cached": 0}, {"cache_write": 80}, {})
+    ]
+    prices = {"m": {"prompt": 1, "completion": 2, "input_cache_read": 0.5, "input_cache_write": 2}}
+    cost = technical_summary(reviews, {}, prices=prices, costs=True)["cost"]
+    assert cost["estimated_usd"] == 540
+    assert cost["cache_effect"] == {
+        "cache_coverage": ratio(3, 4),
+        "cache_read_coverage": ratio(2, 4),
+        "cache_write_coverage": ratio(1, 4),
+        "cached_input_share": ratio(40, 200),
+        "full_price_usd": 360,
+        "cache_price_usd": 420,
+        "cache_difference_usd": -60,
+        "cache_difference_percent": pytest.approx(-100 / 6),
+    }
+    del prices["m"]["input_cache_write"]
+    effect = technical_summary(reviews, {}, prices=prices, costs=True)["cost"]["cache_effect"]
+    assert effect["cache_coverage"] == ratio(2, 3)
+    assert effect["full_price_usd"] == 240
+    assert effect["cache_price_usd"] == 220
+    assert effect["cache_difference_usd"] == 20
+
+
+def test_cache_effect_zero_price_and_unknown_counters():
+    """An observed free review has a zero amount but no relative savings."""
+
+    reviews = [{"model": "m", "tokens": {"input": 0, "output": 0, "cached": 0}}]
+    prices = {"m": {"prompt": 0, "completion": 0}}
+    effect = technical_summary(reviews, {}, prices=prices, costs=True)["cost"]["cache_effect"]
+    assert effect["cache_difference_usd"] == 0
+    assert effect["cached_input_share"] == ratio(0, 0)
+    assert effect["cache_difference_percent"] is None
+    del reviews[0]["tokens"]["cached"]
+    effect = technical_summary(reviews, {}, prices=prices, costs=True)["cost"]["cache_effect"]
+    assert effect["cache_difference_usd"] is None
+    assert effect["cache_coverage"] == ratio(0, 1)
+
+
+@pytest.mark.parametrize(
+    ("lang", "title", "amount", "missing"),
+    [
+        ("en", "How caching affects estimated spend", "$0.03", "Savings are unknown"),
+        ("ru", "Как кеш влияет на оценку расходов", "$0,03", "Экономия неизвестна"),
+    ],
+)
+def test_cache_effect_reaches_localized_reports(lang, title, amount, missing):
+    """Render the matched estimate only when the operator enables pricing."""
+
+    source = _snapshot()
+    html, report = build_report(source, anonymize=True, costs=True, lang=lang)
+    effect = report["technical"]["cost"]["cache_effect"]
+    assert effect["cache_difference_usd"] == 0.028
+    assert title in html and amount in html.split(title)[1] and missing not in html
+    del source["records"][0]["reviews"][0]["tokens"]["cached"]
+    html, _ = build_report(source, anonymize=True, costs=True, lang=lang)
+    assert missing in html
+    html, report = build_report(source, anonymize=True, costs=False, lang=lang)
+    assert title not in html and "cost" not in report["technical"]
+
+
+@pytest.mark.parametrize(
+    ("lang", "rate", "display"),
+    [
+        ("en", "0.011", "-$0.001"),
+        ("ru", "0.011", "-$0,001"),
+        ("ru", "0.02", "-$0,01"),
+    ],
+)
+def test_cache_premium_keeps_its_sign_in_html(lang, rate, display):
+    """Render a write premium even when it would round to zero cents."""
+
+    source = _snapshot()
+    tokens = source["records"][0]["reviews"][0]["tokens"]
+    del tokens["cached"]
+    tokens["cache_write"] = 1
+    source["prices"]["synthetic/private-model"]["input_cache_write"] = rate
+    html, report = build_report(source, anonymize=True, costs=True, lang=lang)
+    assert report["technical"]["cost"]["cache_effect"]["cache_difference_usd"] < 0
+    assert display in html
+
+
+@pytest.mark.parametrize("language", ["ru", "en"])
+@pytest.mark.parametrize("lost", [False, True])
+def test_gitlab_history_reports_only_proven_exclusions(monkeypatch, language, lost):
+    """Round-trip the current MR phrases through the offline JSON and HTML report."""
+    from ocr_toolkit.common.catalogs import catalog
+    from ocr_toolkit.posting.approval import ApprovalResult, ApprovalStatus
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+    labels = catalog("reporting", language)
+    text = labels["gitlab_history_lost" if lost else "gitlab_history"].format(count=2)
+    note = summarize_result(
+        0,
+        0,
+        0,
+        0,
+        outcome_status="partial",
+        reviewer_guide=text,
+        approval_result=ApprovalResult(
+            ApprovalStatus.NOT_ELIGIBLE, labels["gitlab_partial_approval"]
+        ),
+        coverage_summary="Coverage: selected 4; completed 4; reused 0; failed 0; waived 0; excluded 2.",
+    )
+    body = build_marked_note_body(summary_with_run_marker(note, "a" * 32))
+    publication = parse_publication(body)
+    assert publication and publication["coverage"]["reused"] == 0
+    assert publication["approval_primary_reason"] == "paths_excluded"
+    for altered in (
+        body.replace(text, "> " + text),
+        body.replace(text, text + "\n" + text),
+        body.replace("excluded 2", "excluded 1"),
+    ):
+        assert "gitlab_history" not in parse_publication(altered)
+    snapshot = _snapshot()
+    snapshot["records"][0]["reviews"] = [publication]
+    for costs in (False, True):
+        html, report = build_report(snapshot, anonymize=True, costs=costs, lang=language)
+        assert report["technical"]["counts"]["gitlab_history"] == {
+            "history_reviews": 1,
+            "history_fresh": 4,
+            "history_verified": 0 if lost else 2,
+            "history_unverified": 2 if lost else 0,
+            "history_lost_reviews": int(lost),
+        }
+        assert html.count(catalog("telemetry", language)["history_note"]) == 1

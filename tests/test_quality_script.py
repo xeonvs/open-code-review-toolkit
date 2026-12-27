@@ -43,6 +43,7 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     )
 
     assert script.count("pytest -q --cov=ocr_toolkit") == 1
+    assert "-n 4 --dist=loadfile --max-worker-restart=0 --durations=20" in script
     assert "--cov-fail-under=88" in script
     assert (
         "uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88"

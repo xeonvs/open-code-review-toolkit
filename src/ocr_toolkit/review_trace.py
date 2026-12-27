@@ -282,6 +282,15 @@ def _reported_number(value: object, *, fractional: bool = False) -> int | float:
     return value
 
 
+@dataclass(frozen=True, slots=True)
+class FileCheckpoints:
+    """Observed native outcomes only, without authority over final coverage."""
+
+    done: int
+    reused: int
+    failed: int
+
+
 class NativeTraceSource:
     """Pin only this run's private HOME; never search the user's native registration."""
 
@@ -315,11 +324,49 @@ class NativeTraceSource:
         except (OSError, _NativeTraceUnavailable):
             return TraceObservation("unavailable")
 
+    def file_checkpoints(self, selected: frozenset[str]) -> FileCheckpoints | None:
+        """Count a stable prefix without accepting it as a complete dependency trace."""
+
+        outcomes: dict[str, str] = {}
+
+        def observe(record: dict[str, Any]) -> None:
+            """Reject conflicting or unbound checkpoints before exposing any counts."""
+
+            kind = record.get("type")
+            if not isinstance(kind, str):
+                raise NativeTraceError("invalid native record type")
+            if not kind.startswith("review_item_"):
+                return
+            item = project_record(record)
+            path = item.get("filePath") if item else None
+            fingerprint = item.get("fingerprint") if item else None
+            if not isinstance(fingerprint, str) or not re.fullmatch("[0-9a-f]{64}", fingerprint):
+                raise NativeTraceError("invalid native checkpoint identity")
+            if not isinstance(path, str) or path not in selected or path in outcomes:
+                raise NativeTraceError("unbound native checkpoint")
+            outcomes[path] = kind
+
+        facts = self._capture(max_output_bytes=None, observe=observe, live=True).facts
+        if (
+            not outcomes
+            or facts["source_changed"]
+            or facts["truncated"]
+            or facts["records_omitted"]
+        ):
+            return None
+        kinds = list(outcomes.values())
+        return FileCheckpoints(
+            kinds.count("review_item_done"),
+            kinds.count("review_item_reused"),
+            kinds.count("review_item_failed"),
+        )
+
     def _capture(
         self,
         *,
         max_output_bytes: int | None,
         observe: Callable[[dict[str, Any]], None] | None = None,
+        live: bool = False,
     ) -> TraceCapture:
         """Open this run's private session and revalidate the file after reading."""
 
@@ -354,6 +401,8 @@ class NativeTraceSource:
             with os.fdopen(descriptor, "rb") as stream:
                 before = os.fstat(stream.fileno())
                 _private(before, directory=False)
+                if live and before.st_size > MAX_SOURCE_BYTES:
+                    raise _NativeTraceUnavailable("live trace exceeds its bound")
                 capture = self._project(stream, names[0][:-6], max_output_bytes, observe)
                 try:
                     after = os.fstat(stream.fileno())

@@ -31,8 +31,11 @@ OCR connects through a minimal fixed stdio relay to a private Unix socket. The
 socket directory is owner-only and the session accepts one bound client. No
 upstream secrets are serialized into OCR configuration or relay arguments.
 
-Shutdown stops admission, settles/cancels requests, closes sessions, terminates
-and reaps owned process groups, clears caches and joins the worker. Only verified
+Shutdown stops admission and discards buffered relay output so a stalled
+reader cannot delay cleanup. It settles outstanding requests and clears caches.
+Each SDK client enters and exits on its own task. Discovery stays sequential.
+On shutdown the tasks close sessions and reap owned process groups concurrently
+within the worker's existing join limit. Only verified
 cleanup permits finalized receipt admission. Unknown cleanup blocks publication.
 This is process ownership, not a sandbox against an operator executable escaping
 its process group or a compromised host.
@@ -98,7 +101,18 @@ argument data classes. Validate this profile before model execution.
 Arguments have 32 KiB, depth 16 and 1,024-node bounds. Responses have 256 KiB,
 128K-character and 128-item limits, with 2 MiB admitted run aggregate. There are
 64 model calls, concurrency four, 30-second call deadlines and a 300-second run
-deadline. Wire traffic is independently bounded to 256 requests and 8 MiB. Cache
+deadline. The run clock includes time spent waiting for the model. Expiry
+ends tool access and disconnects the relay before waiting for listener shutdown.
+Only session deletion may finish past the deadline. After a fully read HTTP
+429 or 503, retry a bodyless DELETE with a session ID at most once if
+cleanup has no prior failure. Honor a single valid Retry-After in seconds
+or HTTP date form. Skip the retry if the delay would consume the remaining
+time. Only 503 permits a missing header, with a 100 ms delay. Both attempts use the same
+request and share a 30-second limit including the delay and response bodies.
+Both consume the original request and byte budgets. A first 405 indicates
+that client termination is unsupported. After a 503, only 200 or 204
+confirms recovery.
+Wire traffic is independently bounded to 256 requests and 8 MiB. Cache
 holds at most 32 entries and 1 MiB. Metadata totals at most 128 KiB.
 
 Every argument crosses the operator schema, origin policy and outbound DLP before
@@ -158,10 +172,20 @@ one run. Each caller, including a cache hit or shared-flight waiter, gets its ow
 attempt and terminal outcome and consumes delivery budgets. One waiter's cancellation
 does not silently cancel the other waiters' shared operation.
 
+File selection does not isolate an external result. OCR may group the remaining
+files differently after an exclusion, and the gateway tracks publication and
+cross-server restrictions across the run. A file with no direct calls in the
+previous trace is insufficient proof of independence. With external MCP enabled,
+local `--reuse` refuses before inference and GitLab falls back to full review.
+
 ## Receipts and outcomes
 
 `ocr.federation/v2` is a closed content-free finalized receipt bound to run_id.
-It includes cleanup state and a mapping of exported aliases to server, assurance,
+Its state is `finalized` or `finalized_timeout`. The latter requires verified
+cleanup and terminal accounting, keeps the full run's publication protections
+and forces degraded reconciliation even with no failed calls. It does not
+invent a tool attempt. A failed cleanup still prevents publication.
+The receipt includes cleanup state and a mapping of exported aliases to server, assurance,
 attempted, completed, denied, failed, timed_out, dlp_rejected, oversized, cache_hits
 and single_flight counts. Each alias also records closed argument/result DLP gate
 counts by `forbidden`, `invalid_text`, `limit`, `pii`, and `secret`. Result-gate

@@ -136,7 +136,10 @@ def _finalize(
     projection_and_selection: tuple[object, ...],
     *,
     forbidden: tuple[str, ...],
+    runtime: dict | None = None,
 ) -> tuple[bool, dict[str, object]]:
+    """Finalize the native result with a controlled runtime and private field set."""
+
     projection, selected = projection_and_selection
     composition = MCPComposition(
         payload={},
@@ -153,6 +156,7 @@ def _finalize(
         forbidden=forbidden,
         projection=projection,
         selected_diff=selected,
+        review_runtime=runtime,
     )
     return filtered, publication
 
@@ -160,11 +164,19 @@ def _finalize(
 def test_filtered_gitlink_review_removes_reserved_marker_and_keeps_a_valid_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Keep projected output and the runtime observation valid on a v14 receipt."""
     result_path, identity, projection = _git_backed_review(
         tmp_path, monkeypatch, include_secret=True
     )
+    runtime = {
+        "toolkit": "0.19.2",
+        "ocr": "1.15.1",
+        "instructions_bytes": 2048,
+        "context_bytes": 0,
+        "tool_reply_bytes": None,
+    }
     filtered, publication = _finalize(
-        result_path, identity, projection, forbidden=("synthetic-secret-token",)
+        result_path, identity, projection, forbidden=("synthetic-secret-token",), runtime=runtime
     )
 
     persisted = json.loads(result_path.read_text(encoding="utf-8"))
@@ -178,6 +190,7 @@ def test_filtered_gitlink_review_removes_reserved_marker_and_keeps_a_valid_recei
     assert "thinking" not in serialized
     assert publication["private_sanitization"]["fields"] == 0
     receipt = persisted[review_runner.TOOLKIT_RESULT_KEY]
+    assert receipt["schema_version"] == 14 and receipt["review_runtime"] == runtime
     assert approval.toolkit_receipt_is_valid(receipt)
     assert "publication DLP filtered" in approval.automatic_approval_metadata_reason(receipt)
 

@@ -954,3 +954,46 @@ def test_contradictory_comparison_observation_is_rejected(field, value):
     observations["comparison_sides"] = prior["contracts"]["comparison_sides_probe"] | {field: value}
     with pytest.raises(module.core.CompatibilityError, match="comparison-side observations"):
         module.contracts._validate_evidence_contracts("1.14.2", sample)
+
+
+def test_registration_supplement_qualifies_only_the_exercised_asset(tmp_path):
+    """Grant registration support only for a complete per-binary observation."""
+
+    module = load_script()
+    root = module.settings.ROOT
+    manifest = module.core.load_json(module.settings.DEFAULT_MANIFEST)
+    entry = next(item for item in manifest["releases"] if item["version"] == "1.15.2")
+    evidence = module.core.load_json(root / entry["evidence"])
+    for key in list(entry):
+        if key.endswith("_evidence"):
+            del entry[key]
+    asset = evidence["contracts"]["observations"]["local_review_executable"]
+    observations = dict(module.settings.CHATGPT_REGISTRATION_HANDOFF)
+    receipt = {
+        "schema_version": 1,
+        "version": entry["version"],
+        "runs": [{"executable": asset, "native_handoffs": {"chatgpt_registration": observations}}],
+    }
+    name = "compatibility/evidence/ocr-1.15.2-chatgpt-registration.json"
+    destination = tmp_path / name
+    destination.parent.mkdir(parents=True)
+
+    def effective():
+        """Read a linked supplemental receipt through normal promotion validation."""
+
+        payload = module.core.canonical_json(receipt)
+        destination.write_bytes(payload)
+        entry["chatgpt_registration_evidence"] = {
+            "evidence": name,
+            "evidence_sha256": hashlib.sha256(payload).hexdigest(),
+        }
+        return module.contracts.effective_native_handoffs(entry, evidence, tmp_path)
+
+    assert [
+        item["sha256"]
+        for item in effective()["local_review_assets"]
+        if "chatgpt_registration" in item["capabilities"]
+    ] == [asset["sha256"]]
+    observations["registration_enforced_during_requests"] = False
+    with pytest.raises(module.core.CompatibilityError, match="invalid local-review handoff"):
+        effective()

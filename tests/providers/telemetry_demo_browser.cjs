@@ -154,6 +154,7 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
       }
       if (id === "technical") {
         const trace = page.locator(".ops-trace-timings");
+        await trace.locator("details > summary").click();
         const lang = await page.locator("html").getAttribute("lang");
         const label = lang === "ru" ? "Чтение хранилищ MCP" : "Evidence MCP store read";
         const row = trace.getByRole("row").filter({hasText:label});
@@ -254,6 +255,8 @@ async function inspect(browser, file, width, anonymous, output, otherLanguage) {
       await page.locator('nav a[href="#process"]').click();
       await evaluateSample(page, otherLanguage);
     }
+    await page.locator('nav a[href="#overview"]').click();
+    await page.locator("#overview").waitFor({state:"visible"});
     await page.emulateMedia({media:"print"});
     assert(await page.locator("#overview").isVisible());
     assert.equal(await page.locator("main > section:visible").count(),1);
