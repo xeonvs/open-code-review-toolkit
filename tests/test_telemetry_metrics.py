@@ -1231,15 +1231,24 @@ def test_cache_premium_keeps_its_sign_in_html(lang, rate, display):
 
 
 @pytest.mark.parametrize("language", ["ru", "en"])
-@pytest.mark.parametrize("lost", [False, True])
-def test_gitlab_history_reports_only_proven_exclusions(monkeypatch, language, lost):
+@pytest.mark.parametrize(
+    "key",
+    [
+        "gitlab_history",
+        "gitlab_history_groups",
+        "gitlab_history_lost",
+        "gitlab_history_groups_lost",
+    ],
+)
+def test_gitlab_history_reports_only_proven_exclusions(monkeypatch, language, key):
     """Round-trip the current MR phrases through the offline JSON and HTML report."""
     from ocr_toolkit.common.catalogs import catalog
     from ocr_toolkit.posting.approval import ApprovalResult, ApprovalStatus
 
     monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
     labels = catalog("reporting", language)
-    text = labels["gitlab_history_lost" if lost else "gitlab_history"].format(count=2)
+    lost = key.endswith("_lost")
+    text = labels[key].format(count=2)
     note = summarize_result(
         0,
         0,
@@ -1274,3 +1283,85 @@ def test_gitlab_history_reports_only_proven_exclusions(monkeypatch, language, lo
             "history_lost_reviews": int(lost),
         }
         assert html.count(catalog("telemetry", language)["history_note"]) == 1
+
+
+@pytest.mark.parametrize("language", ["ru", "en"])
+@pytest.mark.parametrize("original_reason", ["gitignore", "user_exclude", "unchanged"])
+@pytest.mark.parametrize("key", ["gitlab_history_groups", "gitlab_history_groups_lost"])
+def test_gitlab_group_history_preserves_mixed_exclusion_counts(
+    monkeypatch, language, original_reason, key
+):
+    """Use the posted coverage and its localized breakdown to corroborate three skips."""
+
+    from ocr_toolkit.common.catalogs import catalog
+    from ocr_toolkit.posting.approval import ApprovalResult, ApprovalStatus
+
+    monkeypatch.setenv("OCR_REVIEW_LANGUAGE", language)
+    labels = catalog("reporting", language)
+    exclusions = {"user_exclude": 3}
+    exclusions[original_reason] = exclusions.get(original_reason, 0) + 2
+    coverage = dict(selected=4, completed=4, reused=0, failed=0, waived=0, excluded=5)
+    lost = key.endswith("_lost")
+    text = labels[key].format(count=3)
+    note = summarize_result(
+        0,
+        0,
+        0,
+        0,
+        outcome_status="partial",
+        reviewer_guide=text,
+        approval_result=ApprovalResult(
+            ApprovalStatus.NOT_ELIGIBLE, labels["gitlab_partial_approval"]
+        ),
+        coverage_summary=labels["review_exclusions"].format(**coverage),
+        exclusion_reasons=exclusions,
+    )
+    body = build_marked_note_body(summary_with_run_marker(note, "a" * 32))
+    publication = parse_publication(body)
+    assert publication and publication["coverage"] == coverage
+    history = {
+        "history_reviews": 1,
+        "history_fresh": 4,
+        "history_verified": 0 if lost else 3,
+        "history_unverified": 3 if lost else 0,
+        "history_lost_reviews": int(lost),
+    }
+    assert publication.get("gitlab_history") == history
+    counts = technical_summary([publication], {}, prices={}, costs=False)["counts"]
+    assert counts["coverage"]["excluded"] == 5
+    assert counts["coverage"]["reused"] == 0
+    assert counts["gitlab_history"] == history
+
+    prefix = "- " + labels["exclusion_reasons"].partition("{reasons}")[0]
+    (breakdown,) = (line for line in body.splitlines() if line.startswith(prefix))
+
+    def reason(name, count):
+        return labels["exclusion_reason_count"].format(
+            reason=labels[f"exclusion_reason_{name}"], count=count
+        )
+
+    def breakdown_with(*entries):
+        return "- " + labels["exclusion_reasons"].format(reasons=", ".join(entries))
+
+    for tampered in (
+        body.replace(breakdown + "\n", ""),
+        body.replace(breakdown, f"{breakdown}\n{breakdown}"),
+        body.replace(breakdown, breakdown_with(reason("user_exclude", 3))),
+        body.replace(breakdown, breakdown_with(reason("gitignore", 3), reason("user_exclude", 2))),
+        body.replace(
+            breakdown, breakdown_with(reason("user_exclude", 2), reason("user_exclude", 3))
+        ),
+        body.replace(breakdown, breakdown_with(reason("user_exclude", 5), "unknown 1")),
+        body.replace(text, labels[key].format(count=0)),
+        body.replace(text, labels[key].format(count=6)),
+        body.replace(
+            text, labels["gitlab_history_lost" if lost else "gitlab_history"].format(count=3)
+        ),
+    ):
+        rejected = parse_publication(tampered)
+        assert rejected and rejected["coverage"] == coverage
+        assert "gitlab_history" not in rejected
+
+    if original_reason != "user_exclude":
+        contradicted = parse_publication(body.replace(text, labels[key].format(count=5)))
+        assert contradicted and "gitlab_history" not in contradicted

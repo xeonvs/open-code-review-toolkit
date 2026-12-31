@@ -181,20 +181,29 @@ flowchart TD
     preview_ok -- Other failure --> preview_error[OCR not started; bounded failure path]
     preview_ok -- Yes --> selected{Qualified gitlink and<br/>no ordinary file selected?}
     selected -- Yes --> no_work[Closed v6 no-model coverage;<br/>advisory post, strict mode nonzero]
-    selected -- No --> gitlab_history{GitLab --reuse and verified parent inventory,<br/>settings, dependencies and second preview?}
-    gitlab_history -- Yes --> ci_partial[Exclude independent clean files.<br/>Keep partial coverage and block approval]
+    selected -- No --> gitlab_history{GitLab --reuse with verified profile, parent chain,<br/>settings, original paths plus Git additions,<br/>dependencies and second preview?}
+    gitlab_history -- Exact published repeat --> ci_repeat[Confirm exclusions for all selected files.<br/>No fresh groups or model requests]
+    ci_repeat --> handshake
+    gitlab_history -- Analysis --> ci_diagram[Full inventory without parent lookup.<br/>Eligible primary work can seed history after posting.]
+    ci_diagram --> handshake
+    gitlab_history -- Enriched fallback --> ci_record[Keep the full selection and capture whole groups before cleanup.]
+    ci_record --> handshake
+    gitlab_history -- Yes --> ci_partial[Exclude verified files or whole enriched groups.<br/>Recheck diagram dependencies and gateway callers.<br/>Assign diagram output to the first fresh group.<br/>Keep partial coverage and block approval]
     ci_partial --> handshake
-    gitlab_history -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules or MCP, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
+    gitlab_history -- No --> reuse_check{Explicit local reuse unable to seed history?<br/>External Rules, offline MCP preview, unsafe inputs, empty selection,<br/>more than 512 rows including exclusions or unverified diff}
     reuse_check -- Yes --> reuse_stop[Exit 2 before model dispatch with a localized reason]
-    reuse_check -- No --> incremental{Eligible local reuse with matching completed file keys?<br/>Qualified binary, enabled DLP, no changed gitlinks,<br/>no full-range Analysis or diagram}
-    incremental -- Yes --> continuation{Exact partial checkpoint and matching completed file history?<br/>Original registration proof when qualified}
+    reuse_check -- No --> local_reuse{Eligible local reuse with matching completed file keys?<br/>Qualified binary, checked history text, no changed gitlinks,<br/>no full-range Analysis}
+    local_reuse -- Yes --> federated_reuse{Governed external MCP or local diagram?}
+    federated_reuse -- Yes --> live_tools[Confirm exclusions with a second preview.<br/>An exact signed diagram repeat can skip all groups.<br/>Otherwise the first fresh group draws the diagram.<br/>Recheck cited groups and gateway callers]
+    live_tools --> handshake
+    federated_reuse -- No --> continuation{Exact partial checkpoint and matching completed file history?<br/>Original registration proof when qualified}
     continuation -- Yes --> handshake
-    continuation -- No --> incremental_preview[Verify strict group carry. Skip only clean file matches.<br/>Recheck other findings and confirm exclusions with a second preview]
-    incremental_preview -- Confirmed --> handshake
-    incremental_preview -- Execution or artifact failure --> preview_error
-    incremental_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> reuse_full[Keep full native selection]
+    continuation -- No --> local_reuse_preview[Check new paths and strict group carry. Skip only clean file matches.<br/>Recheck other findings and confirm exclusions with a second preview]
+    local_reuse_preview -- Confirmed --> handshake
+    local_reuse_preview -- Execution or artifact failure --> preview_error
+    local_reuse_preview -- Unrepresentable, refused, unclassified or mismatched exclusions --> reuse_full[Keep full native selection]
     reuse_full --> handshake
-    incremental -- No --> workspace_view{Workspace Analysis?}
+    local_reuse -- No --> workspace_view{Workspace Analysis?}
     workspace_view -- Yes --> locked_view[Recheck the captured range and base rules<br/>in the locked workspace repository]
     locked_view --> same_preview
     workspace_view -- No --> analysis_view{Analysis with Git projection<br/>or active local reuse session?}
@@ -240,8 +249,8 @@ flowchart TD
     review -- Analysis disabled --> exit{Review exit code}
     exit -- No private handoff (75) --> no_handoff[Job-only failure;<br/>do not read another run's status or contact GitLab]
     exit -- Other nonzero --> execution_cleanup
-    exit -- Zero or admitted exit-one operational partial --> incremental_trace[Observe bounded dependencies for opted-in full-selection<br/>incremental reviews while the native HOME is available]
-    incremental_trace --> action_receipt[Read evidence action receipt]
+    exit -- Zero or admitted exit-one operational partial --> local_reuse_trace[Observe bounded dependencies for reviews with reuse<br/>enabled while the native HOME is available]
+    local_reuse_trace --> action_receipt[Read evidence action receipt]
     action_receipt --> diagram_snapshot[Snapshot optional candidate before cleanup;<br/>failure becomes omission]
     diagram_snapshot --> execution_cleanup[Capture optional local debug inputs and trace;<br/>remove ephemeral inputs and native HOME]
     execution_cleanup --> cleaned{Mandatory cleanup succeeded?}
@@ -253,7 +262,7 @@ flowchart TD
     finalize --> analysis_admit{Native Analysis fields match request and main status?}
     analysis_admit -- No --> integrity_error
     analysis_admit -- Yes --> analysis_signals[Keep verified stop and failed submission states separately<br/>For local failures retain closed signals and compare admitted usage to budget<br/>Always run Analysis DLP independently of primary DLP<br/>Discard raw Analysis diagnostics]
-    analysis_signals --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?}
+    analysis_signals --> core{Result, manifest exact B/H/range, full selection<br/>and reuse coverage, mandatory cleanup,<br/>action and federation receipts valid?<br/>No comment_refiled after Toolkit narrowed review?<br/>No reported code_comment failure in narrowed local or GitLab review?}
     core -- No --> rejection_diag[Emit closed result shape and execution facts;<br/>missing contract vs zero evidence;<br/>independent summary counts when available]
     rejection_diag --> integrity_error
     core -- Yes --> analysis_plan_check[For admitted Analysis with a plan, check quotes<br/>Use verified selected head objects for technical tokens<br/>Omit protected units and recheck joins, DLP and rendering]
@@ -271,7 +280,7 @@ flowchart TD
     publishable --> mode{Execution profile}
     partial --> mode
     mode -- Local --> local_history[Determine fresh file history eligibility<br/>from original coverage and publication decisions.<br/>After a hidden finding retain only proven independent groups.<br/>Global loss or uncertain attribution blocks fresh entries.]
-    local_history --> local_result[Validate receipt-less local result;<br/>bind observed dependencies to native coverage for reuse;<br/>revalidate carried findings before delivery;<br/>record fallback for federated incremental requests]
+    local_history --> local_result[Validate receipt-less local result;<br/>bind observed dependencies to native coverage for reuse;<br/>revalidate carried findings before delivery;<br/>record fallback for federated reuse requests]
     local_result --> local_output{Explicit local provider?}
     local_output -- Yes --> local_file[Shared summary and findings to private Markdown and console;<br/>optional Analysis text in private Markdown]
     local_file --> local_delivery{Artifact and console delivery succeed?}
@@ -293,7 +302,10 @@ flowchart TD
     consume_request{Same event before removal<br/>and bot removal confirmed?} -- Yes --> retire_attempt[Retire only this reservation]
     consume_request -- No --> retain_attempt[Keep attempt and report conflict<br/>Ask to reapply a lost label]
     mode -- GitLab MR --> receipt[Attach validated ordinary or partial receipt:<br/>diff, full selection, target T, policy P and CI job;<br/>retain the preview and executable identity for omitted Git ignores]
-    receipt --> history_readback[Authenticate any private history handoff.<br/>If only parent evidence is lost, publish fresh findings<br/>as partial and fail the job. Only full selection and successful post<br/>can seed clean singletons after attributed finding loss.]
+    receipt --> history_readback[Authenticate any private history handoff.<br/>If only parent evidence is lost, publish fresh findings<br/>as partial and fail the job. Recheck MR intent for metadata<br/>and enriched jobs, plus CI outcomes and discussions for enriched.]
+    history_readback -- Exact repeat --> repeat_check{Original job, signed inputs, diff and published discussions still match?}
+    repeat_check -- Yes --> keep_report[Keep report and threads unchanged.<br/>Save a signed pointer without approval]
+    repeat_check -- No --> posting_error
     history_readback --> post{Posting input valid at readback?}
     post -- No --> posting_error[Job-local publication-policy error;<br/>findings transaction not started]
     post -- Yes --> diagram_post[Revalidate the same source bounds and DLP;<br/>render flowchart with deterministic LR/TB or sequence;<br/>fault omits diagram, findings continue]
@@ -304,6 +316,8 @@ flowchart TD
     transaction --> transaction_ok{All required writes succeed?}
     transaction_ok -- No --> posting_error
     transaction_ok -- Yes --> published{Projection complete?}
+    transaction_ok -. Context off .-> clean_export[Forward signed clean files after verified delivery.<br/>Bind partial work to its parent inventory.]
+    transaction_ok -. Enriched recording .-> history_export[Verify additions, confirmed same-version summary replacement<br/>and all remaining threads. A failed export leaves delivery intact.]
     published -- Yes --> success[Review signal published]
     published -- Safe partial --> warning[Safe review subset published;<br/>not a complete public review]
     published -- Repository partial v14 --> warning
@@ -319,7 +333,7 @@ flowchart TD
     class local,local_history,analysis_plan_check auxiliary;
     class reuse_stop,preflight_error,terminal_strict_error,preview_error,discard_view,gitlink,preview_unclassified,no_handoff,runtime_error,integrity_error,posting_error error;
     class no_work warning;
-    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,review,diagram_snapshot,incremental_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
+    class start,api,native_auth,terminal_route,target_policy,unprotected_rules,separate_policy,acquire,diagram_setup,registry,gitlink_projection,ordinary_projection,preview,analysis_repo,review,diagram_snapshot,local_reuse_trace,finalize,diagram_admit,diag,dlp,disabled,publishable,partial,receipt,diagram_post,transaction auxiliary;
     class workspace_view,auth,local_auth,input,profile,detached,initial_state,terminal_gate,current_diff,protected,selector,limited,default_policy,acquire_ok,gitlink_check,gitlink_scope,preview_ok,selected,reuse_check,analysis_view,analysis_layout,same_preview,verify_view,exit,core,dlp_mode,dlp_state,mode,post,live_state,transaction_ok,published decision;
 ```
 
@@ -332,6 +346,10 @@ For [local reuse](review-limits.md), recheck Rules and checkout, bound
 the prospective record and mark assigned work unfinished before dispatch.
 Failure here also stops model work. Report the actual split before launch.
 Only a successful write after delivery confirms new history.
+For local `--reuse`, record eligibility first. After delivering the report
+and rechecking the registration, append the writer outcome to private
+Markdown and finalize the reserved JSON field on the same delivered
+artifacts. A missing confirmation never establishes persistence.
 
 Recognized stops record an identity-bound `ocr.pre-execution-status/v5` or
 gitlink-specific v6, or hard-evidence-budget v7, with a closed stage and

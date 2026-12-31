@@ -1249,26 +1249,32 @@ def test_installed_telemetry_cli(
 ) -> None:
     """Collect, update and render offline with both published package forms."""
 
-    calls = []
+    calls: list[str] = []
+    project_model, publication_model = "openai/synthetic-model", "openai/synthetic-run-model"
+    initial = {
+        project_model: {"prompt": "0.001", "completion": "0.002"},
+        publication_model: {"prompt": "0.002", "completion": "0.004"},
+    }
+    refreshed = {
+        project_model: {"prompt": "0.003", "completion": "0.005"},
+        publication_model: {"prompt": "0.004", "completion": "0.006"},
+    }
+    catalogs = {
+        "/api/v4/models": initial,
+        "/api/v4/models/partial": {publication_model: refreshed[publication_model]},
+        "/api/v4/models/outage": None,
+        "/api/v4/models/empty": {},
+        "/api/v4/models/reappeared": refreshed,
+    }
 
     def catalog(handler: _GitLabHandler) -> None:
         calls.append(handler.path)
+        rates = catalogs[handler.path]
+        if rates is None:
+            handler.send_error(503)
+            return
         body = json.dumps(
-            {
-                "data": [
-                    {
-                        "id": "openai/synthetic-model",
-                        "pricing": {
-                            "prompt": "0.001",
-                            "completion": "0.002",
-                        },
-                    },
-                    {
-                        "id": "openai/synthetic-run-model",
-                        "pricing": {"prompt": "0.002", "completion": "0.004"},
-                    },
-                ]
-            }
+            {"data": [{"id": model, "pricing": pricing} for model, pricing in rates.items()]}
         ).encode()
         handler.send_response(200)
         handler.send_header("Content-Length", str(len(body)))
@@ -1296,7 +1302,17 @@ def test_installed_telemetry_cli(
                     "OCR_LLM_TOKEN": "synthetic-catalog-test",
                 },
             )
-            assert calls == ["/api/v4/models"] * 3
+            assert calls == [
+                "/api/v4/models",
+                "/api/v4/models/partial",
+                "/api/v4/models/outage",
+                "/api/v4/models/outage",
+                "/api/v4/models/outage",
+                "/api/v4/models/empty",
+                "/api/v4/models/reappeared",
+                "/api/v4/models",
+                "/api/v4/models",
+            ]
             calls.clear()
 
 
@@ -2039,7 +2055,7 @@ def test_installed_filtered_history(request, tmp_path, qualified_native_ocr, dis
     import re
 
     from tests.test_dlp_historical_replay import DATE_COUNTS
-    from tests.test_local_incremental import _edit, _fixture, load_script
+    from tests.test_local_reuse_session import _edit, _fixture, load_script
 
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
@@ -2260,7 +2276,7 @@ def test_installed_reuse_capacity(tmp_path, installed_wheel, qualified_native_oc
     """Observe the cost boundary in separate installed processes with a loopback model."""
     import re
 
-    from tests.test_local_incremental import _edit, load_script
+    from tests.test_local_reuse_session import _edit, load_script
 
     binary, _ = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"

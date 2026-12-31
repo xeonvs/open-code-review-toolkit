@@ -273,7 +273,7 @@ def _fallback_note(body: str) -> bool:
 
 
 def _published_anchor(note: dict[str, Any], original: str, current: str) -> Anchor | None:
-    """Prefer original coordinates. A projected line needs identical blobs."""
+    """Check both positions when GitLab provides a projection of the original root."""
     position = note.get("original_position")
     projected = position is None
     if projected:
@@ -284,6 +284,20 @@ def _published_anchor(note: dict[str, Any], original: str, current: str) -> Anch
     if not isinstance(path, str) or not path or type(line) is not int or line <= 0:
         return None
     if position.get("head_sha") == original:
+        if not projected:
+            live = note.get("position")
+            if (
+                not isinstance(live, dict)
+                or live.get("position_type") != "text"
+                or live.get("head_sha") != current
+                or live.get("new_path") != path
+                or type(live_line := live.get("new_line")) is not int
+                or live_line <= 0
+            ):
+                return None
+            if original == current and live_line != line:
+                return None
+            return ProjectedAnchor(original, path, live_line, line)
         return original, path, line
     if projected and position.get("head_sha") == current:
         return ProjectedAnchor(original, path, line)

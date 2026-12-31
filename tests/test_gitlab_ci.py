@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -91,6 +92,45 @@ def test_gitlab_ci_admits_only_exact_scoped_current_and_same_revision_outcomes(
     ]
     assert all(isinstance(record.path_prefixes, tuple) for record in snapshot.records)
     assert all("private" not in record.digest for record in snapshot.records)
+
+
+@pytest.mark.parametrize(
+    ("same_head_pipeline", "package_status", "package_origin"),
+    [(False, "failed", "current_pipeline"), (True, "passed", "same_revision_pipeline")],
+    ids=["current-failure", "later-same-head-pass"],
+)
+def test_gitlab_ci_can_select_a_newer_same_head_pass_over_the_current_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    same_head_pipeline: bool,
+    package_status: str,
+    package_origin: str,
+) -> None:
+    """A same-head pass describes the selected check's origin without changing the current job."""
+
+    example = Path(__file__).parents[1] / "examples/gitlab/context/policy-ci-outcomes.json"
+    policy = parse_policy(example.read_bytes()).ci_outcomes
+    assert policy is not None
+    pipelines = [{"id": 10, "sha": HEAD}]
+    jobs = {
+        10: [
+            _job("functional-tests", pipeline_id=10, job_id=1001),
+            _job("package", pipeline_id=10, status="failed", finished_at="2027-01-15T07:59:00Z"),
+        ],
+    }
+    if same_head_pipeline:
+        pipelines.append({"id": 11, "sha": HEAD})
+        jobs[11] = [_job("package", pipeline_id=11)]
+    monkeypatch.setattr(gitlab_ci, "_read_page", _reader(pipelines, jobs))
+
+    snapshot = gitlab_ci.acquire_gitlab_ci_outcomes(
+        ENVIRONMENT, project_id="7", source_sha=HEAD, policy=policy, now=NOW
+    )
+
+    assert snapshot.state == "complete"
+    assert [(record.check, record.status, record.origin) for record in snapshot.records] == [
+        ("functional-tests", "passed", "current_pipeline"),
+        ("package", package_status, package_origin),
+    ]
 
 
 def test_gitlab_ci_rejects_wrong_revision_and_ambiguous_retries(

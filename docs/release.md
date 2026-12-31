@@ -14,6 +14,8 @@ Towncrier renders `🚀 Features`, `🐛 Bug Fixes`, `🛠 Maintenance`, `🔧 R
 
 After publication, a factual classification or wording correction is `no-release`: correct `CHANGELOG.md` through the protected pull-request path and, when GitHub permits editing release metadata, make the existing Release body byte-identical to the corrected section. Do not create a version for the correction or mutate the annotated tag, distributions, hashes, attestations, provenance, or immutable receipt. If Release metadata is no longer editable, preserve immutability and record the canonical correction only in the repository rather than replacing the Release or its assets.
 
+Towncrier places `⭐ Highlights` first when a maintainer selects a key user-facing change with a [highlight fragment](../changelog.d/README.md). Releases without one start with the first populated regular category.
+
 <!-- ew:invariant id="release.intake" -->
 ## Choose a release branch and milestone
 
@@ -199,9 +201,16 @@ A policy change in `ci.yml` or `ci_matrix.py` requires a full promotion.
 Changing the test inventory in `scripts/quality.sh` runs the new tests on the
 product PR and preserves eligibility for the identical promoted tree.
 
-Only the latest completed successful source run and its current attempt
-qualify. Each Linux job must have executed its full tests, including native
-installation and coverage on 3.14, with a unique matching `Matrix v2` step.
+Use only the latest completed source run and its current attempt.
+A failed run qualifies only when the complete job inventory shows failures
+confined to advisory macOS jobs, including cancellation before assignment.
+Classification, quality and all Linux jobs must have succeeded in that case.
+A cancelled workflow cannot qualify. In the advisory failure case the
+two manual jobs `manual-extended-reuse` and `manual-extended-reuse-rules`
+must both be present as skipped.
+Each Linux job must have executed its entire [assigned suite](development.md#python-test-matrix),
+including native installation and full source coverage on 3.14, with a
+unique matching `Matrix v2` step.
 A reused result carries no new full marker. Missing, stale, partial or
 ambiguous Linux evidence runs all Linux tests. All required checks still
 report on the new PR.

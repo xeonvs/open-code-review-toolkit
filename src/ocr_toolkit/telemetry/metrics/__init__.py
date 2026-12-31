@@ -10,6 +10,7 @@ from ocr_toolkit.telemetry.assumptions import read_assumption
 from ocr_toolkit.telemetry.collection.merge_request import MR_STATES
 from ocr_toolkit.telemetry.links import INSTANCE_PATH, project_path, web_location
 from ocr_toolkit.telemetry.rates import publication_model
+from ocr_toolkit.telemetry.snapshot import price_capture_summary, price_observations
 
 from ..publications.grammar import model_publication
 from .common import DAY, closed, data, review_rows, rows, timestamp
@@ -160,7 +161,7 @@ def aggregate_report(
         anonymize,
         "Model",
     )
-    prices = data(snapshot.get("prices")) if costs else {}
+    prices, price_dates = price_observations(snapshot) if costs else ({}, {})
     project_rows = []
     details = []
     attention = []
@@ -335,8 +336,11 @@ def aggregate_report(
     if type(scope.get("quiet_after")) is int and type(scope.get("quiet_kept")) is int:
         authored_scope.update(quiet_after=scope["quiet_after"], quiet_kept=scope["quiet_kept"])
     if costs:
-        price_time = timestamp(snapshot.get("prices_at"))
-        authored_scope["prices_at"] = price_time.isoformat() if prices and price_time else None
+        common, status = price_capture_summary(price_dates.values())
+        price_time = timestamp(common)
+        authored_scope.update(
+            prices_at=price_time.isoformat() if price_time else None, prices_at_status=status
+        )
     delivered = [record for record in records if supported_review(record)]
     undelivered = [record for record in records if not supported_review(record)]
     quality = quality_summary(all_findings, start, horizon)

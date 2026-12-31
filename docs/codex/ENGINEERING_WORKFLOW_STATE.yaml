@@ -1,11 +1,11 @@
 schema_version: 2
 skill_name: engineering-workflow
-skill_version: "0.12.0"
-applied_at: "2026-12-17T21:20:59Z"
+skill_version: "0.13.0"
+applied_at: "2026-12-29T14:09:10Z"
 mode: upgrade_target_workflow
 source_repo: "https://github.com/xeonvs/codex-engineering-workflow"
-source_ref: "v0.12.0"
-source_commit: "1e7ea357d8fbdf7265af86f48b881a6eb36e8ccf"
+source_ref: "v0.13.0"
+source_commit: "1cfb88ef6085a41fa89d8f517c774fb539d880e2"
 managed_paths:
   - docs/codex/ENGINEERING_WORKFLOW_STATE.yaml
   - "docs/engineering/execution_history/plans/README.md"
@@ -30,8 +30,15 @@ protected_paths:
   - "README.md"
   - "ROADMAP.md"
   - "SECURITY.md"
+  - "changelog.d/491.feature.md"
+  - "changelog.d/491.highlight.md"
+  - "changelog.d/492.feature.md"
+  - "changelog.d/493.bugfix.md"
+  - "changelog.d/495.maintenance.md"
+  - "changelog.d/496.maintenance.md"
   - "changelog.d/README.md"
   - "compatibility/archive/README.md"
+  - "docs/ai-assisted-development.md"
   - "docs/compatibility-archive.md"
   - "docs/compatibility.md"
   - "docs/configuration.md"
@@ -69,9 +76,15 @@ protected_paths:
   - "docs/engineering/execution_history/plans/2026-12-14-toolkit-0-18-0-local-review-and-impact-analysis.md"
   - "docs/engineering/execution_history/plans/2026-12-16-toolkit-0-18-1-evidence-startup-and-ocr-1-14-14.md"
   - "docs/engineering/execution_history/plans/2026-12-17-toolkit-0-18-2-mcp-publication-actions-history-and-ai-review-analytics.md"
+  - "docs/engineering/execution_history/plans/2026-12-19-toolkit-0-18-3-analysis-evidence-performance-gitlab-reviews-and-telemetry.md"
+  - "docs/engineering/execution_history/plans/2026-12-20-toolkit-0-18-4-review-limits-cost-warnings-and-reliable-local-history.md"
+  - "docs/engineering/execution_history/plans/2026-12-23-toolkit-0-19-0-ocr-compatibility-telemetry-local-workload-and-actions-evidence.md"
+  - "docs/engineering/execution_history/plans/2026-12-23-toolkit-0-19-1-gitlab-review-freshness-and-telemetry.md"
+  - "docs/engineering/execution_history/plans/2026-12-27-toolkit-0-20-0-review-reuse-diagnostics-and-telemetry.md"
   - "docs/engineering/execution_history/releases.md"
   - "docs/engineering/execution_history/review_context_design_checkpoint.md"
   - "docs/engineering/governed_federation_contracts.md"
+  - "docs/engineering/review_reuse_evidence.md"
   - "docs/engineering/review_signal_ownership.md"
   - "docs/engineering/test_evidence_matrix.md"
   - "docs/engineering/toolkit_strategy.md"
@@ -79,26 +92,30 @@ protected_paths:
   - "docs/gitlab-retest.md"
   - "docs/gitlab.md"
   - "docs/local.md"
+  - "docs/model-study.md"
   - "docs/operations.md"
   - "docs/release.md"
+  - "docs/reuse.md"
   - "docs/review-context.md"
   - "docs/review-decision-flow.md"
+  - "docs/review-limits.md"
   - "docs/security.md"
   - "docs/telemetry.md"
   - "examples/gitlab/README.md"
   - "examples/gitlab/accepted-decisions.md"
   - "examples/gitlab/context/README.md"
+  - "tests/fixtures/posting/timing.txt"
 plan_archive_path: "docs/engineering/execution_history/plans"
 plan_archive_indexes:
   - "docs/engineering/execution_history/plans/README.md"
   - "docs/engineering/execution_history/README.md"
   - "docs/engineering/README.md"
   - "docs/README.md"
-active_plan: null
+active_plan: PLANS.md
 runtime_agent_config_managed: true
 runtime_claude_agent_config_managed: false
 instruction_contract_version: 3
-planning_contract_version: 2
+planning_contract_version: 3
 orchestration_contract_version: 3
 documentation_roots:
   - "docs"
@@ -108,12 +125,14 @@ adopted_change_ids:
   - "codex-gpt62-profiles-v1"
   - "documentation-maintenance-v1"
   - "documentation-navigation-v1"
+  - "selective-planning-v1"
   - "stable-skill-update-runtime-v1"
   - "stable-update-target-adoption-v1"
   - "target-routing-v1"
 adoption_evidence:
-  approved-document-restructuring-v1: "d2b989959adccff9207eca6d9dc815aa39b6dd9584e9540f95cc4c239e4fa673"
-  documentation-maintenance-v1: "d2b989959adccff9207eca6d9dc815aa39b6dd9584e9540f95cc4c239e4fa673"
-  documentation-navigation-v1: "d2b989959adccff9207eca6d9dc815aa39b6dd9584e9540f95cc4c239e4fa673"
-  stable-update-target-adoption-v1: "a3d2e1235396db2c8c66c15e7bf051906035ba50c6f6cd01d1b03b68af19b7b4"
-  target-routing-v1: "d6a90cd746ea708b210987c1db43c3d33d75baa0c211a32cf82448ac6da46dfa"
+  approved-document-restructuring-v1: "20e4d1031c3a6812683e5c7f44a882b0ec9dd27e6e18423571a6c123179e3e4f"
+  documentation-maintenance-v1: "20e4d1031c3a6812683e5c7f44a882b0ec9dd27e6e18423571a6c123179e3e4f"
+  documentation-navigation-v1: "20e4d1031c3a6812683e5c7f44a882b0ec9dd27e6e18423571a6c123179e3e4f"
+  selective-planning-v1: "3bb700946d9e35f33663cf9549f766eb8bc250630c73dcaa4a61d3b548a8d8b7"
+  stable-update-target-adoption-v1: "e7121eb3740fb942c7a726ffe8f75790ff01a97a187b2238139db040dfd0ec47"
+  target-routing-v1: "35c4cd87c5dc6608099455069bbf85c8618053ae63f369a572c37852d57ea424"

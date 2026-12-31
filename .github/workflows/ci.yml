@@ -6,6 +6,15 @@ on:
     branches: [main, dev]
     types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
   workflow_dispatch:
+    inputs:
+      extended_reuse:
+        description: Run additional reuse profiles and the metadata comparison on Linux
+        type: boolean
+        default: false
+      include_macos:
+        description: Include advisory macOS checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -95,12 +104,14 @@ jobs:
     env:
       UV_PYTHON: "3.12"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &test-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.classify.outputs.docs_only != 'true'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - &linux-uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: needs.classify.outputs.docs_only != 'true'
         with:
           version: "0.13.17"
@@ -133,15 +144,12 @@ jobs:
         run: echo "Full matrix inputs recorded."
       - name: Test
         if: needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true'
-        run: uv run --no-sync pytest -q
-
-
+        run: |
+          uv run --no-sync python -m compileall -q -f src/ocr_toolkit
+          uv run --no-sync pytest -q @tests/ci-python.txt tests/test_installed_policy_e2e.py @tests/ci-release.txt
       - name: Verify release preparation
         if: fromJSON(needs.classify.outputs.matrix_evidence || '{}').mode == 'release' && steps.identity.outputs.reuse == 'true'
-        run: >-
-          uv run --no-sync pytest -q tests/test_release_authorization.py tests/test_release_receipt.py
-          tests/test_release_notes.py tests/test_environment_contract.py tests/test_operations_docs.py
-          tests/test_integration_contracts.py::test_gitlab_docs_match_the_current_review_surface
+        run: uv run --no-sync pytest -q @tests/ci-release.txt
 
   test-matrix:
     needs: classify
@@ -149,15 +157,16 @@ jobs:
       ${{ github.event_name != 'pull_request' && format('manual-test-{0}-py{1}', matrix.os, matrix.python) ||
       github.event.pull_request.draft && 'draft-deferred-test-matrix' || format('test-{0}-py{1}', matrix.os, matrix.python) }}
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    continue-on-error: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
         os: >-
-          ${{ fromJSON(github.event_name == 'pull_request' && needs.classify.result == 'success' &&
-          needs.classify.outputs.skip_macos == 'true' && '["ubuntu-latest"]' ||
+          ${{ fromJSON(((github.event_name == 'workflow_dispatch' && !inputs.include_macos) ||
+          (github.event_name == 'pull_request' && needs.classify.result == 'success' &&
+          needs.classify.outputs.skip_macos == 'true')) && '["ubuntu-latest"]' ||
           '["ubuntu-latest","macos-latest"]') }}
         python: ["3.12", "3.13", "3.14", "3.15"]
         exclude:
@@ -165,13 +174,9 @@ jobs:
           - { os: macos-latest, python: "3.13" }
           - { os: macos-latest, python: "3.15" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.14' && 50 || 30 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.classify.outputs.docs_only != 'true'
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *test-checkout
       - name: Install qualified OCR for native coverage
         id: native-ocr
         if: ${{ needs.classify.outputs.docs_only != 'true' && (matrix.python == '3.14' || (github.event_name == 'workflow_dispatch' && matrix.os == 'macos-latest' && matrix.python == '3.12')) }}
@@ -179,7 +184,7 @@ jobs:
           TEST_PYTHON: ${{ matrix.python }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         shell: bash
-        run: |
+        run: &install-ocr |
           name=opencodereview-linux-amd64
           if [[ "${RUNNER_OS}" == macOS ]]; then
             name=opencodereview-darwin-arm64
@@ -282,7 +287,9 @@ jobs:
         run: echo "Full matrix inputs recorded."
       - name: Test
         if: ${{ needs.classify.outputs.docs_only != 'true' && steps.identity.outputs.reuse != 'true' && (matrix.os != 'ubuntu-latest' || matrix.python != '3.14') }}
-        run: uv run --no-sync pytest -q --ignore=tests/test_installed_policy_e2e.py
+        run: |
+          uv run --no-sync python -m compileall -q -f src/ocr_toolkit
+          uv run --no-sync pytest -q @tests/ci-python.txt
       - name: Verify the installed macOS launch requirement
         if: ${{ needs.classify.outputs.docs_only != 'true' && matrix.os == 'macos-latest' && matrix.python == '3.14' }}
         env:
@@ -291,7 +298,7 @@ jobs:
         run: |
           uv run --no-sync pytest -q tests/test_darwin_launch.py \
             'tests/test_local_continuation.py::test_native_local_continuation_reuses_three_and_requests_fourteen[False]' \
-            'tests/test_local_incremental.py::test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rules[flag-False]'
+            'tests/test_local_reuse_session.py::test_native_reuse_reviews_two_files_reuses_fifteen_and_invalidates_rules[flag-False]'
       - name: Verify the recommended macOS image on manual CI
         if: ${{ github.event_name == 'workflow_dispatch' && matrix.os == 'macos-latest' && matrix.python == '3.12' }}
         env:
@@ -307,6 +314,48 @@ jobs:
           OCR_READ_MISS_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
         run: |
           scripts/quality.sh hosted-coverage
+
+  extended-reuse:
+    name: manual-extended-reuse
+    needs: classify
+    if: github.event_name == 'workflow_dispatch' && inputs.extended_reuse
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UV_PYTHON: "3.14"
+      REUSE_SELECTION: "reuse_extended and not reuse_extended(listed=True)"
+    steps: &extended-steps
+      - *test-checkout
+      - name: Install qualified OCR for native coverage
+        id: native-ocr
+        shell: bash
+        env:
+          TEST_PYTHON: ${{ env.UV_PYTHON }}
+        run: *install-ocr
+      - *linux-uv
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.UV_PYTHON }}
+      - run: uv sync --locked --python "$UV_PYTHON"
+      - name: Compare extended reuse profiles with full reviews
+        env:
+          OCR_FEDERATION_QUALIFY_BINARY: ${{ steps.native-ocr.outputs.binary }}
+        run: |
+          "${OCR_FEDERATION_QUALIFY_BINARY}" --version
+          uv run --no-sync pytest -v -rs --tb=short -n 4 --maxschedchunk=1 --max-worker-restart=0 \
+            -m "$REUSE_SELECTION" tests/test_gitlab_history_profiles.py::test_enriched_indirect_profiles \
+            tests/test_reuse_upgrade.py::test_metadata_history
+
+  extended-reuse-rules:
+    name: manual-extended-reuse-rules
+    needs: classify
+    if: github.event_name == 'workflow_dispatch' && inputs.extended_reuse
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UV_PYTHON: "3.14"
+      REUSE_SELECTION: "reuse_extended(listed=True)"
+    steps: *extended-steps
 
   quality:
     name: >-

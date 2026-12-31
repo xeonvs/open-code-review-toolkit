@@ -148,6 +148,26 @@ def source_execution(repo: str, review: dict, run: dict, expected_tree: str) -> 
     ]
 
 
+def advisory_only_failure(jobs: list) -> bool:
+    """GitHub can fail the run when an advisory Mac never gets a runner."""
+    required = {"classify-documentation", "quality"} | {
+        f"test-ubuntu-latest-py{v}" for v in VERSIONS
+    }
+    advisory = {"test-macos-latest-py3.12", "test-macos-latest-py3.14"}
+    results = {job["name"]: job["conclusion"] for job in jobs}
+    manual = {"manual-extended-reuse", "manual-extended-reuse-rules"}
+    if len(results) != len(jobs) or results.keys() != required | advisory | manual:
+        return False
+    if any(results[name] != "skipped" for name in manual):
+        return False
+    mac = {results[name] for name in advisory}
+    return (
+        all(results[name] == "success" for name in required)
+        and mac != {"success"}
+        and mac <= {"success", "failure", "cancelled", "timed_out"}
+    )
+
+
 def job_proofs(jobs: list, source_tree: str, number: int) -> dict[str, str]:
     """Require the full Linux matrix. Advisory evidence qualifies only its own job."""
     proofs = {}
@@ -232,7 +252,7 @@ def lookup(event: dict, repo: str, checkout: str) -> dict:
     if (
         run["head_sha"] != source
         or run["head_repository"]["full_name"] != repo
-        or run["conclusion"] != "success"
+        or run["conclusion"] not in ("success", "failure")
         or run["status"] != "completed"
         or run["path"] != POLICY[0]
         or run["event"] != "pull_request"
@@ -243,6 +263,8 @@ def lookup(event: dict, repo: str, checkout: str) -> dict:
     response = api(repo, f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
     if len(response["jobs"]) != response["total_count"]:
         return decline("incomplete job inventory")
+    if run["conclusion"] == "failure" and not advisory_only_failure(response["jobs"]):
+        return decline("source failure outside the advisory macOS jobs")
     proofs = job_proofs(response["jobs"], source_tree, int(review["number"]))
     if not proofs:
         return decline("missing full test or coverage evidence in this attempt")

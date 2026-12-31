@@ -246,3 +246,36 @@ def test_dated_link_projection_still_budgets_the_escaped_html_token():
 def test_date_proofs_do_not_extend_to_adjacent_url_or_numeric_syntax(value):
     result = check_text(value, budgets=_BUDGETS, publication=True, enabled=True)
     assert (result.admitted, result.reason, result.detector) == (False, "pii", "phone:normalized")
+
+
+def test_markdown_interpretation_does_not_consume_email_search_timeout(monkeypatch):
+    from ocr_toolkit.context.dlp import email
+
+    pattern = email.EMAIL_RE
+    interpret = email.interpret_markdown
+    parsing = False
+
+    class TimedSearch:
+        @staticmethod
+        def finditer(value, *, timeout):
+            assert timeout == 0.05
+            for match in pattern.finditer(value, timeout=timeout):
+                if parsing:
+                    raise TimeoutError
+                yield match
+
+    def parse(value):
+        nonlocal parsing
+        parsing = True
+        return interpret(value)
+
+    monkeypatch.setattr(email, "EMAIL_RE", TimedSearch)
+    monkeypatch.setattr(email, "interpret_markdown", parse)
+    text = "中中Ω " + " &amp; ".join(["`@mr.bot resolve`"] * 8)
+    assert not email.contains_email(text, markdown=True)
+    parsing = False
+    assert email.contains_email(text + " author@example.invalid", markdown=True)
+    # A timeout in the search itself must still withhold the entire input.
+    parsing = True
+    result = check_text(text, budgets=_BUDGETS, publication=True)
+    assert not result.admitted and result.reason == "limit" and result.text is None

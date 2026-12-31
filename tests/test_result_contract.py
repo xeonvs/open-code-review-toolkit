@@ -153,11 +153,12 @@ def test_manifest_complete_exposes_bounded_coverage_summary() -> None:
     )
 
 
-def test_manifest_exclusions_are_disjoint_and_visible() -> None:
+@pytest.mark.parametrize("reason", ["default_path", "unchanged"])
+def test_manifest_exclusions_are_disjoint_and_visible(reason: str) -> None:
     result = manifest_result("complete", selected=["a"], completed=["a"])
     result["manifest"]["coverage"]["selected"][0]["path"] = "selected.py"
     result["manifest"]["coverage"]["excluded"] = [
-        {"item_id": "b", "path": "hidden.py", "exclude_reason": "default_path"}
+        {"item_id": "b", "path": "hidden.py", "exclude_reason": reason}
     ]
     outcome = parse_result_outcome(result)
     assert outcome.excluded_count == 1

@@ -991,7 +991,7 @@ def selection_from_review_proof(
         for comment in comments
     ):
         raise RepositoryEvidenceError("OCR filtered finding is outside selected files")
-    _check_binary_partition(projection, selection)
+    _check_exclusion_partition(projection, selection)
     return selection
 
 
@@ -1417,7 +1417,9 @@ def qualify_review_preview(projection: GitlinkProjection, raw: bytes) -> ReviewS
     ):
         if type(payload[field]) is not int or payload[field] != value:
             raise RepositoryEvidenceError("OCR gitlink preview totals are inconsistent")
-    return ReviewSelection(tuple(selected), tuple(excluded))
+    selection = ReviewSelection(tuple(selected), tuple(excluded))
+    _check_header_only(projection, selection)
+    return selection
 
 
 def qualify_gitlink_preview(projection: GitlinkProjection, raw: bytes) -> tuple[RawDiffEntry, ...]:
@@ -1447,8 +1449,27 @@ def _native_manifest_version(manifest: dict[str, object]) -> str | None:
 BINARY_REASONS = frozenset({"binary", "gitignore", "provider_directory"})
 
 
-def _check_binary_partition(projection: GitlinkProjection, selection: ReviewSelection) -> None:
-    """Recheck the Git marker when post reconstructs selection without preview."""
+def header_only_paths(
+    entries: tuple[RawDiffEntry, ...],
+    counts: tuple[tuple[str, int, int], ...],
+    binary: frozenset[str],
+) -> set[str]:
+    """Return possible context-only paths without changing OCR's selection."""
+    empty = {path for path, added, removed in counts if not added and not removed}
+    return {entry.path for entry in entries if entry.status != "D" and entry.path in empty} - binary
+
+
+def _check_header_only(projection: GitlinkProjection, selection: ReviewSelection) -> None:
+    paths = {item.entry.path for item in selection.excluded if item.reason == "unchanged"}
+    if paths and not paths <= header_only_paths(
+        projection.ordinary_diff, projection.line_counts, projection.binary_paths
+    ):
+        raise RepositoryEvidenceError("OCR unchanged exclusion lacks Git proof")
+
+
+def _check_exclusion_partition(projection: GitlinkProjection, selection: ReviewSelection) -> None:
+    """Recheck header-only and binary exclusions against the immutable patch."""
+    _check_header_only(projection, selection)
     if any(entry.path in projection.binary_paths for entry in selection.selected):
         raise RepositoryEvidenceError("OCR selected a binary patch")
     for item in selection.excluded:
@@ -1499,7 +1520,7 @@ def selection_from_manifest(
     if expected.keys() != seen:
         raise RepositoryEvidenceError("OCR review manifest omitted an immutable diff item")
     selection = ReviewSelection(tuple(selected), tuple(excluded))
-    _check_binary_partition(projection, selection)
+    _check_exclusion_partition(projection, selection)
     return selection
 
 
@@ -1529,7 +1550,7 @@ def review_manifest_omissions(
 ) -> GitignoreOmissions | None:
     """Validate native coverage and retain exactly the omitted Git-ignore identities."""
 
-    _check_binary_partition(projection, selection)
+    _check_exclusion_partition(projection, selection)
     manifest = result.get("manifest")
     if not isinstance(manifest, dict) or manifest.get("schema_version") != "ocr.run-manifest/v1":
         raise RepositoryEvidenceError("OCR review result lacks the qualified manifest")
@@ -1565,8 +1586,13 @@ def review_manifest_omissions(
     ):
         raise RepositoryEvidenceError("OCR review selection is not a full disjoint partition")
     fingerprints = dict(projection.fingerprints)
-    proof = gitlink_selection_proof(projection, selection.selected)
-    if native_input.get("source_artifact_sha256") != proof["source_artifact_sha256"]:
+    # Header-only patches stay in OCR's range input, but never in selected work.
+    inputs = expected_selected.keys() | {
+        key for key, item in expected_excluded.items() if item.reason == "unchanged"
+    }
+    if not inputs <= fingerprints.keys() or native_input.get(
+        "source_artifact_sha256"
+    ) != selected_artifact_digest({key: fingerprints[key] for key in inputs}):
         raise RepositoryEvidenceError("OCR review source artifact differs from the Git patch")
     selected_records = coverage.get("selected")
     if not isinstance(selected_records, list) or len(selected_records) != len(expected_selected):

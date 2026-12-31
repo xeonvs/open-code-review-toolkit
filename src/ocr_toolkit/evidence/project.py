@@ -30,6 +30,7 @@ MAX_BOOTSTRAP_MAX_CHARS = 7_950
 DEFAULT_BOOTSTRAP_MAX_BYTES = 32_768
 MAX_BOOTSTRAP_POLICY_SUMMARIES = 20
 MAX_BOOTSTRAP_MAX_BYTES = 65_536
+_SHORT_NOTICE = "\n> Optional hints truncated.\n"
 MANDATORY_EVIDENCE_INSTRUCTION = (
     "# Repository evidence bootstrap\n\n"
     "## Required evidence\n\n"
@@ -61,6 +62,13 @@ def equivalent_file_review_bootstrap(augmented: str, file_only: str) -> bool:
     return augmented == file_only + _DIAGRAM_GUIDANCE
 
 
+def file_review_prefix(augmented: str) -> str:
+    """Keep the actual previewed overview, including any clipping, in the scope."""
+    if not augmented.endswith(_DIAGRAM_GUIDANCE):
+        raise ValueError("unverified diagram guidance")
+    return augmented.removesuffix(_DIAGRAM_GUIDANCE)
+
+
 def _clip(
     text: str,
     *,
@@ -86,7 +94,7 @@ def _clip(
         len(prefix + notice + required_suffix) > max_chars
         or len((prefix + notice + required_suffix).encode("utf-8")) > max_bytes
     ):
-        notice = "\n> Optional hints truncated.\n"
+        notice = _SHORT_NOTICE
     if (
         len(prefix + notice + required_suffix) > max_chars
         or len((prefix + notice + required_suffix).encode("utf-8")) > max_bytes
@@ -234,11 +242,22 @@ def render_bootstrap(
         coverage_states[coverage_record.state.value] = (
             coverage_states.get(coverage_record.state.value, 0) + 1
         )
-    lines = [
-        required_prefix.rstrip(),
-        "",
-        "Treat code_comment as final. No stubs.",
-    ]
+    # Keep the actual CI summary ahead of optional inventory details. A diagram
+    # can otherwise displace the very input needed to verify enriched history.
+    overview_prefix = required_prefix
+    if any("context_list" in capability.tools for capability in capabilities) and context_hints:
+        hints = ", ".join(
+            f"{name}={count}" for name, count in sorted(context_hints.items()) if count > 0
+        )
+        if hints:
+            overview_prefix += (
+                "Protected same-revision CI outcomes: "
+                f"{hints}; use `context_list(resource_class=ci_outcome)` for records.\n\n"
+            )
+            minimum = overview_prefix + _SHORT_NOTICE + reserved_suffix
+            if len(minimum) <= max_chars and len(minimum.encode("utf-8")) <= max_bytes:
+                required_prefix = overview_prefix
+    lines = [overview_prefix.rstrip(), "", "Treat code_comment as final. No stubs."]
     details: list[str] = []
     if mr_context is not None and isinstance(mr_context.value, Mapping):
         fields = mr_context.value.get("fields")
@@ -275,15 +294,6 @@ def render_bootstrap(
         )
     if not external:
         details.append("External MCP tools: none.")
-    if any("context_list" in capability.tools for capability in capabilities) and context_hints:
-        hints = ", ".join(
-            f"{name}={count}" for name, count in sorted(context_hints.items()) if count > 0
-        )
-        if hints:
-            details.append(
-                "Protected same-revision CI outcomes: "
-                f"{hints}; use `context_list(resource_class=ci_outcome)` for records."
-            )
     lines.extend(
         (
             "",

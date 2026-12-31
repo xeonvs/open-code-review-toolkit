@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ocr_toolkit import local_incremental_dependencies, local_incremental_replay
+from ocr_toolkit import local_reuse_dependencies, local_reuse_replay
 from ocr_toolkit.evidence import CoverageRecord, CoverageState, EvidenceStore, RefRole, repository
 from ocr_toolkit.evidence.actions import ACTION_RECEIPT_BUCKETS, EVIDENCE_ACTIONS
 from ocr_toolkit.evidence.mcp import (
@@ -17,9 +17,9 @@ from ocr_toolkit.evidence.mcp import (
     evidence_summary,
 )
 from ocr_toolkit.evidence.repository import GitRepositoryReader
-from ocr_toolkit.local_incremental_dependencies import NativeDependencies, dependency_path
-from ocr_toolkit.local_incremental_replay import ReplayVerifier, observed_replay
-from ocr_toolkit.local_incremental_state import IncrementalError, IncrementalSearchError, ToolReplay
+from ocr_toolkit.local_reuse_dependencies import NativeDependencies, dependency_path
+from ocr_toolkit.local_reuse_replay import ReplayVerifier, observed_replay
+from ocr_toolkit.local_reuse_state import ReuseError, ReuseSearchError, ToolReplay
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_range import ReviewRange
 from tests.test_evidence_repository import git
@@ -230,7 +230,7 @@ def test_search_unsupported_regex_and_pathspec_keep_a_private_reason(review_revi
     )
     assert not verifier.verifies(invalid)
     assert verifier.failure_reason(invalid) == "search_regex"
-    with pytest.raises(IncrementalSearchError) as error:
+    with pytest.raises(ReuseSearchError) as error:
         observed_replay(
             "code_search",
             {"search_text": "example", "file_patterns": [":(attr:worktree)*"]},
@@ -417,9 +417,9 @@ def test_duplicate_diff_paths_are_counted_against_the_aggregate_budget(
     two_paths = {"path_array": ["status.md", "status.md"]}
     rendered = verifier._execute("file_read_diff", one_path)
     assert verifier._execute("file_read_diff", two_paths) == rendered * 2
-    monkeypatch.setattr(local_incremental_replay, "_MAX_RESULT_BYTES", len(rendered.encode()))
+    monkeypatch.setattr(local_reuse_replay, "_MAX_RESULT_BYTES", len(rendered.encode()))
     assert verifier._execute("file_read_diff", one_path) == rendered
-    with pytest.raises(IncrementalError, match="native diff exceeds the replay result budget"):
+    with pytest.raises(ReuseError, match="native diff exceeds the replay result budget"):
         verifier._execute("file_read_diff", two_paths)
 
 
@@ -436,7 +436,7 @@ def test_search_cannot_prove_absence_when_gitlinks_are_present(tmp_path):
         GitRepositoryReader(tmp_path), ReviewRange(base, head), None, lambda _: True
     )
     arguments = {"search_text": "missing"}
-    with pytest.raises(IncrementalError, match="Git submodules"):
+    with pytest.raises(ReuseError, match="Git submodules"):
         verifier._execute("code_search", arguments)
     assert not verifier.verifies(observed_replay("code_search", arguments, "No matches found"))
     assert not (tmp_path / "vendor").exists()
@@ -536,7 +536,7 @@ def test_evidence_replay_requires_complete_query_results_and_the_same_current_st
         assert not missing.verifies(replay)
         assert empty.verifies(replay) is (tool == SEARCH_TOOL_NAME)
     incomplete = call_named_tool(EvidenceStore(), COVERAGE_TOOL_NAME, arguments[-1][1])
-    with pytest.raises(IncrementalError, match="incomplete"):
+    with pytest.raises(ReuseError, match="incomplete"):
         observed_replay(COVERAGE_TOOL_NAME, arguments[-1][1], incomplete["content"][0]["text"])
 
 
@@ -562,7 +562,7 @@ def test_evidence_replay_requires_complete_query_results_and_the_same_current_st
     ),
 )
 def test_incomplete_or_unbound_observation_cannot_create_replay(tool, arguments, response):
-    with pytest.raises(IncrementalError, match=r"budget|incomplete"):
+    with pytest.raises(ReuseError, match=r"budget|incomplete"):
         observed_replay(tool, arguments, response)
 
 
@@ -733,13 +733,20 @@ def test_group_scope_uses_only_bound_and_reproducible_observations(
 
 
 def _assess_observed_groups(
-    root, review_range, groups, warnings=(), *, completed=None, summary_count=None
+    root,
+    review_range,
+    groups,
+    warnings=(),
+    *,
+    completed=None,
+    summary_count=None,
+    diagram_owner=None,
 ):
     store = EvidenceStore()
     summary = evidence_summary(store)
     run = "00000000-0000-4000-8000-000000000001"
     manifest = {"run_id": run, "terminal_state": "complete" if completed is None else "partial"}
-    deps = NativeDependencies(review_range)
+    deps = NativeDependencies(review_range, diagram=diagram_owner is not None)
     deps.observe({"type": "session_start", "sessionId": run})
     for path, records in groups.items():
         common = {"taskType": "main_task", "filePath": path}
@@ -781,7 +788,44 @@ def _assess_observed_groups(
         store=store,
         file_summary=summary,
         completed=completed,
+        diagram_owner=diagram_owner,
+        retain_diagram_reads=True,
     )
+
+
+@pytest.mark.parametrize("caller,ok", [("first", True), ("second", True), ("first", False)])
+def test_diagram_submission_alone_is_not_a_dependency(review_revisions, caller, ok):
+    root, base, _, head = review_revisions
+    first, second = "notes/release.md", "status.md"
+    call = dict(type="tool_call", tool_name=local_reuse_dependencies.DIAGRAM_TOOL_NAME, ok=ok)
+    result = _assess_observed_groups(
+        root,
+        ReviewRange(base, head),
+        {first: [call] if caller == "first" else [], second: [call] if caller == "second" else []},
+        diagram_owner=first,
+    )
+    if caller == "second":
+        assert not result.scopes
+    else:
+        assert set(result.scopes) == ({first, second} if ok else {second})
+
+
+@pytest.mark.parametrize("line", ["Active", "Forged"])
+def test_diagram_reads_never_qualify_the_owner(review_revisions, line):
+    root, base, _, head = review_revisions
+    read = dict(
+        type="tool_call",
+        tool_name="file_read",
+        ok=True,
+        arguments=json.dumps(dict(file_path="status.md", start_line=1, end_line=1)),
+        result=f"File: status.md (Total lines: 2)\nIS_TRUNCATED: false\nLINE_RANGE: 1-1\n1|{line} status\n",
+    )
+    owner = "notes/release.md"
+    result = _assess_observed_groups(
+        root, ReviewRange(base, head), {owner: [read], "status.md": []}, diagram_owner=owner
+    )
+    assert set(result.scopes) == {"status.md"}
+    assert result.diagram_reads == ({"status.md"} if line == "Active" else set())
 
 
 @pytest.mark.parametrize("kind", ["replay", "summary"])
@@ -791,9 +835,9 @@ def test_saturated_group_leaves_proof_capacity_for_independent_group(
     """Continue reconciling rejected groups' calls without retaining unused proof."""
 
     root, base, _, head = review_revisions
-    monkeypatch.setattr(local_incremental_dependencies, "_MAX_RETAINED_OBSERVATIONS", 2)
+    monkeypatch.setattr(local_reuse_dependencies, "_MAX_RETAINED_OBSERVATIONS", 2)
     if kind == "replay":
-        monkeypatch.setattr(local_incremental_dependencies, "MAX_GROUP_REPLAYS", 1)
+        monkeypatch.setattr(local_reuse_dependencies, "MAX_GROUP_REPLAYS", 1)
         tool, reason, summary_count = "file_find", "search_tool", 2
         arguments = ({"query_name": f"missing{index}"} for index in range(3))
         outputs = ["// The file was not found"] * 3

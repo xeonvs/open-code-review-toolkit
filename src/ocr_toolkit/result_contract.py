@@ -33,6 +33,7 @@ EXCLUSION_REASONS = frozenset(
         "provider_directory",
         "secret_exclude",
         "too_large",
+        "unchanged",
         "unsupported_ext",
         "user_exclude",
     }
@@ -142,6 +143,13 @@ class ReviewOutcome:
         if self.excluded_count:
             summary = summary[:-1] + f"; excluded {self.excluded_count}."
         return summary
+
+
+def has_refiled_comment(warnings: object) -> bool:
+    """Only OCR's structured warning identifies a cross-file relocation."""
+    return isinstance(warnings, list) and any(
+        isinstance(item, dict) and item.get("type") == "comment_refiled" for item in warnings
+    )
 
 
 def _budget_exceeded(result: Mapping[str, Any]) -> bool:

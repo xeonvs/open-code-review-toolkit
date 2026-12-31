@@ -146,5 +146,153 @@
         "size": 62783650
       }
     ]
+  },
+  "1.15.4": {
+    "capabilities": [
+      "analysis",
+      "analysis_plan",
+      "chatgpt_auth",
+      "diagram_output",
+      "file_read_misses",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "6bc6d6a349020da2f51079cd06ec6f8f5a04bf8ef42223b121367f2f2f18f2ac",
+        "size": 61382962
+      },
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "be36be9de5ae50a8af57b6607b942e210d3558f653d614b7614d9b7a43ab044b",
+        "size": 62845090
+      }
+    ]
+  },
+  "1.15.5": {
+    "capabilities": [
+      "analysis",
+      "analysis_plan",
+      "chatgpt_auth",
+      "diagram_output",
+      "file_read_misses",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "41b87d58a0fa21876e7251507b3fbd54c069f56e4a54a7e61b86bcb4541fb419",
+        "size": 61383074
+      },
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "63f28abdc668c8e92719e58f87203c0e08b630ec6f3423d6ade60602a5488242",
+        "size": 62853282
+      }
+    ]
+  },
+  "1.15.6": {
+    "capabilities": [
+      "analysis",
+      "analysis_plan",
+      "chatgpt_auth",
+      "diagram_output",
+      "file_read_misses",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "9a91e72f5bda6de73a578022347683e2c2acaed191d89d8d928eb50f3417ace6",
+        "size": 61399714
+      },
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "2b6d207f214d46984d70674796543d3ad0951a2e092bb3e780c99857cf24183b",
+        "size": 62873762
+      }
+    ]
+  },
+  "1.15.7": {
+    "capabilities": [
+      "analysis",
+      "analysis_plan",
+      "chatgpt_auth",
+      "diagram_output",
+      "file_read_misses",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "local_review_assets": [
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "e626798710c17f2da66acfc51c81c7f84410e704ce752301bcad38f59120aa96",
+        "size": 61452898
+      },
+      {
+        "capabilities": [
+          "file_read_misses",
+          "gitignore_preview_exclusions",
+          "local_review_continuation",
+          "local_review_incremental"
+        ],
+        "name": "opencodereview-linux-amd64",
+        "sha256": "d801d1dedf2193e8653ec9611310373dc264dfd023580d3bf4de9cb7027d4309",
+        "size": 62927010
+      }
+    ]
   }
 }

@@ -23,7 +23,12 @@ def diagram_status(result: DiagramResult, *, labels: dict[str, str] | None = Non
 
     suffix = f" ({result.reason})" if result.state == "omitted-invalid" else ""
     labels = labels or report_labels()
-    return f"- {labels['diagram_status']}: {inline_code(result.state)}{suffix}"
+    status = (
+        "reused"
+        if result.mode == "local" and result.state == "generated" and result.calls == 0
+        else result.state
+    )
+    return f"- {labels['diagram_status']}: {inline_code(status)}{suffix}"
 
 
 def _label(text: str) -> str:

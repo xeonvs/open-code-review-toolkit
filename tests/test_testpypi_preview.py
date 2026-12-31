@@ -358,26 +358,38 @@ def test_ci_matrix_covers_supported_python_minors_and_os_boundaries() -> None:
     matrix = job["strategy"]["matrix"]
 
     assert "  push:" not in workflow
-    assert (
-        job["continue-on-error"]
-        == "${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' }}"
-    )
+    assert job["continue-on-error"] == "${{ matrix.os == 'macos-latest' }}"
+    dispatch = yaml.safe_load(workflow)[True]["workflow_dispatch"]
+    assert dispatch["inputs"]["include_macos"]["default"] is False
+    assert "github.event_name == 'workflow_dispatch' && !inputs.include_macos" in matrix["os"]
     assert jobs["test-python312"]["name"].endswith("|| 'test-ubuntu-latest-py3.12' }}")
     assert job["name"].endswith("|| format('test-{0}-py{1}', matrix.os, matrix.python) }}")
     assert job["needs"] == "classify"
-    assert workflow.count("--ignore=tests/test_installed_policy_e2e.py") == 1
+    floor = jobs["test-python312"]["steps"]
+    floor_test = next(s["run"] for s in floor if s.get("name") == "Test")
+    compatibility = next(s["run"] for s in job["steps"] if s.get("name") == "Test")
+    assert compatibility.splitlines() == [
+        "uv run --no-sync python -m compileall -q -f src/ocr_toolkit",
+        "uv run --no-sync pytest -q @tests/ci-python.txt",
+    ]
+    assert floor_test.split() == [
+        *compatibility.split(),
+        "tests/test_installed_policy_e2e.py",
+        "@tests/ci-release.txt",
+    ]
+    release = next(s for s in floor if s.get("name") == "Verify release preparation")
+    assert release["run"].strip() == "uv run --no-sync pytest -q @tests/ci-release.txt"
     assert "scripts/quality.sh hosted-coverage" in workflow
     assert (PROJECT_ROOT / "scripts/quality.sh").read_text().count(
         "--ignore=tests/test_installed_policy_e2e.py"
     ) == 1
-    assert "run: uv run --no-sync pytest -q\n" in workflow
     assert 'UV_PYTHON: "3.12"' in workflow
     assert "UV_PYTHON: ${{ matrix.python }}" in workflow
     assert "uv sync --locked --python 3.12" in workflow
     assert 'uv sync --locked --python "${{ matrix.python }}"' in workflow
     assert (
         "github.event_name == 'pull_request' && needs.classify.result == 'success' && "
-        "needs.classify.outputs.skip_macos == 'true' &&"
+        "needs.classify.outputs.skip_macos == 'true')) &&"
     ) in matrix["os"]
     selected, fallback = (json.loads(value) for value in re.findall(r"'(\[[^']*\])'", matrix["os"]))
     excluded = {(row["os"], row["python"]) for row in matrix["exclude"]}

@@ -1,5 +1,6 @@
 """Real privacy, failure recovery, catalog and locale boundaries for local telemetry."""
 
+import json
 import os
 from http.client import IncompleteRead
 
@@ -219,10 +220,143 @@ def test_catalog_protocol_failure_preserves_previous_snapshot_prices(tmp_path, m
     with private_directory(state, create=False) as fd:
         updated = read_snapshot(fd)
     assert updated["prices"] == initial["prices"] and updated["prices_at"] == initial["prices_at"]
-    assert "keeping the dated snapshot" in capsys.readouterr().err
+    assert updated["prices_at_by_model"] == {"model": initial["prices_at"]}
+    assert "Price catalog unavailable. Retained rate sets: 1. Models without rates: 0." in (
+        capsys.readouterr().err
+    )
     observations["records"][0]["reviews"] = [{"source_note_id": 41, "tokens": {"total": 7}}]
     monkeypatch.setattr(prices, "capture_prices", lambda: pytest.fail("no observed model"))
     assert cli.run(args) == 0
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["retired-only", "mixed"])
+def test_partial_catalog_refresh_preserves_past_review_costs(tmp_path, monkeypatch, capsys, mixed):
+    """A valid catalog for B must preserve A's estimate in the saved offline report."""
+    from ocr_toolkit.telemetry import collection
+
+    state = tmp_path.resolve() / "state"
+    retired, current = "example/model-a", "example/model-b"
+    models = [retired, current] if mixed else [retired]
+    original_date = "2026-11-01T00:00:00Z"
+    old = {"prompt": "1", "completion": "2"}
+    fresh = {"prompt": "3", "completion": "4"}
+    snapshot = _snapshot()
+    snapshot["projects"] = [{"id": 1, "path": "example/team"}]
+    snapshot["records"] = [
+        {
+            "project_id": 1,
+            "iid": 1,
+            "state": "opened",
+            "created_at": "2026-11-02T00:00:00Z",
+            "reviews": [
+                {
+                    "source_note_id": number,
+                    "model": model,
+                    "created_at": "2026-11-03T00:00:00Z",
+                    "recognized": True,
+                    "outcome": "complete",
+                    "tokens": {"input": 2, "output": 3, "total": 5},
+                }
+                for number, model in enumerate(models, 1)
+            ],
+            "runs": [],
+            "checkpoints": [],
+            "discussions": [],
+            "revisions": [],
+            "process": {},
+            "completeness": {},
+            "correlation": {},
+            "reactions": {},
+        }
+    ]
+    with private_directory(state, create=True) as fd:
+        save_snapshot(
+            fd,
+            dict(
+                snapshot,
+                costs_enabled=True,
+                prices=dict.fromkeys(models, old),
+                prices_at=original_date,
+            ),
+        )
+    monkeypatch.setattr(collection, "collect", lambda **kw: snapshot.copy())
+    monkeypatch.setenv("OCR_LLM_URL", "https://gateway.example/v1/chat/completions")
+    monkeypatch.setenv("OCR_LLM_TOKEN", "fixture")
+    monkeypatch.setattr(
+        prices, "_request_json", lambda *_: {"data": [{"id": current, "pricing": fresh}]}
+    )
+    assert _run_cli(state, "collect", "--update") == 0
+    warning = capsys.readouterr().err
+    with private_directory(state, create=False) as fd:
+        updated = read_snapshot(fd)
+    assert _run_cli(state, "report", "--anonymize", "--lang", "en") == 0
+    (report,) = state.glob("*/report.json")
+    document = report.read_text()
+    html = report.with_name("report.html").read_text()
+    rendered = json.loads(document)
+    cost = rendered["technical"]["cost"]
+    # Each review has two input and three output tokens. A costs 8, refreshed B costs 18.
+    expected = 26 if mixed else 8
+    assert cost["estimated_usd"] == expected
+    assert cost["pricing_coverage"]["numerator"] == len(models)
+    assert cost["pricing_coverage"]["denominator"] == len(models)
+    assert f'ops-cost-total">${expected}.00<' in html
+    assert updated["prices"] == ({retired: old, current: fresh} if mixed else {retired: old})
+    assert updated["prices_at"] == (None if mixed else original_date)
+    captures = updated["prices_at_by_model"]
+    assert captures[retired] == original_date
+    assert captures.keys() == set(models)
+    if mixed:
+        assert captures[current] != original_date
+        assert rendered["scope"]["prices_at"] is None
+        assert rendered["scope"]["prices_at_status"] == "mixed"
+        assert "Rate capture dates vary by model." in html
+    else:
+        assert rendered["scope"]["prices_at"] == "2026-11-01T00:00:00+00:00"
+        assert rendered["scope"]["prices_at_status"] == "common"
+        assert "Rates captured 2026-11-01 00:00 UTC." in html
+    assert (
+        "Price catalog refresh incomplete. Retained rate sets: 1. Models without rates: 0."
+        in warning
+    )
+    assert all(model not in warning + document + html for model in (retired, current))
+
+
+def test_refresh_validates_whole_rate_sets_and_preserves_explicit_zeros(monkeypatch):
+    observed, refreshed, unavailable = "example/private-a", "example/private-b", "example/private-c"
+    old_date, new_date = "2026-11-01T00:00:00Z", "2026-11-20T00:00:00Z"
+    old = {"prompt": "1", "completion": "2", "input_cache_read": "0.5", "input_cache_write": "3"}
+    zero = {"prompt": "0", "completion": "0"}
+    current = prices.normalized_prices(
+        {
+            "data": [
+                {"id": observed, "pricing": {**old, "prompt": "NaN"}},
+                {"id": refreshed, "pricing": zero},
+                {"id": unavailable, "pricing": {"prompt": "1", "completion": "-1"}},
+            ]
+        }
+    )
+    saved = {
+        "prices": {observed: old, refreshed: old, unavailable: {"prompt": "1"}},
+        "prices_at": old_date,
+    }
+    monkeypatch.setattr(prices, "capture_prices", lambda: (current, new_date))
+    assert prices.refresh_prices({refreshed}, saved) == (
+        {refreshed: zero},
+        {refreshed: new_date},
+        None,
+    )
+    selected, dates, warning = prices.refresh_prices({observed, refreshed, unavailable}, saved)
+    assert selected == {observed: old, refreshed: zero}
+    assert dates == {observed: old_date, refreshed: new_date}
+    assert warning == (
+        "Price catalog refresh incomplete. Retained rate sets: 1. Models without rates: 1."
+    )
+    usage = {"model": refreshed, "tokens": {"input": 2, "output": 3, "cached": 0, "cache_write": 0}}
+    assert estimated_cost(usage, selected) == 0
+    for bucket in ("cached", "cache_write"):
+        assert estimated_cost({**usage, "tokens": {**usage["tokens"], bucket: 1}}, selected) is None
+    assert estimated_cost({**usage, "model": unavailable}, selected) is None
 
 
 def test_owner_write_mask_and_scope_checked_before_snapshot_replacement(tmp_path):
@@ -400,3 +534,23 @@ def test_cli_offline_recovery_after_missing_or_invalid_state(tmp_path, capsys):
     assert 'lang="ru"' in (report / "report.html").read_text()
     assert "cost" not in json.loads((report / "report.json").read_bytes())["quality"]
     assert (root / SNAPSHOT).read_bytes() == original
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_conflicting_catalog_prices_preserve_only_affected_model(monkeypatch, reverse):
+    saved = {"prompt": "3", "completion": "4"}
+    old, now = "2026-11-01T00:00:00Z", "2026-11-20T00:00:00Z"
+    rows = [
+        {"id": model, "pricing": {"prompt": price, "completion": "2"}}
+        for model, price in (("a", "1"), ("a", "2"), ("a", "2"), ("b", "1"), ("b", "1.0"))
+    ]
+    if reverse:
+        rows.reverse()
+    catalog = prices.normalized_prices({"data": rows})
+    monkeypatch.setattr(prices, "capture_prices", lambda: (catalog, now))
+    kept, dates, warning = prices.refresh_prices(
+        {"a", "b"}, {"prices": {"a": saved}, "prices_at": old}
+    )
+    assert kept["a"] == saved
+    assert dates == {"a": old, "b": now}
+    assert warning and "Retained rate sets: 1" in warning

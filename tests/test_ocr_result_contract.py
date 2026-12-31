@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from ocr_toolkit.common import redaction
 from ocr_toolkit.ocr_result import TOOLKIT_RESULT_KEY, OcrResultMalformed, load_ocr_result
 from tests.test_posting_approval import publishable_receipt_current
 
@@ -32,6 +33,24 @@ def load_fixture(name: str) -> dict[str, Any]:
     value = json.loads((FIXTURE_DIR / name).read_text(encoding="utf-8"))
     assert isinstance(value, dict)
     return value
+
+
+def test_result_redaction_snapshots_once_and_refreshes_between_reads(monkeypatch) -> None:
+    collect = redaction.environment_secret_values
+    reads = 0
+
+    def snapshot():
+        nonlocal reads
+        reads += 1
+        return collect()
+
+    monkeypatch.setattr(redaction, "environment_secret_values", snapshot)
+    for index in (1, 2):
+        token = f"synthetic value {index}"
+        monkeypatch.setenv("OCR_LLM_TOKEN", token)
+        payload = {"items": [{token: [token.replace(" ", "%20"), token, None]}]}
+        assert redaction.sanitize_ocr_value(payload) == {"items": [{"***": ["***", "***", None]}]}
+        assert reads == index
 
 
 def test_no_supported_files_is_a_structured_skip() -> None:

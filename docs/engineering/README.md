@@ -4,9 +4,10 @@ This index routes maintainers to canonical engineering owners without duplicatin
 
 <!-- engineering-workflow:index:start -->
 - [dlp_causal_review.md](dlp_causal_review.md)
-- [README.md](execution_history/README.md)
+- [execution_history/README.md](execution_history/README.md)
 - [governed_federation_contracts.md](governed_federation_contracts.md)
 - [project_principles.md](project_principles.md)
+- [review_reuse_evidence.md](review_reuse_evidence.md)
 - [review_signal_ownership.md](review_signal_ownership.md)
 - [test_evidence_matrix.md](test_evidence_matrix.md)
 - [toolkit_strategy.md](toolkit_strategy.md)
@@ -26,6 +27,7 @@ This index routes maintainers to canonical engineering owners without duplicatin
 - [Governed federation contracts](governed_federation_contracts.md) — current federation gateway, protocol, DLP, accounting, and approval boundaries.
 - [Historical evidence migration matrix](execution_history/evidence_migration_matrix.md) — completed evidence-contract replacement and parity record.
 - [Test evidence matrix](test_evidence_matrix.md) — coverage ownership for evidence domains and installed behavior.
+- [Review reuse experiments](review_reuse_evidence.md) — signed history, GitLab dispatch and negative controls for 0.20.1.
 
 ## Execution state and history
 

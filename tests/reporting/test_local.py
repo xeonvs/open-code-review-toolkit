@@ -14,8 +14,8 @@ from ocr_toolkit import review_runner
 from ocr_toolkit.common.catalogs import catalog
 from ocr_toolkit.evidence.actions import EVIDENCE_ACTIONS
 from ocr_toolkit.providers.local import local_summary, write_local_report
-from ocr_toolkit.reporting.incremental import IncrementalReport, ReusedFile
 from ocr_toolkit.reporting.model import ExecutionFacts, failed_report, report_from_result
+from ocr_toolkit.reporting.reuse import ReusedFile, ReuseReport
 from ocr_toolkit.result_contract import OcrResultContractError
 
 
@@ -110,7 +110,7 @@ def test_local_waived_files_join_exclusions_only_with_known_paths(waived_path) -
 
 @pytest.mark.parametrize("native_status", ("complete", "skipped"))
 @pytest.mark.parametrize("additional_exclusion", (False, True))
-def test_local_incremental_coverage_reconciles_matching_native_exclusions(
+def test_local_reuse_session_coverage_reconciles_matching_native_exclusions(
     native_status, additional_exclusion
 ) -> None:
     """Count a reused file once while preserving unrelated native exclusions."""
@@ -124,7 +124,7 @@ def test_local_incremental_coverage_reconciles_matching_native_exclusions(
     report = report_from_result(result, execution=execution_facts())
     report = replace(
         report,
-        incremental=IncrementalReport((ReusedFile("prior.py", "a" * 40, "synthetic", ()),), 0),
+        reuse=ReuseReport((ReusedFile("prior.py", "a" * 40, "synthetic", ()),), 0),
     )
 
     stream = io.StringIO()
@@ -179,9 +179,7 @@ def test_local_completion_distinguishes_native_reuse_from_history_only_skips(his
     if history_skipped:
         report = replace(
             report,
-            incremental=IncrementalReport(
-                (), 0, skipped_files=(("asset.bin", "a" * 40, "synthetic"),)
-            ),
+            reuse=ReuseReport((), 0, skipped_files=(("asset.bin", "a" * 40, "synthetic"),)),
         )
     expected = "Review incomplete" if history_skipped else "Review complete"
     assert expected in local_summary(report).splitlines()[2]

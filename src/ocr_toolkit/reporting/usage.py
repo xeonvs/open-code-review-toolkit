@@ -12,6 +12,7 @@ from ocr_toolkit.ocr_result import (
     PUBLIC_REVIEW_TOOL_CALL_NAMES,
     TOOLKIT_MCP_SERVER_NAME_RE,
 )
+from ocr_toolkit.reporting.federation import format_federation
 from ocr_toolkit.reporting.text import clean_text
 
 
@@ -175,7 +176,9 @@ def format_verified_mcp_usage(
         return ""
     used = sorted(mcp_usage.items())
     if not used:
-        return ""
+        # A confirmed no-work review has no tool counters, but the live
+        # gateway can still attest that its tools were unused.
+        return format_federation(federation) if federation is not None else ""
     details = ", ".join(f"{inline_code(server)}: {count}" for server, count in used)
     lines = [f"- reconciled MCP attempts: {len(used)} server(s) ({details})"]
     completed = validated_completed_actions(evidence)
@@ -189,8 +192,6 @@ def format_verified_mcp_usage(
     if legacy_policy is True:
         lines.append("- Context policy migration v1: legacy policy; references not executed")
     if federation is not None:
-        from ocr_toolkit.reporting.federation import format_federation
-
         line = format_federation(federation)
         if line:
             lines.append(line)

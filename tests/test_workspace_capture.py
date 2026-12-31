@@ -31,7 +31,9 @@ def repo(tmp_path, monkeypatch):
         (root / name).write_text("value = 1\n")
     (root / ".gitignore").write_text("private*\n")
     _git(root, "add", ".")
-    _git(root, "commit", "-qm", "base")
+    # A detached maintenance job can remove its lock between source snapshots.
+    # Keep every file in the comparison and isolate only the fixture commit.
+    _git(root, "-c", "maintenance.auto=false", "commit", "-qm", "base")
     (root / "app.py").write_text("value = 2\n")
     return root
 

@@ -5,11 +5,11 @@ import json
 
 import pytest
 
-from ocr_toolkit import local_incremental as incremental
-from ocr_toolkit.local_incremental_state import IncrementalError, identity_key
-from ocr_toolkit.local_reuse import LocalReuse
+from ocr_toolkit import local_reuse_session as reuse_session
+from ocr_toolkit.local_reuse_files import FileReuseHistory
+from ocr_toolkit.local_reuse_state import ReuseError, identity_key
 from ocr_toolkit.review_controls import InvalidReviewLimit, ReviewLimits, resolve_review_limits
-from tests.test_local_incremental import _review_preview
+from tests.test_local_reuse_session import _review_preview
 
 
 def inventory(rows, selected):
@@ -19,14 +19,14 @@ def inventory(rows, selected):
 @pytest.mark.parametrize("rows", [255, 256, 257, 400, 511, 512])
 def test_mixed_preview_and_authenticated_readback(tmp_path, rows):
     raw = inventory(rows, 200)
-    full = incremental._preview(raw, extended_paths=True)
+    full = reuse_session._preview(raw, extended_paths=True)
     assert len(full) == rows
     assert sum(row.selected for row in full.values()) == 200
     private = tmp_path / "private"
     private.mkdir(mode=0o700)
     slot = private / "slot.json"
     key = identity_key(slot)
-    state = LocalReuse.load(slot, key, "a" * 64)
+    state = FileReuseHistory.load(slot, key, "a" * 64)
     state.counts = {hashlib.sha256(path.encode()).hexdigest(): "f" * 64 for path in full}
     state.keys = {
         path: hashlib.sha256(path.encode()).hexdigest()
@@ -34,36 +34,36 @@ def test_mixed_preview_and_authenticated_readback(tmp_path, rows):
         if row.selected
     }
     state.persist(dict.fromkeys(state.keys, ("a" * 40, "12345678-0000-0000-0000-123456789abc")))
-    restored = LocalReuse.load(slot, key, state.scope)
+    restored = FileReuseHistory.load(slot, key, state.scope)
     assert restored.prior_counts == state.counts
     assert len(restored.known) == 200
 
 
 @pytest.mark.parametrize("selected", [255, 256, 257, 511, 512])
 def test_selected_capacity_is_independent(selected):
-    assert len(incremental._preview(inventory(512, selected))) == 512
+    assert len(reuse_session._preview(inventory(512, selected))) == 512
 
 
 @pytest.mark.parametrize(("rows", "selected"), [(513, 513), (513, 1)])
 def test_over_capacity_is_refused(rows, selected):
-    with pytest.raises(IncrementalError):
-        incremental._preview(inventory(rows, selected))
+    with pytest.raises(ReuseError):
+        reuse_session._preview(inventory(rows, selected))
 
 
 def test_large_preview_still_checks_excluded_rows():
     parsed = json.loads(inventory(400, 200))
     parsed["files"][-1]["path"] = parsed["files"][0]["path"]
-    with pytest.raises(IncrementalError):
-        incremental._preview(json.dumps(parsed).encode())
+    with pytest.raises(ReuseError):
+        reuse_session._preview(json.dumps(parsed).encode())
 
 
 def test_full_capacity_round_trip_and_refusal_before_invalidation(tmp_path, monkeypatch):
-    from ocr_toolkit import local_reuse
+    from ocr_toolkit import local_reuse_files
     from ocr_toolkit.reporting.reuse_decision import ReuseRefused
 
     slot = tmp_path / "slot.json"
     key = identity_key(slot)
-    state = LocalReuse.load(slot, key, "a" * 64)
+    state = FileReuseHistory.load(slot, key, "a" * 64)
     state.keys = {f"m{i}": hashlib.sha256(str(i).encode()).hexdigest() for i in range(512)}
     state.counts = dict.fromkeys(state.keys.values(), "c" * 64)
     state.preview = "b" * 64
@@ -75,8 +75,8 @@ def test_full_capacity_round_trip_and_refusal_before_invalidation(tmp_path, monk
     saved = state.path.read_bytes()
     # Each retained identity has a path digest for invalidation across ranges.
     assert len(saved) < 150_000 + 512 * 134
-    assert len(LocalReuse.load(slot, key, state.scope).known) == 512
-    monkeypatch.setattr(local_reuse, "MAX_STATE_BYTES", len(saved) - 1)
+    assert len(FileReuseHistory.load(slot, key, state.scope).known) == 512
+    monkeypatch.setattr(local_reuse_files, "MAX_STATE_BYTES", len(saved) - 1)
     with pytest.raises(ReuseRefused, match="reuse_state_bytes") as projected:
         state.check_capacity()
     assert state.path.read_bytes() == saved
@@ -85,7 +85,7 @@ def test_full_capacity_round_trip_and_refusal_before_invalidation(tmp_path, monk
     assert projected.value.decision == failure.value.decision
     assert failure.value.decision.actual == len(saved)
     state.counts["e" * 64] = "d" * 64
-    with pytest.raises(IncrementalError):
+    with pytest.raises(ReuseError):
         state.persist({})
     assert state.path.read_bytes() == saved
 
@@ -114,26 +114,26 @@ def test_preview_boundaries_and_disagreement():
 
     raw = inventory(1, 1)
     for length in (MAX_PREVIEW_BYTES - 1, MAX_PREVIEW_BYTES):
-        assert len(incremental._preview(raw.ljust(length))) == 1
-    with pytest.raises(incremental.PreviewLimit, match="bytes"):
-        incremental._preview(raw.ljust(MAX_PREVIEW_BYTES + 1))
+        assert len(reuse_session._preview(raw.ljust(length))) == 1
+    with pytest.raises(reuse_session.PreviewLimit, match="bytes"):
+        reuse_session._preview(raw.ljust(MAX_PREVIEW_BYTES + 1))
     for size in (511, 512):
-        assert incremental._preview(_review_preview({"é" * size: True}), extended_paths=True)
-    with pytest.raises(incremental.PreviewLimit, match="path"):
-        incremental._preview(_review_preview({"é" * 513: True}), extended_paths=True)
-    with pytest.raises(IncrementalError, match="totals"):
-        incremental._preview(
+        assert reuse_session._preview(_review_preview({"é" * size: True}), extended_paths=True)
+    with pytest.raises(reuse_session.PreviewLimit, match="path"):
+        reuse_session._preview(_review_preview({"é" * 513: True}), extended_paths=True)
+    with pytest.raises(ReuseError, match="totals"):
+        reuse_session._preview(
             json.dumps(dict(json.loads(inventory(512, 200)), excluded_count=0)).encode()
         )
 
 
 def test_changes_before_assignment_and_write_failure(tmp_path, monkeypatch, capsys):
     from ocr_toolkit.reporting.reuse_decision import ReuseRefused
-    from tests.test_local_incremental import _incremental_fixture, _prepare_session
+    from tests.test_local_reuse_session import _prepare_session, _reuse_fixture
 
-    root, base, head, home = _incremental_fixture(tmp_path, monkeypatch)
+    root, base, head, home = _reuse_fixture(tmp_path, monkeypatch)
     session = _prepare_session(root, base, head, home)
-    session.reuse = LocalReuse.load(session.cache_path, session.signing_key, "a" * 64)
+    session.reuse = FileReuseHistory.load(session.cache_path, session.signing_key, "a" * 64)
     for raw, reason in [
         (b"[]", "preview"),
         (inventory(1, 0), "empty"),
@@ -149,7 +149,7 @@ def test_changes_before_assignment_and_write_failure(tmp_path, monkeypatch, caps
         session.begin_review()
     assert not session.reuse.path.exists()
     rule.unlink()
-    session.full = incremental._preview(_review_preview({"example.py": True}))
+    session.full = reuse_session._preview(_review_preview({"example.py": True}))
     session.reuse.counts = {"b" * 64: "c" * 64}
     session.reuse.keys = {"example.py": "a" * 64}
     session.history_files = frozenset(session.reuse.keys)
@@ -162,7 +162,7 @@ def test_changes_before_assignment_and_write_failure(tmp_path, monkeypatch, caps
     def disk_full(*args, **kwargs):
         raise OSError("private name")
 
-    monkeypatch.setattr("ocr_toolkit.local_incremental_state.os.replace", disk_full)
+    monkeypatch.setattr("ocr_toolkit.local_reuse_state.os.replace", disk_full)
     with pytest.raises(ReuseRefused, match="reuse_storage"):
         session.begin_review()
     session.save()
@@ -214,7 +214,7 @@ def test_read_only_identity_preserves_cold_and_warm_slots(tmp_path):
     assert not list(slot.parent.iterdir())
     orphan = slot.with_suffix(".reuse.json")
     orphan.write_bytes(b"old")
-    with pytest.raises(IncrementalError, match="no identity key"):
+    with pytest.raises(ReuseError, match="no identity key"):
         identity_key(slot, read_only=True)
     assert list(slot.parent.iterdir()) == [orphan]
     key = identity_key(slot)
@@ -222,18 +222,20 @@ def test_read_only_identity_preserves_cold_and_warm_slots(tmp_path):
     assert orphan.read_bytes() == b"old"
     alias = tmp_path / "alias"
     alias.symlink_to(slot.parent, target_is_directory=True)
-    with pytest.raises(IncrementalError, match="physical"):
+    with pytest.raises(ReuseError, match="physical"):
         identity_key(alias / slot.name, read_only=True)
 
 
 def test_workload_preserves_partition_before_invalidation(tmp_path, monkeypatch):
     from ocr_toolkit.reporting.reuse_decision import ReuseRefused
-    from tests.test_local_incremental import _incremental_fixture, _prepare_session
+    from tests.test_local_reuse_session import _prepare_session, _reuse_fixture
 
-    root, base, head, home = _incremental_fixture(tmp_path, monkeypatch)
+    root, base, head, home = _reuse_fixture(tmp_path, monkeypatch)
     session = _prepare_session(root, base, head, home)
-    tracker = session.reuse = LocalReuse.load(session.cache_path, session.signing_key, "a" * 64)
-    session.full = incremental._preview(inventory(5, 4))
+    tracker = session.reuse = FileReuseHistory.load(
+        session.cache_path, session.signing_key, "a" * 64
+    )
+    session.full = reuse_session._preview(inventory(5, 4))
     tracker.keys = {
         name: hashlib.sha256(name.encode()).hexdigest()
         for name, row in session.full.items()

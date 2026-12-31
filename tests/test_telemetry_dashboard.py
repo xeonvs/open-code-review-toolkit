@@ -132,6 +132,94 @@ def test_summary_matches_aggregate_without_technical_jargon(demo_bytes, language
     assert html.count("<section id=") == 4
 
 
+@pytest.mark.parametrize(
+    ("dates", "status"),
+    [
+        (None, "common"),
+        (("2026-03-02T05:00:00Z", "2026-03-02T07:00:00+02:00"), "common"),
+        (("2026-03-02T05:00:00Z", "2026-03-02T05:00:01Z"), "mixed"),
+        (("2026-03-02T05:00:00.123456Z", "2026-03-02T05:00:00.123457Z"), "mixed"),
+        (("2026-03-02T05:00:00.1234561Z", "2026-03-02T05:00:00.1234562Z"), "unknown"),
+        (("2026-03-02T05:00:00Z",), "unknown"),
+        (("2026-03-02T05:00:00Z", "2026-03-02T05:00:00"), "unknown"),
+        (("2026-03-02T05:00:00Z", "2026-03-02T05:00:01Z", None), "mixed_and_unknown"),
+        ((), "unavailable"),
+    ],
+)
+def test_price_capture_scope_localizes_without_exporting_model_ids(demo_bytes, dates, status):
+    source = json.loads(demo_bytes)
+    common = "2026-03-02T05:00:00Z"
+    source["prices_at"] = common
+    if dates == ():
+        source["prices"] = {}
+    elif dates is not None:
+        if len(dates) == 3:
+            source["prices"]["example/another-model"] = {"prompt": "1", "completion": "2"}
+        source["prices_at_by_model"] = dict(zip(source["prices"], dates))
+    snapshot = _read(source)
+    assert snapshot["prices_at"] == (common if status == "common" else None)
+    html, english = build_report(snapshot, anonymize=True, costs=True, lang="en")
+    russian, translated = build_report(snapshot, anonymize=True, costs=True, lang="ru")
+    assert english == translated
+    assert english["scope"]["prices_at_status"] == status
+    assert english["scope"]["prices_at"] == (
+        "2026-03-02T05:00:00+00:00" if status == "common" else None
+    )
+    for language, document in (("en", html), ("ru", russian)):
+        marker = ReportMarkup(language, anonymize=True).label(f"price_capture_{status}")
+        if status == "common":
+            marker = marker.format(date="2026-03-02 05:00 UTC")
+        assert document.count(f'<span class="price-capture">{marker}</span>') == 2
+    output = html + russian + json.dumps(english)
+    assert "prices_at_by_model" not in output
+    assert all(model not in output for model in source["prices"])
+
+
+def test_snapshot_discards_invalid_rate_sets_and_detaches_unmatched_capture_dates(demo_bytes):
+    source = json.loads(demo_bytes)
+    model = next(iter(source["prices"]))
+    pricing = source["prices"][model]
+    source["prices"] = {
+        model: {**pricing, "private": "do not retain"},
+        "bad model id": pricing,
+        "example/incomplete": {"prompt": "1"},
+    }
+    source["prices_at_by_model"] = {
+        model: "private invalid timestamp",
+        "example/incomplete": source["prices_at"],
+    }
+    checked = _read(source)
+    assert checked["prices"] == {model: pricing}
+    assert checked["prices_at_by_model"] == {model: None}
+    assert checked["prices_at"] is None
+    source["prices_at_by_model"] = []
+    assert _read(source)["prices_at_by_model"] == {model: None}
+    del source["prices_at_by_model"]
+    source["prices_at"] = "2026-03-02T05:00:00"
+    assert _read(source)["prices_at"] is None
+
+
+@pytest.mark.parametrize(
+    ("capture", "normalized"),
+    [
+        ("2026-03-02T07:00:00.1234560+02:00", "2026-03-02T05:00:00.123456+00:00"),
+        ("2026-03-02T05:00:00.1234561Z", None),
+        ("2026-03-02T05:00:00+00:60", None),
+        ("2026-03-02T05:00:00+00:00:00.5", None),
+        ("2026-02-30T05:00:00Z", None),
+    ],
+)
+def test_legacy_price_capture_reports_only_exact_valid_instants(demo_bytes, capture, normalized):
+    source = json.loads(demo_bytes)
+    source["prices_at"] = capture
+    snapshot = _read(source)
+    assert snapshot["prices"] == source["prices"]
+    assert snapshot["prices_at"] == (capture if normalized else None)
+    _, report = build_report(snapshot, anonymize=True, costs=True, lang="en")
+    assert report["scope"]["prices_at"] == normalized
+    assert report["scope"]["prices_at_status"] == ("common" if normalized else "unknown")
+
+
 @pytest.mark.parametrize("language", ["en", "ru"])
 def test_rating_shares_in_overview_quality_category_and_severity(demo_bytes, language):
     ui = ReportMarkup(language, anonymize=False)

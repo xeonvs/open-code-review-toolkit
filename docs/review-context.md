@@ -57,10 +57,16 @@ tools. Only captured intent/protection facts add their conditional hints.
 The protected opening and optional diagram closing are budgeted before the
 overview and hints; clipping those optional hints never removes MCP records or
 their mandatory navigation. An impossible private projection bound is rejected.
-Local incremental runs with DLP enabled and no external MCP servers reserve
+Local runs with reuse and no external MCP servers reserve
 the same space with or without a diagram. Diagram guidance follows the shared
 file-review body, so both modes keep the same optional lines under the character
 and UTF-8 byte bounds.
+With external MCP or in GitLab the ordinary file-only overview can be
+longer. History comparisons preserve that difference. When the complete
+same-revision CI hint fits alongside required navigation, the diagram
+instructions and a truncation notice, it takes priority over optional
+inventory details. If the hint is missing, the corresponding enriched
+inventory cannot authorize skips.
 The default bootstrap bound is 3000 characters and 32 KiB; the separate native
 preview still qualifies the exact produced background before model execution.
 When space permits, the bootstrap asks OCR to treat each `code_comment`

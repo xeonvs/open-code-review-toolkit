@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Container
-from datetime import date
+import re
+from collections.abc import Collection, Container
+from datetime import date, datetime
 from typing import Any
 
 from ocr_toolkit.review_runtime import valid_runtime
 
+from .rates import MODEL, rates
+
 SCHEMA = "ocr.gitlab-telemetry/v1"
+type PriceSets = dict[str, dict[str, Any]]
+_PRICE_CAPTURE_TIME = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:[.,][0-9]{1,6}0*)?(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)"
+)
 
 
 class TelemetryError(ValueError):
@@ -64,6 +72,48 @@ def _scope(scope: dict[str, Any], value: dict[str, Any]) -> None:
     ):
         raise TelemetryError("Invalid saved telemetry scope.")
     _id(scope, "bot_id")
+
+
+def _price_instant(value: str) -> datetime | None:
+    """Require a standard offset and an instant representable at microsecond precision."""
+    from .collection.facts import instant
+
+    parsed = instant(value)
+    return parsed if parsed is not None and _PRICE_CAPTURE_TIME.fullmatch(value) else None
+
+
+def price_observations(value: dict[str, Any]) -> tuple[PriceSets, dict[str, str | None]]:
+    """Keep complete rate sets and the validated capture time of each set."""
+    saved_prices, saved_dates = value.get("prices"), value.get("prices_at_by_model")
+    legacy = value.get("prices_at") if "prices_at_by_model" not in value else None
+    kept: PriceSets = {}
+    dates: dict[str, str | None] = {}
+    if isinstance(saved_prices, dict):
+        for model, pricing in saved_prices.items():
+            if (
+                not isinstance(model, str)
+                or not MODEL.fullmatch(model)
+                or (validated := rates(pricing)) is None
+            ):
+                continue
+            kept[model] = {key: pricing[key] for key in validated}
+            captured = saved_dates.get(model) if isinstance(saved_dates, dict) else legacy
+            dates[model] = (
+                captured if isinstance(captured, str) and _price_instant(captured) else None
+            )
+    return kept, dates
+
+
+def price_capture_summary(dates: Collection[str | None]) -> tuple[str | None, str]:
+    """Compare UTC instants while retaining the original timestamp spelling on disk."""
+    if not dates:
+        return None, "unavailable"
+    instants = {_price_instant(captured) if captured is not None else None for captured in dates}
+    if None in instants:
+        return None, "mixed_and_unknown" if len(instants) > 2 else "unknown"
+    if len(instants) > 1:
+        return None, "mixed"
+    return next(iter(dates)), "common"
 
 
 def read_document(raw: bytes) -> dict[str, Any]:
@@ -129,6 +179,11 @@ def read_document(raw: bytes) -> dict[str, Any]:
         if not all(map(valid_trace, row["runs"])):
             raise TelemetryError("Invalid saved job trace observations.")
         _validate_note_history(row)
+    if {"prices", "prices_at", "prices_at_by_model"} & value.keys():
+        kept, dates = price_observations(value)
+        value.update(prices=kept or None, prices_at=price_capture_summary(dates.values())[0])
+        if "prices_at_by_model" in value:
+            value["prices_at_by_model"] = dates
     return value
 
 

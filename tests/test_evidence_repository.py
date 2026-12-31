@@ -249,6 +249,19 @@ def test_list_objects_pins_one_local_only_resolution(tmp_path: Path, monkeypatch
     assert {entry.path for entry in objects} == {"changed.txt", "removed.txt", "renamed.txt"}
 
 
+def test_sole_parent_disables_lazy_fetch_throughout(tmp_path: Path, monkeypatch) -> None:
+    root, base, head = synthetic_repository(tmp_path)
+    reader = GitRepositoryReader(root)
+    run = reader._run
+
+    def local_read(args, **kwargs):
+        assert kwargs["local_only"]
+        return run(args, **kwargs)
+
+    monkeypatch.setattr(reader, "_run", local_read)
+    assert reader.is_sole_parent(base, head)
+
+
 def test_reader_reports_missing_objects_without_fetching(tmp_path: Path) -> None:
     """Treat unavailable shallow-clone objects as explicit local errors."""
 
@@ -266,6 +279,8 @@ def test_reader_distinguishes_real_ancestry_from_rewrite(tmp_path: Path) -> None
     reader = GitRepositoryReader(root)
     assert reader.is_ancestor(base_sha, head_sha)
     assert reader.is_ancestor(head_sha, head_sha)
+    assert reader.is_sole_parent(base_sha, head_sha)
+    assert not reader.is_sole_parent(head_sha, head_sha)
 
     git(root, "checkout", "-qb", "rewritten", base_sha)
     (root / "unrelated.txt").write_text("rewritten\n", encoding="utf-8")
@@ -283,6 +298,8 @@ def test_reader_distinguishes_real_ancestry_from_rewrite(tmp_path: Path) -> None
     graft_path.write_text(f"{rewritten_sha} {head_sha}\n", encoding="ascii")
     with pytest.raises(RepositoryEvidenceError, match="grafts"):
         reader.is_ancestor(head_sha, rewritten_sha)
+    with pytest.raises(RepositoryEvidenceError, match="grafts"):
+        reader.is_sole_parent(head_sha, rewritten_sha)
 
 
 def test_reader_rejects_unknown_shallow_ancestry(tmp_path: Path) -> None:
@@ -294,6 +311,7 @@ def test_reader_rejects_unknown_shallow_ancestry(tmp_path: Path) -> None:
     reader = GitRepositoryReader(shallow)
     assert reader.resolve_commit(head_sha) == head_sha
     reader.fetch_commit(base_sha)
+    assert not reader.is_sole_parent(base_sha, head_sha)
     with pytest.raises(RepositoryEvidenceError, match="shallow repository"):
         reader.is_ancestor(base_sha, head_sha)
 
@@ -1267,7 +1285,10 @@ def test_default_reader_reaps_git_on_metadata_record_overflow(
     assert len(processes) == 1 and processes[0].poll() is not None
 
 
-def test_default_streamed_git_metadata_timeout_stderr_and_cleanup(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("close_pipes", [False, True])
+def test_default_streamed_git_metadata_timeout_stderr_and_cleanup(
+    tmp_path, monkeypatch, close_pipes
+) -> None:
     root, _base, _head = synthetic_repository(tmp_path)
     reader = GitRepositoryReader(root)
     native_popen = evidence_repository.subprocess.Popen
@@ -1276,18 +1297,18 @@ def test_default_streamed_git_metadata_timeout_stderr_and_cleanup(tmp_path, monk
     def peer(_command, **kwargs):
         """Emit stderr and remain alive until the default reader enforces its deadline."""
 
+        script = "import os,time; os.write(2, b'x'); "
+        if close_pipes:
+            script += "os.close(1); os.close(2); "
         process = native_popen(
-            [
-                sys.executable,
-                "-c",
-                "import sys,time; sys.stderr.write('x'); sys.stderr.flush(); time.sleep(60)",
-            ],
-            **kwargs,
+            [sys.executable, "-I", "-S", "-c", script + "time.sleep(60)"], **kwargs
         )
         processes.append(process)
         return process
 
     monkeypatch.setattr(evidence_repository.subprocess, "Popen", peer)
-    with pytest.raises(RepositoryEvidenceError, match="deadline"):
-        reader._run(["ls-tree"], timeout=0.1, text=False)
+    with pytest.raises(evidence_repository.RepositoryReadTimeout, match="deadline") as error:
+        reader._run(["ls-tree"], timeout=1 if close_pipes else 0.1, text=False)
+    if close_pipes:
+        assert isinstance(error.value.__cause__, subprocess.TimeoutExpired)
     assert len(processes) == 1 and processes[0].poll() is not None

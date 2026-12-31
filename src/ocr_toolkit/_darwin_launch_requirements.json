@@ -1,4 +1,14 @@
 {
+  "41b87d58a0fa21876e7251507b3fbd54c069f56e4a54a7e61b86bcb4541fb419": {
+    "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUeFUkb3/X6VM348lXgmFeJ/25c3QwCQwEdmVycwIBAQ==",
+    "size": 61383074,
+    "version": "1.15.5"
+  },
+  "6bc6d6a349020da2f51079cd06ec6f8f5a04bf8ef42223b121367f2f2f18f2ac": {
+    "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUJuaKCiKrBuHR2R+8Xm8QJY/1+nswCQwEdmVycwIBAQ==",
+    "size": 61382962,
+    "version": "1.15.4"
+  },
   "6c64c9a84dd50aa057c02a98edb114140933d3037a86866b1981057d5ba23390": {
     "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUnjm2xpImikapuDbd2sGFk46SaHMwCQwEdmVycwIBAQ==",
     "size": 61315218,
@@ -9,10 +19,20 @@
     "size": 61332338,
     "version": "1.15.3"
   },
+  "9a91e72f5bda6de73a578022347683e2c2acaed191d89d8d928eb50f3417ace6": {
+    "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUOGD14IC32efi5dLp29TagO5I9FowCQwEdmVycwIBAQ==",
+    "size": 61399714,
+    "version": "1.15.6"
+  },
   "b557653474cec94550abef75aacfcec5cff301a8b97493d5cc99dca31742605e": {
     "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUcC332pMa5ZzK6nQuVjWK1Oe6SUgwCQwEdmVycwIBAQ==",
     "size": 61331970,
     "version": "1.15.2"
+  },
+  "e626798710c17f2da66acfc51c81c7f84410e704ce752301bcad38f59120aa96": {
+    "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUFKklGXDzYXcM0vPcno1FRR8LOXYwCQwEdmVycwIBAQ==",
+    "size": 61452898,
+    "version": "1.15.7"
   },
   "f4334a73cae9d9566c57054183138cda09b9e05d7b49958fbd72345fb2402e1d": {
     "requirement": "cFACAQGwSzAJDARjY2F0AgEAMAkMBGNvbXACAQEwKAwEcmVxc7AgMB4MBmNkaGFzaAQUQanHX4rkYHpbds3ioG5OGdR/CpIwCQwEdmVycwIBAQ==",

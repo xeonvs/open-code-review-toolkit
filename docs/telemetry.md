@@ -298,7 +298,12 @@ whose evidence could no longer be verified at publication. The last case
 also increments the count of reviews with lost proof. Counts are per
 observed summary. A file can appear in more than one review.
 
-Skipped files are already included in exclusions. Do not add them to native
+Skipped files are already included in exclusions. When a group history
+statement reports fewer skips than total exclusions, the localized reason
+counts must add up and include at least that many user exclusions. The
+explicit history statement identifies the skipped subset. Legacy file
+history statements still require an exact match to total exclusions.
+Do not add skipped files to native
 OCR reuse or count them as completed. Ordinary full reviews, including
 fallbacks before dispatch, cannot establish how often reuse was requested.
 Older notes without these signals supply no observation. The report cannot
@@ -306,7 +311,24 @@ infer savings from skipped files or recover results that never reached GitLab.
 
 ### Cost and model coverage
 
-Collection uses the configured provider's model catalog and headers, including `OCR_LLM_MODELS_URL` or the catalog derived from `OCR_LLM_URL`, and `OCR_LLM_TOKEN`. Catalogs can publish per-token `prompt`, `completion`, `input_cache_read` and `input_cache_write` prices. The snapshot stores normalized rates and capture time. Existing rates carry their original timestamp when an update cannot refresh them. Prices can change and are estimates for the recorded usage, not invoices.
+Collection uses the configured provider's model catalog and headers, including
+`OCR_LLM_MODELS_URL` or the catalog derived from `OCR_LLM_URL`, and
+`OCR_LLM_TOKEN`. Catalogs can publish per-token `prompt`, `completion`,
+`input_cache_read` and `input_cache_write` prices. The private snapshot stores
+the whole rate set and its capture time for each model. When an update
+returns a valid rate set for a model, it replaces the previous set. When the
+catalog is unavailable, omits a usable set or lists conflicting valid sets
+for the same model, a valid saved
+set keeps its original capture time. The CLI warns with counts of retained
+sets and models without rates.
+
+The offline report shows the common capture time only when all saved rate
+sets share that known instant. It marks mixed or unknown dates alongside the
+estimate and pricing coverage. JSON exposes these facts as `scope.prices_at`
+and `scope.prices_at_status`. Per-model capture times remain in the private
+snapshot. Legacy snapshots can still supply a common capture time. The
+snapshot has no provider identity, so rates matched by model ID give a
+last-known estimate for the recorded usage. Actual billing can differ.
 
 New GitLab review summaries can include the model selected for that run alongside token usage in Technical details. The toolkit publishes the model name when the native result agrees with the run's configured model and the field passes DLP. Some legitimate IDs, including certain dated identifiers, can resemble protected values. In that case the review continues with the model field omitted. A provider may route a model alias internally. The report uses the published name for pricing and preserves it in the private snapshot.
 
@@ -326,7 +348,14 @@ labels the model recorded in the publication, the operator assumption and
 the current project setting separately. It counts missing model, priceable
 usage and catalog rates as separate reasons for unavailable estimates.
 
-Reading a project variable can require more access than reading MRs. If the variable is inaccessible, protected, masked, hidden or scoped to another environment, collection continues. Missing usage or prices also reduce cost coverage. The report shows the denominator for priced results. A catalog is requested only when a model is available. `collect --no-costs` skips both the project-variable and pricing requests. `report --no-costs` omits cost information from both outputs.
+Reading a project variable can require more access than reading MRs. If the
+variable is inaccessible, protected, masked, hidden or scoped to another
+environment, collection continues. Missing usage or prices reduce cost
+coverage. The report shows the denominator for priced results. A catalog is
+requested only when a model is available. `collect --no-costs` skips both
+the project-variable and pricing requests and clears the saved rates and
+capture times. `report --no-costs` hides pricing in the outputs while keeping
+the snapshot available for later reports.
 
 The `quality.cost` estimates separate cost per priced successful result,
 cost per change with all published model results priced and total priced

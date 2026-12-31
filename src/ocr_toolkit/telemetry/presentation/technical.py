@@ -447,6 +447,7 @@ def _cost(
     ui: ReportMarkup,
     cost: dict[str, Any],
     details: list[dict[str, Any]],
+    scope: dict[str, Any],
 ) -> str:
     """Keep pricing coverage and large examples available beneath the comparison."""
     candidates = [
@@ -484,7 +485,7 @@ def _cost(
     )
     return (
         f'<strong class="ops-cost-total">{ui.money(cost["estimated_usd"])}</strong>'
-        f'<p class="muted">{explanation}</p>'
+        f'<p class="muted">{explanation} {ui.price_capture(scope)}</p>'
         + hint
         + _cache_effect(ui, cost["cache_effect"])
         + spend_charts(ui, cost["comparison"])
@@ -716,7 +717,7 @@ def technical_section(
         resources = (
             '<div class="duo">'
             + resources
-            + _panel(ui, "ops_review_cost", _cost(ui, technical["cost"], details))
+            + _panel(ui, "ops_review_cost", _cost(ui, technical["cost"], details, report["scope"]))
             + "</div>"
         )
     diagnostics = _technical_details(ui, report)

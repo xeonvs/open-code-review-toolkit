@@ -322,7 +322,7 @@ def test_continuation_only_retries_after_proved_predispatch_refusal(
 
 
 @pytest.mark.parametrize("selection", ["confirmed", "mismatch", "refused", "history-failed"])
-def test_incremental_model_executes_only_the_confirmed_selection(
+def test_reuse_model_executes_only_the_confirmed_selection(
     review_peer, tmp_path, monkeypatch, selection
 ):
     peer = review_peer
@@ -344,9 +344,10 @@ def test_incremental_model_executes_only_the_confirmed_selection(
     def begin():
         assert len(peer.invocations()) == 2  # Both previews precede the durable write.
         if selection == "history-failed":
-            raise review_runner.IncrementalError("could not mark assigned files unfinished")
+            raise review_runner.ReuseError("could not mark assigned files unfinished")
 
-    incremental = SimpleNamespace(
+    session = SimpleNamespace(
+        diagram_observed=False,
         reason_code="reuse_no_prior",
         child_environment=dict(os.environ),
         select=select,
@@ -359,7 +360,7 @@ def test_incremental_model_executes_only_the_confirmed_selection(
         artifacts=repository_artifacts(peer.root),
         refs=review_runner.ReviewRefs(peer.base, peer.head),
         identity=replace(LOCAL_IDENTITY, source_sha=peer.head, policy_sha=peer.base),
-        state=review_runner.ReviewRunState(local=True, incremental_session=incremental),
+        state=review_runner.ReviewRunState(local=True, reuse_session=session),
     )
     if selection == "history-failed":
         with pytest.raises(review_runner.ReviewRunnerError, match="could not mark assigned"):
@@ -380,7 +381,7 @@ def test_incremental_model_executes_only_the_confirmed_selection(
     ]
     assert json.loads(preview.preview_stdout)["excluded"] is (selection == "confirmed")
     assert confirmed == ([] if selection == "refused" else [{"files": [], "excluded": True}])
-    assert incremental.reason_code == (
+    assert session.reason_code == (
         "reuse_preview_rejected" if selection == "refused" else "reuse_no_prior"
     )
     assert not list(session_home.iterdir())
@@ -421,7 +422,7 @@ scenario = os.environ.get""",
 @pytest.mark.parametrize("mode", ["off", "auto", "advice", "on"])
 def test_local_preview_preserves_live_artifacts(review_peer, monkeypatch, capsys, mode):
     from ocr_toolkit import cli
-    from tests.test_local_incremental import _review_preview
+    from tests.test_local_reuse_session import _review_preview
 
     peer = review_peer
     monkeypatch.setenv("OCR_REVIEW_DIAGRAM_MODE", "off")
@@ -558,7 +559,7 @@ def test_preview_history_binds_only_staged_inputs(review_peer, tmp_path, arg):
     ],
 )
 def test_preview_ambiguous_controls_never_dispatch(review_peer, monkeypatch, flags, expected):
-    from tests.test_local_incremental import _review_preview
+    from tests.test_local_reuse_session import _review_preview
 
     peer = review_peer
     monkeypatch.setenv("SYNTHETIC_OCR_FILES", _review_preview({"ordinary.unknown": True}).decode())
@@ -579,7 +580,7 @@ def test_preview_limit_overrides_are_visible_before_dispatch(
 ):
     """Explicit zero wins visibly without disclosing inherited values."""
     from ocr_toolkit import cli
-    from tests.test_local_incremental import _review_preview
+    from tests.test_local_reuse_session import _review_preview
 
     peer = review_peer
     monkeypatch.setenv("SYNTHETIC_OCR_FILES", _review_preview({"ordinary.unknown": True}).decode())

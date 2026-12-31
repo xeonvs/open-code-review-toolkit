@@ -142,6 +142,13 @@ class DiagramResult:
     calls: int = 0
     failed_calls: int = 0
 
+    @property
+    def referenced_paths(self) -> set[str]:
+        """A citation can veto independent reuse, never prove independence."""
+        if self.submission is None or self.submission.diagram is None:
+            return set()
+        return {ref.path for _, refs in diagram_text_units(self.submission.diagram) for ref in refs}
+
 
 def _object(value: object, keys: set[str]) -> dict[str, object]:
     if not isinstance(value, dict) or set(value) != keys:

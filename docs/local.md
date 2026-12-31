@@ -137,6 +137,9 @@ that object. The reason distinguishes a DLP rejection (`dlp`), a quotation
 from the supplied plan (`plan_quote`) and an unfinished safety check
 (`verification_incomplete`). Older results can lack a reason. The private
 `--debug-dir` journal records which checks ran without copying rejected text.
+For a filtered report, look in `journal.json` under `analysis_checks` for
+`initial_dlp_reason` or `final_dlp_reason`. A category such as `secret`
+describes the filter decision. It does not confirm a credential leak.
 
 Read the status before relying on the conclusions. For example, `partial,
 Analysis token budget reached` means OCR stopped the investigation at its
@@ -354,14 +357,42 @@ Local mode has no discussion, command, suppression or approval channel.
 
 ## Review a fix after an earlier review
 
+See the [local reuse table](reuse.md#local-review),
+[large files and links outside the diff](reuse.md#large-files-and-links-outside-the-diff) and
+[first and final Analysis example](reuse.md#run-analysis-on-the-first-and-final-revisions).
+
 Use `ocr-ci local range BASE HEAD --reuse` from the same physical worktree across
 fix rounds. The first run reviews the full selection. Saving file history
-requires enabled DLP and a recovery-qualified OCR executable. Look for
+requires a verified OCR executable. Look for
 `Private local file history` after delivery. On macOS, every invocation
 with `--reuse` requires a launch-recognized Apple Silicon executable, macOS 14.4+
 and the launch-verification dependencies. Failed or inconclusive enforcement
-stops before OCR receives the review. For explicit reuse the executable must
-also be qualified for file history.
+stops before OCR receives the review. Only native session continuation needs
+the separate recovery handoff.
+
+After the command exits, check **Local reuse history** at the end of the
+private Markdown report or `toolkit_incremental.history_save` in JSON.
+`file_history.eligible` counts candidates before delivery. A successful
+review and a completed Analysis do not confirm a history write. Analysis
+text can be withheld independently of the primary review.
+
+| JSON value | What was confirmed |
+| --- | --- |
+| `saved` | File history and the group baseline. |
+| `files_saved`, `baseline_saved` | Only the named record. |
+| `files_checkpoint_saved`, `checkpoint_saved` | A group checkpoint with or without file history, respectively. |
+| `baseline_failed` | File history was written but additional group state could not be confirmed. |
+| `auth_changed`, `registration_changed`, `auth_unverified` | No new history. Registration metadata changed, the active registration changed, or the account binding could not be verified. A metadata change alone cannot distinguish refresh from an account switch. |
+| `not_saved`, `write_failed` | Nothing was staged for persistence or the write could not be confirmed. |
+| `awaiting_delivery_confirmation` or missing | This artifact cannot confirm persistence. Check the other report and stderr. Older or size-limited results can lack the field. |
+
+Both records belong to `--reuse`. The JSON key `toolkit_incremental` keeps
+its historical name for report readers. The state directory and schema
+identifiers also retain their original names. Leave existing files in
+place. The usual checks on settings, runtime identity and review inputs
+still apply. Native
+continuation checkpoints have their own diagnostics. Even a confirmed
+write does not guarantee a skip on the next revision.
 
 Check the [preview and refusal guide](review-limits.md#before-the-first-model-request).
 The limit is **512 rows including excluded files**. If history cannot be
@@ -401,7 +432,8 @@ completions qualify for file history. The same decision appears in
 other publication loss or changed inputs can prevent new entries. Filtering
 only private fields or the separate Analysis report does not by itself
 invalidate primary findings. The eligibility count precedes delivery. Check
-stderr for confirmation of the subsequent write. Before saving, the toolkit
+the final Markdown outcome, `toolkit_incremental.history_save` or stderr
+for confirmation of the subsequent write. Before saving, the toolkit
 rechecks the native account binding. If it changed during review or cannot
 be verified, stderr explains why new results and checkpoints were not saved.
 When Toolkit relies on registration metadata, even an identical replacement of the
@@ -429,8 +461,10 @@ Changing the schema label cannot recover the missing finding information.
 
 For v2 records, `reuse_settings` means the combined fingerprint changed.
 Preview and review cannot identify which input changed from that value
-alone. Compare rules, flags, model and provider settings, the qualified
-binary, toolkit version, checkout and registration.
+alone. Compare rules, flags, model and provider settings, Toolkit version,
+checkout and registration. An OCR upgrade alone preserves eligibility
+for completed work. An interrupted native session still requires the
+original OCR version.
 
 A rebuilt isolated wheel environment (for example with `uvx`)
 can reuse local file history and checkpoints at a different path. Keep the
@@ -467,6 +501,10 @@ afterwards. OCR refreshes credentials only when due. This cannot force a refresh
 or prevent one later in the review. Matching `ocr auth status` output
 before and after does not establish which registration handled the run.
 
+When [adding files](reuse.md#adding-files), run `ocr-ci local range BASE HEAD --reuse --preview`
+to check how many files still need review. The dependency estimate can miss
+a runtime link. Omit `--reuse` to reassess every selected file.
+
 The line-count explanation requires matching completed files and the same
 prior preview used for finding carry. The private file history now records
 one boolean per completion alongside its origin. Records from before this
@@ -493,13 +531,48 @@ run IDs if they have no recorded findings. Current selections take
 priority within the 512-file limit. Reassigned files, excluded paths and
 rename sources lose their previous entries before review. Without a path
 index, the current format supports direct matches only.
+
+After a partial review, signed file history can be newer than the group
+baseline. For [added files](reuse.md#adding-files), a completed local review
+can record its head, input digest and eligible file identities. A repeat
+with no work preserves that evidence. Interrupted assignments lose their
+matches before OCR starts. Older records and records without enough space
+for this optional evidence still support ordinary file matches.
+
 With matching settings, changed or unfinished files go to OCR. Only an exact
-second native preview authorizes exclusions. Commas, case collisions, an
-oversized native argument, or an unexpected glob match require a full review.
-A different effective model, Rules, runtime settings or binary selects a full
-run. Requesting Analysis or a diagram also selects the full range. Governed
-external MCP and changed gitlinks cannot prepare file history. Request an
-ordinary review with those controls by leaving out `--reuse`.
+second native preview authorizes exclusions. A comma in a path to skip,
+a case collision involving that path, an oversized argument or an unexpected
+glob match can require full review. OCR separates group members with commas.
+A selected filename containing a comma therefore prevents group proof, even
+when the file stays fresh. A path already excluded by Rules is outside the group.
+When the selected paths match the group baseline, references through
+unchanged repository files can bring consumers back into review even
+if their own file identities match. This check can miss runtime links.
+A different effective model, Rules or runtime settings selects a full run. Explicit Analysis also selects the full range.
+After a generated diagram, verified independent groups outside
+the cited groups can carry over, including the previous owner. If OCR moves a finding between files
+during a narrowed review, Toolkit stops with `comment_refiled`. Run
+without `--reuse` to restore all selected targets. For changed gitlinks,
+request an ordinary review by leaving out `--reuse`.
+
+With governed external MCP, keep the same `--reuse` command. The gateway
+starts on every run. Only independent, fully verified groups
+with no findings or external requests can be
+carried. Built-in reads and searches must still verify. A documentation reader goes back to OCR even when its file is
+unchanged. Check `carried_with_proof` in the local result. This mode does
+not use bare file matches or resume a previous gateway. If all groups qualify and no
+diagram is requested, OCR can confirm the exclusions with zero model calls.
+The assignment reads `no_fresh_work`. The report shows the original runs
+and `history_save: not_saved` because no new results were added. Existing
+history remains available for the next edit.
+
+The registry, tool definitions and credential values must still match.
+The history comparison uses keyed digests and keeps external replies out
+of history. A changed head also requires a bounded scan for file references
+through unchanged repository files. A non-text input, oversized file or
+incomplete scan can require full work. A gateway timeout, denied call or
+incomplete response cannot seed fresh history. Offline `--preview` cannot
+verify an external MCP session.
 
 The local result records the last dispatch under
 `toolkit_incremental.assignment`. Compare its original selection with
@@ -518,14 +591,23 @@ keeps the assignment whenever the local metadata fits. If it does not fit,
 consult the Markdown report. Token usage describes the observed run only.
 
 Strict finding carry additionally depends on the base, selected paths, shared
-evidence and complete native comparison inventory. OCR shows each group's
-other files with their insertion/deletion counts. Changing those counts can
-invalidate carry even when a file's own blobs match. The reason is reported
-alongside intentional skips. Qualified Python function edits, Markdown and
-shape-preserving JSON changes can support proven carry. The toolkit replays
+evidence and complete native comparison inventory. Line counts can change
+on freshly assigned files when the signed preview confirms the same ordered
+selection and exclusions. Changes on matching files invalidate group carry.
+The toolkit checks edits on both revisions and replays
 observed dependencies; groups first reviewed with exclusions received a
 narrower comparison inventory. An unchanged file from such a run can still
 be skipped with its run ID only if it had no findings.
+
+With diagrams or governed MCP, a narrowed review can renew a file that
+ran again. Both completions must be clean single-file groups without extra
+reads or searches. Unchanged content must match the signed origin. If the
+content changed, OCR must complete the new file version and its identity
+must match the immutable Git input. A fresh finding, tool dependency or
+missing trace prevents renewal. The report links a renewed file to its
+latest successful run. If the signed preview previously recorded
+`unchanged`, the first verified clean singleton after the file gains code
+can establish an origin without an earlier completion.
 
 Dependency observation accepts the private native session within 128,000,000
 source bytes, 10,000 records and 4,000,000 bytes per record. The report can
@@ -714,14 +796,16 @@ standalone diagram. [Diagram modes, bounds and failure behavior](diagrams.md)
 also describe Mermaid output and retained private candidate data. Diagram errors
 leave the review and findings usable.
 
-During editing, keep the same base and run `--reuse` with diagram mode unset
-or `off` and Analysis disabled (`OCR_ANALYSIS=false` overrides an exported
-setting). Request a diagram for a full review when you want to check how
-several components interact, typically once before sharing the draft. Scope
-`OCR_REVIEW_DIAGRAM_MODE=local` to that command. If you also pass `--reuse`,
-the full review can seed the next file-only run. A later report can reuse file
-work without displaying the earlier diagram. Ordered requests and responses
-lend themselves to a sequence diagram; branching decisions to a flowchart.
+Keep the same base and pass `--reuse` from the first review. With
+`OCR_REVIEW_DIAGRAM_MODE=local`, an [exact repeat](diagrams.md#exact-local-repeats)
+can restore the diagram and findings without model requests. The JSON
+keeps carried findings under `toolkit_incremental.reused[].findings`
+with their original positions. Look for `reused` in the
+Markdown diagram status and zero fresh files in the assignment.
+When regenerating, the first fresh group sees omitted files in the background. Only clean
+groups with verified independent inputs can carry over.
+A diagram that cites an omitted file stops delivery. Repeat without
+`--reuse` to include all selected files. See the [scenario table](reuse.md).
 
 The mandatory repository-evidence MCP remains enabled. Registry validation and
 the toolkit's self-query do not substitute for the review's completed evidence
@@ -751,7 +835,7 @@ Choose result, stderr, report and debug paths outside `ocr-toolkit/`.
 For older checkouts, use `git ls-files -- .review-context/` to check whether
 any files from the older location are tracked.
 
-Before retiring a worktree, remove its saved incremental baseline, checkpoint or abandoned continuation directory if you no longer need them. Use the exact paths printed when the toolkit saved them. These paths live outside the checkout, so `git worktree remove` leaves them in place. If you already removed the worktree, the same printed paths still identify its saved state.
+Before retiring a worktree, remove its saved reuse baseline, checkpoint or abandoned continuation directory if you no longer need them. Use the exact paths printed when the toolkit saved them. These paths live outside the checkout, so `git worktree remove` leaves them in place. If you already removed the worktree, the same printed paths still identify its saved state.
 
 ### Where do the results appear?
 
@@ -832,6 +916,12 @@ contain sensitive repository, service, model, or credential-adjacent data. The
 same setting in GitLab can publish such data, and re-enabling DLP cannot retract
 anything already sent or written. Invalid non-boolean values fail before OCR;
 schema, size, origin, cross-server result provenance, evidence, cleanup and output-safety gates remain active.
+
+Local `--reuse` uses one history with either DLP setting. Disabling DLP
+for the current report leaves history checks active. Findings and diagrams
+must still pass those checks before storage and on replay. A rejected
+finding stays out of history and its file needs fresh review. Independent
+files can still carry over. Native session continuation requires DLP.
 
 ## Private debug bundle
 

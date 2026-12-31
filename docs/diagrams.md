@@ -15,11 +15,53 @@ Set `OCR_REVIEW_DIAGRAM_MODE` for both review and posting:
 | `spoiler` | Request and show collapsed | Do not request |
 | `local` | Configuration error before acquisition | Request for private Markdown |
 
-For local fix rounds, leave the mode unset and use `--reuse` with Analysis disabled (set `OCR_ANALYSIS=false` if exported). Set `local`
-for a single full-range review when a reader needs to follow the change
-across components, typically before opening the draft. A later file-only
-round can use its completed work if that full run also used `--reuse`. [Local reuse and report
-provenance](local.md#review-a-fix-after-an-earlier-review)
+Keep `--reuse` enabled from the first pass. Set
+`OCR_REVIEW_DIAGRAM_MODE=local` for private Markdown. In GitLab use
+`on` (the default) or `spoiler`. Protected GitLab jobs can reuse eligible
+work with context off, metadata or enriched context.
+
+### Exact local repeats
+
+Local range reviews with `--reuse` can restore a completed review
+when the base, head, inputs and preview match. The private signed file
+history can include the admitted diagram and a digest of the group baseline.
+This includes admitted findings, even when the previous run reviewed only
+the changed groups. Toolkit checks the source references and DLP again.
+An idle external MCP gateway is compatible. An actual external call, dropped findings, warnings or
+unverified dependencies prevent this shortcut. Older history or a snapshot
+that does not fit the existing size bound falls back to normal selection.
+
+### Regeneration
+
+An [exact GitLab repeat](gitlab.md#repeating-a-review-on-the-same-sha)
+keeps the existing report in place, including the diagram. The history
+artifact contains no diagram text. Switching between `on` and `spoiler`
+changes presentation and requires a new report.
+
+When a review has fresh work, Toolkit requests a new diagram.
+Toolkit selects the groups that need review first. The group containing
+the lexically first remaining file generates the diagram for the current
+range. Submitting a diagram alone does not force that group to run again.
+Cited groups and groups with diagram reads still require fresh review.
+In enriched GitLab jobs, editing the first file can leave unrelated
+single-file groups reusable. Toolkit checks their recorded reads and
+repository links across the signed history, including earlier revisions.
+
+On a new push, Toolkit passes omitted paths, status and line counts to
+fresh groups. It does not pass the previous diagram or resume the previous
+conversation. If every local group could be skipped but the requested
+diagram has no verified snapshot, one group runs to produce it.
+A new citation of an omitted file stops delivery before publication.
+Run a full review without `--reuse` to include that target.
+
+Local reviews can carry whole independent clean groups. Context-off and metadata jobs carry clean singletons.
+Enriched jobs also verify group dependencies across the signed chain.
+Changes to the actual overview, including clipping with external MCP,
+can require a full review. Hiding a diagram at posting time cannot
+reduce work already assigned.
+
+See [reuse across fixes and pushes](reuse.md) for combinations with
+Analysis and external MCP.
 
 Blank, differently cased and unknown values are configuration errors. Private
 artifacts from a GitLab run retain that run's GitLab mode. Posting may suppress
@@ -71,7 +113,7 @@ their trust or authority. Diagram arguments use the base/head values from this
 block. The diagram request follows the evidence overview at the end.
 Clipping preserves both the required opening and this closing instruction, or
 rejects an insufficient bound.
-Only the group containing the case-sensitive lexically first selected non-deleted
+Only the group containing the case-sensitive lexically first fresh non-deleted
 full path, including dotfiles, is asked to submit. Output is requested even when
 that group has no findings; pending output must be submitted before `task_done`.
 This selects an output executor, not the diagram's source scope: it

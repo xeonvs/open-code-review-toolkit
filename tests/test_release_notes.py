@@ -33,7 +33,9 @@ def test_towncrier_categories_preserve_conditional_release_contract() -> None:
         item["directory"]: item["name"] for item in configuration["tool"]["towncrier"]["type"]
     }
 
+    assert next(iter(categories)) == "highlight"
     assert categories == {
+        "highlight": "⭐ Highlights",
         "feature": "🚀 Features",
         "bugfix": "🐛 Bug Fixes",
         "maintenance": "🛠 Maintenance",
@@ -393,6 +395,22 @@ def test_extracts_only_the_exact_release_section() -> None:
         "**Full Changelog**: "
         "https://github.com/xeonvs/open-code-review-toolkit/compare/v0.1.0...v0.2.0\n"
     )
+
+
+@pytest.mark.parametrize("intervening_section", ["", "## 0.1.0\n\nolder\n\n"])
+def test_repeated_requested_release_is_rejected(intervening_section: str) -> None:
+    changelog = f"## 0.2.0\n\nnotes\n\n{intervening_section}## 0.2.0 - repeated\n\nmore\n"
+
+    with pytest.raises(ValueError, match=r"repeats release section 0\.2\.0"):
+        release.release_notes(changelog, "0.2.0")
+
+
+@pytest.mark.parametrize("body", ["", "\n \t\n\n"], ids=["empty", "whitespace"])
+def test_empty_requested_release_body_is_rejected(body: str) -> None:
+    changelog = f"## 0.2.0 - later\n{body}## 0.1.0\n\nolder notes\n"
+
+    with pytest.raises(ValueError, match=r"has an empty 0\.2\.0 release section"):
+        release.release_notes(changelog, "0.2.0")
 
 
 def test_repository_changelog_has_one_section_for_each_version() -> None:

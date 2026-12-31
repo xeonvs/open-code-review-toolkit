@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from ocr_toolkit import local_incremental_dependencies, review_trace
+from ocr_toolkit import local_reuse_dependencies, review_trace
 from ocr_toolkit.evidence.mcp import TOOL_NAME
-from ocr_toolkit.local_incremental_dependencies import NativeDependencies, unqualified_groups
+from ocr_toolkit.local_reuse_dependencies import NativeDependencies, unqualified_groups
 from ocr_toolkit.review_debug import DebugBundle
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_trace import NativeTraceError, NativeTraceSource
@@ -516,7 +516,7 @@ def test_large_dependency_observation_is_independent_of_diagnostic_caps(
 def test_failed_dependency_observation_reports_only_fixed_reason_and_counts(
     native, monkeypatch, kind, status
 ) -> None:
-    """Keep source text out of the incremental baseline reason line."""
+    """Keep source text out of the reuse baseline reason line."""
 
     home, repository, path, rows = native
     rows[-1].update(run_manifest={"run_id": SESSION}, parentUuid=rows[1]["uuid"])
@@ -583,12 +583,12 @@ def test_dependency_observer_bounds_retained_identities_and_proofs(
         rows[3]["filePath"] = "b.py"
     write_rows(path, rows[:5])
 
-    monkeypatch.setattr(local_incremental_dependencies, bound, exact)
+    monkeypatch.setattr(local_reuse_dependencies, bound, exact)
     dependencies, observation = NativeDependencies.inspect(home, repository, RANGE)
     assert dependencies is not None
     assert observation.status == "passed"
 
-    monkeypatch.setattr(local_incremental_dependencies, bound, exact - 1)
+    monkeypatch.setattr(local_reuse_dependencies, bound, exact - 1)
     dependencies, observation = NativeDependencies.inspect(home, repository, RANGE)
     assert dependencies is None
     assert observation.status == "truncated"
@@ -604,7 +604,7 @@ def test_dependency_observer_reports_overlap_at_exact_membership_limit(native, m
     rows[3].update(type="llm_request", filePath="a.py,b.py", messages=[])
     rows[4].update(type="session_end", run_manifest={"run_id": SESSION})
     write_rows(path, rows[:5])
-    monkeypatch.setattr(local_incremental_dependencies, "MAX_FILES", 2)
+    monkeypatch.setattr(local_reuse_dependencies, "MAX_FILES", 2)
 
     dependencies, observation = NativeDependencies.inspect(home, repository, RANGE)
     assert dependencies is None

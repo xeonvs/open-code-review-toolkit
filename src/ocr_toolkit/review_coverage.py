@@ -57,7 +57,7 @@ def parse_review_coverage(value: Any) -> ReviewCoverage:
     reasons = value.get("exclusion_reasons")
     if (
         not isinstance(reasons, dict)
-        or set(reasons) != EXCLUSION_REASONS
+        or reasons.keys() | {"unchanged"} != EXCLUSION_REASONS
         or any(
             type(count) is not int or not 0 <= count <= MAX_COVERAGE_RECORDS
             for count in reasons.values()
@@ -67,6 +67,12 @@ def parse_review_coverage(value: Any) -> ReviewCoverage:
         or (value["state"] == "complete") != (value["excluded"] == 0)
     ):
         raise ReviewCoverageError("review coverage counts are inconsistent")
+    # Keep the original v1 wire shape when the optional counter is zero.
+    # Normalize a copy only, never modify the signed input.
+    if reasons.get("unchanged") == 0:
+        reasons = reasons.copy()
+        del reasons["unchanged"]
+        value = {**value, "exclusion_reasons": reasons}
     return ReviewCoverage(**value)
 
 

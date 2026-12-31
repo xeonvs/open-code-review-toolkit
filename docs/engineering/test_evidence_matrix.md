@@ -19,7 +19,7 @@ stable-input decision. These controls do not establish coverage percentages.
 | Grouping protocol | `test_native_grouping_accepts_the_controlled_partition` checks an accepted four-file group and local small changes on adjacent verified binaries. `test_grouping_failure_preserves_native_coverage` verifies completed paths after duplicate file indices and an HTTP refusal. `test_ocr_compat.py` exercises inventory parsing and invalid tool requests. | Supplemental native control, outside the nine schema 5 checks. A controlled partition cannot predict production costs or review quality. |
 | DLP and source evidence | `test_dlp_historical_replay.py` pairs published values with protected neighbors through audit and projection. `test_analysis_source_proof.py` checks independent file evidence. See [labeled results](dlp_causal_review.md). | The labeled families do not estimate the error rate of an unclassified corpus. Shared identifiers do not establish authorship. |
 | [Reuse limits](../review-limits.md) | `test_review_limits.py` checks parsing, signed state size, mutation and failed writes. `test_installed_reuse_capacity` uses installed CLI processes, real Git, qualified OCR and a loopback model to check 400/200, 512/512, no-work repeats and no dispatch at 513 or with external Rules. | The peer verifies assignment and request counts. It cannot establish review quality or provider prices. |
-| Delivery and history | `test_local_reuse.py` and `test_local_incremental.py` check interrupted writes, group dependencies and reasons. Installed `test_installed_filtered_history` inspects real OCR assignments, retained origins and recovery on both distributions. | The loopback peer controls findings and permits one test HTTP endpoint. Avoided file reviews cannot establish token savings. |
+| Delivery and history | `test_local_reuse_files.py` and `test_local_reuse_session.py` check interrupted writes, group dependencies and reasons. Installed `test_installed_filtered_history` inspects real OCR assignments, retained origins and recovery on both distributions. | The loopback peer controls findings and permits one test HTTP endpoint. Avoided file reviews cannot establish token savings. |
 | Native delivery | The Ubuntu 3.14 step selects the qualified read-miss probe, installed local Analysis and native GitLab cases. Ubuntu 3.12 owns the general installed suite. | Local peers exercise the protocol. Live provider and forge behavior require separate evidence. Draft or reused jobs may skip execution. Check the source run and SHA. |
 | Local Analysis without a plan | In [runner checks](../../tests/test_review_analysis.py), compare the original transport batch with the offline child on identical refs. Verify preview, evidence startup and execution. Run [test_installed_local_sources_and_analysis](../../tests/test_installed_policy_e2e.py) on Linux with explicit and automatic selection. | Verify actual requests against committed content. The macOS plan relay alone cannot exercise the direct Linux HTTPS path. Mixed and source-affecting Git overrides must still stop Analysis. |
 
@@ -53,7 +53,7 @@ version. The retry fixture's local HTTP endpoint does not test TLS routing.
 | Discovery before store access | `test_evidence_startup.py` reads flushed replies over real pipes with missing stores from ordinary and detached directories. In-memory sessions check first-call ordering, failure classes and action counts. Real missing and malformed context files exercise the reader. | Synthetic clock values separate reader cost from client idle time. They do not measure scheduling on a GitLab runner. |
 | Abort before dispatch | `test_review_runtime_cleanup.py` forces the real handshake deadline and observes only preview in the synthetic OCR peer. A separate failing peer emits a multiline warning. | The peer checks dispatch order and log privacy. Native installed tests exercise actual successful tool use. |
 
-## Incremental native trace observation
+## Reuse native trace observation
 
 The private JSONL fixtures in `test_review_trace.py` cross the same descriptor,
 session binding, streaming parser and group dependency assessment used by
@@ -64,9 +64,9 @@ accepts the first session and rejects the second as truncated. Reduced-limit
 fixtures verify exact acceptance and overflow for source bytes, record bytes,
 record count and retained observer state. Other fixtures cover foreign records,
 interrupted writes, unavailable files and changing source metadata.
-The opt-in case in `test_local_incremental.py` uses `OCR_FEDERATION_QUALIFY_BINARY`
+The opt-in case in `test_local_reuse_session.py` uses `OCR_FEDERATION_QUALIFY_BINARY`
 to select a checksum-verified OCR executable. Normal runs use the retained
-per-executable incremental qualification. With `OCR_QUALIFY_CANDIDATE`, the
+per-executable reuse qualification. With `OCR_QUALIFY_CANDIDATE`, the
 fixture grants the handoff within the test after verifying the candidate's identity.
 With a synthetic model peer, it verifies aggregate group counts by reason in the
 delivered report and saved baseline.

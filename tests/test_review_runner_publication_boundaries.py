@@ -8,8 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from ocr_toolkit import ocr_result, review_analysis, review_runner
-from ocr_toolkit.context.dlp import ForbiddenValue
+from ocr_toolkit import (
+    gitlab_history,
+    local_reuse_session,
+    ocr_result,
+    review_analysis,
+    review_runner,
+)
+from ocr_toolkit.context.dlp import ForbiddenMatcher, ForbiddenValue
 from ocr_toolkit.evidence import source_reader
 from ocr_toolkit.evidence.gitlink_projection import (
     PreviewExclusion,
@@ -18,6 +24,7 @@ from ocr_toolkit.evidence.gitlink_projection import (
 )
 from ocr_toolkit.evidence.gitlinks import plan_gitlink_input, plan_review_input
 from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
+from ocr_toolkit.local_reuse_state import CachedFile
 from ocr_toolkit.mcp_config import MCPCapability, MCPComposition
 from ocr_toolkit.native_capabilities import qualified_local_review_assets
 from ocr_toolkit.posting import gitlab, snapshot, workflow
@@ -141,6 +148,78 @@ def test_range_mismatch_discards_only_an_unadmitted_native_result(
     else:
         assert not result.exists()
     assert not reports
+
+
+@pytest.mark.parametrize("kind", ["carry", "skip", "gitlab", "full", "unrelated", "resume"])
+@pytest.mark.parametrize("failure", ["comment_refiled", "code_comment"])
+def test_failed_finding_requires_an_unnarrowed_assignment(tmp_path, kind, capsys, failure):
+    """A rejected or relocated finding may target a file omitted through history."""
+    refs = ReviewRange("b" * 40, "a" * 40)
+    payload = _native_result(refs.base, refs.head)
+    payload["warnings"] = [
+        {"type": "general", "message": "comment_refiled"},
+        {
+            "type": "other"
+            if kind == "unrelated" or failure == "code_comment"
+            else "comment_refiled",
+            "file": "main.php",
+            "message": "Private witness +1 202 555 0114.",
+        },
+    ]
+    if failure == "code_comment":
+        tool = "file_read" if kind == "unrelated" else "code_comment"
+        payload["tool_calls"] = {
+            "total": 2,
+            "by_tool": {"ocr_toolkit_evidence": 1, tool: 1},
+            "failure": 1,
+            "failure_by_tool": {tool: 1},
+            "failure_details": [{"tool_call_number": 2, "tool_name": tool, "error": "Rejected"}],
+        }
+    payload["manifest"]["coverage"]["excluded"] = [
+        {"item_id": "unused", "path": "excluded.php", "exclude_reason": "user_exclude"}
+    ]
+    matcher = ForbiddenMatcher.compile(())
+    state = review_runner.ReviewRunState(local=kind != "gitlab", reuse=True)
+    if kind == "gitlab":
+        state.history = gitlab_history.History(refs, "scope", matcher, skipped={"excluded.php"})
+    else:
+        session = local_reuse_session.ReuseSession(
+            tmp_path, tmp_path / "cache", refs, [], "d" * 64, (), (), matcher, None
+        )
+        state.reuse_session = session
+        if kind == "carry":
+            session.carried = {"excluded.php": CachedFile("100644", "c" * 40, refs.base, "run", ())}
+        elif kind in {"skip", "unrelated"}:
+            session.skipped = {"excluded.php"}
+        elif kind == "resume":
+            session.resumed = {"other.php"}
+
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps(payload))
+    reports = []
+
+    def finalize():
+        return review_runner._finalize_ocr_result(
+            result,
+            _COMPOSITION,
+            LOCAL_IDENTITY if state.local else DEFAULT_IDENTITY,
+            None,
+            SUMMARY_ACTION_COUNTS,
+            forbidden=(),
+            state=state,
+            ocr_exit_code=0,
+            report_consumer=reports.append if state.local else None,
+        )
+
+    if kind in {"carry", "skip", "gitlab"}:
+        with pytest.raises(review_runner.ReviewRunnerError, match=failure):
+            finalize()
+        assert not result.exists() and not reports
+        assert "Private witness" not in capsys.readouterr().err
+    else:
+        _, filtered, publication = finalize()
+        assert filtered and publication["omitted"]["warnings"] == 1
+        assert reports and json.loads(result.read_text())["comments"] == [_SAFE]
 
 
 def test_operational_partial_remains_distinct_after_publication_filtering(tmp_path: Path) -> None:

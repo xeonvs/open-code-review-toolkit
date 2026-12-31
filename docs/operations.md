@@ -381,6 +381,10 @@ and its position. The same head, path and line can qualify after a version-only
 change. Across distinct heads, both regular files must be available locally
 within the per-file 128 KiB and shared lookup budgets; missing objects are
 never fetched for this proof. An unchanged file at the same line qualifies.
+When GitLab supplies an original position, its current projection must also
+point to the current head, the same path and the line of the new finding.
+A stale head or a different projected line leaves the original discussion
+intact and lets the current finding appear.
 If GitLab returns only the current position, the toolkit requires identical
 old and new file contents at the same path and an exact match at the
 reported line. A new finding on that line can still be published.
@@ -402,9 +406,21 @@ diff version and compatible fingerprints across revisions. Within the same diff 
 
 ## Posting modes and blocking behavior
 
-`OCR_POST_MODE=draft` is the safe default. Every position-bearing inline create receives a separate cryptographically random write marker before `POST /draft_notes`. A valid success records the returned positive draft ID. If the one create is ambiguous, the toolkit performs one complete bounded author-bound `/draft_notes` read and recovers only exactly one matching marker/ID; zero, multiple, foreign, malformed, unavailable, or incomplete results cause no retry and no fallback. Current-run draft IDs are published exactly once, and replaceable notes from the previous successful review are removed only after every publish succeeds. Draft mode avoids exposing an incomplete review during creation, but GitLab does not provide atomic bulk publication.
+`OCR_POST_MODE=draft` is the safe default. Every position-bearing inline create receives a separate cryptographically random write marker before `POST /draft_notes`. A valid success records the returned positive draft ID. If the one create is ambiguous, the toolkit performs one complete bounded author-bound `/draft_notes` read and recovers a single matching draft ID only when the marker, author, submitted body and position agree. Missing, duplicate, foreign, edited or incomplete results cause no retry and no fallback. Current-run draft IDs are published exactly once, and replaceable notes from the previous successful review are removed only after every publish succeeds. Draft mode avoids exposing an incomplete review during creation, but GitLab does not provide atomic bulk publication.
 
-`OCR_POST_MODE=direct` is an emergency compatibility override. Position-bearing `POST /discussions` uses the same independent marker and one complete bounded reconciliation read after ambiguity. Recovery requires exactly one toolkit-owned note with the expected author, positive note ID, and bounded discussion ID. Explicit current-run discussion identities participate in rollback; marker-only global rescans do not. Direct mode remains non-atomic, so prefer `draft` for normal CI.
+`OCR_POST_MODE=direct` is an emergency compatibility override. Position-bearing `POST /discussions` uses the same independent marker and one complete bounded reconciliation read after ambiguity. Recovery requires exactly one toolkit-owned inline root with the expected author, body and position, a positive note ID and a bounded discussion ID. A reply or edited note cannot confirm delivery. Explicit current-run discussion identities participate in rollback. Direct mode remains non-atomic, so prefer `draft` for normal CI.
+
+If GitLab accepts an inline create but its response is lost, truncated or
+undecodable, the bot checks the appropriate listing once without another
+create. All pages and GET retry delays in this reconciliation share a
+25-second budget. A longer `Retry-After` leaves delivery unconfirmed.
+The bot applies the remaining budget to each read of the status line,
+headers, body and chunk trailers. A retryable response is closed before
+the next attempt without waiting for its body. The bot rejects late
+responses when control returns from the transport. DNS and connection
+setup can still outlast the remaining budget.
+Keep the runner's overall job timeout and check visible notes before
+restarting a job that lost its connection.
 
 `OCR_STRICT_POSTING=false` is the advisory default for eligible posting outcomes and authenticated static statuses. Errors without a provably current review identity, invalid results, stale identities, and ambiguous draft publication return nonzero even in advisory mode and remain visible in the job log. Set `OCR_STRICT_POSTING=true` when OCR review is a required merge gate so eligible posting or approval-management failures also make the job fail.
 

@@ -5,18 +5,48 @@ const path = require("node:path");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require("playwright-core");
 
-// Price dots and rating arcs are tested against the exact cohort in report.json.
-async function inspectSpend(page, spend) {
-  const cost = page.locator(".panel").filter({has: page.locator(".ops-cost-total")}).last();
-  assert.equal(await cost.locator(".ops-cost-total + p").count(), 1);
-  assert.equal(await cost.locator(".dot-strip circle").count(), spend.reviews.length);
+// The installed CLI test checks the cost calculations. Here, check their rendering.
+async function inspectSpend(page, cost, lang) {
+  const panel = page.locator(".panel").filter({has: page.locator(".ops-cost-total")}).last();
+  const total = panel.locator(".ops-cost-total");
+  const coverage = panel.locator(".ops-cost-total + p");
+  const capture = panel.locator(".price-capture");
+  const {estimated_usd: amount, pricing_coverage, comparison: spend} = cost;
+  const russian = lang === "ru";
+  const format = (value, fractionDigits) => value.toLocaleString(lang, {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).replaceAll("\u00a0", "\u202f");
+  const belowCent = amount > 0 && amount < 0.01;
+  const expectedTotal = `${belowCent ? "< " : ""}$${format(belowCent ? 0.01 : amount, 2)}`;
+  const priced = format(pricing_coverage.numerator, 0);
+  const results = format(pricing_coverage.denominator, 0);
+  const expectedCoverage = russian
+    ? `Оценка по ${priced} из ${results} результатов ревью.`
+    : `Estimated from ${priced} of ${results} review results.`;
+
+  await total.waitFor({state:"visible"});
+  assert.equal(await total.innerText(), expectedTotal);
+  assert(await coverage.isVisible());
+  assert((await coverage.innerText()).startsWith(expectedCoverage));
+  assert(await capture.isVisible());
+  const captureText = russian
+    ? "Даты получения цен различаются по моделям." : "Rate capture dates vary by model.";
+  assert.equal(await capture.innerText(), captureText);
+  assert.equal(await panel.locator(".dot-strip circle").count(), spend.reviews.length);
   assert(spend.total_usd === null || Math.abs(
     spend.daily.reduce((sum, day) => sum + day.estimated_usd, 0) - spend.total_usd
   ) < 1e-8);
-  for (const x of await cost.locator(".dot-strip circle").evaluateAll(nodes =>
+  for (const x of await panel.locator(".dot-strip circle").evaluateAll(nodes =>
     nodes.map(node => Number(node.getAttribute("cx"))))) {
     assert(x >= 6 && x <= 634);
   }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+    false, "Technical view overflows at 375 px");
+  await page.locator('nav [href="#overview"]').click();
+  const overviewCapture = page.locator("#overview .price-capture");
+  await overviewCapture.waitFor({state:"visible"});
+  assert.equal(await overviewCapture.innerText(), captureText);
 }
 
 async function inspect(browser, directory, width) {
@@ -90,16 +120,20 @@ async function inspect(browser, directory, width) {
 }
 
 // The installed harness writes separate priced and rated fixture states.
-async function inspectCharts(browser, directory) {
+async function inspectCharts(browser, directory, priced) {
   const report = JSON.parse(fs.readFileSync(path.join(directory, "report.json")));
+  assert.equal(Boolean(report.technical.cost), priced, "Unexpected pricing data for fixture");
   const page = await browser.newPage({offline: true, viewport: {width: 375, height: 900}});
   try {
     await page.goto(pathToFileURL(path.join(directory, "report.html")).href);
-    if (report.technical.cost) {
+    if (priced) {
       await page.locator('nav [href="#technical"]').click();
-      await inspectSpend(page, report.technical.cost.comparison);
+      assert.equal(report.scope.prices_at_status, "mixed");
+      await inspectSpend(page, report.technical.cost,
+        await page.locator("html").getAttribute("lang"));
     } else {
       await page.locator('nav [href="#process"]').click();
+      await page.locator("#process").waitFor({state:"visible"});
       const {verdicts, by_category, by_severity} = report.quality;
       const rated = ["confirmed", "partly_confirmed", "wrong", "disputed", "legacy_mixed"];
       const segments = group => rated.filter(key => group[key] > 0).length;
@@ -120,11 +154,12 @@ async function inspectCharts(browser, directory) {
   try {
     for (const name of reports)
       for (const width of [375, 1024, 1440]) await inspect(browser, path.join(root,name), width);
-    for (const subdir of ["priced-state", "rating-state"]) {
+    for (const [subdir, count] of [["priced-state", 4], ["rating-state", 2]]) {
       const sibling = path.join(path.dirname(root), subdir);
-      if (fs.existsSync(sibling))
-        for (const name of fs.readdirSync(sibling).filter(name => /^report-(en|ru)-[a-f0-9]{32}$/.test(name)))
-          await inspectCharts(browser, path.join(sibling, name));
+      const entries = fs.readdirSync(sibling).filter(name => /^report-(en|ru)-[a-f0-9]{32}$/.test(name));
+      assert.equal(entries.length, count);
+      for (const name of entries)
+        await inspectCharts(browser, path.join(sibling, name), subdir === "priced-state");
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

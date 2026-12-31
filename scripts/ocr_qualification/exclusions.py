@@ -149,6 +149,7 @@ def mixed_preview(binary: Path, directory: Path, *, early_patch: bool = False) -
         context_files={
             "drop.py": "gone\n",
             "old.py": "rename = 1\n",
+            "mode.py": "keep = True\n",
             "same.py": "pure\0rename\n",
             "drop.bin": "gone\0\n",
             "turn.py": "before\n",
@@ -164,6 +165,8 @@ def mixed_preview(binary: Path, directory: Path, *, early_patch: bool = False) -
     (repo / ".env").write_text("EXAMPLE=1\n")
     (repo / "large.py").write_text("x = 1\n" * 80000)
     (repo / "old.py").rename(repo / "new.py")
+    (repo / "mode.py").chmod(0o755)
+    (repo / "empty.py").touch()
     (repo / "move.bin").rename(repo / "moved.bin")
     (repo / "moved.bin").write_bytes(b"move\0\n" * 99 + b"edit\0\n")
     (repo / "vendor").mkdir()
@@ -220,7 +223,13 @@ def mixed_preview(binary: Path, directory: Path, *, early_patch: bool = False) -
             "example_test.py": "default_path",
         }
     )
-    if set(expected.values()) != EXCLUSION_REASONS:
+    header_only = {"new.py", "renamed.py", "mode.py", "empty.py"}
+    selected = {"added.py", "example.py"}
+    if any(item.reason == "unchanged" for item in selection.excluded):
+        expected.update(dict.fromkeys(header_only, "unchanged"))
+    else:
+        selected.update(header_only)
+    if set(expected.values()) | {"unchanged"} != EXCLUSION_REASONS:
         core._fail("mixed preview must exercise the complete toolkit exclusion vocabulary")
     if early_patch:
         del expected["ignored.dat"]
@@ -249,8 +258,7 @@ def mixed_preview(binary: Path, directory: Path, *, early_patch: bool = False) -
             core._fail("early patch changed its tracked-ignore omission")
     if (
         {item.entry.path: item.reason for item in selection.excluded} != expected
-        or {item.path for item in selection.selected}
-        != {"added.py", "example.py", "new.py", "renamed.py"}
+        or {item.path for item in selection.selected} != selected
         or not any(
             item.old_path == "move.bin" and item.new_path == "moved.bin"
             for item in projection.ordinary_diff

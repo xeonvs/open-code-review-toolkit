@@ -20,11 +20,12 @@ MAX_MATCHES = 256
 
 @dataclass(frozen=True)
 class ProjectedAnchor:
-    """GitLab returned the current position without the original line."""
+    """Require the current GitLab position and, when provided, prove its original line."""
 
     original_head: str
     path: str
     line: int
+    original_line: int | None = None
 
 
 Anchor = tuple[str, str, int] | ProjectedAnchor
@@ -121,7 +122,11 @@ def filter_cross_revision_repeats(
                 if isinstance(anchor, ProjectedAnchor):
                     if (path, line) != (anchor.path, anchor.line):
                         continue
-                    revision, previous_path, old_line = anchor.original_head, path, line
+                    revision, previous_path, old_line = (
+                        anchor.original_head,
+                        path,
+                        anchor.original_line or line,
+                    )
                 else:
                     revision, previous_path, old_line = anchor
                 if path != previous_path:
@@ -130,7 +135,11 @@ def filter_cross_revision_repeats(
                     old, new = source(revision, path), source(head, path)
                     if old is None or new is None:
                         continue
-                    if isinstance(anchor, ProjectedAnchor) and old != new:
+                    if (
+                        isinstance(anchor, ProjectedAnchor)
+                        and anchor.original_line is None
+                        and old != new
+                    ):
                         continue
                     span = (
                         max(

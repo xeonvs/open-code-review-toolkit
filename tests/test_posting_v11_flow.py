@@ -2376,8 +2376,10 @@ def test_lost_parent_keeps_fresh_findings_without_granting_approval(
     result[workflow.gitlab_history.KEY] = {}
     notes: list[str] = []
     writes: list[str] = []
-    monkeypatch.setattr(workflow.gitlab_history, "verify", lambda _: {"skipped": ["digest"]})
-    monkeypatch.setattr(workflow.gitlab_history, "producer_available", lambda _: False)
+    monkeypatch.setattr(
+        workflow.gitlab_history, "verify", lambda _: {"body": {}, "skipped": ["digest"]}
+    )
+    monkeypatch.setattr(workflow.gitlab_history, "producer_available", lambda _, **kw: False)
     monkeypatch.setattr(workflow, "parse_result_outcome", lambda _: _outcome("clean"))
     monkeypatch.setattr(
         workflow,

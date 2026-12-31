@@ -6,6 +6,7 @@ import re
 from functools import cache
 
 from ocr_toolkit.common.catalogs import DEFAULT_LANGUAGE, LANGUAGES, catalog
+from ocr_toolkit.result_contract import EXCLUSION_REASONS
 
 
 @cache
@@ -124,6 +125,43 @@ def coverage_patterns() -> tuple[re.Pattern[str], ...]:
     return tuple(patterns)
 
 
+def _group_exclusions_agree(technical: str, code: str, excluded: int, files: int) -> bool:
+    """Verify a producer breakdown without treating other exclusions as history skips."""
+
+    prefixes = tuple(
+        catalog("reporting", language)["exclusion_reasons"].partition("{reasons}")[0]
+        for language in LANGUAGES
+    )
+    declarations = [
+        line for line in technical.splitlines() if line.removeprefix("- ").startswith(prefixes)
+    ]
+    if not declarations:
+        return files == excluded
+    if len(declarations) != 1:
+        return False
+    labels = catalog("reporting", code)
+    prefix, _, suffix = labels["exclusion_reasons"].partition("{reasons}")
+    line = declarations[0]
+    if not line.startswith("- " + prefix) or not line.endswith(suffix):
+        return False
+    entries = line.removeprefix("- " + prefix).removesuffix(suffix)
+    counts: dict[str, int] = {}
+    for entry in entries.split(", ", len(EXCLUSION_REASONS)):
+        for reason in EXCLUSION_REASONS:
+            phrase = labels["exclusion_reason_count"].replace(
+                "{reason}", labels[f"exclusion_reason_{reason}"]
+            )
+            if match := _template(phrase).fullmatch(entry):
+                count = int(match[1])
+                if reason in counts or not 0 < count <= excluded:
+                    return False
+                counts[reason] = count
+                break
+        else:
+            return False
+    return sum(counts.values()) == excluded and files <= counts.get("user_exclude", 0)
+
+
 def gitlab_history_counts(visible: str, technical: str, coverage: dict[str, int]) -> dict[str, int]:
     """Accept one localized history statement corroborated by coverage and approval."""
     excluded = coverage.get("excluded", 0)
@@ -132,20 +170,33 @@ def gitlab_history_counts(visible: str, technical: str, coverage: dict[str, int]
     matches = []
     for code in LANGUAGES:
         labels = catalog("reporting", code)
-        for key in ("gitlab_history", "gitlab_history_lost"):
+        for key in (
+            "gitlab_history",
+            "gitlab_history_lost",
+            "gitlab_history_groups",
+            "gitlab_history_groups_lost",
+        ):
             pattern = _template(labels[key])
             for line in visible.splitlines():
                 if match := pattern.fullmatch(line):
-                    matches.append((labels["gitlab_partial_approval"], key, int(match[1])))
+                    matches.append((code, key, int(match[1])))
     if len(matches) != 1:
         return {}
-    reason, phrase, files = matches[0]
+    code, phrase, files = matches[0]
+    reason = catalog("reporting", code)["gitlab_partial_approval"]
     approvals = [
         line for line in technical.splitlines() if line.startswith("- Automatic approval:")
     ]
-    if files != excluded or approvals != [f"- Automatic approval: `not eligible` — {reason}."]:
+    if not 0 < files <= excluded or approvals != [
+        f"- Automatic approval: `not eligible` — {reason}."
+    ]:
         return {}
-    verified = phrase == "gitlab_history"
+    if phrase in {"gitlab_history", "gitlab_history_lost"}:
+        if files != excluded:
+            return {}
+    elif not _group_exclusions_agree(technical, code, excluded, files):
+        return {}
+    verified = phrase in {"gitlab_history", "gitlab_history_groups"}
     return {
         "history_reviews": 1,
         "history_fresh": coverage["completed"],

@@ -179,8 +179,14 @@ helper and nearby implementation to reuse. Before editing, work out what a
 valid value, an unknown value and a failed operation mean at each changed
 boundary. Model a reported example using the general behavior it demonstrates.
 Choose the smallest change that preserves existing callers and stored data.
-Record material design choices in the active plan before editing. For a small
-direct change, make the same check in the task context.
+Record material design choices through the [planning route](../development.md#planning-and-documentation-lifecycle) before editing. Keep bounded changes concise.
+
+Justify restrictions with a concrete failure, a measured resource risk or
+an external contract. Apply each limit to the operation that needs it.
+Before refusing a wider workflow, check whether another supported path
+preserves the required evidence. Test both the failure and a nearby valid
+case that should still work. Remove restrictions whose rationale no longer
+holds.
 
 Write one complete behavior at a time. Follow the naming and structure of the
 owning module. Write or update docstrings alongside the code to explain the
@@ -241,7 +247,7 @@ identify the canonical owner, examples and dependent readers. Update them
 together and check links from the affected entry points. On a resumed task, resolve both the operation and changed paths again.
 A general validation route cannot establish a domain's test coverage.
 Follow every affected consumer of a shared producer and reuse checks only
-when their inputs still match. For a structural rewrite, verify the approved source revision and preserve incoming links
+when their inputs still match. For a structural rewrite, verify the exact approved snapshot, stop on drift and preserve incoming links
 and executable examples. An installed workflow update does not establish
 repository adoption. The workflow state records the last managed migration.
 

@@ -1,0 +1,440 @@
+{
+  "assets": [
+    {
+      "name": "opencodereview-darwin-amd64",
+      "sha256": "ebb577b7c0314327f6c5ec917c714450b6442fc48639ee9162bc086adb1d1795",
+      "size": 64733824
+    },
+    {
+      "name": "opencodereview-darwin-arm64",
+      "sha256": "9a91e72f5bda6de73a578022347683e2c2acaed191d89d8d928eb50f3417ace6",
+      "size": 61399714
+    },
+    {
+      "name": "opencodereview-linux-amd64",
+      "sha256": "2b6d207f214d46984d70674796543d3ad0951a2e092bb3e780c99857cf24183b",
+      "size": 62873762
+    },
+    {
+      "name": "opencodereview-linux-arm64",
+      "sha256": "09da41453015cc132aecd502e120b771965a46f8dbc65c29505448e3bfb756a9",
+      "size": 59179170
+    },
+    {
+      "name": "opencodereview-windows-amd64.exe",
+      "sha256": "cce2e81826b3290d78233954bddb0a740d580b35299374d565195828989284b5",
+      "size": 64445952
+    },
+    {
+      "name": "opencodereview-windows-arm64.exe",
+      "sha256": "94b30624abcaaa061c13c349bb205bcb54b07ac2d05af3e8106cd4ff0d9444f6",
+      "size": 59945472
+    },
+    {
+      "name": "sha256sum.txt",
+      "sha256": "d8aab41a196d25f431ab6cd6c494bad1c24db6646424623305f3cf80d6faaa8e",
+      "size": 572
+    }
+  ],
+  "classification": "human-review-required",
+  "classification_reasons": [
+    "release notes contain a material or ambiguous compatibility signal"
+  ],
+  "comparison_version": "1.15.5",
+  "contracts": {
+    "checks": {
+      "budget_partial": "passed",
+      "identity": "passed",
+      "mcp": "passed",
+      "numeric_controls": "passed",
+      "provider_controls": "passed",
+      "publication": "passed",
+      "range_preview": "passed",
+      "review_result": "passed",
+      "user_exclusion": "passed"
+    },
+    "native_handoffs": [
+      "analysis",
+      "analysis_plan",
+      "chatgpt_auth",
+      "diagram_output",
+      "gitignore_preview_exclusions",
+      "gitlink_projection",
+      "local_review_continuation",
+      "local_review_incremental"
+    ],
+    "observations": {
+      "budget": {
+        "completed": 1,
+        "failed_budget": 2,
+        "partial_findings_preserved": true,
+        "result": "passed",
+        "selected": 3
+      },
+      "builtin_selection": {
+        "fixture_paths": [
+          ".cpcache/cache.edn",
+          ".shadow-cljs/build.edn",
+          "BUILD",
+          "WORKSPACE",
+          "app/src/Program.cs",
+          "bazel/config.star",
+          "bazel/defs.bazel",
+          "bazel/rules.bzl",
+          "config/settings.jsonc",
+          "deps.edn",
+          "dist/generated.js",
+          "infra/main.tofu",
+          "native/header.hxx",
+          "native/object.mm",
+          "native/source.cxx",
+          "nested/BUILD",
+          "nested/WORKSPACE",
+          "node_modules/example/index.ts",
+          "policies/authz.rego",
+          "resources/public/js/compiled/app.js",
+          "resources/public/js/compiled/config.edn",
+          "rtl/entity.vhd",
+          "rtl/entity.vhdl",
+          "rtl/include.vh",
+          "rtl/module.sv",
+          "rtl/module.v",
+          "scripts/check.fsx",
+          "scripts/module.psd1",
+          "scripts/module.psm1",
+          "scripts/setup.kts",
+          "scripts/setup.nu",
+          "scripts/setup.ps1",
+          "shaders/main.glsl",
+          "shaders/main.hlsl",
+          "shaders/main.metal",
+          "shaders/main.wgsl",
+          "src/Main.scala",
+          "src/Program.fs",
+          "src/Program.fsi",
+          "src/WidgetTest.fs",
+          "src/component.re",
+          "src/component.rei",
+          "src/config.dhall",
+          "src/contract.move",
+          "src/core.clj",
+          "src/core_test.cljs",
+          "src/kernel.cu",
+          "src/kernel.hip",
+          "src/model.rb",
+          "src/module.cjs",
+          "src/module.mjs",
+          "src/nested/view.cljs",
+          "src/parser.ml",
+          "src/parser.mli",
+          "src/query.sql",
+          "src/shared.cljc",
+          "src/test/kotlin/scripts/Example.kts",
+          "src/test_helpers.py",
+          "src/types.cts",
+          "src/types.mts",
+          "test/fixtures/page.html.tera",
+          "test/nested/core.clj",
+          "test/parser.ml",
+          "types/interface.pyi",
+          "views/component.j2",
+          "views/page.ejs",
+          "views/page.erb",
+          "views/page.haml",
+          "views/page.html.tera",
+          "views/page.jinja2",
+          "views/page.liquid",
+          "views/page.njk",
+          "views/page.pug",
+          "views/page.slim"
+        ],
+        "selected": [
+          "BUILD",
+          "WORKSPACE",
+          "app/src/Program.cs",
+          "bazel/config.star",
+          "bazel/defs.bazel",
+          "bazel/rules.bzl",
+          "config/settings.jsonc",
+          "deps.edn",
+          "infra/main.tofu",
+          "native/header.hxx",
+          "native/object.mm",
+          "native/source.cxx",
+          "nested/BUILD",
+          "nested/WORKSPACE",
+          "policies/authz.rego",
+          "rtl/entity.vhd",
+          "rtl/entity.vhdl",
+          "rtl/include.vh",
+          "rtl/module.sv",
+          "rtl/module.v",
+          "scripts/check.fsx",
+          "scripts/module.psd1",
+          "scripts/module.psm1",
+          "scripts/setup.kts",
+          "scripts/setup.nu",
+          "scripts/setup.ps1",
+          "shaders/main.glsl",
+          "shaders/main.hlsl",
+          "shaders/main.metal",
+          "shaders/main.wgsl",
+          "src/Main.scala",
+          "src/Program.fs",
+          "src/Program.fsi",
+          "src/component.re",
+          "src/component.rei",
+          "src/config.dhall",
+          "src/contract.move",
+          "src/core.clj",
+          "src/kernel.cu",
+          "src/kernel.hip",
+          "src/model.rb",
+          "src/module.cjs",
+          "src/module.mjs",
+          "src/nested/view.cljs",
+          "src/parser.ml",
+          "src/parser.mli",
+          "src/query.sql",
+          "src/shared.cljc",
+          "src/types.cts",
+          "src/types.mts",
+          "types/interface.pyi",
+          "views/component.j2",
+          "views/page.ejs",
+          "views/page.erb",
+          "views/page.haml",
+          "views/page.html.tera",
+          "views/page.jinja2",
+          "views/page.liquid",
+          "views/page.njk",
+          "views/page.pug",
+          "views/page.slim"
+        ]
+      },
+      "comment_arguments": {
+        "comments_per_batch": 2,
+        "failure_arguments_preserved": true,
+        "intact_cases": [
+          "array",
+          "serialized",
+          "repaired"
+        ],
+        "repair_warning": true,
+        "result": "passed",
+        "suspect_batch_rejected": true
+      },
+      "comparison_sides": {
+        "default_side": "new",
+        "deleted_paths": "old-only",
+        "invalid_sides_rejected": true,
+        "new_ref": "resolved-head",
+        "old_ref": "resolved-base",
+        "renamed_paths": "side-relative",
+        "result": "passed",
+        "target_tip": "not-used",
+        "tools": [
+          "file_read",
+          "file_find",
+          "code_search"
+        ],
+        "worktree": "preserved"
+      },
+      "completion_cap": {
+        "explicit": 4096,
+        "inherited": 16384,
+        "result": "passed",
+        "wire_field": "max_completion_tokens"
+      },
+      "local_review_executable": {
+        "name": "opencodereview-linux-amd64",
+        "sha256": "2b6d207f214d46984d70674796543d3ad0951a2e092bb3e780c99857cf24183b",
+        "size": 62873762
+      },
+      "local_review_unsupported": [],
+      "native_handoffs": {
+        "analysis": {
+          "citations_verified": true,
+          "status": "completed"
+        },
+        "analysis_plan": {
+          "claims_only_in_analysis": true,
+          "primary_unchanged": true,
+          "protocols": [
+            "anthropic",
+            "openai",
+            "openai-responses"
+          ],
+          "workspace_cli_comparison": "reported"
+        },
+        "chatgpt_auth": {
+          "login_required": true,
+          "store_admitted": true
+        },
+        "diagram_output": {
+          "consumer": "toolkit-local",
+          "rendered": true
+        },
+        "gitignore_preview_exclusions": {
+          "consumer": "toolkit-local",
+          "manifest_omission_verified": true
+        },
+        "gitlink_projection": {
+          "consumer": "toolkit-local",
+          "immutable_range": true
+        },
+        "local_review_continuation": {
+          "consumer": "toolkit-local",
+          "requested": 14,
+          "reused": 3,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        },
+        "local_review_incremental": {
+          "analysis_seeds_primary_review": true,
+          "consumer": "toolkit-local",
+          "native_source_dependencies_requalify": true,
+          "requested": 2,
+          "reused": 15,
+          "rule_change_requests_full_range": true,
+          "selected": 17
+        }
+      },
+      "numeric_cli": {
+        "grace_rounds": {
+          "no_task_done": {
+            "completed": false,
+            "limit_warning": true
+          },
+          "task_done": {
+            "completed": true,
+            "limit_warning": true
+          }
+        },
+        "max_tokens_budget": {
+          "cases": {
+            "invalid_below": {
+              "effective": null,
+              "input": -1,
+              "outcome": "rejected"
+            },
+            "minimum": {
+              "effective": 1,
+              "input": 1,
+              "outcome": "accepted"
+            },
+            "omitted": {
+              "effective": "unlimited",
+              "input": null,
+              "outcome": "accepted"
+            },
+            "representative": {
+              "effective": 30000,
+              "input": 30000,
+              "outcome": "accepted"
+            },
+            "sentinel": {
+              "effective": "unlimited",
+              "input": 0,
+              "outcome": "accepted"
+            }
+          },
+          "maximum": null,
+          "owner": "ocr-cli"
+        },
+        "max_tools": {
+          "cases": {
+            "invalid_below": {
+              "effective": null,
+              "input": -1,
+              "outcome": "rejected"
+            },
+            "lower_override": {
+              "effective": 75,
+              "input": 75,
+              "outcome": "accepted"
+            },
+            "minimum": {
+              "effective": 50,
+              "input": 50,
+              "outcome": "accepted"
+            },
+            "minimum_minus_one": {
+              "effective": 50,
+              "input": 49,
+              "outcome": "normalized",
+              "reported_normalization": 50
+            },
+            "omitted": {
+              "effective": 100,
+              "input": null,
+              "outcome": "accepted"
+            },
+            "representative": {
+              "effective": 125,
+              "input": 125,
+              "outcome": "accepted"
+            },
+            "sentinel": {
+              "effective": 100,
+              "input": 0,
+              "outcome": "accepted"
+            },
+            "template_value": {
+              "effective": 100,
+              "input": 100,
+              "outcome": "accepted"
+            }
+          },
+          "manifest_limit_verified": true,
+          "maximum": null,
+          "owner": "ocr-cli-or-template-default",
+          "reported_minimum": 50
+        },
+        "result": "passed"
+      },
+      "reasoning_effort": {
+        "efforts": [
+          "unset",
+          "none",
+          "high"
+        ],
+        "protocols": [
+          "openai",
+          "openai-responses"
+        ],
+        "provider_acceptance": "not-tested",
+        "responses_siblings_preserved": true,
+        "result": "passed"
+      },
+      "stream_override": {
+        "explicit_false": "preserved",
+        "non_boolean": "omitted",
+        "protocols": [
+          "openai",
+          "openai-responses",
+          "anthropic"
+        ],
+        "provider_acceptance": "not-tested",
+        "result": "passed",
+        "unset": "omitted"
+      }
+    },
+    "optional_capabilities": [
+      "llm_result_identity",
+      "per_run_model_override",
+      "per_run_provider_override",
+      "review_effort",
+      "semantic_grouping"
+    ]
+  },
+  "published_at": "2026-12-30T03:42:31Z",
+  "release_changes": "## 🚀 Features\n\n- feat(agent): show rename paths and mode changes in review summaries (#2538)\n\n## 🐛 Bug Fixes\n\n- fix(scan): reject rooted paths before selecting files (#2492)\n- fix(scan): skip empty files instead of reviewing them (#2455)\n- fix(session): retain elapsed time for successful synchronous tool calls (#2531)\n\n## 🔧 Refactoring\n\n- refactor(review): share planning and streamline review and scan execution (#2395)\n\n## 📖 Documentation\n\n- docs(pages): streamline the developer guide and update localized setup instructions (#2534)\n\n## Other Changes\n\n- test(session): cover successful tool duration recording (#2532)\n\n**Full Changelog**: https://github.com/alibaba/open-code-review/compare/v1.15.5...v1.15.6",
+  "release_notes_sha256": "dee22770d8de9354fd123dc52cf8ba0728711af4e5d4c52f6ace9bf4aed7d175",
+  "result": "compatible",
+  "schema_version": 5,
+  "tag": "v1.15.6",
+  "tested_baseline_version": "1.15.5",
+  "upstream_repository": "alibaba/open-code-review",
+  "version": "1.15.6"
+}

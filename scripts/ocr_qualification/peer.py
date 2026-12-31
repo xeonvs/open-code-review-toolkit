@@ -21,6 +21,7 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
     tokens_per_request = 2
     grouping_tokens_per_request = 2
     grouping_mode = "singletons"
+    grouping_pair: tuple[str, str] | None = None
     grouping_inventories: list[list[core.GroupingInventoryEntry]] = []
     main_mode = "findings"
     comment_mode = "default"
@@ -52,12 +53,14 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
         ]
 
     @classmethod
-    def _grouping_files(cls, messages: list[Any], *, tool: bool) -> list[int]:
+    def _grouping_files(
+        cls, messages: list[Any], *, tool: bool
+    ) -> list[core.GroupingInventoryEntry]:
         """Extract one version-bound grouping inventory and retain structural evidence."""
 
         entries = parse_grouping_inventory(messages, tool=tool)
         cls.grouping_inventories.append(entries)
-        return [entry.index for entry in entries]
+        return entries
 
     @classmethod
     def _is_grouping_request(cls, messages: list[Any]) -> bool:
@@ -156,15 +159,32 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
                 self.send_error(400)
                 return
             try:
-                indices = type(self)._grouping_files(messages, tool=grouping_tool)
+                entries = type(self)._grouping_files(messages, tool=grouping_tool)
+                indices = [entry.index for entry in entries]
             except core.CompatibilityError:
                 self.send_error(400)
                 return
-            groups = (
-                [{"label": "compatibility-group", "files": indices}]
-                if type(self).grouping_mode == "combined"
-                else [{"label": str(index), "files": [index]} for index in indices]
-            )
+            if type(self).grouping_mode == "combined":
+                # OCR may discard a whole suggestion that exceeds files.maxItems.
+                schema = tools[0]["function"] if grouping_tool else {}
+                for key in ("parameters", "properties", "groups", "items", "properties", "files"):
+                    schema = schema.get(key, {}) if isinstance(schema, dict) else None
+                limit = schema.get("maxItems", len(indices)) if isinstance(schema, dict) else None
+                if type(limit) is not int or limit <= 0:
+                    self.send_error(400)
+                    return
+                groups = [
+                    {"label": "compatibility-group", "files": indices[start : start + limit]}
+                    for start in range(0, len(indices), limit)
+                ]
+            else:
+                pair = type(self).grouping_pair or ()
+                paired = [entry.index for entry in entries if entry.path in pair]
+                groups = [
+                    {"label": str(index), "files": paired if index in paired else [index]}
+                    for index in indices
+                    if index not in paired[1:]
+                ]
             if grouping_tool:
                 function = {
                     "name": settings.GROUPING_TOOL,
@@ -373,6 +393,7 @@ def _stub_gateway(
     tokens_per_request: int = 2,
     grouping_tokens_per_request: int = 2,
     grouping_mode: str = "singletons",
+    grouping_pair: tuple[str, str] | None = None,
     main_mode: str = "findings",
     comment_mode: str = "default",
     capture_reasoning: bool = False,
@@ -394,6 +415,7 @@ def _stub_gateway(
     _StubHandler.tokens_per_request = tokens_per_request
     _StubHandler.grouping_tokens_per_request = grouping_tokens_per_request
     _StubHandler.grouping_mode = grouping_mode
+    _StubHandler.grouping_pair = grouping_pair
     _StubHandler.grouping_inventories = []
     _StubHandler.main_mode = main_mode
     if comment_mode not in {"default", "array", "serialized", "repaired", "rejected"}:
@@ -481,13 +503,10 @@ def _tool_inventory(messages: list[Any]) -> str:
     if len(users) != 1 or not isinstance(text := users[0].get("content"), str):
         core._fail("expected one grouping user prompt")
     text = text.removesuffix("\n")
-    if not text.startswith(settings.GROUPING_TOOL_PREFIX) or not text.endswith(
-        settings.GROUPING_TOOL_SUFFIX
-    ):
+    suffix = next((s for s in settings.GROUPING_TOOL_SUFFIXES if text.endswith(s)), None)
+    if not text.startswith(settings.GROUPING_TOOL_PREFIX) or suffix is None:
         core._fail("unexpected grouping tool prompt")
-    block = text.removeprefix(settings.GROUPING_TOOL_PREFIX).removesuffix(
-        settings.GROUPING_TOOL_SUFFIX
-    )
+    block = text.removeprefix(settings.GROUPING_TOOL_PREFIX).removesuffix(suffix)
     inventory, header, evidence = block.partition(settings.GROUPING_EVIDENCE_HEADER)
     if header:
         rows = evidence.splitlines()

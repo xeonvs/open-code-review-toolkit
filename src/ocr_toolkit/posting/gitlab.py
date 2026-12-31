@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import json
 import os
 import re
@@ -12,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -42,6 +45,12 @@ from ocr_toolkit.posting.settings import (
     post_mode,
 )
 from ocr_toolkit.posting.transaction import PostingTransaction
+from ocr_toolkit.providers.gitlab import (
+    GitLabProviderError,
+    _DeadlineBody,
+    _NoRedirectHandler,
+    _read_bounded_response,
+)
 from ocr_toolkit.providers.gitlab_identity import (
     GitLabIdentityError,
     fetch_current_user_identity,
@@ -176,15 +185,53 @@ class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
         return redirected
 
 
-def _open_gitlab_request(request: urllib.request.Request) -> Any:
-    """Allow same-origin HTTPS read redirects and refuse mutation redirects."""
+class _DeadlineHTTPHandler(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    """Apply a shared read deadline before urllib parses HTTP or HTTPS headers."""
 
+    def __init__(self, deadline: float) -> None:
+        super().__init__()
+        self._deadline = deadline
+
+    def do_open(
+        self,
+        http_class: Callable[..., http.client.HTTPConnection],
+        req: urllib.request.Request,
+        **http_conn_args: Any,
+    ) -> Any:
+        def response_with_deadline(*args: Any, **kwargs: Any) -> http.client.HTTPResponse:
+            response = http.client.HTTPResponse(*args, **kwargs)
+            # Install before the status line so each refill uses the remaining
+            # budget, including in proxy CONNECT and interim responses.
+            response.fp = io.BufferedReader(_DeadlineBody(response.fp, self._deadline))
+            return response
+
+        def connect(*args: Any, **kwargs: Any) -> http.client.HTTPConnection:
+            connection = http_class(*args, **kwargs)
+            connection.response_class = response_with_deadline
+            return connection
+
+        return super().do_open(connect, req, **http_conn_args)
+
+
+def _open_gitlab_request(request: urllib.request.Request) -> Any:
+    """Restrict same-origin HTTPS redirects to reads without a shared deadline."""
+
+    if isinstance(request, _RetryableRequest) and request.deadline is not None:
+        timeout = min(float(DEFAULT_HTTP_TIMEOUT_SECONDS), request.deadline - time.monotonic())
+        if timeout <= 0:
+            raise TimeoutError
+        # urllib drains a followed redirect's body and reuses the initial timeout.
+        opener = urllib.request.build_opener(
+            _NoRedirectHandler(), _CountRequestAttempts(), _DeadlineHTTPHandler(request.deadline)
+        )
+        return opener.open(request, timeout=timeout)
     opener = urllib.request.build_opener(_SameOriginRedirectHandler(), _CountRequestAttempts())
-    return opener.open(request, timeout=DEFAULT_HTTP_TIMEOUT_SECONDS)
+    return opener.open(request, timeout=float(DEFAULT_HTTP_TIMEOUT_SECONDS))
 
 
 class _RetryableRequest(urllib.request.Request):
     is_retry = False
+    deadline: float | None = None
 
 
 class _CountRequestAttempts(urllib.request.BaseHandler):
@@ -197,13 +244,49 @@ class _CountRequestAttempts(urllib.request.BaseHandler):
     https_request = http_request
 
 
-def _read_limited_response(response: Any) -> bytes:
-    """Read a GitLab response body and fail when it exceeds the success budget."""
+def _read_limited_response(response: Any, deadline: float) -> bytes:
+    """Read a complete GitLab response within the success budget."""
 
-    body: bytes = response.read(MAX_API_RESPONSE_BODY_BYTES)
-    if len(body) >= MAX_API_RESPONSE_BODY_BYTES and response.read(1):
-        raise GitLabResponseTooLarge(f"GitLab response exceeds {MAX_API_RESPONSE_BODY_BYTES} bytes")
-    return body
+    try:
+        return _read_bounded_response(
+            response, deadline=deadline, limit=MAX_API_RESPONSE_BODY_BYTES, label="GitLab response"
+        )
+    except GitLabProviderError as exc:
+        raise GitLabResponseTooLarge(
+            f"GitLab response exceeds {MAX_API_RESPONSE_BODY_BYTES} bytes"
+        ) from exc
+
+
+def _read_error_body(error: urllib.error.HTTPError, deadline: float | None) -> str | None:
+    """Close the response and read a bounded error detail when a deadline is given."""
+
+    try:
+        if deadline is None or error.fp is None:
+            return None
+        body = _read_bounded_response(
+            error.fp, deadline=deadline, limit=MAX_API_ERROR_BODY_BYTES, label="GitLab error"
+        )
+        return body.decode("utf-8", errors="replace")
+    except (http.client.HTTPException, OSError, ValueError):
+        return None
+    finally:
+        with suppress(http.client.HTTPException, OSError, ValueError):
+            error.close()
+
+
+def _error_description(body: str | None) -> str:
+    if body is None:
+        return "response body unavailable"
+    return truncate_plain_text(redact_sensitive(body), 2_000)
+
+
+def _transport_error_description(error: Exception) -> str:
+    if isinstance(error, http.client.HTTPException) or (
+        isinstance(error, urllib.error.URLError)
+        and isinstance(error.reason, http.client.HTTPException)
+    ):
+        return "incomplete or invalid HTTP response"
+    return redact_sensitive(str(error))
 
 
 def _retry_after_seconds(header_value: str | None) -> float | None:
@@ -239,6 +322,7 @@ def api_request_url(
     method: str = "GET",
     *,
     user_agent: str | None = None,
+    read_deadline: float | None = None,
 ) -> Any | None:
     """Call a GitLab API URL and return parsed JSON, `{}` for empty success, or None."""
 
@@ -266,20 +350,24 @@ def api_request_url(
     for attempt in range(max_attempts):
         request.is_retry = attempt > 0
         retry_after: float | None = None
+        deadline = time.monotonic() + DEFAULT_HTTP_TIMEOUT_SECONDS
+        if read_deadline is not None:
+            if time.monotonic() >= read_deadline:
+                return None
+            deadline = min(deadline, read_deadline)
+            request.deadline = deadline
         try:
             with _open_gitlab_request(request) as response:
-                raw = _read_limited_response(response).decode("utf-8", errors="replace")
+                raw = _read_limited_response(response, deadline).decode("utf-8")
                 if not raw:
                     return {}
                 return json.loads(raw)
         except urllib.error.HTTPError as exc:
-            message = truncate_plain_text(
-                redact_sensitive(
-                    exc.read(MAX_API_ERROR_BODY_BYTES).decode("utf-8", errors="replace")
-                ),
-                2000,
-            )
             if exc.code not in retryable_statuses or attempt == max_attempts - 1:
+                error_deadline = (
+                    None if read_deadline is not None and 300 <= exc.code < 400 else deadline
+                )
+                message = _error_description(_read_error_body(exc, error_deadline))
                 print(
                     f"GitLab API error {exc.code} for {method} {url}: {message}",
                     file=sys.stderr,
@@ -288,31 +376,36 @@ def api_request_url(
             retry_after = _retry_after_seconds(
                 exc.headers.get("Retry-After") if exc.headers is not None else None
             )
+            _read_error_body(exc, None)
             last_error = exc
         except GitLabResponseTooLarge as exc:
             print(f"GitLab API response too large for {method} {url}: {exc}", file=sys.stderr)
             return None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (http.client.HTTPException, OSError) as exc:
             if attempt == max_attempts - 1:
                 print(
-                    f"GitLab API request failed for {method} {url}: {redact_sensitive(str(exc))}",
+                    f"GitLab API request failed for {method} {url}: "
+                    f"{_transport_error_description(exc)}",
                     file=sys.stderr,
                 )
                 return None
             last_error = exc
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            print(f"GitLab API returned invalid JSON for {method} {url}: {exc}", file=sys.stderr)
+        except (ValueError, RecursionError):
+            print(f"GitLab API returned invalid JSON for {method} {url}.", file=sys.stderr)
             return None
 
         delay = (
             min(max(retry_after, 0.0), 60.0) if retry_after is not None else min(1.0 + attempt, 5.0)
         )
+        if read_deadline is not None and time.monotonic() + delay >= read_deadline:
+            return None
         with measure_retry_sleep():
             time.sleep(delay)
 
     if last_error is not None:
         print(
-            f"GitLab API request failed for {method} {url}: {redact_sensitive(str(last_error))}",
+            f"GitLab API request failed for {method} {url}: "
+            f"{_transport_error_description(last_error)}",
             file=sys.stderr,
         )
     return None
@@ -367,9 +460,10 @@ def api_write_url_detailed(
     body = json.dumps(data).encode("utf-8")
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
 
+    deadline = time.monotonic() + DEFAULT_HTTP_TIMEOUT_SECONDS
     try:
         with _open_gitlab_request(request) as response:
-            parsed = _parse_response_body(_read_limited_response(response))
+            parsed = _parse_response_body(_read_limited_response(response, deadline))
             if create_kind == "draft":
                 created_draft = created_draft_note(parsed, "inline discussion draft")
                 if created_draft is None:
@@ -399,10 +493,14 @@ def api_write_url_detailed(
                 )
             return GitLabWriteResult("posted", parsed)
     except urllib.error.HTTPError as exc:
-        raw_body = exc.read(MAX_API_ERROR_BODY_BYTES).decode("utf-8", errors="replace")
-        safe_body = truncate_plain_text(redact_sensitive(raw_body), 2_000)
+        raw_body = _read_error_body(exc, deadline)
+        safe_body = _error_description(raw_body)
         print(f"GitLab API error {exc.code} for {method} {url}: {safe_body}", file=sys.stderr)
-        if create_kind is not None and _is_invalid_position_error(exc.code, raw_body):
+        if (
+            create_kind is not None
+            and raw_body is not None
+            and _is_invalid_position_error(exc.code, raw_body)
+        ):
             return GitLabWriteResult("invalid_position", write_id=write_id, create_kind=create_kind)
         if create_kind is not None:
             status = (
@@ -421,9 +519,9 @@ def api_write_url_detailed(
             write_id=write_id,
             create_kind=create_kind,
         )
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (http.client.HTTPException, OSError) as exc:
         print(
-            f"GitLab API request failed for {method} {url}: {redact_sensitive(str(exc))}",
+            f"GitLab API request failed for {method} {url}: {_transport_error_description(exc)}",
             file=sys.stderr,
         )
         return GitLabWriteResult(
@@ -431,8 +529,8 @@ def api_write_url_detailed(
             write_id=write_id,
             create_kind=create_kind,
         )
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        print(f"GitLab API returned invalid JSON for {method} {url}: {exc}", file=sys.stderr)
+    except (ValueError, RecursionError):
+        print(f"GitLab API returned invalid JSON for {method} {url}.", file=sys.stderr)
         return GitLabWriteResult(
             "ambiguous_create" if create_kind is not None else "write_failed",
             write_id=write_id,
@@ -545,6 +643,8 @@ def api_request(
     endpoint: str,
     data: dict[str, Any] | None = None,
     method: str = "POST",
+    *,
+    read_deadline: float | None = None,
 ) -> Any | None:
     """Call the GitLab MR API and return parsed JSON, `{}` for empty success, or None."""
 
@@ -555,6 +655,7 @@ def api_request(
         data=data,
         method=method,
         user_agent=config.forge_api_user_agent,
+        **({"read_deadline": read_deadline} if read_deadline is not None else {}),
     )
 
 
@@ -563,16 +664,19 @@ def api_get_paginated(
     endpoint: str,
     per_page: int = 100,
     max_pages: int = 10,
+    *,
+    read_deadline: float | None = None,
 ) -> list[Any] | None:
     """Fetch a bounded number of paginated GitLab API results."""
 
     items: list[Any] = []
     last_page_size = 0
+    options = {"read_deadline": read_deadline} if read_deadline is not None else {}
 
     for page in range(1, max_pages + 1):
         separator = "&" if "?" in endpoint else "?"
         page_endpoint = f"{endpoint}{separator}per_page={per_page}&page={page}"
-        result = api_request(config, page_endpoint, method="GET")
+        result = api_request(config, page_endpoint, method="GET", **options)
 
         if result is None:
             return None
@@ -595,7 +699,7 @@ def api_get_paginated(
 
     separator = "&" if "?" in endpoint else "?"
     sentinel_endpoint = f"{endpoint}{separator}per_page={per_page}&page={max_pages + 1}"
-    sentinel = api_request(config, sentinel_endpoint, method="GET")
+    sentinel = api_request(config, sentinel_endpoint, method="GET", **options)
     if sentinel is None:
         return None
     if not isinstance(sentinel, list):
@@ -818,25 +922,25 @@ def post_inline_note_detailed(
     """Post one direct inline note with an independent write identity."""
 
     write_id = write_id or secrets.token_hex(16)
-    return api_write_url_detailed(
+    marked_body = build_marked_note_body(
+        body,
+        fingerprint=fingerprint,
+        write_id=write_id,
+        max_chars=MAX_INLINE_NOTE_CHARS,
+        inline=True,
+        repeat=repeat,
+    )
+    position = build_text_position(path, line, refs, old_path=old_path)
+    result = api_write_url_detailed(
         url=f"{config.api_base}/discussions",
         api_token=config.api_token,
         auth_header=config.auth_header,
-        data={
-            "body": build_marked_note_body(
-                body,
-                fingerprint=fingerprint,
-                write_id=write_id,
-                max_chars=MAX_INLINE_NOTE_CHARS,
-                inline=True,
-                repeat=repeat,
-            ),
-            "position": build_text_position(path, line, refs, old_path=old_path),
-        },
+        data={"body": marked_body, "position": position},
         create_kind="discussion",
         write_id=write_id,
         user_agent=config.forge_api_user_agent,
     )
+    return replace(result, expected_body=marked_body, expected_position=position)
 
 
 def post_inline_draft_note_detailed(
@@ -862,19 +966,20 @@ def post_inline_draft_note_detailed(
         inline=True,
         repeat=repeat,
     )
+    position = position or build_text_position(path, line, refs, old_path=old_path)
     result = api_write_url_detailed(
         url=f"{config.api_base}/draft_notes",
         api_token=config.api_token,
         auth_header=config.auth_header,
         data={
             "note": marked_body,
-            "position": position or build_text_position(path, line, refs, old_path=old_path),
+            "position": position,
         },
         create_kind="draft",
         write_id=write_id,
         user_agent=config.forge_api_user_agent,
     )
-    return replace(result, expected_body=marked_body)
+    return replace(result, expected_body=marked_body, expected_position=position)
 
 
 @posting_stage("publish")
@@ -1120,12 +1225,13 @@ def post_review_discussion(
             result = replace(
                 reconcile_ambiguous_inline_create(config, result),
                 expected_body=result.expected_body,
+                expected_position=result.expected_position,
             )
         if not result.posted:
             return result
         if result.draft_note_id is None or not transaction.record_draft(result.draft_note_id):
             return GitLabWriteResult("ambiguous_create", write_id=write_id, create_kind="draft")
-        return replace(result, expected_position=position)
+        return result
 
     result = post_inline_note_detailed(
         config,
@@ -1141,7 +1247,11 @@ def post_review_discussion(
     if result.ambiguous_create:
         from ocr_toolkit.posting.reconciliation import reconcile_ambiguous_inline_create
 
-        result = reconcile_ambiguous_inline_create(config, result)
+        result = replace(
+            reconcile_ambiguous_inline_create(config, result),
+            expected_body=result.expected_body,
+            expected_position=result.expected_position,
+        )
     if not result.posted:
         return result
     if (

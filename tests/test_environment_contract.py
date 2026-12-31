@@ -480,7 +480,10 @@ def test_gitlab_reuse_recipe_keeps_history_separate_from_private_results() -> No
     assert overlay["artifacts"].get("when", "on_success") == "on_success"
     settings = {**pipeline["variables"], **overlay["variables"]}
     assert settings["GIT_DEPTH"] == "0"
-    assert settings["OCR_REVIEW_DIAGRAM_MODE"] == settings["OCR_REVIEW_CONTEXT_MODE"] == "off"
+    from ocr_toolkit.diagrams.contracts import parse_diagram_mode
+
+    assert settings["OCR_REVIEW_CONTEXT_MODE"] == "off"
+    assert parse_diagram_mode(settings.get("OCR_REVIEW_DIAGRAM_MODE"), local=False) == "on"
     assert settings["OCR_STRICT_POSTING"] == settings["OCR_DLP_ENABLED"] == "true"
     assert settings["OCR_ANALYSIS"] == "false"
     command = standard["script"][-2].split(" || ", 1)[0]

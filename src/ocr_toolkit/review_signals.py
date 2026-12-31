@@ -70,9 +70,16 @@ def _block_termination_signals(*, block_delivery: bool = True) -> _DeferredSigna
     guard = _DeferredSignals(_DEFERRED_TERMINATION.set(pending), pending)
     if block_delivery and hasattr(signal, "pthread_sigmask"):
         try:
-            guard.previous_mask = signal.pthread_sigmask(
-                signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM}
-            )
+            # Our handler records cancellation without unwinding cleanup. A
+            # kernel mask could delay it until after result delivery or even
+            # until the default process handler has been restored.
+            blocked = {
+                sig
+                for sig in (signal.SIGINT, signal.SIGTERM)
+                if signal.getsignal(sig) is not _interrupt_review
+            }
+            if blocked:
+                guard.previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, blocked)
         except (OSError, ValueError):
             pass
     return guard

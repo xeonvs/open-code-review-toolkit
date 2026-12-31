@@ -57,7 +57,7 @@ Both cost and findings depend on the code, model and settings.*
 | 🔁 Check a fix | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review) and see which files needed a fresh review. |
 | 🔎 Trace the impact | Ask [Analysis](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#optional-behaviorimpact-analysis) about affected callers or add a [change diagram](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/diagrams.md). |
 | 💬 Review a merge request | Line-level discussions, a coverage summary and continuity across pushes. |
-| 🔁 Review a follow-up push | [Reuse clean files across disposable GitLab runners](#reuse-across-gitlab-pushes) while keeping open discussions visible. Experimental and off by default. |
+| 🔁 Review a follow-up push | [Reuse eligible groups across disposable GitLab runners](#reuse-across-gitlab-pushes) while keeping open discussions visible. Experimental and off by default. |
 | 📊 Follow team reviews | [Private HTML reports](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md) show reach, applied suggestions, turnaround, estimated cost and delivery failures. [Try the offline demo](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/telemetry.md#try-the-offline-demo). |
 
 This unofficial integration ships the `ocr-ci` command. Install the upstream
@@ -147,6 +147,7 @@ Use the branch point as `BASE`. Keep `--reuse` from the first review to
 Across commits, keep the same worktree and base. If DLP hides a finding,
 independent files can still qualify for [local reuse](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/local.md#review-a-fix-after-an-earlier-review).
 Analysis requests the full range. GitLab has a separate [opt-in workflow](#reuse-across-gitlab-pushes).
+See the [reuse tables and first-to-final review examples](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/reuse.md) for both modes.
 Before a large review, use `ocr-ci local range main HEAD --reuse --preview` to [count files without calling the model](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/review-limits.md).
 Local history accepts up to 512 files including exclusions. If the toolkit
 cannot prepare that history, `--reuse` stops before model work.
@@ -163,7 +164,7 @@ for full commands, report examples and troubleshooting.
 ## Compare GitLab options
 
 Both integrations use the same OCR engine, post inline discussions and
-summarize the review. The [official GitLab example](https://github.com/alibaba/open-code-review/blob/v1.15.3/examples/gitlab_ci/README.md)
+summarize the review. The [official GitLab example](https://github.com/alibaba/open-code-review/blob/v1.15.7/examples/gitlab_ci/README.md)
 has fewer moving parts. The toolkit adds checks for teams that review the
 same MR across several pushes or use review results for approval.
 
@@ -171,10 +172,11 @@ same MR across several pushes or use review results for approval.
 | --- | --- | --- |
 | Setup | Copy the job and posting script. Install OCR via npm. | Pin a compatible wheel and OCR binary. Configure a bot and a trusted rules branch. |
 | Review scope | Compare the fetched target branch with the source commit. | Check the MR diff base and source SHA. Load rules from a protected revision. |
+| Review work across pushes | The example filters repeat comments. | [Reuse eligible work](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/reuse.md) across disposable runners, including compatible OCR upgrades. |
 | Repeat findings | Optionally skip comments on overlapping lines with `OCR_INCREMENTAL`. | Match the finding and its location across pushes. Keep human replies and resolutions. |
 | Publishing | Post discussions directly and update a summary note. | Stage drafts by default, publish them in sequence and verify delivery. |
 | Team policy | Route by category or severity and optionally fail CI at a severity threshold. | Check coverage, evidence and target protection before allowing automatic approval. |
-| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.15.3/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
+| Impact analysis | The [sample job](https://github.com/alibaba/open-code-review/blob/v1.15.7/examples/gitlab_ci/.gitlab-ci.yml) runs a standard review. | With [`OCR_ANALYSIS=label`](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#one-shot-analysis) configured, add `ocr-analysis` for a separate report on the next eligible run. |
 
 Need a bot that also writes MR descriptions or runs commands from comments?
 [PR-Agent for GitLab](https://github.com/The-PR-Agent/pr-agent/blob/4cde855327df6ae430543c3a4f69e126844d9325/docs/docs/installation/gitlab.md)
@@ -242,8 +244,9 @@ ocr-ci review --reuse --result "$review_result" --stderr "$review_stderr" -- \
   --rule examples/gitlab/rules.json --format json || export OCR_EXIT_CODE=$?
 ```
 
-Keep `ocr-ci post` unchanged in the same job. Only a full run can seed
-the next push. Budget for a full review if the history cannot be verified.
+Keep `ocr-ci post` in the same job. With protected enriched history,
+partial jobs can forward verified groups from the
+original full review. Budget for full review if history cannot be verified.
 See [requirements and recovery](https://github.com/xeonvs/open-code-review-toolkit/blob/main/docs/gitlab.md#experimental-file-reuse).
 
 ## How GitLab reviews evolve

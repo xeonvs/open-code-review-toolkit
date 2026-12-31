@@ -29,8 +29,8 @@ from ocr_toolkit import (
     gitlab_history,
     local_chatgpt,
     local_continuation,
-    local_incremental,
     local_registration,
+    local_reuse_session,
     mcp_config,
     preflight,
     review_analysis,
@@ -173,13 +173,13 @@ from ocr_toolkit.evidence.workspace import WorkspaceRange
 from ocr_toolkit.federation import start_gateway
 from ocr_toolkit.federation.contracts import RUN_SECONDS as FEDERATION_RUN_SECONDS
 from ocr_toolkit.federation.contracts import Registry
-from ocr_toolkit.local_incremental_state import CACHE_NAME as INCREMENTAL_CACHE_NAME
-from ocr_toolkit.local_incremental_state import IncrementalError
+from ocr_toolkit.local_reuse_state import CACHE_NAME as REUSE_CACHE_NAME
+from ocr_toolkit.local_reuse_state import DependencyReason, ReuseError
 from ocr_toolkit.native_capabilities import (
-    NativeCapability,
     qualified_local_review_assets,
     require_native_inference_url,
     supports_native_capability,
+    verified_executables,
 )
 from ocr_toolkit.ocr_result import (
     MAX_TOOLKIT_MCP_USAGE_COUNT,
@@ -197,6 +197,7 @@ from ocr_toolkit.ocr_result import (
     OcrResultMissing,
     OcrResultTooLarge,
     OcrToolkitAdvisory,
+    ResultReplacement,
     background_recommended_advisory,
     inspect_ocr_result,
     load_ocr_result,
@@ -256,6 +257,7 @@ from ocr_toolkit.providers.gitlab_ci import acquire_gitlab_ci_outcomes
 from ocr_toolkit.providers.gitlab_discussions import acquire_gitlab_context
 from ocr_toolkit.providers.local import (
     FreshLocalOutputs,
+    append_history_outcome,
     local_report_parts,
     prepare_local_report_path,
     publish_local_report,
@@ -272,8 +274,6 @@ from ocr_toolkit.reporting.analysis_failure import (
     primary_failure,
 )
 from ocr_toolkit.reporting.federation import reconcile as reconcile_federation
-from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
-from ocr_toolkit.reporting.incremental import IncrementalReport
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
 from ocr_toolkit.reporting.model import (
     ExecutionFacts,
@@ -284,9 +284,16 @@ from ocr_toolkit.reporting.model import (
 )
 from ocr_toolkit.reporting.preview import Preview
 from ocr_toolkit.reporting.result import project_failed_coverage
+from ocr_toolkit.reporting.reuse import PENDING_SAVE, ReuseReport
+from ocr_toolkit.reporting.reuse import RESULT_KEY as REUSE_RESULT_KEY
 from ocr_toolkit.reporting.reuse_decision import ReuseRefused
 from ocr_toolkit.repository_coverage import RepositoryCoverage, coverage_from_projection
-from ocr_toolkit.result_contract import OcrResultContractError, ReviewOutcome, parse_result_outcome
+from ocr_toolkit.result_contract import (
+    OcrResultContractError,
+    ReviewOutcome,
+    has_refiled_comment,
+    parse_result_outcome,
+)
 from ocr_toolkit.result_diagnostics import (
     ResultDiagnostic,
     evidence_rejection_cause,
@@ -337,6 +344,7 @@ from ocr_toolkit.tool_read_misses import ReadMissKind, classify_read_miss
 
 STDERR_PROBE_BYTES = 64 * 1024
 BACKGROUND_PREVIEW_STDERR_BYTES = 64 * 1024
+GITLAB_HISTORY_PREVIEW_TIMEOUT = 10.0
 DEFAULT_DIAGNOSTIC_CHARS = 4_000
 DLP_REASONS = ("forbidden", "invalid_text", "laundering", "limit", "pii", "secret")
 BACKGROUND_SOFT_WARNING_RE = re.compile(
@@ -374,8 +382,8 @@ MAX_TOOL_FAILURE_ERROR_CHARS = 32_768
 MAX_TOOL_FAILURE_ARGUMENT_CHARS = 32_768
 MAX_TOOL_FAILURE_ARGUMENT_BYTES = 131_072
 MAX_TOOL_FAILURE_LOG_FIELD_CHARS = 500
-FEDERATED_INCREMENTAL_REASON = (
-    "Incremental reuse is unavailable while governed external MCP tools are configured."
+FEDERATED_GROUP_REUSE_REASON = (
+    "Reuse is unavailable while governed external MCP tools are configured."
 )
 
 
@@ -489,6 +497,7 @@ class BackgroundQualification:
     excluded_diff: tuple[PreviewExclusion, ...] = ()
     preview_stdout: bytes = b""
     omission_asset: tuple[int, str] | None = None
+    supplemented_background: Path | None = None
 
 
 class BackgroundQualificationRejected(ReviewRunnerError):
@@ -559,11 +568,15 @@ class ReviewRunState:
     continue_local: bool = False
     obsolete_checkpoint: local_continuation.Continuation | None = None
     continuation: local_continuation.Continuation | None = None
-    incremental: bool = False
+    # Public local --reuse enables both group proofs and file history.
+    # Native qualification can exercise group proofs in isolation.
+    group_reuse: bool = False
     reuse: bool = False
     gitlab_reuse: bool = False
     history: gitlab_history.History | None = None
-    incremental_session: local_incremental.IncrementalSession | None = None
+    history_unavailable: gitlab_history.FullReason = gitlab_history.FullReason.PROFILE
+    reuse_session: local_reuse_session.ReuseSession | None = None
+    history_save: str = "not_saved"
     history_binding: tuple[Path | None, object] | None = dataclass_field(default=None, repr=False)
     registration: local_registration.Registration | None = dataclass_field(default=None, repr=False)
     native_root: Path | None = None
@@ -642,6 +655,7 @@ class ReviewIdentity:
     policy_protection: str | None = None
     protection_mode: str | None = None
     ci_job_id: str | None = None
+    repository_rule: str | None = dataclass_field(default=None, repr=False)
 
     @property
     def context_state(self) -> str:
@@ -699,6 +713,15 @@ class EnrichmentReceipt:
     bootstrap_hints: dict[str, int]
     forbidden_sources: tuple[ForbiddenValue, ...] = ()
     legacy_policy: bool = False
+    # In-memory comparison inputs only. Never copy raw threads to the receipt.
+    history_threads: tuple[object, ...] | None = dataclass_field(
+        default=None, repr=False, compare=False
+    )
+    history_bot_id: int | None = dataclass_field(default=None, repr=False, compare=False)
+    history_omitted: int | None = dataclass_field(default=None, repr=False, compare=False)
+    history_run_id: str | None = dataclass_field(default=None, repr=False, compare=False)
+    history_policy: ContextPolicy | None = dataclass_field(default=None, repr=False, compare=False)
+    history_checks: tuple[str, ...] = dataclass_field(default=(), repr=False, compare=False)
 
 
 def _write_isolated_runtime_config(
@@ -2184,7 +2207,7 @@ def _finalize_ocr_result(
             TOOLKIT_GITLINK_SELECTION_KEY,
             TOOLKIT_REVIEW_SELECTION_KEY,
             WORKSPACE_RESULT_KEY,
-            INCREMENTAL_RESULT_KEY,
+            REUSE_RESULT_KEY,
             gitlab_history.KEY,
             analysis_advice.RESULT_KEY,
             analysis_job.RECOVERY_KEY,
@@ -2216,11 +2239,11 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR did not prove the local continuation coverage"
                 ) from exc
-        incremental = state.incremental_session if state is not None else None
-        if incremental is not None:
+        session = state.reuse_session if state is not None else None
+        if session is not None:
             try:
-                incremental.verify_native(payload, evidence_actions=evidence_action_counts)
-            except IncrementalError as exc:
+                session.verify_native(payload, evidence_actions=evidence_action_counts)
+            except ReuseError as exc:
                 raise ReviewRunnerError(str(exc)) from exc
 
         def check_review_manifest(candidate: dict[str, object]) -> GitignoreOmissions | None:
@@ -2240,6 +2263,20 @@ def _finalize_ocr_result(
                 raise ReviewRunnerError(
                     "OCR manifest did not prove the immutable selected/excluded partition"
                 ) from exc
+        # A relocated line may now pass the manifest check on an unrelated selected
+        # file. The original warning can disappear during publication filtering.
+        history = state.history if state is not None else None
+        narrowed = bool(
+            (history and history.skipped) or (session and (session.skipped or session.carried))
+        )
+        if narrowed:
+            if has_refiled_comment(warnings):
+                raise ReviewRunnerError(
+                    "OCR moved a finding between files during partial review "
+                    "(comment_refiled). Run a full review without reuse."
+                )
+            if history is not None:
+                history.relocation_checked = True
         if state is not None and analysis_result is not None:
             analysis_result["budget"] = state.analysis.budget
             if identity.target_protection != "local" and state.label_job is not None:
@@ -2279,6 +2316,15 @@ def _finalize_ocr_result(
             native_version=native_version,
             review_range=admitted_range,
         )
+        # Scoped OCR may reject a foreign target and still finish the job
+        # successfully. Check the original counters before DLP drops the
+        # details. A later successful call cannot prove the same target.
+        if narrowed and failure_telemetry.by_tool.get("code_comment"):
+            client = "GitLab" if history else "local"
+            raise ReviewRunnerError(
+                f"OCR rejected a finding during partial {client} review "
+                "(code_comment). Run a full review without reuse."
+            )
         if state is not None:
             state.enter("mcp-use")
         metadata = _review_receipt(
@@ -2298,7 +2344,7 @@ def _finalize_ocr_result(
             failure_telemetry = replace(failure_telemetry, missing_file=0, past_end=0)
         comments = payload.get("comments")
         requests: dict[str, set[tuple[int, int]]] = {}
-        if dlp_enabled and isinstance(comments, list):
+        if (dlp_enabled or session is not None) and isinstance(comments, list):
             for comment in comments:
                 if (
                     isinstance(comment, dict)
@@ -2354,6 +2400,18 @@ def _finalize_ocr_result(
                 forbidden_matcher=ForbiddenMatcher.compile(forbidden),
                 dlp_enabled=dlp_enabled,
             )
+            omitted = (
+                session.skipped | (session.carried or {}).keys()
+                if session
+                else history.skipped
+                if history
+                else set()
+            )
+            if not admitted_diagram.referenced_paths.isdisjoint(omitted):
+                raise ReviewRunnerError(
+                    "The new diagram references a file omitted from this review. "
+                    "Run a full review without --reuse."
+                )
             metadata["diagram"] = diagram_payload(admitted_diagram)
         if state is not None:
             evidence = metadata.get("evidence")
@@ -2367,10 +2425,7 @@ def _finalize_ocr_result(
                 }
             state.observe("mcp-use", "passed", facts=facts)
             state.enter("dlp")
-        history = state.history if state is not None else None
-        qualifier = (
-            incremental if incremental is not None and incremental.reuse is not None else history
-        )
+        qualifier = session if session is not None and session.reuse is not None else history
         projected, publication, filtered = _publication_projection(
             payload,
             forbidden=forbidden,
@@ -2500,17 +2555,23 @@ def _finalize_ocr_result(
                 )
             except OcrResultContractError as exc:
                 raise ReviewRunnerError("admitted review report is inconsistent") from exc
-            if incremental is not None:
+            if session is not None:
                 try:
-                    finalized, report = incremental.admit(finalized, report, forbidden=forbidden)
+                    finalized, report = session.admit(
+                        finalized,
+                        report,
+                        source_session=source_session,
+                        forbidden=forbidden,
+                        federation=mcp.get("federation") if isinstance(mcp, dict) else None,
+                    )
                 except (OSError, ValueError, RuntimeError) as exc:
                     raise ReviewRunnerError(
                         "carried findings could not be safely revalidated"
                     ) from exc
-            elif state is not None and state.incremental and composition.external_servers:
-                full_review = IncrementalReport((), 0, full_reason=FEDERATED_INCREMENTAL_REASON)
-                finalized = local_incremental.bounded_incremental_result(finalized, full_review)
-                report = replace(report, incremental=full_review)
+            elif state is not None and state.group_reuse and composition.external_servers:
+                full_review = ReuseReport((), 0, full_reason=FEDERATED_GROUP_REUSE_REASON)
+                finalized = local_reuse_session.bounded_reuse_result(finalized, full_review)
+                report = replace(report, reuse=full_review)
         if state is not None and state.advice is not None:
             finalized[analysis_advice.RESULT_KEY] = state.advice.payload()
         if state is not None and state.history is not None:
@@ -2519,6 +2580,7 @@ def _finalize_ocr_result(
             except gitlab_history.UNAVAILABLE as exc:
                 if state.history.skipped:
                     raise ReviewRunnerError("Could not verify GitLab reuse coverage") from exc
+                print("GitLab history: no inventory, reason=handoff", file=sys.stderr)
         return finalized
 
     try:
@@ -2825,8 +2887,9 @@ def _qualify_review_background(
     retain_preview: bool = False,
     darwin_ocr: DarwinOCR | None = None,
     child_environment: dict[str, str] | None = None,
+    timeout: float | None = None,
 ) -> BackgroundQualification:
-    """Ask the installed qualified OCR to classify the exact production background."""
+    """Ask installed OCR to qualify the background with an optional native launch limit."""
 
     preview_directory = Path(tempfile.mkdtemp(prefix="background-preview-", dir=session_home))
     preview_directory.chmod(0o700)
@@ -2853,6 +2916,7 @@ def _qualify_review_background(
                         else child_environment
                     ),
                     darwin_ocr,
+                    timeout=timeout,
                 )
         except OSError as exc:
             raise ReviewRunnerError(f"could not execute OCR background preview: {exc}") from exc
@@ -2942,7 +3006,10 @@ def _bind_gitignore_preview_executable(
     ):
         raise ReviewRunnerError("OCR preview selection changed after executable qualification")
     return replace(
-        checked, omission_asset=asset, preview_stdout=qualification.preview_stdout
+        checked,
+        omission_asset=asset,
+        preview_stdout=qualification.preview_stdout,
+        supplemented_background=qualification.supplemented_background,
     ), pinned
 
 
@@ -3014,14 +3081,14 @@ def _history_arguments(artifacts: EvidenceArtifacts, args: list[str]) -> list[st
 def _preview_result(
     state: ReviewRunState, args: list[str], qualification: BackgroundQualification
 ) -> Preview:
-    session = state.incremental_session
+    session = state.reuse_session
     if session is not None and session.reuse is not None:
         work = session.verify_assignment()
         session.reuse.check_capacity()
     elif state.reuse:
         raise ReuseRefused("settings")
     else:
-        work = local_incremental.fresh_workload(qualification.preview_stdout)
+        work = local_reuse_session.fresh_workload(qualification.preview_stdout)
     efforts = _option_values(args, "--effort")
     if len(efforts) > 1 or (efforts and efforts[0] not in configure.REVIEW_EFFORTS):
         raise ReviewRunnerError("Ambiguous review effort")
@@ -3035,6 +3102,27 @@ def _preview_result(
         analysis_budget=analysis.budget,
         plan=state.plan is not None,
     )
+
+
+def _prior_work(
+    full: dict[str, local_reuse_session.PreviewFile], paths: set[str], bootstrap: str
+) -> str:
+    """Show the omitted portion of the qualified inventory to the fresh tasks."""
+    from ocr_toolkit.evidence.project import MAX_BOOTSTRAP_MAX_BYTES, MAX_BOOTSTRAP_MAX_CHARS
+
+    rows = []
+    for path, row in full.items():
+        if path in paths:
+            data = json.dumps([path, row.status, row.insertions, row.deletions], ensure_ascii=True)
+            rows.append(
+                "<prior_work>"
+                + data.replace("<", r"\u003c").replace(">", r"\u003e")
+                + "</prior_work>"
+            )
+    text = bootstrap + "\n" + "\n".join(rows) + "\n"
+    if len(text) > MAX_BOOTSTRAP_MAX_CHARS or len(text.encode()) > MAX_BOOTSTRAP_MAX_BYTES:
+        raise gitlab_history.Fallback(gitlab_history.FullReason.HISTORY_LIMIT)
+    return text
 
 
 def _run_background_qualified_review(
@@ -3055,12 +3143,12 @@ def _run_background_qualified_review(
     """Run the model review only after installed OCR accepts its background."""
 
     status_review = _status_review(identity)
-    incremental = state.incremental_session if state is not None else None
+    session = state.reuse_session if state is not None else None
     isolate_analysis = bool(
         state
         and state.analysis.enabled
         and state.workspace is None
-        and (projection is not None or incremental is not None)
+        and (projection is not None or session is not None)
     )
     if gitlink_detected:
         if state is not None:
@@ -3090,10 +3178,10 @@ def _run_background_qualified_review(
         if state is not None and state.darwin_ocr is not None
         else {}
     )
-    preview_environment = incremental.child_environment if incremental is not None else None
+    preview_environment = session.child_environment if session is not None else None
     if state is not None and state.analysis.enabled and projection is None:
         preview_environment = _ocr_child_environment(preview_environment)
-        if state.local and state.workspace is None and incremental is None:
+        if state.local and state.workspace is None and session is None:
             preview_environment = local_analysis_environment(preview_environment)
         else:
             preview_environment.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
@@ -3106,7 +3194,7 @@ def _run_background_qualified_review(
             **({"projection": projection} if projection is not None else {}),
             **(
                 {"retain_preview": True}
-                if incremental is not None
+                if session is not None
                 or isolate_analysis
                 or (
                     state
@@ -3130,45 +3218,84 @@ def _run_background_qualified_review(
             if proposal is not None:
                 candidate_args, paths = proposal
                 try:
+                    deadline = time.monotonic() + GITLAB_HISTORY_PREVIEW_TIMEOUT
+                    background = None
+                    if not state.history.repeat and (
+                        state.history.groups is not None or state.history.diagram
+                    ):
+                        # The original bootstrap must survive a rejected second preview.
+                        previous = artifacts.bootstrap.read_text(encoding="utf-8")
+                        supplemented = _prior_work(state.history.full, paths, previous)
+                        background = session_home / "prior-work.md"
+                        write_private_text(background, supplemented)
+                        candidate_args[candidate_args.index("--background-file") + 1] = str(
+                            background
+                        )
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError
                     candidate = _qualify_review_background(
                         candidate_args,
                         ocr_binary=ocr_binary,
                         session_home=session_home,
                         projection=projection,
                         retain_preview=True,
+                        timeout=remaining,
                         **guard_options,
                     )
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError
                     if state.history.confirm(candidate.preview_stdout, paths):
                         production_args = candidate_args
-                        qualification = candidate
-                        print(f"GitLab history: reusing {len(paths)} clean files.", file=sys.stderr)
-                except (ReviewRunnerError, ValueError):
-                    print("GitLab history preview rejected. Running full review.", file=sys.stderr)
-        if incremental is not None:
-            narrowed_args = incremental.select(qualification.preview_stdout)
+                        qualification = replace(candidate, supplemented_background=background)
+                except (
+                    _ArtifactTooLarge,
+                    local_reuse_session.PreviewLimit,
+                    subprocess.TimeoutExpired,
+                    TimeoutError,
+                ):
+                    state.history.fallback = DependencyReason.BUDGET
+                except gitlab_history.Fallback as exc:
+                    state.history.fallback = exc.reason
+                except (ReviewRunnerError, ValueError, OSError):
+                    state.history.fallback = gitlab_history.FullReason.PREVIEW_INVALID
+        if session is not None:
+            narrowed_args = session.select(qualification.preview_stdout)
             continuation = state.continuation if state is not None else None
             if continuation is not None and continuation.prior is not None:
                 snapshot = continuation.prior
                 completed = {item.path for item in snapshot.reusable.values()}
                 selected = {item.path for item in snapshot.selected.values()}
                 if (
-                    incremental.reuse is not None
-                    and incremental.full is not None
-                    and selected == incremental.reuse.keys.keys()
-                    and completed == incremental.reuse.matching.keys()
-                    and incremental.reuse.checkpoint_digest == snapshot.digest(continuation.scope)
+                    session.reuse is not None
+                    and session.full is not None
+                    and selected == session.reuse.keys.keys()
+                    and completed == session.reuse.matching.keys()
+                    and session.reuse.checkpoint_digest == snapshot.digest(continuation.scope)
                     and all(
-                        origin[0] == incremental.review_range.head
-                        for origin in incremental.reuse.matching.values()
+                        origin[0] == session.review_range.head
+                        for origin in session.reuse.matching.values()
                     )
                 ):
-                    incremental.resumed = completed
-                    incremental.reason_code = "reuse_continuation"
+                    session.resumed = completed
+                    session.reason_code = "reuse_continuation"
                     narrowed_args = None
                 else:
                     continuation.prior = None
             if narrowed_args is not None:
                 try:
+                    if session.diagram_observed and session.replay_diagram is None:
+                        assert session.full is not None
+                        prior = _prior_work(
+                            session.full,
+                            set(session.proposed or {}),
+                            artifacts.bootstrap.read_text(encoding="utf-8"),
+                        )
+                        background = session_home / "prior-work.md"
+                        write_private_text(background, prior)
+                        narrowed_args[narrowed_args.index("--background-file") + 1] = str(
+                            background
+                        )
                     narrowed = _qualify_review_background(
                         narrowed_args,
                         ocr_binary=ocr_binary,
@@ -3176,12 +3303,17 @@ def _run_background_qualified_review(
                         projection=projection,
                         retain_preview=True,
                         **guard_options,
-                        child_environment=incremental.child_environment,
+                        child_environment=session.child_environment,
                     )
-                except (BackgroundQualificationRejected, BackgroundPreviewUnclassified):
-                    incremental.reason_code = "reuse_preview_rejected"
+                except (
+                    BackgroundQualificationRejected,
+                    BackgroundPreviewUnclassified,
+                    gitlab_history.Fallback,
+                    OSError,
+                ):
+                    session.reason_code = "reuse_preview_rejected"
                 else:
-                    if incremental.confirm(narrowed.preview_stdout):
+                    if session.confirm(narrowed.preview_stdout):
                         production_args = narrowed_args
                         qualification = narrowed
                         if state is not None:
@@ -3348,8 +3480,8 @@ def _run_background_qualified_review(
         projected = analysis_view.environment
     elif projection is not None:
         projected = projection.child_environment()
-    elif incremental is not None:
-        projected = incremental.child_environment
+    elif session is not None:
+        projected = session.child_environment
     if composition is not None and not (state and state.preview_only):
         if state is not None:
             state.enter("mcp-preflight")
@@ -3374,7 +3506,7 @@ def _run_background_qualified_review(
             selected = frozenset(entry.path for entry in qualification.selected_diff)
         elif state.local and state.progress is not None:
             try:
-                selected = local_incremental.selected_preview_paths(qualification.preview_stdout)
+                selected = local_reuse_session.selected_preview_paths(qualification.preview_stdout)
             except (ValueError, RecursionError):
                 pass
         files = None
@@ -3401,9 +3533,9 @@ def _run_background_qualified_review(
             session_id = continuation.native_session(session_home)
         except (OSError, ValueError):
             continuation.prior = None
-            if incremental is not None:
-                incremental.resumed.clear()
-                incremental.reason_code = "reuse_continuation_input"
+            if session is not None:
+                session.resumed.clear()
+                session.reason_code = "reuse_continuation_input"
             print(
                 "Local continuation could not prepare native input. Starting a full review.",
                 file=sys.stderr,
@@ -3428,8 +3560,8 @@ def _run_background_qualified_review(
             child_options["child_environment"] = projected
         if analysis_view is not None:
             child_options["native_root"] = analysis_view.root
-        if incremental is not None:
-            incremental.begin_review()
+        if session is not None:
+            session.begin_review()
         if session_id is not None and continuation is not None:
             code = run_review(
                 result_path,
@@ -3441,10 +3573,10 @@ def _run_background_qualified_review(
             # Empty stdout and the closed native refusal prove no model work began.
             if code != 0 and _native_resume_refused(result_path, stderr_path):
                 continuation.prior = None
-                if incremental is not None:
-                    incremental.resumed.clear()
-                    incremental.reason_code = "reuse_continuation_changed"
-                    incremental.begin_review()
+                if session is not None:
+                    session.resumed.clear()
+                    session.reason_code = "reuse_continuation_changed"
+                    session.begin_review()
                 print("Local continuation inputs changed. Starting a full review.", file=sys.stderr)
                 session_id = None
         if session_id is None:
@@ -3464,6 +3596,8 @@ def _run_background_qualified_review(
                         state.label_job.reserve()
                     except Unconfirmed as exc:
                         raise ReviewRunnerError(str(exc)) from exc
+                if state is not None and state.gitlab_reuse:
+                    gitlab_history.report_selection(state.history, state.history_unavailable)
                 code = run_review(
                     result_path, stderr_path, native_args, ocr_binary=ocr_binary, **child_options
                 )
@@ -3475,7 +3609,7 @@ def _run_background_qualified_review(
             except (RepositoryEvidenceError, OSError) as exc:
                 _discard_unadmitted_result(result_path)
                 raise ReviewRunnerError("Analysis repository changed during execution") from exc
-    except IncrementalError as exc:
+    except ReuseError as exc:
         raise ReviewRunnerError(str(exc)) from exc
     finally:
         if (
@@ -3867,7 +4001,9 @@ def _prepare_policy_context(
         raise ReviewRunnerError(f"{authority_kind} OCR rule does not exist")
     policy_rules = artifacts.policy_rules
     write_private_bytes(policy_rules, content)
-    return identity, _replace_rule_argument(ocr_args, rule, str(policy_rules))
+    return replace(identity, repository_rule=repository_path), _replace_rule_argument(
+        ocr_args, rule, str(policy_rules)
+    )
 
 
 def _context_texts(context: MergeRequestContext) -> tuple[str, ...]:
@@ -3956,6 +4092,7 @@ def _prepare_enrichment(
     reader: GitRepositoryReader,
     *,
     dlp_enabled: bool = True,
+    capture_history: bool = False,
 ) -> tuple[mcp_config.MCPContextConfig | None, EnrichmentReceipt | None]:
     """Acquire forge context; legacy references are parsed but never executed."""
 
@@ -3980,6 +4117,7 @@ def _prepare_enrichment(
         raise ReviewRunnerError("enriched review context requires validated MR metadata")
     policy = load_protected_policy(reader.read_blob, policy_sha=identity.policy_sha)
     legacy_policy = policy.schema_version != "ocr.review-context-policy/v4"
+    capture_history = capture_history and dlp_enabled and not legacy_policy
     if legacy_policy:
         print(
             "OCR context policy migration v1: legacy policy consumed; references not executed",
@@ -3996,6 +4134,10 @@ def _prepare_enrichment(
     discussion_policy = policy.forge_discussions
     remediation_policy = policy.remediation_threads
     ci_policy = policy.ci_outcomes
+    history_threads = None
+    history_bot_id = None
+    history_omitted = None
+    history_checks = ()
     discussion_origin = ContextOrigin(
         source="forge:gitlab_discussions", adapter="gitlab", tenant="project"
     )
@@ -4015,6 +4157,7 @@ def _prepare_enrichment(
                 now=now,
                 deadline=acquisition_deadline,
                 forbidden=adapter_secrets,
+                capture_history=capture_history,
             )
         except GitLabProviderError:
             for origin, source_policy in (
@@ -4027,8 +4170,13 @@ def _prepare_enrichment(
                 degradation["unavailable"] += 1
                 required_degraded = required_degraded or source_policy.required
         else:
+            if capture_history:
+                history_threads = snapshot.history_threads
+                history_bot_id = snapshot.history_bot_id
             if discussion_policy is not None and snapshot.discussions is not None:
                 discussion_snapshot = snapshot.discussions
+                if capture_history:
+                    history_omitted = discussion_snapshot.omitted
                 completeness[discussion_origin.source] = discussion_snapshot.state
                 if discussion_snapshot.state != "complete":
                     if discussion_snapshot.state == "mutated":
@@ -4096,6 +4244,8 @@ def _prepare_enrichment(
             degradation["unavailable"] += 1
             required_degraded = required_degraded or ci_policy.required
         else:
+            if capture_history:
+                history_checks = tuple(record.digest for record in ci_snapshot.records)
             completeness[ci_origin] = ci_snapshot.state
             if ci_snapshot.state != "complete":
                 degradation["invalid"] += max(1, ci_snapshot.invalid)
@@ -4215,6 +4365,12 @@ def _prepare_enrichment(
         forbidden_sources=tuple(forbidden_sources),
         legacy_policy=legacy_policy,
         bootstrap_hints=dict(sorted(ci_hints.items())),
+        history_threads=history_threads,
+        history_bot_id=history_bot_id,
+        history_omitted=history_omitted,
+        history_run_id=run_id if capture_history else None,
+        history_policy=policy if capture_history else None,
+        history_checks=history_checks,
     )
     return (
         mcp_config.MCPContextConfig(
@@ -4279,13 +4435,10 @@ def _save_local_history(state: ReviewRunState, code: int) -> bool:
     """Update history after delivery and return whether a retry checkpoint was saved."""
 
     checkpoint = state.continuation
-    if (
-        checkpoint is None
-        and state.obsolete_checkpoint is None
-        and state.incremental_session is None
-    ):
+    if checkpoint is None and state.obsolete_checkpoint is None and state.reuse_session is None:
         return False
     if state.history_binding is None:
+        state.history_save = "auth_unverified"
         print(report_labels()["history_auth_unverified"], file=sys.stderr)
         return False
     store, original = state.history_binding
@@ -4296,11 +4449,12 @@ def _save_local_history(state: ReviewRunState, code: int) -> bool:
             else local_continuation.operator_auth_scope(store)
         )
     except (OSError, ValueError):
+        state.history_save = "auth_unverified"
         print(report_labels()["history_auth_unverified"], file=sys.stderr)
         return False
     if current != original:
-        key = "history_registration_changed" if state.registration else "history_auth_changed"
-        print(report_labels()[key], file=sys.stderr)
+        state.history_save = "registration_changed" if state.registration else "auth_changed"
+        print(report_labels()["history_" + state.history_save], file=sys.stderr)
         return False
 
     if state.obsolete_checkpoint is not None and code == 0 and state.result_admitted:
@@ -4312,13 +4466,58 @@ def _save_local_history(state: ReviewRunState, code: int) -> bool:
             f"Local continuation checkpoint directory: {str(checkpoint.path.parent)!a}",
             file=sys.stderr,
         )
-    if state.incremental_session is not None:
-        state.incremental_session.save(
+    if state.reuse_session is not None:
+        state.history_save = state.reuse_session.save(
             checkpoint_digest=checkpoint.pending.digest(checkpoint.scope)
             if saved and checkpoint is not None and checkpoint.pending is not None
             else ""
         )
     return saved
+
+
+def _report_history_save(
+    outcome: str,
+    result: Path,
+    result_identity: os.stat_result | None,
+    markdown: Path,
+    original: os.stat_result,
+    delivery: FreshLocalOutputs | None,
+) -> None:
+    """Confirm persistence independently of admission, Analysis and retry hints."""
+
+    labels = report_labels()
+    message = labels["history_outcome"].format(outcome=labels["history_" + outcome])
+    if delivery is not None:
+        result, markdown = delivery.outputs["result"], delivery.outputs["report"]
+        original = delivery.delivered["report"]
+
+    def update(payload: dict[str, Any]) -> dict[str, Any]:
+        reuse_payload = payload.get(REUSE_RESULT_KEY)
+        if not isinstance(reuse_payload, dict) or reuse_payload.get("history_save") != PENDING_SAVE:
+            raise ValueError("no reserved history field")
+        reuse_payload["history_save"] = outcome
+        return payload
+
+    try:
+        if delivery is not None:
+            delivery.verify()
+        append_history_outcome(markdown, original, message)
+    except (OSError, ValueError):
+        print(labels["history_report_failed"], file=sys.stderr)
+    try:
+        if delivery is not None:
+            delivery.verify()
+            result_identity = delivery.delivered.get("result")
+        if result_identity is None:
+            raise ValueError("no delivered result")
+        identity = ResultReplacement(result_identity)
+        try:
+            transform_ocr_result(result, update, identity=identity)
+        finally:
+            if delivery is not None and identity.replacement is not None:
+                delivery.delivered["result"] = identity.replacement
+    except (OSError, ValueError, OcrResultMalformed, OcrResultMissing, OcrResultTooLarge):
+        print(labels["history_result_failed"], file=sys.stderr)
 
 
 def run_evidence_review(
@@ -4330,7 +4529,7 @@ def run_evidence_review(
     report_path: Path | None = None,
     debug_dir: Path | None = None,
     continue_local: bool = False,
-    incremental: bool = False,
+    group_reuse: bool = False,
     reuse: bool = False,
     workspace: WorkspaceRange | None = None,
     plan_path: str | None = None,
@@ -4340,23 +4539,23 @@ def run_evidence_review(
     """Run the review and deliver an admitted local report or a closed failure summary."""
 
     if preview is not None and (
-        not local or debug_dir or delivery or continue_local or incremental or report_path
+        not local or debug_dir or delivery or continue_local or group_reuse or report_path
     ):
         raise ReviewRunnerError("Preview requires a standalone local source")
-    if workspace is not None and (not local or reuse or continue_local or incremental):
+    if workspace is not None and (not local or reuse or continue_local or group_reuse):
         raise ReviewRunnerError("Workspace review is local and does not support reuse")
     if reuse and not local and not is_merge_request_environment(os.environ):
         raise ReviewRunnerError("--reuse requires --local or a GitLab merge request")
-    if (continue_local or incremental) and not local:
+    if (continue_local or group_reuse) and not local:
         raise ReviewRunnerError("Recovery requires local review")
-    if continue_local and incremental:
-        raise ReviewRunnerError("local continuation and incremental review are separate modes")
+    if continue_local and group_reuse:
+        raise ReviewRunnerError("local continuation and group-only reuse are mutually exclusive")
     state = ReviewRunState(
         local=local,
         preview_only=preview is not None,
         workspace=workspace,
         continue_local=continue_local,
-        incremental=incremental or (reuse and local),
+        group_reuse=group_reuse or (reuse and local),
         reuse=reuse and local,
         gitlab_reuse=reuse and not local,
     )
@@ -4442,13 +4641,11 @@ def run_evidence_review(
             assert destination is not None
             try:
                 state_directory = Path.home().resolve() / local_continuation.STATE_DIRECTORY.parent
-                incremental_cache = (
-                    artifacts.root / LEGACY_ARTIFACT_DIRECTORY / INCREMENTAL_CACHE_NAME
-                )
+                reuse_cache = artifacts.root / LEGACY_ARTIFACT_DIRECTORY / REUSE_CACHE_NAME
                 if any(path.is_relative_to(state_directory) for path in outputs):
                     raise ReviewRunnerError("local outputs must be outside private review state")
-                if any(path.is_relative_to(incremental_cache) for path in outputs):
-                    raise ReviewRunnerError("local outputs must be separate from incremental state")
+                if any(path.is_relative_to(reuse_cache) for path in outputs):
+                    raise ReviewRunnerError("local outputs must be separate from reuse state")
             except (OSError, ValueError, RuntimeError) as exc:
                 raise ReviewRunnerError(
                     "local output destination is unavailable or unsafe"
@@ -4553,7 +4750,7 @@ def run_evidence_review(
                     report_labels()["reuse_budget_notice"],
                     file=sys.stderr,
                 )
-        if state.analysis.enabled and state.incremental:
+        if state.analysis.enabled and state.group_reuse:
             print(
                 report_labels()["reuse_analysis_full"],
                 file=sys.stderr,
@@ -4652,10 +4849,17 @@ def run_evidence_review(
             if workspace is not None:
                 report = replace(report, workspace_base=workspace.base)
             state.enter("reporting")
+            record_save = (
+                state.reuse and report.reuse is not None and bool(report.reuse.history_reason)
+            )
+            result_identity = None
+            if record_save and delivery is None and state.result_admitted:
+                with suppress(OSError):
+                    result_identity = result_path.lstat()
             try:
                 assert report_destination is not None
                 if state.analysis.enabled or state.advice is not None:
-                    publish_local_report(
+                    report_identity = publish_local_report(
                         report,
                         report_destination,
                         _local_analysis_section(state, analysis_output),
@@ -4663,7 +4867,7 @@ def run_evidence_review(
                     if state.debug is not None:
                         state.debug.capture_parts("summary.md", local_report_parts(report))
                 else:
-                    publish_local_report(report, report_destination)
+                    report_identity = publish_local_report(report, report_destination)
                 if state.debug is not None and not state.analysis.enabled:
                     state.debug.capture("summary.md", report_destination)
                 if delivery is not None:
@@ -4692,7 +4896,16 @@ def run_evidence_review(
                 raise ReviewRunnerError("local report output failed") from exc
             state.observe("reporting", "passed", facts={"report_artifact": True, "console": True})
             saved = _save_local_history(state, code)
-            if code == 0 and report.incremental is not None and report.incremental.incomplete:
+            if record_save:
+                _report_history_save(
+                    state.history_save,
+                    result_path,
+                    result_identity,
+                    report_destination,
+                    report_identity,
+                    delivery,
+                )
+            if code == 0 and report.reuse is not None and report.reuse.incomplete:
                 code = 1
             if state.rate_limited:
                 if saved and state.reuse:
@@ -4704,7 +4917,7 @@ def run_evidence_review(
                     workspace is None
                     and not state.continue_local
                     and not state.analysis.enabled
-                    and not state.incremental
+                    and not state.group_reuse
                 ):
                     print(
                         report_labels()["reuse_rate_hint"],
@@ -4875,7 +5088,7 @@ def _advise_analysis(state: ReviewRunState, ocr_args: list[str]) -> None:
         # The main review still performs its mandatory qualification.
         advice = analysis_advice.Advice()
     state.advice = analysis_advice.Decision(
-        advice, policy, state.analysis.budget, state.incremental
+        advice, policy, state.analysis.budget, state.group_reuse
     )
     state.analysis = replace(state.analysis, enabled=state.advice.run_analysis)
     print(state.advice.describe(), file=sys.stderr)
@@ -4915,7 +5128,7 @@ def _run_evidence_review(
             or state.analysis.enabled
             or state.analysis.label
             or state.continue_local
-            or state.incremental
+            or state.group_reuse
             or state.workspace is not None
         ):
             native_binary = _resolve_ocr_binary()
@@ -4925,7 +5138,7 @@ def _run_evidence_review(
                 raise ReviewRunnerError(
                     "Workspace OCR executable must be outside the source repository"
                 )
-            if sys.platform == "darwin" and (state.continue_local or state.incremental):
+            if sys.platform == "darwin" and (state.continue_local or state.group_reuse):
                 if not DarwinOCR.available():
                     raise ReviewRunnerError(
                         "Protected local OCR launch requires macOS 14.4 or newer and the toolkit macOS dependencies"
@@ -4991,7 +5204,7 @@ def _run_evidence_review(
     _prepare_review_output_artifacts(result_path, stderr_path)
     print("OCR evidence preflight: collecting immutable review refs", file=sys.stderr)
     previous_home = os.environ.get("HOME")
-    operator_home = Path.home() if state.continue_local or state.incremental else None
+    operator_home = Path.home() if state.continue_local or state.group_reuse else None
     session_home = Path(
         tempfile.mkdtemp(
             prefix="ocr-toolkit-session-",
@@ -5048,6 +5261,15 @@ def _run_evidence_review(
                                 "installed OCR lacks qualified Behavior/Impact Analysis"
                             )
                         state.analysis = replace(state.analysis, enabled=True)
+                        if (
+                            state.gitlab_reuse
+                            and state.label_plan is None
+                            and identity.context_mode in {"metadata", "enriched"}
+                            and identity.context is not None
+                        ):
+                            from ocr_toolkit.gitlab_history_context import review_intent
+
+                            identity = replace(identity, context=review_intent(identity.context))
                         if state.label_plan is not None:
                             if not supports_plan(native_version):
                                 raise ValueError("--plan requires a plan-qualified OCR release")
@@ -5173,6 +5395,7 @@ def _run_evidence_review(
                 artifacts,
                 GitRepositoryReader(Path.cwd()),
                 dlp_enabled=dlp_enabled,
+                capture_history=state.gitlab_reuse,
             )
             if state.debug is not None:
                 diagnostic_count = len(store.diagnostics) + sum(
@@ -5227,12 +5450,12 @@ def _run_evidence_review(
                 profile="gitlab_mr" if identity.mr_author_id is not None else "local",
                 context=context_config,
                 allow_external=not identity.limited_unprotected,
-                **({"history": True} if state.incremental or state.continue_local else {}),
+                **({"history": True} if state.group_reuse or state.continue_local else {}),
                 # Native --repo changes the MCP process cwd. Bind the original
                 # locked store consistently across the full run and reuse rounds.
                 **(
                     {"artifact_root": str(artifacts.root)}
-                    if state.analysis.enabled or state.incremental
+                    if state.analysis.enabled or state.group_reuse
                     else {}
                 ),
                 **({"gateway": gateway} if gateway is not None else {}),
@@ -5261,7 +5484,7 @@ def _run_evidence_review(
                 protected_policy_fallback=(
                     identity.target_protection == "unprotected" and identity.has_protected_policy
                 ),
-                reserve_diagram_space=state.incremental and not servers and dlp_enabled,
+                reserve_diagram_space=state.group_reuse and not servers,
             )
             write_private_text(artifacts.bootstrap, bootstrap)
             if state.debug is not None:
@@ -5322,40 +5545,35 @@ def _run_evidence_review(
         state.enter("preview")
         ocr_binary = native_binary or _resolve_ocr_binary()
         reuse_binary = None
+        file_asset = None
         local_diagram = diagram_requested(state.diagram_mode, local=True)
         if (
-            (state.continue_local or state.incremental)
-            and dlp_enabled
-            and not servers
+            (state.continue_local or state.group_reuse)
+            and (dlp_enabled or state.reuse)
+            and (not servers or state.reuse)
             and (not state.continue_local or not local_diagram)
             and not gitlink_detected
             and (projection is None or not projection.gitlink_diff)
         ):
-            capability: NativeCapability = (
-                "local_review_continuation" if state.continue_local else "local_review_incremental"
+            # Toolkit exclusions use native preview and the verified current
+            # executable. Only native session recovery needs its own handoff.
+            assets = (
+                verified_executables(native_version)
+                if state.reuse
+                else qualified_local_review_assets(
+                    native_version,
+                    "local_review_continuation"
+                    if state.continue_local
+                    else "local_review_incremental",
+                )
             )
             if state.darwin_ocr is None:
-                reuse_binary = preflight.stage_local_review_executable(
-                    ocr_binary, native_version, capability, session_home
-                )
-            elif state.darwin_ocr.asset in qualified_local_review_assets(
-                native_version, capability
-            ):
-                reuse_binary = state.darwin_ocr.path
-        file_asset = None
-        if state.incremental and reuse_binary is not None:
-            file_asset = (
-                state.darwin_ocr.asset
-                if state.darwin_ocr is not None
-                else preflight.qualified_local_executable_identity(
-                    reuse_binary, native_version, "local_review_incremental"
-                )
-            )
+                staged = preflight.stage_verified_executable(ocr_binary, assets, session_home)
+                if staged is not None:
+                    reuse_binary, file_asset = staged
+            elif state.darwin_ocr.asset in assets:
+                reuse_binary, file_asset = state.darwin_ocr.path, state.darwin_ocr.asset
         if state.reuse and not gitlink_detected:
-            if not dlp_enabled:
-                raise ReuseRefused("dlp")
-            if servers:
-                raise ReuseRefused("federation")
             if projection is not None and projection.gitlink_diff:
                 raise ReuseRefused("gitlink")
             if reuse_binary is None or file_asset is None:
@@ -5374,6 +5592,8 @@ def _run_evidence_review(
                 raise ReviewRunnerError("Cannot verify the OCR ChatGPT registration") from exc
         continuation_qualified = (
             state.reuse
+            and dlp_enabled
+            and not servers
             and not state.analysis.enabled
             and not local_diagram
             and reuse_binary is not None
@@ -5408,21 +5628,21 @@ def _run_evidence_review(
                         "Local continuation could not bind the inputs. Starting a full review.",
                         file=sys.stderr,
                     )
-        if state.incremental and servers:
-            print(f"{FEDERATED_INCREMENTAL_REASON} Starting a full review.", file=sys.stderr)
-        elif state.incremental and reuse_binary is None:
+        if state.group_reuse and servers and not state.reuse:
+            print(f"{FEDERATED_GROUP_REUSE_REASON} Starting a full review.", file=sys.stderr)
+        elif state.group_reuse and reuse_binary is None:
             print(
-                "Local incremental review is unavailable for these inputs. Starting a full review.",
+                "Local review reuse is unavailable for these inputs. Starting a full review.",
                 file=sys.stderr,
             )
-        elif state.incremental:
+        elif state.group_reuse:
             try:
                 auth_scope = state.bind_history(native_store)
             except (OSError, ValueError) as exc:
                 if state.reuse:
                     raise ReuseRefused("settings") from exc
                 print(
-                    "OCR incremental review could not bind the native registration. "
+                    "OCR review reuse could not bind the native registration. "
                     "Starting a full review.",
                     file=sys.stderr,
                 )
@@ -5453,14 +5673,15 @@ def _run_evidence_review(
                         else None,
                         reserve_diagram_space=True,
                     )
-                state.incremental_session = local_incremental.prepare(
+                state.reuse_session = local_reuse_session.prepare(
                     artifacts,
                     effective_range,
                     args=production_args,
                     native_version=native_version,
                     operator_home=operator_home,
                     bootstrap=bootstrap,
-                    external_tools=False,
+                    external_tools=bool(servers),
+                    federation=composition if servers else None,
                     diagram=local_diagram,
                     dlp_enabled=dlp_enabled,
                     store=store,
@@ -5483,49 +5704,43 @@ def _run_evidence_review(
                         ForbiddenValue(v, "operator_secret") for v in composition.secret_values
                     ),
                 )
-        if state.reuse and state.incremental_session is None:
+        if state.reuse and state.reuse_session is None:
             state.continuation = None
             if not gitlink_detected:
                 raise ReuseRefused("settings")
-        if state.continuation is not None or state.incremental_session is not None:
+        if state.continuation is not None or state.reuse_session is not None:
             assert reuse_binary is not None
             ocr_binary = reuse_binary
         # A version alone does not qualify the executable for an approval exception.
         read_miss_version = None
-        pinned = None
+        asset = None
         if not state.local:
-            pinned = preflight.stage_local_review_executable(
-                ocr_binary, native_version, "file_read_misses", session_home
+            read_assets = qualified_local_review_assets(native_version, "file_read_misses")
+            staged = preflight.stage_verified_executable(
+                ocr_binary,
+                verified_executables(native_version) if state.gitlab_reuse else read_assets,
+                session_home,
             )
-            if pinned is not None:
-                ocr_binary = pinned
-                read_miss_version = native_version
+            if staged is not None:
+                ocr_binary, asset = staged
+                if asset in read_assets:
+                    read_miss_version = native_version
         elif preflight.local_review_executable_qualified(
             ocr_binary, native_version, "file_read_misses"
         ):
             read_miss_version = native_version
-        if state.gitlab_reuse and pinned is None:
-            pinned = preflight.stage_local_review_executable(
-                ocr_binary, native_version, "local_review_incremental", session_home
-            )
-            if pinned is not None:
-                ocr_binary = pinned
-        if state.gitlab_reuse and pinned is not None:
+        if state.gitlab_reuse and asset is not None:
             from ocr_toolkit.posting.settings import strict_posting
 
-            asset = preflight.qualified_local_executable_identity(
-                ocr_binary, native_version, "local_review_incremental"
-            )
+            generating = diagram_requested(state.diagram_mode, local=False)
+            collector = diagram_execution.collector if diagram_execution is not None else None
             if (
-                asset
-                and dlp_enabled
-                and not servers
-                and not state.analysis.enabled
+                dlp_enabled
+                and (not state.analysis.enabled or state.plan is None)
                 and not gitlink_detected
                 and projection is not None
                 and not projection.gitlink_diff
-                and enrichment is None
-                and state.diagram_mode == "off"
+                and (not generating or collector is not None)
                 and strict_posting()
             ):
                 try:
@@ -5534,18 +5749,27 @@ def _run_evidence_review(
                         effective_range,
                         production_args,
                         artifacts,
-                        asset,
                         bootstrap,
                         store,
                         summary,
                         tuple(composition.secret_values),
+                        enrichment=enrichment,
+                        projection=projection,
+                        composition=composition,
+                        diagram_run_id=collector.run_id
+                        if generating and collector is not None
+                        else None,
                     )
+                    state.history.analysis = state.analysis.enabled
+                    if state.label_job:
+                        if state.history.groups:
+                            state.history.groups.live["analysis_label"] = "requested"
+                        elif state.history.metadata_live:
+                            state.history.metadata_live["analysis_label"] = "requested"
+                except gitlab_history.Fallback as exc:
+                    state.history_unavailable = exc.reason
                 except (*gitlab_history.UNAVAILABLE, OCRConfigError):
-                    pass
-        if state.gitlab_reuse and state.history is None:
-            print(
-                "GitLab history unavailable for this profile. Running full review.", file=sys.stderr
-            )
+                    state.history_unavailable = gitlab_history.FullReason.OTHER
         exit_code, background_qualification = _run_background_qualified_review(
             result_path,
             stderr_path,
@@ -5563,7 +5787,7 @@ def _run_evidence_review(
                 if state.local
                 or state.progress is not None
                 or state.analysis.enabled
-                or state.history is not None
+                or state.gitlab_reuse
                 else {}
             ),
         )
@@ -5593,8 +5817,8 @@ def _run_evidence_review(
         previous_mask = _block_termination_signals()
         try:
             try:
-                if state.incremental_session is not None:
-                    state.incremental_session.observe_rule_inputs()
+                if state.reuse_session is not None:
+                    state.reuse_session.observe_rule_inputs()
                 if gateway is not None:
                     try:
                         receipt = gateway.close()
@@ -5644,8 +5868,8 @@ def _run_evidence_review(
                 except (OSError, ValueError):
                     action_snapshot = {}
                 if exit_code == 0 or partial:
-                    if state.incremental_session is not None:
-                        state.incremental_session.observe_native_dependencies(
+                    if state.reuse_session is not None:
+                        state.reuse_session.observe_native_dependencies(
                             session_home, native_root=state.native_root
                         )
                     evidence_action_counts, protocol = read_execution_receipt(
@@ -5659,6 +5883,7 @@ def _run_evidence_review(
                                 evidence_action_counts,
                                 store,
                                 summary,
+                                native_root=state.native_root,
                             )
                         except (
                             *gitlab_history.UNAVAILABLE,
@@ -5666,11 +5891,15 @@ def _run_evidence_review(
                             OcrResultTooLarge,
                             OcrResultMalformed,
                         ):
-                            print("GitLab history: no verified dependency trace.", file=sys.stderr)
+                            # The final handoff explains the missing inventory exactly once.
+                            pass
                     if native_version is not None and not state.local:
                         review_runtime = runtime_observation(
                             native_version,
-                            instructions_bytes=_private_artifact_size(artifacts.bootstrap),
+                            instructions_bytes=_private_artifact_size(
+                                background_qualification.supplemented_background
+                                or artifacts.bootstrap
+                            ),
                             context_bytes=(
                                 _private_artifact_size(artifacts.context_store)
                                 if enrichment is not None
@@ -5930,7 +6159,7 @@ def _failed_review_result_is_partial(
                 TOOLKIT_PRIVATE_DIAGNOSTIC_KEY,
                 TOOLKIT_GITLINK_SELECTION_KEY,
                 TOOLKIT_REVIEW_SELECTION_KEY,
-                INCREMENTAL_RESULT_KEY,
+                REUSE_RESULT_KEY,
                 analysis_advice.RESULT_KEY,
                 review_analysis.PRIVATE_RESULT_KEY,
             )
@@ -5995,11 +6224,15 @@ def _execute_native_review(
     environment: dict[str, str],
     guard: DarwinOCR | None,
     supervision: tuple[int, Callable[[], str | None]] | None = None,
+    *,
+    timeout: float | None = None,
 ) -> int:
     if guard is not None:
         if binary != guard.path:
             raise ReviewRunnerError("Qualified OCR path changed before launch")
-        return guard.run(["review", *arguments], stdout=stdout, stderr=stderr, env=environment)
+        return guard.run(
+            ["review", *arguments], stdout=stdout, stderr=stderr, env=environment, timeout=timeout
+        )
     if supervision is not None:
         interval, poll = supervision
         return run_supervised_review(
@@ -6017,6 +6250,7 @@ def _execute_native_review(
         stdout=stdout,
         stderr=stderr,
         env=environment,
+        timeout=timeout,
     ).returncode
 
 

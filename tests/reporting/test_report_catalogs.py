@@ -16,8 +16,8 @@ from ocr_toolkit.posting.payloads import build_marked_note_body
 from ocr_toolkit.providers.local import local_summary
 from ocr_toolkit.reporting.analysis_failure import AnalysisFailure, DispatchStop, PrimaryFailure
 from ocr_toolkit.reporting.diagram import diagram_section
-from ocr_toolkit.reporting.incremental import BaselineGroups, CheckpointReport, IncrementalReport
 from ocr_toolkit.reporting.model import report_from_result
+from ocr_toolkit.reporting.reuse import BaselineGroups, CheckpointReport, ReuseReport
 from ocr_toolkit.result_contract import parse_result_outcome
 from ocr_toolkit.review_analysis import markdown_section
 from ocr_toolkit.telemetry.publications import parse_publication
@@ -100,10 +100,10 @@ def test_reuse_diagram_and_dispatch_cost_survive_translation(monkeypatch):
         manifest_result("complete", selected=["one"], completed=["one"]),
         execution=execution_facts(),
     )
-    reuse = IncrementalReport(
+    reuse = ReuseReport(
         (), 0, skipped_files=(("src/main.py", "a" * 40, "unit"),), reviewed_now=1, unfinished=0
     )
-    text = local_summary(replace(report, incremental=reuse))
+    text = local_summary(replace(report, reuse=reuse))
     assert "Проверено сейчас — 1" in text and "Пропущено — 1" in text
     assert "последняя проверка" in text and "`src/main.py`" in text and "`unit`" in text
 
@@ -138,14 +138,14 @@ def test_nested_report_sections_keep_the_catalog_selected_at_render_start(
     )
     assessment = BaselineGroups(2, 1, (("read_truncated", 1),))
     groups = (("one.py",),)
-    reuse = IncrementalReport(
+    reuse = ReuseReport(
         (),
         0,
         baseline_groups=assessment,
         baseline_members=groups,
         checkpoint=CheckpointReport(groups, 2, 0, assessment),
     )
-    local = local_summary(replace(report, incremental=reuse), labels=labels)
+    local = local_summary(replace(report, reuse=reuse), labels=labels)
     public = summarize_result(0, 0, 0, 0, diagram=diagram)
     for text in (local, public):
         assert labels["diagram_title"] in text and labels["diagram_notice"] in text
@@ -173,7 +173,7 @@ def test_local_checkpoint_explains_only_the_applicable_refusal(
         manifest_result("complete", selected=["one"], completed=["one"]),
         execution=execution_facts(),
     )
-    reuse = IncrementalReport(
+    reuse = ReuseReport(
         (),
         0,
         checkpoint=CheckpointReport(eligible, 1, 0, None, narrowed=narrowed, filtered=filtered),
@@ -181,7 +181,7 @@ def test_local_checkpoint_explains_only_the_applicable_refusal(
         reviewed_now=1,
         unfinished=0,
     )
-    text = local_summary(replace(report, incremental=reuse))
+    text = local_summary(replace(report, reuse=reuse))
     assert "Продолжена проверка `one.py`" in text
     for key in ("reuse_filtered", "reuse_narrowed", "reuse_refusal"):
         assert (report_labels()[key] in text) is (key == reason)
@@ -193,7 +193,7 @@ def test_skipped_files_do_not_count_as_fresh_or_carried_review(monkeypatch):
     report = report_from_result(
         manifest_result("skipped", selected=[]), execution=execution_facts()
     )
-    reuse = IncrementalReport(
+    reuse = ReuseReport(
         (),
         0,
         skipped_files=(("prior.py", "b" * 40, "previous"),),
@@ -202,7 +202,7 @@ def test_skipped_files_do_not_count_as_fresh_or_carried_review(monkeypatch):
         reviewed_now=0,
         unfinished=0,
     )
-    text = local_summary(replace(report, incremental=reuse))
+    text = local_summary(replace(report, reuse=reuse))
     assert labels["reuse_no_fresh"].format(skipped=1, carried=0) in text
     assert (
         labels["reuse_match"] in text
@@ -303,7 +303,7 @@ def test_corrupt_localized_counter_does_not_inherit_technical_totals(monkeypatch
 
 def test_local_finding_ownership_and_code_survive_translation(monkeypatch):
     from ocr_toolkit.providers.local import local_report_parts
-    from ocr_toolkit.reporting.incremental import ReusedFile
+    from ocr_toolkit.reporting.reuse import ReusedFile
 
     monkeypatch.setenv("OCR_REVIEW_LANGUAGE", "ru")
     comments = [
@@ -319,12 +319,12 @@ def test_local_finding_ownership_and_code_survive_translation(monkeypatch):
     report = report_from_result(
         {"status": "success", "comments": comments, "warnings": []}, execution=execution_facts()
     )
-    reuse = IncrementalReport(
+    reuse = ReuseReport(
         (ReusedFile("app.py", "a" * 40, "unit", ()),),
         0,
         unconfirmed_files=(ReusedFile("worker.py", "b" * 40, "unit", ()),),
     )
-    text = "".join(local_report_parts(replace(report, incremental=reuse)))
+    text = "".join(local_report_parts(replace(report, reuse=reuse)))
     assert "### Замечание 1 — `app.py:L7` — Перенесено из" in text
     assert "### Замечание 2 — `worker.py:L7` — Прежнее замечание из" in text
     assert text.count("Unchanged model text") == 2
@@ -397,11 +397,11 @@ def test_localized_counts_reject_duplicate_observations_across_languages():
 
 
 def test_assignment_remains_separate_from_admitted_counts_in_compact_results():
-    from ocr_toolkit.reporting.incremental import ReusedFile
+    from ocr_toolkit.reporting.reuse import ReusedFile
     from ocr_toolkit.reporting.reuse_decision import Workload
 
     prior = ReusedFile("prior.py", "a" * 40, "previous", ())
-    item = IncrementalReport(
+    item = ReuseReport(
         (),
         1,
         unconfirmed_files=(prior,),
@@ -421,6 +421,6 @@ def test_assignment_remains_separate_from_admitted_counts_in_compact_results():
             result = report_from_result(
                 manifest_result("skipped", selected=[]), execution=execution_facts()
             )
-            text = local_summary(replace(result, incremental=report), labels=labels)
+            text = local_summary(replace(result, reuse=report), labels=labels)
             assert labels["reuse_assigned"].format(**item.assignment.counts()) in text
             assert (labels["reuse_unreconciled"] in text) is (report is not item)

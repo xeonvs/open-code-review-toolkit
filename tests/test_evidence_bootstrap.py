@@ -13,6 +13,7 @@ from ocr_toolkit.evidence.project import (
     MANDATORY_EVIDENCE_INSTRUCTION,
     _clip,
     equivalent_file_review_bootstrap,
+    file_review_prefix,
     render_bootstrap,
 )
 from ocr_toolkit.evidence.review_context import merge_request_context_record
@@ -92,7 +93,7 @@ def test_refs_and_output_instructions_survive_clipping_together():
 
 
 @pytest.mark.parametrize(
-    "count, material, max_chars, max_bytes, ordinary_clips, incremental_clips",
+    "count, material, max_chars, max_bytes, ordinary_clips, reuse_clips",
     (
         (8, "x" * 60, DEFAULT_BOOTSTRAP_MAX_CHARS, DEFAULT_BOOTSTRAP_MAX_BYTES, False, False),
         (20, "x" * 60, DEFAULT_BOOTSTRAP_MAX_CHARS, DEFAULT_BOOTSTRAP_MAX_BYTES, False, True),
@@ -101,8 +102,8 @@ def test_refs_and_output_instructions_survive_clipping_together():
     ),
     ids=("unclipped", "diagram-only-threshold", "large-overview", "utf8-byte-limit"),
 )
-def test_incremental_bootstraps_keep_identical_file_review_bytes(
-    tmp_path, count, material, max_chars, max_bytes, ordinary_clips, incremental_clips
+def test_reuse_bootstraps_keep_identical_file_review_bytes(
+    tmp_path, count, material, max_chars, max_bytes, ordinary_clips, reuse_clips
 ):
     store = bootstrap_store()
     store.diagnostics = [f"Overview {index:03d} {material}" for index in range(count)]
@@ -118,12 +119,14 @@ def test_incremental_bootstraps_keep_identical_file_review_bytes(
     file_bytes, diagram_bytes = file_path.read_bytes(), diagram_path.read_bytes()
 
     assert ("Optional overview truncated" in ordinary) == ordinary_clips
-    assert ("Optional overview truncated" in file_only) == incremental_clips
+    assert ("Optional overview truncated" in file_only) == reuse_clips
     assert material.encode("utf-8") in file_bytes
     assert len(augmented) <= max_chars and len(diagram_bytes) <= max_bytes
     assert diagram_bytes == file_bytes + _DIAGRAM_GUIDANCE.encode("utf-8")
+    assert file_review_prefix(augmented).encode("utf-8") == file_bytes
+    assert (file_review_prefix(augmented) == ordinary) == (not reuse_clips)
     assert equivalent_file_review_bootstrap(augmented, file_only)
-    assert equivalent_file_review_bootstrap(augmented, ordinary) == (not incremental_clips)
+    assert equivalent_file_review_bootstrap(augmented, ordinary) == (not reuse_clips)
 
 
 def test_diagram_equivalence_rejects_any_non_suffix_change():
@@ -136,6 +139,9 @@ def test_diagram_equivalence_rejects_any_non_suffix_change():
     assert not equivalent_file_review_bootstrap(augmented.replace("café", "cafe\u0301"), file_only)
     assert not equivalent_file_review_bootstrap(augmented + "\n", file_only)
     assert not equivalent_file_review_bootstrap(_DIAGRAM_GUIDANCE + file_only, file_only)
+    for malformed in (file_only, augmented + "\n", _DIAGRAM_GUIDANCE + file_only):
+        with pytest.raises(ValueError, match="unverified diagram guidance"):
+            file_review_prefix(malformed)
 
 
 @pytest.mark.parametrize("chars,bytes_", ((255, 1024), (7951, 1024), (2300, 1023), (2300, 65537)))
