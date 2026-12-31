@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ocr_toolkit.common.filesystem import fsync_directory
+from ocr_toolkit.common.filesystem import fsync_directory, same_file_identity
 from ocr_toolkit.common.redaction import RedactedKeyCollision, sanitize_ocr_value
 
 PUBLIC_FINDING_FIELDS = frozenset(
@@ -576,11 +576,20 @@ def encode_ocr_result(result: Mapping[str, Any]) -> bytes:
     )
 
 
+@dataclass(slots=True)
+class ResultReplacement:
+    """Bind a post-delivery update to the original and replacement file identities."""
+
+    original: os.stat_result
+    replacement: os.stat_result | None = None
+
+
 def transform_ocr_result(
     path: Path,
     transformer: Callable[[dict[str, Any]], Mapping[str, Any]],
     *,
     optional_field: str | None = None,
+    identity: ResultReplacement | None = None,
 ) -> dict[str, Any]:
     """Atomically replace one hostile OCR result with a validated transformation.
 
@@ -598,6 +607,12 @@ def transform_ocr_result(
     try:
         descriptor = _open_result_at(parent_descriptor, path)
         opened = os.fstat(descriptor)
+        if identity is not None and (
+            not same_file_identity(identity.original, opened)
+            or identity.original.st_size != opened.st_size
+            or identity.original.st_mtime_ns != opened.st_mtime_ns
+        ):
+            raise OcrResultMissing("delivered result changed before update")
         input_limit = _analysis_input_limit(limit) if optional_field is not None else limit
         result = decode_ocr_json(_read_descriptor(descriptor, limit=input_limit))
         if not isinstance(result, dict):
@@ -646,6 +661,7 @@ def transform_ocr_result(
         try:
             _write_all(temporary_descriptor, encoded)
             os.fsync(temporary_descriptor)
+            replacement = os.fstat(temporary_descriptor)
         except OSError as exc:
             raise OcrResultMissing(
                 f"could not write private OCR result replacement: {exc}"
@@ -665,6 +681,8 @@ def transform_ocr_result(
         except OSError as exc:
             raise OcrResultMissing(f"could not replace private OCR result: {exc}") from exc
         temporary_name = ""
+        if identity is not None:
+            identity.replacement = replacement
         fsync_directory(parent_descriptor)
         return transformed
     finally:

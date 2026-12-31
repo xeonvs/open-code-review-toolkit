@@ -11,13 +11,13 @@ from ocr_toolkit.diagrams.contracts import DiagramResult
 from ocr_toolkit.ocr_result import OcrToolkitAdvisory
 from ocr_toolkit.reporting.analysis_failure import AnalysisFailure
 from ocr_toolkit.reporting.dlp import admission_dlp_state, admitted_outcome_for_summary
-from ocr_toolkit.reporting.incremental import IncrementalReport
 from ocr_toolkit.reporting.metadata import format_token_usage_summary
 from ocr_toolkit.reporting.result import (
     CoverageDiagnostics,
     normalize_coverage_diagnostics,
     read_failed_coverage,
 )
+from ocr_toolkit.reporting.reuse import ReuseReport
 from ocr_toolkit.reporting.reuse_decision import ReuseDecision
 from ocr_toolkit.reporting.usage import (
     format_tool_calls_summary,
@@ -86,7 +86,7 @@ class ReviewReport:
     review_range: ReviewRange | None = None
     diagram: DiagramResult | None = None
     prepared_prose: bool = False
-    incremental: IncrementalReport | None = None
+    reuse: ReuseReport | None = None
     workspace_base: str = ""
     analysis_failure: AnalysisFailure | None = None
 

@@ -41,7 +41,6 @@ cache: []
 variables:
   GIT_STRATEGY: clone
   GIT_DEPTH: "0"
-  OCR_REVIEW_DIAGRAM_MODE: "off"
   OCR_AUTO_APPROVE: "false"
 artifacts:
   paths: [.ocr-ci-history.json]
@@ -51,7 +50,9 @@ artifacts:
 Reserve the artifact path. Start the script with
 `test ! -e .ocr-ci-history.json && test ! -L .ocr-ci-history.json || exit 1`.
 After a full selection and successful post, push one fix and check the MR
-summary for verified skips. A narrowed review creates no new inventory.
+summary for verified skips. All three context modes can forward eligible work after
+a partial review. Keep earlier job artifacts available. For protected enriched history and one-shot Analysis,
+see the [four-push example](../../docs/reuse.md#four-pushes).
 The five-day window covers a weekend. Keep private results and logs out
 of artifacts. See [retention and DLP limits](../../docs/gitlab.md#experimental-file-reuse).
 

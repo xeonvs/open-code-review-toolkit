@@ -8,6 +8,8 @@ import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Callable
+from datetime import datetime
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
@@ -421,6 +423,79 @@ sys.addaudithook(guard)
     return active, denied
 
 
+def price_fixture(name: str, snapshot: dict[str, Any]) -> Path:
+    state = Path.cwd() / name
+    state.mkdir(mode=0o700)
+    file = state / "snapshot.json"
+    file.write_text(json.dumps(snapshot), encoding="utf-8")
+    file.chmod(0o600)
+    return state
+
+
+def check_price_updates(invoke: Callable[..., str], state: Path) -> tuple[Path, Path, Path]:
+    """Follow partial, unavailable and restored catalog responses through installed collection."""
+
+    file = state / "snapshot.json"
+    initial = json.loads(file.read_text())
+    initial_capture = initial["prices_at"]
+    assert initial["prices_at_by_model"] == dict.fromkeys(
+        (PROJECT_MODEL, RUN_MODEL), initial_capture
+    )
+    legacy = initial.copy()
+    del legacy["prices_at_by_model"]
+    legacy_state = price_fixture("legacy-price-state", legacy)
+    invoke(
+        "collect",
+        "--update",
+        costs=True,
+        state_dir=state,
+        catalog_stage="partial",
+        warning="Price catalog refresh incomplete. Retained rate sets: 1. Models without rates: 0.",
+    )
+    mixed = json.loads(file.read_text())
+    fresh_capture = mixed["prices_at_by_model"][RUN_MODEL]
+    assert datetime.fromisoformat(fresh_capture) > datetime.fromisoformat(initial_capture)
+    assert mixed["prices_at_by_model"] == {PROJECT_MODEL: initial_capture, RUN_MODEL: fresh_capture}
+    assert mixed["prices_at"] is None
+    assert mixed["prices"] == {
+        PROJECT_MODEL: {"prompt": "0.001", "completion": "0.002"},
+        RUN_MODEL: {"prompt": "0.004", "completion": "0.006"},
+    }
+    for stage in ("outage", "empty"):
+        invoke(
+            "collect",
+            "--update",
+            costs=True,
+            state_dir=state,
+            catalog_stage=stage,
+            warning="Price catalog unavailable. Retained rate sets: 2. Models without rates: 0.",
+        )
+        saved = json.loads(file.read_text())
+        for field in ("prices", "prices_at", "prices_at_by_model"):
+            assert saved[field] == mixed[field], (stage, field)
+    reappeared_state = price_fixture("reappeared-price-state", saved)
+    invoke(
+        "collect", "--update", costs=True, state_dir=reappeared_state, catalog_stage="reappeared"
+    )
+    reappeared = json.loads((reappeared_state / "snapshot.json").read_text())
+    restored_capture = reappeared["prices_at"]
+    assert datetime.fromisoformat(restored_capture) > datetime.fromisoformat(fresh_capture)
+    assert reappeared["prices_at_by_model"] == dict.fromkeys(
+        (PROJECT_MODEL, RUN_MODEL), restored_capture
+    )
+    assert reappeared["prices"] == {
+        PROJECT_MODEL: {"prompt": "0.003", "completion": "0.005"},
+        RUN_MODEL: mixed["prices"][RUN_MODEL],
+    }
+    cleared_state = price_fixture("cleared-price-state", reappeared)
+    invoke("collect", "--update", state_dir=cleared_state)
+    cleared = json.loads((cleared_state / "snapshot.json").read_text())
+    assert cleared["costs_enabled"] is False
+    assert cleared["prices"] is cleared["prices_at"] is None
+    assert cleared["prices_at_by_model"] == {}
+    return legacy_state, reappeared_state, cleared_state
+
+
 def main(cli: Path) -> None:
     """Exercise installed collection and offline reporting against synthetic GitLab data."""
 
@@ -434,11 +509,21 @@ def main(cli: Path) -> None:
     launcher.chmod(0o700)
     environment = {**os.environ, "PATH": str(Path.cwd())}
 
-    def invoke(action: str, *options: str, state_dir: Path = state, costs: bool = False) -> str:
+    def invoke(
+        action: str,
+        *options: str,
+        state_dir: Path = state,
+        costs: bool = False,
+        catalog_stage: str | None = None,
+        warning: str | None = None,
+    ) -> str:
         flags = [] if costs else ["--no-costs"]
+        settings = environment.copy()
+        if catalog_stage is not None:
+            settings["OCR_LLM_MODELS_URL"] += f"/{catalog_stage}"
         result = subprocess.run(
             [str(cli), "telemetry", action, "--state-dir", str(state_dir), *flags, *options],
-            env=environment,
+            env=settings,
             capture_output=True,
             text=True,
             timeout=45,
@@ -447,6 +532,15 @@ def main(cli: Path) -> None:
         assert not error.exists(), error.read_text(encoding="utf-8")
         assert result.returncode == 0, (action, result.stderr)
         assert MASKED_MODEL not in result.stdout + result.stderr
+        if warning is not None:
+            assert warning in result.stderr, result.stderr
+            for value in (
+                PROJECT_MODEL,
+                RUN_MODEL,
+                settings["OCR_LLM_MODELS_URL"],
+                settings["OCR_LLM_TOKEN"],
+            ):
+                assert value not in result.stderr
         return result.stdout.strip()
 
     for updated in (False, True):
@@ -550,7 +644,11 @@ def main(cli: Path) -> None:
         assert bool(snapshot["prices"]) == admitted
         models = [mr["reviews"][0].get("model") for mr in snapshot["records"]]
         assert models == ([None, RUN_MODEL] if admitted else [None])
-    assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 3
+        if admitted:
+            legacy_state, reappeared_state, cleared_state = check_price_updates(
+                invoke, priced_state
+            )
+    assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 7
     assumed_state = Path.cwd() / "assumed-state"
     payload = fixture_responses(False)
     project = f"projects/{PROJECT}"
@@ -581,7 +679,7 @@ def main(cli: Path) -> None:
         "until": "2020-11-03",
     }
     assert set(assumed["prices"]) == {PROJECT_MODEL}
-    assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 3
+    assert reads.read_text().splitlines() == ["OCR_LLM_MODEL"] * 7
     launcher.unlink()
     responses.unlink()
     sealed_snapshot = (state / "snapshot.json").read_bytes()
@@ -722,12 +820,37 @@ def main(cli: Path) -> None:
         ):
             assert (quality[key]["numerator"], quality[key]["denominator"]) == (numerator, 13)
             assert html.count(f"({numerator}/13)") >= 3
-    for anonymous in (False, True):
+    for lang in ("en", "ru"):
+        for anonymous in (False, True):
+            active.unlink()
+            flags = ("--anonymize",) if anonymous else ()
+            priced = Path(
+                invoke("report", "--lang", lang, *flags, costs=True, state_dir=priced_state)
+            )
+            assert active.is_file() and not denied.exists()
+            check_priced_report(priced, lang, anonymous)
+    for cost_state, expected in ((legacy_state, "0.504"), (reappeared_state, "1.125")):
         active.unlink()
-        flags = ("--anonymize",) if anonymous else ()
-        priced = Path(invoke("report", "--lang", "en", *flags, costs=True, state_dir=priced_state))
+        path = Path(invoke("report", "--lang", "en", costs=True, state_dir=cost_state))
         assert active.is_file() and not denied.exists()
-        check_priced_report(priced, anonymous)
+        report = json.loads((path / "report.json").read_text())
+        scope, cost = report["scope"], report["technical"]["cost"]
+        saved = json.loads((cost_state / "snapshot.json").read_text())
+        assert scope["prices_at_status"] == "common" and scope["prices_at"] == saved["prices_at"]
+        assert 'class="price-capture">Rates captured ' in (path / "report.html").read_text()
+        assert Decimal(str(cost["estimated_usd"])) == Decimal(expected)
+        assert cost["pricing_coverage"] == {"numerator": 2, "denominator": 2, "value": 1.0}
+    for cost_state, costs in ((reappeared_state, False), (cleared_state, True)):
+        active.unlink()
+        snapshot_file = cost_state / "snapshot.json"
+        before_report = snapshot_file.read_bytes()
+        path = Path(invoke("report", "--lang", "en", costs=costs, state_dir=cost_state))
+        assert active.is_file() and not denied.exists()
+        assert snapshot_file.read_bytes() == before_report
+        report = json.loads((path / "report.json").read_text())
+        assert "cost" not in report["technical"]
+        assert {"prices_at", "prices_at_status"}.isdisjoint(report["scope"])
+        assert 'class="price-capture"' not in (path / "report.html").read_text()
     path = Path(invoke("report", "--lang", "ru", costs=True, state_dir=assumed_state))
     data = json.loads((path / "report.json").read_text())
     assert Decimal(
@@ -738,12 +861,25 @@ def main(cli: Path) -> None:
     assert PROJECT_MODEL not in document and not denied.exists()
 
 
-def check_priced_report(path: Path, anonymous: bool) -> None:
+def check_priced_report(path: Path, lang: str, anonymous: bool) -> None:
     raw = (path / "report.json").read_text(encoding="utf-8")
     html = (path / "report.html").read_text(encoding="utf-8")
     assert PROJECT_MODEL not in html + raw and MASKED_MODEL not in html + raw
-    assert "Estimate based on current project configuration" in html
+    basis = (
+        "Оценка по текущей настройке проекта"
+        if lang == "ru"
+        else "Estimate based on current project configuration"
+    )
+    capture = (
+        "Даты получения цен различаются по моделям."
+        if lang == "ru"
+        else "Rate capture dates vary by model."
+    )
+    assert f'lang="{lang}"' in html and basis in html and capture in html
     report = json.loads(raw)
+    assert report["scope"]["anonymized"] == anonymous
+    assert report["scope"]["prices_at"] is None and report["scope"]["prices_at_status"] == "mixed"
+    assert "prices_at_by_model" not in raw
     technical = report["technical"]
     model_labels = {item["model"] for item in technical["models"]}
     assert len(model_labels) == 2 and "unknown" in model_labels
@@ -764,8 +900,10 @@ def check_priced_report(path: Path, anonymous: bool) -> None:
     assert Decimal(str(sourced["estimated_usd"])) == Decimal("0.168")
     recorded = cost["by_source"]["publication_model"]
     assert recorded["model_results"] == 1
-    assert Decimal(str(recorded["estimated_usd"])) == Decimal("0.336")
-    assert Decimal(str(cost["estimated_usd"])) == Decimal("0.504")
+    # Each publication has 134 input and 17 output tokens.
+    assert Decimal(str(recorded["estimated_usd"])) == Decimal("0.638")
+    assert Decimal(str(cost["estimated_usd"])) == Decimal("0.806")
+    assert cost["pricing_coverage"] == {"numerator": 2, "denominator": 2, "value": 1.0}
     assert report["projects"][0]["technical"]["cost"]["cost_model_observed_at"]
 
 

@@ -44,6 +44,7 @@ BATCH_HEADER_RE = re.compile(
     rb"^(?P<sha>[0-9a-f]{40}) (?P<type>blob|tree|commit) (?P<size>[0-9]+)\n$"
 )
 MAX_BATCH_BLOB_BYTES = 32_000_000
+MAX_BATCH_BLOB_ENTRIES = 10_000
 MAX_GIT_TEXT_BYTES = 8_000_000
 MAX_GIT_GREP_BYTES = 512_000
 MAX_ANCESTRY_FETCH_DEPTH = 128
@@ -82,6 +83,10 @@ class RepositoryEvidenceBudgetError(RepositoryEvidenceError, EvidenceBudgetExcee
 
 class RepositoryReadBudget(RepositoryEvidenceError):
     """A closed byte budget prevented a complete immutable object read."""
+
+
+class RepositoryReadTimeout(RepositoryEvidenceError):
+    """A command or the caller's deadline expired during a local Git read."""
 
 
 class RepositoryTextInvalid(RepositoryEvidenceError):
@@ -241,7 +246,7 @@ class GitRepositoryReader:
             return budget
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
-            raise RepositoryEvidenceError("repository acquisition deadline exceeded")
+            raise RepositoryReadTimeout("repository acquisition deadline exceeded")
         return min(budget, remaining)
 
     @staticmethod
@@ -319,7 +324,7 @@ class GitRepositoryReader:
                     while selector.get_map():
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
-                            raise RepositoryEvidenceError(
+                            raise RepositoryReadTimeout(
                                 "Git metadata acquisition deadline exceeded"
                             )
                         for key, _events in selector.select(remaining):
@@ -334,7 +339,14 @@ class GitRepositoryReader:
                                 if key.data is output and stdout_observer is not None:
                                     stdout_observer(part)
                                 key.data.extend(part)
-                process.wait(timeout=max(0.001, deadline - time.monotonic()))
+                # Git can close both pipes before exiting. Keep the same budget
+                # signal for callers handling a single unavailable dependency.
+                try:
+                    process.wait(timeout=max(0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired as exc:
+                    raise RepositoryReadTimeout(
+                        "Git metadata acquisition deadline exceeded"
+                    ) from exc
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -494,15 +506,17 @@ class GitRepositoryReader:
         if self.resolve_commit(sha) != sha:
             raise RepositoryEvidenceError("fetched protected-target identity does not match")
 
-    def is_ancestor(self, older_sha: str, newer_sha: str) -> bool:
-        """Prove ancestry of two available commits without accepting shallow uncertainty."""
-
+    def _check_ancestry_inputs(
+        self, older_sha: str, newer_sha: str, *, local_only: bool = False
+    ) -> None:
         for sha in (older_sha, newer_sha):
             if not re.fullmatch(r"[0-9a-f]{40}", sha):
                 raise RepositoryEvidenceError("Git ancestry requires lowercase SHA-1 identities")
-            if self.resolve_commit(sha) != sha:
+            if self.resolve_commit(sha, local_only=local_only) != sha:
                 raise RepositoryEvidenceError("Git ancestry commit identity does not match")
-        graft_path_result = self._run(["rev-parse", "--git-path", "info/grafts"])
+        graft_path_result = self._run(
+            ["rev-parse", "--git-path", "info/grafts"], local_only=local_only
+        )
         assert isinstance(graft_path_result.stdout, str)
         graft_path_text = graft_path_result.stdout
         if (
@@ -517,6 +531,19 @@ class GitRepositoryReader:
             graft_path = self.root / graft_path
         if graft_path.exists() or graft_path.is_symlink():
             raise RepositoryEvidenceError("Git grafts make ancestry unverifiable")
+
+    def is_sole_parent(self, parent_sha: str, child_sha: str) -> bool:
+        """Check the exact local edge, excluding merges and shallow boundaries."""
+        self._check_ancestry_inputs(parent_sha, child_sha, local_only=True)
+        edge = self._run(["rev-list", "--max-count=1", "--parents", child_sha], local_only=True)
+        if edge.returncode != 0:
+            raise RepositoryEvidenceError("Git parents are unverifiable")
+        return edge.stdout == f"{child_sha} {parent_sha}\n"
+
+    def is_ancestor(self, older_sha: str, newer_sha: str) -> bool:
+        """Prove ancestry of two available commits without accepting shallow uncertainty."""
+
+        self._check_ancestry_inputs(older_sha, newer_sha)
         result = self._run(["merge-base", "--is-ancestor", older_sha, newer_sha])
         if result.returncode == 0:
             return True
@@ -788,8 +815,10 @@ class GitRepositoryReader:
     def _batch_request(entries: tuple[RepositoryObject, ...]) -> bytes:
         """Validate immutable blob entries and encode an object-ID-only request."""
 
-        if len(entries) > 10_000:
-            raise RepositoryEvidenceError("batch blob request exceeds 10000 entries")
+        if len(entries) > MAX_BATCH_BLOB_ENTRIES:
+            raise RepositoryEvidenceError(
+                f"batch blob request exceeds {MAX_BATCH_BLOB_ENTRIES} entries"
+            )
         seen_paths: set[str] = set()
         request = bytearray()
         for entry in entries:
@@ -830,7 +859,9 @@ class GitRepositoryReader:
                 timeout=self._timeout(30),
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired as exc:
+            raise RepositoryReadTimeout("Git batch size check timed out") from exc
+        except OSError as exc:
             raise RepositoryEvidenceError("bounded Git batch size check failed") from exc
         if size_result.returncode != 0:
             raise RepositoryEvidenceError("Git batch size check failed")
@@ -868,7 +899,9 @@ class GitRepositoryReader:
                 timeout=self._timeout(30),
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired as exc:
+            raise RepositoryReadTimeout("Git batch read timed out") from exc
+        except OSError as exc:
             raise RepositoryEvidenceError("bounded Git batch read failed") from exc
         if result.returncode != 0:
             raise RepositoryEvidenceError("Git batch read failed")
@@ -900,23 +933,28 @@ class GitRepositoryReader:
             raise RepositoryEvidenceError("Git returned unexpected trailing batch data")
         return decoded
 
-    def read_blobs(self, entries: tuple[RepositoryObject, ...]) -> dict[str, bytes]:
-        """Read regular blobs strictly through two immutable Git batch processes."""
+    def read_blobs(
+        self,
+        entries: tuple[RepositoryObject, ...],
+        *,
+        max_total_bytes: int = MAX_BATCH_BLOB_BYTES,
+    ) -> dict[str, bytes]:
+        """Read all regular blobs after checking sizes against the caller's remaining budget."""
 
+        if type(max_total_bytes) is not int or not 0 <= max_total_bytes <= MAX_BATCH_BLOB_BYTES:
+            raise RepositoryEvidenceError("invalid batch blob byte budget")
         if not entries:
             return {}
         sizes = self._batch_sizes(entries)
         total_size = 0
         for entry, size in zip(entries, sizes, strict=True):
             if size > self.max_file_bytes:
-                raise RepositoryEvidenceError(
+                raise RepositoryReadBudget(
                     f"repository blob exceeds {self.max_file_bytes} bytes: {entry.path}"
                 )
             total_size += size
-            if total_size > MAX_BATCH_BLOB_BYTES:
-                raise RepositoryEvidenceError(
-                    f"batch blob content exceeds {MAX_BATCH_BLOB_BYTES} bytes"
-                )
+            if total_size > max_total_bytes:
+                raise RepositoryEvidenceError(f"batch blob content exceeds {max_total_bytes} bytes")
         return self._batch_contents(entries, sizes)
 
     def binary_attributes(self, commit: str, paths: tuple[str, ...]) -> set[str]:

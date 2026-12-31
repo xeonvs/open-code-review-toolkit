@@ -2095,7 +2095,7 @@ def test_bounded_dependency_selection_survives_unrelated_head_edits(
 ) -> None:
     """Compare actual truncated manifests, target records and the shared proof input."""
 
-    from ocr_toolkit.local_incremental import _shared_evidence
+    from ocr_toolkit.local_reuse_session import _shared_evidence
 
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "config", "user.email", "fixture@example.invalid")

@@ -1,9 +1,10 @@
-"""Worktree-local file completion history for explicit, non-equivalent skips."""
+"""Signed file history for --reuse. Group selection lives in local_reuse_session."""
 
 from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,16 +12,17 @@ from typing import Protocol
 
 from ocr_toolkit.common.catalogs import report_labels
 from ocr_toolkit.evidence.gitlink_projection import (
+    header_only_paths,
     immutable_raw_diff,
     manifest_item_id,
     patch_fingerprints,
 )
 from ocr_toolkit.evidence.repository import GitRepositoryReader
-from ocr_toolkit.local_incremental_state import (
+from ocr_toolkit.local_reuse_state import (
     RUN_ID,
     SHA_1,
     SHA_256,
-    IncrementalError,
+    ReuseError,
     canonical_json,
     read_reuse_record,
     write_reuse_record,
@@ -50,7 +52,7 @@ def _digest(value: object) -> str:
     return hashlib.sha256(canonical_json(value)).hexdigest()
 
 
-class ExclusionError(IncrementalError):
+class ExclusionError(ReuseError):
     def __init__(self, code: WorkReason) -> None:
         self.code = code
         super().__init__(report_labels()[code])
@@ -58,9 +60,8 @@ class ExclusionError(IncrementalError):
 
 def exclusion_patterns(preview: Collection[str], matches: set[str], previous: str | None) -> str:
     """Encode literal candidate paths for the subsequent exact native preview."""
-    if any("," in path for path in preview) or len({path.casefold() for path in preview}) != len(
-        preview
-    ):
+    occurrences = Counter(path.casefold() for path in preview)
+    if any("," in path or occurrences[path.casefold()] != 1 for path in matches):
         raise ExclusionError("reuse_patterns")
     escaped = [re.sub(r"([][*?{}])", r"\\\1", path) for path in sorted(matches)]
     patterns = ",".join(([previous] if previous else []) + escaped)
@@ -70,7 +71,7 @@ def exclusion_patterns(preview: Collection[str], matches: set[str], previous: st
 
 
 @dataclass(slots=True)
-class LocalReuse:
+class FileReuseHistory:
     """Match completed native file tasks and preserve their last actual run."""
 
     path: Path
@@ -85,8 +86,12 @@ class LocalReuse:
     matching: dict[str, tuple[str, str]] = field(default_factory=dict)
     retained: dict[str, tuple[str, str]] = field(default_factory=dict)
     completed: set[str] = field(default_factory=set)
+    diagram_snapshot: dict[str, object] | None = field(default=None, repr=False)
     previous_shape: str = ""
     previous_preview: str = ""
+    file_head: str = ""
+    file_inputs: str = ""
+    read_free: set[str] = field(default_factory=set)
     preview: str = ""
     shape: str = ""
     prior_counts: dict[str, str] = field(default_factory=dict)
@@ -95,7 +100,7 @@ class LocalReuse:
     settings_changed: bool = False
 
     @classmethod
-    def load(cls, slot: Path, key: bytes, scope: str) -> LocalReuse:
+    def load(cls, slot: Path, key: bytes, scope: str) -> FileReuseHistory:
         """Start cold when the slot is absent, belongs to other inputs or cannot be verified."""
         state = cls(slot.with_suffix(".reuse.json"), key, scope)
         try:
@@ -147,6 +152,22 @@ class LocalReuse:
             state.prior_paths = paths
             state.known = known
             state.requires_proof = requires_proof
+            if "file_snapshot" in record:
+                snapshot = record["file_snapshot"]
+                if (
+                    not isinstance(snapshot, dict)
+                    or not SHA_1.fullmatch(snapshot["head"])
+                    or not SHA_256.fullmatch(snapshot["inputs"])
+                    or not isinstance(snapshot["clean"], list)
+                    or len(snapshot["clean"]) > len(known)
+                    or not set(snapshot["clean"]) <= known.keys() - requires_proof
+                ):
+                    raise ReuseError("invalid file snapshot")
+                state.file_head = snapshot["head"]
+                state.file_inputs = snapshot["inputs"]
+                state.read_free = set(snapshot["clean"])
+            if isinstance(diagram := record.get("diagram"), dict):
+                state.diagram_snapshot = diagram
             state.previous_shape = record["shape"]
             if isinstance(previous := record.get("preview"), str) and SHA_256.fullmatch(previous):
                 state.previous_preview = previous
@@ -155,7 +176,7 @@ class LocalReuse:
             if isinstance(digest, str) and SHA_256.fullmatch(digest):
                 state.checkpoint_digest = digest
         except (ValueError, KeyError, TypeError, OSError, RecursionError):
-            pass
+            return cls(state.path, key, scope)
         return state
 
     def inspect(
@@ -169,7 +190,7 @@ class LocalReuse:
         if not GitRepositoryReader(root, local_only=True).is_ancestor(
             revisions.base, revisions.head
         ):
-            raise IncrementalError("native merge-base does not match the supplied comparison base")
+            raise ReuseError("native merge-base does not match the supplied comparison base")
         environment = {**environment, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
         entries = immutable_raw_diff(
             root,
@@ -180,7 +201,7 @@ class LocalReuse:
         )
         by_path = {entry.path: entry for entry in entries}
         if set(by_path) != set(preview) or len(by_path) != len(entries):
-            raise IncrementalError("native preview differs from the immutable range")
+            raise ReuseError("native preview differs from the immutable range")
         self.shape = _digest(
             [(path, row.status, row.selected, row.reason) for path, row in preview.items()]
         )
@@ -189,6 +210,8 @@ class LocalReuse:
         }
         for path, row in preview.items():
             entry = by_path[path]
+            if row.reason == "unchanged" and entry.preview_status != row.status:
+                raise ReuseError("native unchanged status differs from the immutable range")
             if entry.status == "R" and entry.old_path:
                 self.old_paths[path] = entry.old_path
             if not row.selected:
@@ -202,7 +225,7 @@ class LocalReuse:
                     for mode in (entry.old_mode, entry.new_mode)
                 )
             ):
-                raise IncrementalError("unsupported local review file identity")
+                raise ReuseError("unsupported local review file identity")
             self.keys[path] = _digest(
                 [
                     entry.old_path,
@@ -213,9 +236,12 @@ class LocalReuse:
                     entry.new_oid,
                 ]
             )
-        hashes, _, _ = patch_fingerprints(
+        hashes, counts, binary = patch_fingerprints(
             root, revisions.base, revisions.head, environment, entries
         )
+        context = {path for path, row in preview.items() if row.reason == "unchanged"}
+        if context and not context <= header_only_paths(entries, counts, binary):
+            raise ReuseError("native unchanged exclusion differs from the immutable range")
         fingerprints = dict(hashes)
         self.manifest_items = {
             entry.path: (identity, fingerprints[identity])
@@ -225,6 +251,27 @@ class LocalReuse:
         self.matching = {
             path: self.known[key] for path, key in self.keys.items() if key in self.known
         }
+
+    def extends(
+        self, prior_preview: str | None, preview: Mapping[str, PreviewRow], added: set[str]
+    ) -> bool:
+        """Confirm the old signed preview after removing exactly the new paths."""
+        return self.previous_preview == prior_preview and self.matches_selection(preview, added)
+
+    def matches_selection(self, preview: Mapping[str, PreviewRow], added: set[str]) -> bool:
+        """Check the last signed file selection, independent of the group baseline."""
+        old = {p: row for p, row in preview.items() if p not in added}
+        return (
+            bool(self.previous_preview)
+            and self.previous_shape
+            == _digest([(p, r.status, r.selected, r.reason) for p, r in old.items()])
+            and self.prior_counts.keys() == {_digest(p) for p in old}
+            and all(
+                self.counts[_digest(p)] == self.prior_counts[_digest(p)]
+                for p in old
+                if p not in self.keys or p in self.matching
+            )
+        )
 
     def counts_only(self, prior_preview: str | None) -> bool:
         """Identify count changes restricted to newly assigned selected files."""
@@ -255,17 +302,55 @@ class LocalReuse:
         self.retained = {path: self.matching[path] for path in excluded}
         self.persist({}, checkpoint_digest=self.checkpoint_digest if resuming else "")
 
-    def persist(self, fresh: Mapping[str, tuple[str, str]], *, checkpoint_digest: str = "") -> None:
+    def persist(
+        self,
+        fresh: Mapping[str, tuple[str, str]],
+        *,
+        checkpoint_digest: str = "",
+        snapshot: tuple[str, str, set[str]] | None = None,
+        diagram_snapshot: dict[str, object] | None = None,
+    ) -> None:
         """Persist only confirmed completions, retaining unreviewed files' original runs."""
         files = {self.keys[path]: origin for path, origin in (self.retained | dict(fresh)).items()}
-        write_reuse_record(self.path, self.key, self._record(files, checkpoint_digest))
+        record = self._record(files, checkpoint_digest)
+        # A no-work replay has no fresh completion. Preserve the existing
+        # binding without advancing its head, including during begin().
+        if (
+            snapshot is None
+            and not fresh
+            and not checkpoint_digest
+            and self.file_head
+            and self.previous_preview == self.preview
+            and self.retained.keys() == self.keys.keys()
+        ):
+            snapshot = (self.file_head, self.file_inputs, set())
+        if snapshot is not None:
+            head, inputs, clean = snapshot
+            eligible = {self.keys[p] for p in clean if p in fresh}
+            if self.file_inputs == inputs:
+                eligible.update(self.read_free & {self.keys[p] for p in self.retained})
+            eligible -= self.requires_proof
+            if eligible:
+                record["file_snapshot"] = {
+                    "head": head,
+                    "inputs": inputs,
+                    "clean": sorted(eligible),
+                }
+                # Optional evidence must not displace ordinary completion history.
+                if len(canonical_json({"record": record, "mac": "0" * 64})) > MAX_STATE_BYTES:
+                    del record["file_snapshot"]
+        if diagram_snapshot and not checkpoint_digest:
+            record["diagram"] = diagram_snapshot
+            if len(canonical_json({"record": record, "mac": "0" * 64})) > MAX_STATE_BYTES:
+                del record["diagram"]
+        write_reuse_record(self.path, self.key, record)
 
     def _record(
         self, files: dict[str, tuple[str, str]], checkpoint_digest: str, *, reserve: bool = False
     ) -> dict[str, object]:
         """Bind each origin to finding presence without copying private comments."""
         if len(files) > MAX_FILES or len(self.counts) > MAX_PREVIEW_ROWS:
-            raise IncrementalError("file history exceeds the readback limits")
+            raise ReuseError("file history exceeds the readback limits")
         paths = {_digest(path): key for path, key in self.keys.items() if key in files}
         # Reserve capacity even for unfinished assignments. Never revive a touched
         # path on interruption, exclusion, rename or withheld publication.

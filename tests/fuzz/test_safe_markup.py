@@ -4,7 +4,7 @@ import re
 from html import unescape
 
 import mistune
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from ocr_toolkit.context.contracts import TextBudgets
@@ -123,6 +123,7 @@ def test_html_is_literal_and_idempotent(word, wrapper):
 
 
 @given(WORDS, st.integers(1, 20), st.sampled_from((" ", "\n", " &amp; ", " Ω ")))
+@example("中中Ω", 8, " &amp; ")
 def test_repeated_commands_keep_exact_delimiter_authority(prefix, count, separator):
     value = prefix + " " + separator.join(["`@mr.bot resolve`"] * count)
     checked = check_text(value, budgets=BUDGETS, publication=True)

@@ -187,9 +187,9 @@ def environment_secret_values() -> tuple[str, ...]:
     candidate_names = set(SENSITIVE_ENV_NAMES)
     candidate_names.update(
         name
-        for name, value in os.environ.items()
-        if len(value.strip()) >= MIN_DISCOVERED_SECRET_LENGTH
-        and SECRET_SHAPED_ENV_NAME_RE.search(name)
+        for name in os.environ
+        if SECRET_SHAPED_ENV_NAME_RE.search(name)
+        and len(os.environ.get(name, "").strip()) >= MIN_DISCOVERED_SECRET_LENGTH
     )
     for name in candidate_names:
         value = os.environ.get(name)
@@ -487,17 +487,23 @@ def sanitize_ocr_value(value: Any) -> Any:
     keys so the sanitized result preserves each member's source identity.
     """
 
+    return _sanitize_ocr_value(value, environment_secret_values())
+
+
+def _sanitize_ocr_value(value: Any, values: tuple[str, ...]) -> Any:
+    """Use one consistent secret snapshot for keys and values of this JSON tree."""
+
     if isinstance(value, str):
-        return redact_sensitive(value)
+        return redact_sensitive(value, values=values)
     if isinstance(value, list):
-        return [sanitize_ocr_value(item) for item in value]
+        return [_sanitize_ocr_value(item, values) for item in value]
     if isinstance(value, dict):
         sanitized: dict[Any, Any] = {}
         for key, item in value.items():
-            sanitized_key = redact_sensitive(key) if isinstance(key, str) else key
+            sanitized_key = redact_sensitive(key, values=values) if isinstance(key, str) else key
             if sanitized_key in sanitized:
                 raise RedactedKeyCollision("OCR result keys collide during redaction")
-            sanitized[sanitized_key] = sanitize_ocr_value(item)
+            sanitized[sanitized_key] = _sanitize_ocr_value(item, values)
         return sanitized
     return value
 

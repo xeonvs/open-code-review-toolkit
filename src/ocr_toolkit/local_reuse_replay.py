@@ -22,9 +22,9 @@ from ocr_toolkit.evidence.repository import (
     RepositoryObject,
 )
 from ocr_toolkit.evidence.store import EvidenceStore
-from ocr_toolkit.local_incremental_state import (
-    IncrementalError,
-    IncrementalSearchError,
+from ocr_toolkit.local_reuse_state import (
+    ReuseError,
+    ReuseSearchError,
     ToolReplay,
     canonical_json,
     literal_path,
@@ -86,12 +86,12 @@ def _result_digest(tool: str, args: dict[str, Any], result: str) -> str:
     raw = result.encode()
     if not raw or len(raw) > _MAX_RESULT_BYTES:
         if tool == "code_search" and _capped_search(args, result):
-            raise IncrementalSearchError("search_capped", "native capped search exceeds its budget")
-        raise IncrementalError("incremental tool result exceeds its replay budget")
+            raise ReuseSearchError("search_capped", "native capped search exceeds its budget")
+        raise ReuseError("reuse tool result exceeds its replay budget")
     if tool in _EVIDENCE_TOOLS:
         payload = unique_json(raw)
         if not isinstance(payload, dict) or not _complete_evidence_result(tool, args, payload):
-            raise IncrementalError("incremental evidence result is incomplete or unstructured")
+            raise ReuseError("reuse evidence result is incomplete or unstructured")
         raw = canonical_json(payload)
     return hashlib.sha256(raw).hexdigest()
 
@@ -127,7 +127,7 @@ def _render_search(raw: bytes, revision: str) -> str:
     if not raw:
         return "No matches found"
     if not raw.endswith(b"\n"):
-        raise IncrementalError("native search output is incomplete")
+        raise ReuseError("native search output is incomplete")
     prefix = f"{revision}:".encode()
     rows = raw[:-1].split(b"\n")
     matches: dict[str, list[str]] = {}
@@ -140,7 +140,7 @@ def _render_search(raw: bytes, revision: str) -> str:
             or not number.isdigit()
             or b"\0" in value
         ):
-            raise IncrementalError("native search match is ambiguous")
+            raise ReuseError("native search match is ambiguous")
         lines = matches.setdefault(path, [])
         if index < _MAX_MATCHES:
             lines.append(f"{int(number)}|{value.decode()}\n")
@@ -176,7 +176,7 @@ def _replayed_result_digests(tool: str, args: dict[str, Any], result: str) -> tu
 def _find_files(tree: tuple[RepositoryObject, ...], query: str, case_sensitive: bool) -> str:
     query = query.replace("\\", "/")
     if not all(literal_path(entry.path) for entry in tree):
-        raise IncrementalError("native file inventory cannot be rendered unambiguously")
+        raise ReuseError("native file inventory cannot be rendered unambiguously")
     paths = [
         entry.path
         for entry in tree
@@ -188,7 +188,7 @@ def _find_files(tree: tuple[RepositoryObject, ...], query: str, case_sensitive: 
     if not matches:
         matches = [path for path in paths if needle in compare(path)]
     if len(matches) > _MAX_MATCHES:
-        raise IncrementalError("native file search exceeds the complete match limit")
+        raise ReuseError("native file search exceeds the complete match limit")
     return "\n".join(matches) or "// The file was not found"
 
 
@@ -206,7 +206,7 @@ def _diff_blocks(raw: bytes) -> dict[str, str]:
             if names and names[1] == names[2] and literal_path(names[1]):
                 block = blocks.setdefault(names[1], [])
                 if block:
-                    raise IncrementalError("native diff path is ambiguous")
+                    raise ReuseError("native diff path is ambiguous")
             in_hunk = False
         if block is not None:
             in_hunk |= line.startswith("@@")
@@ -241,7 +241,7 @@ class ReplayVerifier:
                     self._observed[key] = _replayed_result_digests(
                         replay.tool, args, self._execute(replay.tool, args)
                     )
-            except IncrementalSearchError as exc:
+            except ReuseSearchError as exc:
                 self._failures[key] = exc.reason
             except (ValueError, OSError, TimeoutExpired, RecursionError):
                 pass
@@ -266,7 +266,7 @@ class ReplayVerifier:
     def _execute(self, tool: str, args: dict[str, Any]) -> str:
         if tool in _EVIDENCE_TOOLS:
             if self.store is None:
-                raise IncrementalError("incremental evidence store is unavailable")
+                raise ReuseError("reuse evidence store is unavailable")
             content = call_named_tool(self.store, tool, args).get("content")
             if (
                 not isinstance(content, list)
@@ -274,7 +274,7 @@ class ReplayVerifier:
                 or not isinstance(content[0], dict)
                 or not isinstance(text := content[0].get("text"), str)
             ):
-                raise IncrementalError("incremental evidence replay has an unsupported result")
+                raise ReuseError("reuse evidence replay has an unsupported result")
             return text
         if tool == "file_read_diff":
             if self._diffs is None:
@@ -285,15 +285,15 @@ class ReplayVerifier:
             remaining = _MAX_RESULT_BYTES
             for path in args["path_array"]:
                 if path not in self._diffs:
-                    raise IncrementalError("native diff has a missing or ambiguous path")
+                    raise ReuseError("native diff has a missing or ambiguous path")
                 header = f"==== FILE: {path} ====\n"
                 block = self._diffs[path]
                 remaining -= len(header) + 1
                 if len(block) > remaining:
-                    raise IncrementalError("native diff exceeds the replay result budget")
+                    raise ReuseError("native diff exceeds the replay result budget")
                 remaining -= len(block.encode())
                 if remaining < 0:
-                    raise IncrementalError("native diff exceeds the replay result budget")
+                    raise ReuseError("native diff exceeds the replay result budget")
                 parts.extend((header, block, "\n"))
             return "".join(parts)
         old = args.get("side") == "old"
@@ -303,7 +303,7 @@ class ReplayVerifier:
             result = _find_files(tree, args["query_name"], args.get("case_sensitive", False))
         else:
             if any(entry.is_submodule for entry in tree):
-                raise IncrementalError("native search scope may follow Git submodules")
+                raise ReuseError("native search scope may follow Git submodules")
             regex = args.get("use_perl_regexp", False)
             try:
                 raw_matches = self.reader.grep_tree(
@@ -315,7 +315,7 @@ class ReplayVerifier:
                 )
             except (RepositoryEvidenceError, TimeoutExpired) as exc:
                 if regex:
-                    raise IncrementalSearchError(
+                    raise ReuseSearchError(
                         "search_regex", "native search regex could not be replayed completely"
                     ) from exc
                 raise

@@ -69,6 +69,12 @@ class ReportMarkup:
         prefix = "&lt; " if 0 < value < 0.01 else ""
         return _NumericText(prefix + "$" + self.decimal(0.01 if prefix else value), value)
 
+    def price_capture(self, scope: dict[str, Any]) -> str:
+        note = self.label("price_capture_" + scope["prices_at_status"])
+        if scope["prices_at"] is not None:
+            note = note.format(date=self.scalar(scope["prices_at"]))
+        return f'<span class="price-capture">{note}</span>'
+
     def scalar(self, value: Any, *, field: str | None = None) -> str:
         if value is None:
             return "—"

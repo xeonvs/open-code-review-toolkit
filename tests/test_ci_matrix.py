@@ -139,6 +139,50 @@ def test_full_source_is_reused_through_squashes(cycle, release):
 
 
 @pytest.mark.parametrize(
+    "problem",
+    ["capacity", "linux", "quality", "unknown", "duplicate", "cancelled", "manual", "missing"],
+)
+def test_advisory_failure_cannot_mask_missing_linux_evidence(cycle, monkeypatch, problem):
+    current, _, jobs, run = cycle
+    run["conclusion"] = "cancelled" if problem == "cancelled" else "failure"
+    jobs.extend(
+        [
+            {"name": "quality", "conclusion": "success"},
+            {"name": "classify-documentation", "conclusion": "success"},
+            {"name": "test-macos-latest-py3.12", "conclusion": "cancelled", "steps": []},
+            {"name": "test-macos-latest-py3.14", "conclusion": "success", "steps": []},
+            {"name": "manual-extended-reuse", "conclusion": "skipped", "steps": []},
+            {"name": "manual-extended-reuse-rules", "conclusion": "skipped", "steps": []},
+        ]
+    )
+    if problem == "linux":
+        jobs[0]["steps"][-1]["conclusion"] = "skipped"
+    elif problem == "quality":
+        jobs[4]["conclusion"] = "failure"
+    elif problem == "unknown":
+        jobs[6]["name"] = "unexpected"
+    elif problem == "duplicate":
+        jobs.append(jobs[6])
+    elif problem == "manual":
+        jobs[-1]["conclusion"] = "success"
+    elif problem == "missing":
+        jobs.pop()
+    api = ci.api
+
+    def inventory(repo, endpoint):
+        if endpoint.endswith("/jobs?per_page=100"):
+            return {"total_count": len(jobs), "jobs": jobs}
+        return api(repo, endpoint)
+
+    monkeypatch.setattr(ci, "api", inventory)
+    evidence = ci.lookup({"pull_request": current}, REPO, current["head"]["sha"])
+    if problem == "capacity":
+        assert set(evidence["proofs"]) == {f"ubuntu-{v}" for v in ci.VERSIONS}
+    else:
+        assert not evidence
+
+
+@pytest.mark.parametrize(
     "case",
     [
         "fork",

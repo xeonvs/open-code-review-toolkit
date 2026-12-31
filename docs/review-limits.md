@@ -12,7 +12,7 @@ Keep raw previews, paths, reports and state private.
 | Review uncommitted changes | `ocr-ci local workspace` | Fresh review of a private snapshot. File reuse is unavailable. |
 | Ask whether Analysis would help | Add `--analysis=advice` | Primary Review still runs. Advice adds no model calls. |
 | Investigate callers only when recommended | Add `--analysis=auto` | Review plus possible Analysis. Auto requires a positive Analysis budget and skips Analysis with `--reuse`. |
-| Require impact analysis | Add `--analysis` | Full selected Review **and** Analysis. A requested diagram also requires full Review. Both can seed eligible file history. |
+| Require impact analysis | Add `--analysis` | Full selected Review **and** Analysis. With `--reuse`, verified primary work can seed later reviews. See the [reuse tables](reuse.md). |
 | Compare implementation with a plan | Add `--analysis --plan PLANS.md` | Full Review and Analysis using configured API authentication. Local ChatGPT and per-run model/provider overrides cannot carry the plan. Use one UTF-8 Markdown file up to 512,000 bytes and 8,192 lines. |
 | Review a GitLab MR | Use the [serialized job](gitlab.md#one-shot-analysis) | Each fresh review covers the MR. `OCR_ANALYSIS=true` or a qualifying `label` request adds Analysis. The label alone starts no pipeline. There is no shared local history or Analysis-only mode. |
 | Recheck a GitLab push | [Trusted job with `ocr-ci review --reuse`](gitlab.md#experimental-file-reuse) | Experimental and off by default. A verified parent can reduce fresh work. Allow for full cost when settings change or history is unavailable. |
@@ -92,9 +92,12 @@ The preview does not predict tokens or guarantee that history will be saved.
 | `reuse_empty` | No selected files. Check exclusions and revisions. A verified repeat that narrows to zero fresh files is a successful skip. |
 | `reuse_external_rule` | An external `--rule` copy cannot establish immutable provenance. Keep the copy for an intentional full review without `--reuse`, or use an equivalent repository file already in BASE. Automatic discovery of `.opencodereview/rule.json` is tracked separately. |
 | `reuse_checkout`, `reuse_git`, `reuse_inputs`, `reuse_comparison` | Verify HEAD, ancestry, file types, inherited Git settings and unchanged Rules. Use a clean checkout at the intended head. |
-| `reuse_executable`, `reuse_settings`, `reuse_storage` | Check [qualified assets](compatibility.md), local registration, private state permissions and space. Preserve existing history. |
-| `reuse_preview`, `reuse_paths`, `reuse_dlp` | Check the local preview and DLP admission privately. Keep DLP and mandatory checks enabled. |
-| `reuse_gitlink`, `reuse_federation` | Changed submodule pointers and external MCP need their ordinary full-review controls. |
+| `reuse_executable` | Check the current [qualified installation](compatibility.md). Compatible OCR upgrades can retain completed work. |
+| `reuse_settings` | Compare [local inputs](local.md#review-a-fix-after-an-earlier-review), including Toolkit version and registration. |
+| `reuse_storage` | Check private state permissions and space. Preserve existing history. |
+| `reuse_preview`, `reuse_paths` | Check the local preview and DLP admission privately. Keep DLP and mandatory checks enabled. |
+| `reuse_gitlink` | Use ordinary review for changed submodule pointers. |
+| `reuse_federation` | Offline preview cannot start an external gateway. For an actual local range review keep `--reuse` and check the governed registry and credentials. |
 
 These refusals return **2** before model work. Avoid scripts that automatically
 retry without `--reuse`. A deliberate full review omits the flag and forgoes
@@ -114,7 +117,7 @@ assignments across fresh processes.
 | `MAX_FILES` | 512 | files | Selected identities, saved completions, baseline and total group membership. Reduce selected work if exceeded. |
 | `MAX_PREVIEW_PATH_CHARS` | 512 | characters | Each preview path for reuse. Shorten it. Strict carry has additional syntax constraints. |
 | `EXCLUSION_ARGUMENT_BYTES` | 32,000 | UTF-8 bytes | Combined escaped exclusions. An oversized argument can expand review to all selected files. |
-| `MAX_STATE_BYTES` | 2,000,000 | bytes per record | Check worst-case file history before assignment. A later oversized baseline or checkpoint can lose carry or recovery. |
+| `MAX_STATE_BYTES` | 2,000,000 | bytes per record and per GitLab history walk (sum of canonical inventory bodies) | Check worst-case file history before assignment. A later oversized baseline or checkpoint can lose carry or recovery. |
 | `MAX_CONTINUATION_BYTES` | 2,000,000 | bytes | Native continuation record. A missing usable checkpoint can require fresh work. |
 | `MAX_FINDINGS` | 512 | findings | Cached baseline. Excess findings prevent reliable carry. Check the delivered report separately. |
 | `MAX_FINDING_TEXT` | 24,000 | characters per text field | Oversized cached finding text prevents carry. |

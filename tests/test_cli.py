@@ -241,7 +241,7 @@ def test_analysis_reuse_mode_dispatch(
             "--analysis-max-tokens-budget",
             "100000",
         ]
-        assert state.incremental and state.incremental_session is None
+        assert state.group_reuse and state.reuse_session is None
         assert dlp_enabled
         assert artifacts.review_run_lock.is_file()
         return 2

@@ -28,7 +28,7 @@ verify_coverage_inputs() {
 
 run_coverage_gate() {
   coverage_inputs=$(uv run --no-sync python -I scripts/quality_inputs.py)
-  run_logged_command "pytest -q --cov=ocr_toolkit --cov-report=term --cov-fail-under=88 -n 4 --dist=loadfile --max-worker-restart=0 --durations=20"
+  run_logged_command "pytest -q --cov=ocr_toolkit --cov-report=term --cov-fail-under=88 -n 4 --dist=loadfile --max-worker-restart=0 --durations=20 -m 'not reuse_extended'"
   verify_coverage_inputs
   run_boundary_reports
   verify_coverage_inputs
@@ -61,11 +61,12 @@ if [ "$mode" = hosted-coverage ]; then
   test "$OCR_READ_MISS_QUALIFY_BINARY" = "$OCR_GITLINK_QUALIFY_BINARY"
   test "$OCR_READ_MISS_QUALIFY_BINARY" = "$OCR_FEDERATION_QUALIFY_BINARY"
   OCR_REQUIRE_NATIVE_RECOVERY=1 uv run --no-sync pytest -q -rs \
+    -n 4 --maxschedchunk=1 --max-worker-restart=0 --durations=10 \
     tests/test_installed_policy_e2e.py::test_installed_reuse_capacity \
     tests/test_installed_policy_e2e.py::test_installed_filtered_history \
     tests/test_installed_policy_e2e.py::test_installed_local_sources_and_analysis \
     tests/test_installed_policy_e2e.py::test_installed_native_binary_gitlab
-  uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88
+  uv run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88 -n 4 --dist=load --maxschedchunk=1 --max-worker-restart=0 --durations=20 -m "not reuse_extended" --native-first
   run_boundary_reports
   exit 0
 fi

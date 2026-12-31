@@ -31,6 +31,9 @@ binary.
 
 ## Experimental file reuse
 
+Compare [which jobs can skip work and save history](reuse.md#gitlab-ci)
+before choosing a context or diagram mode.
+
 Add `--reuse` to **review** before the native argument separator.
 Keep `post` in the same job. Without the flag the job neither requests nor
 produces history. This experiment can save work on the next push when
@@ -45,29 +48,140 @@ or running their own code with the bot token. Use a dedicated API token
 available only to that trusted job. Leave reuse off if those guarantees
 are unavailable. Never expose a protected credential to untrusted jobs.
 
-Keep DLP and strict posting enabled. Use `OCR_REVIEW_CONTEXT_MODE=off`,
-`OCR_REVIEW_DIAGRAM_MODE=off`, the built-in evidence server and a qualified
-OCR binary without Analysis. With external MCP servers, GitLab runs the
-full review even when `--reuse` is set. Retain the complete Git history. Upload only
+Keep DLP and strict posting enabled. Use the built-in evidence server and
+a qualified OCR binary. Retain the complete Git history. Upload only
 `.ocr-ci-history.json` on success as shown in the example.
 Allow the bot to read it. Reserve the filename and start with a clean
 checkout without downloads from earlier jobs.
 
-The first full review can seed the next push. The bot reads the current
+The GitLab diagram default is `on`. Both `on` and `spoiler` allow
+independent groups to carry over in all three context modes.
+The first fresh group generates the diagram for the current push.
+A previous submission alone does not require another review of that group.
+Diagram reads, cited files and affected dependencies still matter.
+See [how the diagram is regenerated](diagrams.md#regeneration).
+A change to the actual overview,
+including clipping to make room for the diagram, can require a full review. The
+[diagram mode table](diagrams.md) also covers standalone reviews.
+
+| Context mode | Result with `review --reuse` |
+| --- | --- |
+| `off` | Full and partial jobs can forward verified clean files reviewed individually. |
+| `enriched` | A protected v4 policy and matching native previews allow verified groups to carry over. Budget for a full review when any required check fails. |
+| `metadata` | Reuse clean single-file groups when the complete MR metadata and author match. |
+
+An OCR update between jobs can reuse earlier groups. The current OCR
+must reproduce the signed file selection and confirm the proposed
+exclusions. Keep the Toolkit version, rules, model and protected context
+stable. Omit `--reuse` to reassess every group under the new OCR release.
+
+With governed HTTPS MCP in any history mode, the registry and credentials
+must match at review and posting. Only clean groups without
+external requests can qualify across pushes. Review the caller
+again even when its file is unchanged. The history contains no external
+tool arguments or responses. A denied, failed, timed-out or unreconciled
+call prevents new history. Eligibility alone grants neither a skip nor approval.
+
+### Reusing files with context off
+
+The same file checks apply to `metadata`. Keep the author, title, description,
+labels and source branch stable. Changing context modes starts a separate
+baseline. A new source commit alone does not reset metadata history.
+Only a verified one-shot Analysis request can omit its trigger label.
+Incomplete metadata prevents reuse. Before posting, Toolkit reads the MR
+again to verify the original inputs. If that read fails or the inputs
+changed, a full review cannot export history. A partial job reports lost
+history, blocks approval and fails. Metadata history does not require the
+enriched policy or fetch discussion text or CI outcomes for review.
+
+The first full review can seed the next push. A successful partial job
+can forward skipped files and renew previously clean singletons after
+checking fresh completions. A file previously marked `unchanged` can earn
+its first clean result when OCR reviews its new content. Both review and
+posting follow signed parent links back to the full job.
+All context modes share one complete MR pipeline listing within each
+walk. Posting fetches a new listing and independently verifies the chain.
+
+### Repeating a review on the same SHA
+
+Run the usual protected job with `review --reuse` and `post` in a new
+MR pipeline. In all three context modes, an exact repeat can skip every
+group, including groups with published findings. The summary, diagram,
+inline threads and existing approval state stay in GitLab. The new job
+makes no model requests and grants no approval. Its result has no fresh
+comments. Read the original MR report for the findings.
+
+Toolkit checks the same diff version, signed settings, diagram mode,
+preview, admitted context and published discussion snapshot. This
+requires reading notes and discussions even for `off` and `metadata`.
+These reads verify delivery and do not supply extra model context.
+When every group qualifies for an exact repeat, no fresh group needs a
+list of omitted files. The size of that list cannot exhaust the background
+budget. The exclusion argument and second native preview still apply.
+Only verified, unfiltered completions qualify. Active Analysis, external
+tool calls and a missing requested diagram prevent exact reuse. If a
+check fails before selection, expect fresh review. If the origin, report
+or discussions change after selection, posting fails without writes.
+
+A repeat exports a signed reference directly to the original review.
+Keep that job and its artifact available, including after several repeats.
+A retry in the producer pipeline cannot use that pipeline as its own
+origin. To request a new assessment, omit `--reuse`.
+
+### Which history artifacts must remain available?
+
+Keep the direct parent, the full baseline and the jobs that supplied
+reusable results, including results renewed during partial reviews.
+Review and posting each download those artifacts from GitLab. An
+enriched link with findings or unmatched open threads also needs a live
+job and artifact. Losing required proof before dispatch forces full review.
+
+A partial job can include authenticated copies of intermediate records
+in its history artifact. For a link that only forwarded the retained
+results, the copy replaces the job listing and download. Deleting or
+retrying that intermediate job alone no longer revokes the copy.
+The signed pipeline must still be listed and successful. Every signature, Git
+edge and dependency check still applies. To discard prior work, run a
+full review without reuse. Keep normal artifact retention because older
+or large artifacts can lack copies and require live reads instead.
+
+The number of pushes has no separate cap. Review allows 15 seconds for
+the walk. Each walk allows 2,000,000 bytes in total for canonical signed
+inventory bodies. Slow APIs or large inventories can exhaust these
+budgets even on a short chain.
+
+The bot reads the current
 commit, MR pipelines, active jobs and the named artifact by job ID.
-It requires one successful pipeline on the sole parent and one matching
-successful job. If the MR list omits the pipeline source or project,
+It selects the latest successful earlier pipeline by pipeline ID on the
+current SHA for a repeat, or on the sole parent for a new push. It
+requires one matching successful job and never searches older pipelines
+to bypass missing evidence. A signed repeat points to its specific producer.
+For a new push, the runner verifies that the local Git commit has exactly
+that parent. A merge, a missing edge or a different ancestor keeps the
+full selection. If the MR list omits the pipeline source or project,
 the bot must also be able to read pipeline details. The artifact must be
 served directly by GitLab. [Artifact redirects](https://docs.gitlab.com/api/job_artifacts/)
-trigger a full review. If the second check encounters a redirect during
-posting, the lost-proof rules below apply. The current review must have the same base, target, policy,
-model, credentials, rules, shared evidence and file set. Only unchanged
-files reviewed alone without findings, extra reads or replay requirements
-can qualify. Both full selections must contain the same added or modified
-regular files with no pre-existing exclusions. A new path, a
-merge commit or a changed target can require a full review.
-For example, if the rules exclude tests and the MR changes a test file,
-the job reviews the full selected set. Moving to a different checkout path
+trigger a full review. The bot reads all pages of MR pipelines and pipeline
+jobs to rule out duplicate candidates. It builds page requests on the
+same endpoint and never follows a pagination URL from a response header.
+A full page without a known total triggers a check for another page.
+Inconsistent totals, repeated IDs and missing promised pages invalidate
+the lookup. Posting repeats the check with fresh data.
+
+For older links the bot reads [commit ranges](https://docs.gitlab.com/api/commits/#list-repository-commits)
+in batches. It checks each commit by SHA and its sole parent against
+local Git, regardless of response order. The current review must have the same base, target, policy,
+model, credentials, rules and shared evidence. Only unchanged
+files reviewed alone without findings, reads of other diff paths or replay requirements
+can qualify. Verified reads of the same file or stable files outside the diff can carry. References through unchanged repository files can reopen a
+candidate with or without external MCP. If the bounded scan cannot check the
+repository, keep the full selection. [New regular files](reuse.md#adding-files)
+may extend the signed selection in all three modes. The job reviews them
+and checks the original paths against the prior inventory. A merge commit
+or a changed target can require a full review. All modes allow stable
+rules exclusions. The signed inventory binds excluded paths and reasons.
+Editing an excluded file can still affect a caller, so it requires a full
+pass over the selected files. Moving to a different checkout path
 alone does not invalidate the inventory. Keep the Toolkit version pinned.
 After a Toolkit upgrade, even a patch, budget for a full review. The new
 job can seed its direct child if it meets the same publication requirements.
@@ -77,13 +191,171 @@ If an open finding lacks a current GitLab file position, for example in a
 fallback note, the job does not export an inventory.
 If DLP withholds a finding, the report stays incomplete. When every loss
 is attributable to a finding and every original finding has a verified
-group, the job can still save independent clean files. The next review
+group, a job without external MCP can still save independent clean files.
+With an external gateway, publication must pass in full to seed history. The next review
 rechecks files with visible or hidden findings. A missing group for any
 finding, a warning or an unassigned loss prevents export.
 
+If OCR moves a finding to another file after Toolkit skipped work,
+`review` stops with `comment_refiled` before signing or publishing the
+result. Run the full review without `--reuse`. Toolkit does not retry
+automatically. Posting also rejects an older signed partial result if a
+visible finding could have been moved and filtering hid the warning.
+
+During a narrowed GitLab review, OCR can reject a `code_comment`
+call and still exit successfully. If the validated tool counters report
+such a failure, Toolkit stops before publishing or saving history. This
+also applies if a later call succeeds. The counters cannot prove that
+it recovered the same finding. Run a full review without `--reuse`.
+
+### Saving history with enriched context
+
+Keep the MR title, description, labels, source branch, discussions and
+configured CI checks enabled. A stable Rules exclusion can coexist with
+verified group completions. OCR determines the selected paths. The artifact
+records whole groups, original job identifiers, finding counts and keyed
+comparisons of the observed inputs. Some groups can be recorded without
+being eligible for reuse. The artifact contains no raw discussion text,
+paths or source. It cannot be used by a context-off or metadata job.
+
+Review follows every signed parent link back to a full review.
+Each inventory must be at most seven days old.
+The [same retention rules](#which-history-artifacts-must-remain-available) apply. A partial job can forward
+eligible original completions. A fresh single-file group can also supply
+its own completion when the same file had an eligible standalone origin.
+Both reviews must be clean and require no extra reads or searches. A signed
+`unchanged` entry can take the place of the earlier assignment. Only the
+subsequent completed review supplies a reusable result.
+When an edit has an open discussion, enriched diagram reviews can check
+freshly completed suppliers against changes since the previous job.
+Older carried results still require checks across the signed chain.
+[The eight-push comparison](engineering/review_reuse_evidence.md#counting-changes-from-the-last-completed-review)
+shows both kinds of result in one job.
+An open discussion that cannot be linked to the parent result blocks
+both forwarding that group and renewing its completion. Diagram reviews
+can still reuse independent groups after checking their dependencies. A stale or
+misplaced discussion can force full review. Posting checks the
+[current position](operations.md#will-ocr-report-the-same-bug-again)
+before suppressing a repeated finding.
+This does not reset the chain length. Only full review starts a new chain.
+Changed or affected groups run again. OCR sees a reduced selection.
+An unobserved dependency can escape the checks. Omit `--reuse` when
+you need every group reassessed.
+
+Even with an external gateway, a full enriched review can qualify a single-file
+group that read an unchanged file outside the diff or used a complete
+default literal search. Every intervening commit must change only selected
+files. A possible new, moved or removed match reopens the reader and its
+dependants. Short or filtered searches, regular expressions and incomplete
+observations require fresh work. See [search privacy and limits](security.md#runtime-trust-boundaries).
+
+Active Analysis skips parent lookup and reviews the full selection.
+Without a plan, verified primary completions can seed the next job.
+Only a verified label request removes the control label from the primary
+review context. Posting checks that the label is still present before
+delivery and verifies any new Analysis report by ID, author and exact
+body. See the [four-push workflow](reuse.md#four-pushes).
+
+The post command checks the current MR intent, exact CI observations and complete
+note and discussion listings. Both listings must agree twice before and
+after delivery. Listings can span multiple pages. Each response is limited
+to 512 KiB and each complete encoded snapshot to 513 KiB. If the context
+policy prevents reading the next discussion page, the job cannot claim
+complete history. A retry can replace the bot's own
+standalone summary for the same head and diff version. Each deletion must
+be confirmed by ID and both listings must show the exact replacement.
+Other missing notes, edits, replies or unsupported positions can prevent
+export. This stricter limit applies only to history.
+
+The extra checks share a 15-second budget before publication and a separate
+15-second budget after it. They do not retry failed reads. A timeout,
+rate limit or truncated response withholds the affected evidence. The
+normal receipt, approval and posting checks still apply. Reads to reconcile
+an ambiguous write under a shared deadline reject redirects. If the optional
+export fails after successful delivery, keep the published review. Do not
+replay writes to recover an artifact. Keep a CI job timeout for the whole
+operation, including DNS, connection setup, headers and runner scheduling.
+
+### Diagnose a full review
+
+With `--reuse`, look for one selection line in the review job log just
+before dispatch. For example, `GitLab history: full review, reason=ambiguous_links`
+means the job kept every file selected by OCR. The code names the first
+failed check. A later check might also reject reuse.
+
+The installed OCR binary selects files in its preview. Every selected type
+can contribute a clean entry. The next job matches those entries against
+unchanged Git objects before checking dependencies across the entire
+selection. A file can be fully reviewable even when the job cannot prove
+that changing it leaves other files independent. Enriched jobs compare
+the ordered paths, their status and selection including exclusions.
+Different insertion and deletion counts alone no longer force a full
+review. The current preview must still agree exactly with the second
+preview apart from the proposed exclusions. [Adding a regular file](reuse.md#adding-files)
+can preserve independent work. Removing a path still requires full review. The first job after switching from a
+count-bound partition needs a new full baseline.
+
+When a simple module assignment changes only literal values of the same
+type, Toolkit can recheck the assigned names and their consumers without
+repeating every group. A changed signature or import can still force full
+review. See [fixing a file with an open discussion](reuse.md#fixing-a-file-with-an-open-discussion)
+for the extra enriched diagram checks. A filename mentioned only in
+[unchanged prose](reuse.md#adding-files) can carry less weight. A single
+read by another group need not invalidate a clean supplier when only
+the reader changes. Changing the supplier still invalidates its readers.
+
+For source edits outside the existing Python and data checks, all three context
+modes look for names in calls and assignments in both revisions. This
+check uses no list of languages or extensions. The edit can change the
+body, add helpers or replace a call. Old and new names, changed references
+and linked callers can all require more groups to run. The job also
+checks for links through unchanged files outside the MR. An unreferenced
+selection policy can be omitted from that scan only after its content
+and role have been verified.
+
+This is a lexical estimate. A call in a comment can resemble code, and
+a name constructed at runtime can escape detection. Neither revision
+may lack recognizable bindings for this check. Incomplete scans, opaque
+inputs without such evidence and changes rejected by the existing import
+or data checks can still require full review. Omit `--reuse` to reassess
+all groups when behavior depends on invisible runtime wiring.
+
+| Reason | What to check |
+| --- | --- |
+| `profile` | Check the protected job and runtime requirements above. The full review keeps the configured MR context. |
+| `analysis` | An investigation requires full review. Check the separate export result for the next push. |
+| `diagram` | Check whether the diagram tool and original review background could be verified. |
+| `no_parent_job` | A complete listing had no matching pipeline or review job for the direct parent. A push can contain multiple commits. |
+| `parent_unavailable` | Verify ancestry, the sole successful parent job, artifact retention and direct API access. Ambiguous or incomplete listings cannot establish a parent. |
+| `invalid_proof`, `settings_changed` | The downloaded inventory could not be decoded or authenticated for that job, or the signed review settings differ. Allow a full review to establish a new baseline. |
+| `file_set_changed`, `excluded_files` | Compare selected paths, file modes, changes outside the selection and Rules exclusions. A stable exclusion can coexist with eligible files. |
+| `dependencies_unverified` | The effect of an edit on other files could not be established. The current static proof covers certain function body and data edits. Other changes can require a full review. |
+| `shared_declarations` | Python declarations or imports changed, or a JSON edit changed its data interface. |
+| `ambiguous_links` | Check added and removed links for missing or ambiguous targets. [Links outside the diff](reuse.md#large-files-and-links-outside-the-diff) can resolve through unchanged repository files. |
+| `file_too_large`, `budget_exhausted` | Check [dependency read budgets](reuse.md#large-files-and-links-outside-the-diff) and import parsing. A 64,000-byte syntax budget still applies to parsed imports. Larger edits use full-text comparison. The preview permits 512 rows including exclusions. The exclusion argument permits 32,000 bytes. |
+| `no_changes`, `no_clean_match`, `no_independent_files` | The trees matched, no unchanged file matched a clean parent entry, or none of those matches survived dependency checks. |
+| `preview_invalid`, `preview_mismatch` | A preview or its paths were unsuitable, or the second preview changed more than the proposed exclusions. |
+| `other` | The exact cause could not be established. Check the trusted configuration and local repository. |
+
+The producer can report a separate `GitLab history: no inventory` line.
+`unverified_trace` and `no_eligible_groups` concern native completion and group
+inputs. Exclusions, warnings, findings, filtering and publication checks
+can also prevent a handoff. At posting, `unmapped_findings` means an open
+finding could not be assigned to a file. With `open_findings`, no clean
+files remained after checking current discussions. These diagnostics omit
+paths, note text and raw provider errors. With enriched history or a
+governed gateway, `unverified_completion` indicates incomplete review or
+tool evidence and `unverified_context` a failed pre-publication check.
+For enriched history, `unverified_publication` means an unconfirmed
+transition or export failure.
+`history_limit` indicates an oversized chain, an expired enriched
+inventory or a handoff that exceeds its size limit.
+
+### Inventory lifetime and coverage
+
 The example requests five days of retention for the signed inventory.
 GitLab can [keep recent artifacts longer](https://docs.gitlab.com/ci/jobs/job_artifacts/#keep-artifacts-from-most-recent-successful-jobs).
-An expired or inaccessible inventory causes a full review.
+An expired or inaccessible required inventory causes a full review.
 
 The toolkit checks dependencies and confirms the exact exclusions
 in a second OCR preview. Static analysis cannot establish semantic independence
@@ -93,7 +365,7 @@ Look for **GitLab history** in the MR summary. Compare the number of skipped
 files with [offline telemetry](telemetry.md#gitlab-file-reuse). These skips
 are exclusions from fresh review. OCR’s native reuse counter can stay zero.
 A narrowed review reports partial coverage, retains open threads, cannot
-approve and does not seed another job. The runner can report a missing
+approve and can forward eligible work after successful posting. The runner can report a missing
 optional artifact. A failed upload or expired inventory costs a full review
 on the next push. No comment text, source, local history or credentials belong
 in this artifact. Path hashes can reveal membership to repository readers.
@@ -101,6 +373,7 @@ in this artifact. Path hashes can reveal membership to repository readers.
 | When access changes | Result |
 | --- | --- |
 | The previous job or artifact is unavailable before review | Keep the full native selection. |
+| An intermediate transfer job expires but its verified copy is available | Continue if the pipeline, original producers and remaining checks still pass. |
 | Parent proof disappears before post | If the current receipt, MR and posting rights still validate, publish fresh findings as partial and fail the job. Rerun without reuse. |
 | Current authorization, result integrity or MR freshness cannot be established | Stop publication. Preserve prior discussions. A disposable runner may lose unpublished work. Restore access and rerun. |
 
@@ -178,6 +451,9 @@ durations and counts. Posting outcomes still come from the command exit code
 and the publication messages.
 
 ## One-shot Analysis
+
+See [four pushes with Analysis on the first and last](reuse.md#four-pushes)
+for automatic label removal and the effect on parent history.
 
 Use the existing review job. With a [compatible release](compatibility.md), **no new CI
 variables** are needed. The two Analysis settings already exist.

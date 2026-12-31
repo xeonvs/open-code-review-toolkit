@@ -8,6 +8,7 @@ import os
 import platform
 from collections.abc import Callable
 from contextlib import contextmanager
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -24,6 +25,32 @@ settings.register_profile(
     "ocr-local", parent=settings.get_profile("ocr-ci"), max_examples=1000, derandomize=False
 )
 settings.load_profile("ocr-ci")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--native-first",
+        action="store_true",
+        help="Schedule native OCR tests early across modules.",
+    )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Keep long native variants out of the same worker's final queue."""
+    if not config.getoption("--native-first"):
+        return
+    native: dict[Path, list[pytest.Item]] = {}
+    ordinary = []
+    for item in items:
+        if "native_candidate_inventory" in getattr(item, "fixturenames", ()):
+            native.setdefault(item.path, []).append(item)
+        else:
+            ordinary.append(item)
+    # xdist queues a second test even with --maxschedchunk=1. Take one case
+    # per module per round so adjacent variants can run on different workers.
+    items[:] = [item for row in zip_longest(*native.values()) for item in row if item is not None]
+    items.extend(ordinary)
 
 
 @pytest.fixture
@@ -182,6 +209,24 @@ def qualified_native_ocr(
                     {handoff: frozenset({(identity["size"], identity["sha256"])})},
                 )
                 if handoff == "local_review_incremental":
+                    # The normal selector reads the verified image inventory
+                    # separately from recovery capabilities. This candidate
+                    # has passed the size and digest check above.
+                    monkeypatch.setitem(
+                        native_capabilities._INVENTORY,
+                        version,
+                        {
+                            "capabilities": [],
+                            "local_review_assets": [
+                                {
+                                    "name": Path(binary).name,
+                                    "size": identity["size"],
+                                    "sha256": identity["sha256"],
+                                    "capabilities": [],
+                                }
+                            ],
+                        },
+                    )
                     capabilities.add("analysis")
             monkeypatch.setitem(
                 native_capabilities._QUALIFIED_HANDOFFS,

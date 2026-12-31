@@ -23,20 +23,20 @@ from ocr_toolkit.evidence.text_contracts import (
     MAX_TOTAL_SOURCE_BYTES,
     SOURCE_SECONDS,
 )
-from ocr_toolkit.local_incremental_replay import ReplayVerifier, observed_replay
-from ocr_toolkit.local_incremental_state import (
+from ocr_toolkit.local_reuse_replay import ReplayVerifier, observed_replay
+from ocr_toolkit.local_reuse_state import (
     REPLAY_TOOLS,
     RUN_ID,
     SHA_256,
     DependencyScope,
-    IncrementalError,
-    IncrementalSearchError,
+    ReuseError,
+    ReuseSearchError,
     ToolReplay,
     canonical_json,
     literal_path,
     unique_json,
 )
-from ocr_toolkit.reporting.incremental import BaselineGroups
+from ocr_toolkit.reporting.reuse import BaselineGroups
 from ocr_toolkit.review_limits import MAX_FILES, MAX_GROUP_MEMBERS, MAX_GROUP_REPLAYS
 from ocr_toolkit.review_range import ReviewRange
 from ocr_toolkit.review_trace import (
@@ -121,7 +121,7 @@ def _read_observation(
     args: dict[str, Any], response: str, review_range: ReviewRange, *, ok: bool
 ) -> _ReadObservation:
     if not args.keys() <= {"file_path", "start_line", "end_line", "side"}:
-        raise IncrementalError("native read has unsupported arguments")
+        raise ReuseError("native read has unsupported arguments")
     path = args.get("file_path")
     side = args.get("side", "new")
     requested_start, requested_end = args.get("start_line", 1), args.get("end_line")
@@ -139,13 +139,13 @@ def _read_observation(
             )
         )
     ):
-        raise IncrementalError("native read has ambiguous path, side or range")
+        raise ReuseError("native read has ambiguous path, side or range")
     revision = review_range.head
     if side == "old":
         revision = review_range.base
         prefix = f"SIDE: old\nREVISION: {revision}\n"
         if not response.startswith(prefix):
-            raise IncrementalError("native read old-side revision is unavailable")
+            raise ReuseError("native read old-side revision is unavailable")
         response = response.removeprefix(prefix)
     if not ok:
         failure = re.fullmatch(
@@ -154,7 +154,7 @@ def _read_observation(
             response,
         )
         if failure is None or not 1 <= (total := int(failure[1])) < requested_start:
-            raise IncrementalError("native read failure has no deterministic range outcome")
+            raise ReuseError("native read failure has no deterministic range outcome")
         return _ReadObservation(path, revision, requested_start, requested_end, total, None)
     header, truncation, source_range, _ = response.split("\n", 3)
     total_match = re.fullmatch(rf"File: {re.escape(path)} \(Total lines: ([0-9]{{1,10}})\)", header)
@@ -164,18 +164,18 @@ def _read_observation(
         or range_match is None
         or truncation not in {"IS_TRUNCATED: true", "IS_TRUNCATED: false"}
     ):
-        raise IncrementalError("native read has no matching file response")
+        raise ReuseError("native read has no matching file response")
     total = int(total_match[1])
     start, shown_end = map(int, range_match.groups())
     end = min(total, requested_end or total)
     if not start == requested_start <= shown_end <= end <= 1_000_000_000:
-        raise IncrementalError("native read response range does not match its inputs")
+        raise ReuseError("native read response range does not match its inputs")
     raw = response.encode()
     if len(raw) > _MAX_READ_BODY_BYTES + _MAX_READ_METADATA_BYTES + len(path):
-        raise IncrementalError("native read exceeds its result budget")
+        raise ReuseError("native read exceeds its result budget")
     truncated = truncation == "IS_TRUNCATED: true"
     if truncated and not raw.endswith((_READ_LINE_NOTE, _READ_BODY_NOTE, _READ_RANGE_NOTE)):
-        raise IncrementalError("native read has an unrecognized truncation notice")
+        raise ReuseError("native read has an unrecognized truncation notice")
     return _ReadObservation(
         path,
         revision,
@@ -258,7 +258,7 @@ def _verified_windows(observations: set[_ReadObservation], blob: bytes) -> set[_
 
 def _groups(value: object, selected: set[str]) -> dict[str, tuple[str, ...]]:
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_FILES:
-        raise IncrementalError("native group partition is unavailable")
+        raise ReuseError("native group partition is unavailable")
     groups = {}
     seen = set()
     for group in value:
@@ -275,12 +275,12 @@ def _groups(value: object, selected: set[str]) -> dict[str, tuple[str, ...]]:
             )
             or len(set(files)) != len(files)
         ):
-            raise IncrementalError("native group partition is ambiguous")
+            raise ReuseError("native group partition is ambiguous")
         members = tuple(sorted(files))
         groups[",".join(members)] = members
         seen.update(members)
     if seen != selected:
-        raise IncrementalError("native groups do not cover selected files")
+        raise ReuseError("native groups do not cover selected files")
     return groups
 
 
@@ -303,6 +303,7 @@ class _GroupObservation:
 class DependencyAssessment:
     scopes: dict[str, DependencyScope]
     groups: BaselineGroups | None
+    diagram_reads: frozenset[str] = field(default_factory=frozenset, repr=False)
 
 
 def unqualified_groups(
@@ -367,16 +368,16 @@ class NativeDependencies:
     def observe(self, record: dict[str, Any]) -> None:
         kind = record.get("type")
         if not isinstance(kind, str) or kind not in _EVENTS:
-            raise IncrementalError("unsupported native dependency record")
+            raise ReuseError("unsupported native dependency record")
         if kind == "session_start":
             session_id = record.get("sessionId")
             if not isinstance(session_id, str) or not RUN_ID.fullmatch(session_id):
-                raise IncrementalError("native session identity is unavailable")
+                raise ReuseError("native session identity is unavailable")
             self.session_id = session_id
         elif kind == "session_end":
             manifest = record.get("run_manifest")
             if not isinstance(manifest, dict):
-                raise IncrementalError("native dependency terminal manifest is unavailable")
+                raise ReuseError("native dependency terminal manifest is unavailable")
             self.manifest_digest = _digest(manifest)
         elif kind in {"llm_request", "llm_response", "tool_call", "llm_error"}:
             self._group_record(record, kind)
@@ -390,7 +391,7 @@ class NativeDependencies:
                 or path in self.done_items
                 or path in self.failed_items
             ):
-                raise IncrementalError("native terminal item is ambiguous")
+                raise ReuseError("native terminal item is ambiguous")
             if len(self.done_items) + len(self.failed_items) >= MAX_FILES:
                 raise NativeTraceObservationLimit("native terminal items exceed their bound")
             items = self.done_items if kind == "review_item_done" else self.failed_items
@@ -406,10 +407,10 @@ class NativeDependencies:
     def _group_record(self, record: dict[str, Any], kind: str) -> None:
         task, key = record.get("taskType"), record.get("filePath")
         if not isinstance(task, str) or not isinstance(key, str):
-            raise IncrementalError("native dependency group identity is unavailable")
+            raise ReuseError("native dependency group identity is unavailable")
         if task not in _GROUP_TASKS:
             if task not in {"grouping_task", "re_location_task"} or kind == "tool_call":
-                raise IncrementalError("native source dependencies have no attributable group")
+                raise ReuseError("native source dependencies have no attributable group")
             return
         group = self.groups.get(key)
         if group is None:
@@ -422,7 +423,7 @@ class NativeDependencies:
                 or not self._group_members.isdisjoint(members)
                 or any(not literal_path(path) for path in parts)
             ):
-                raise IncrementalError("native dependency group paths are ambiguous")
+                raise ReuseError("native dependency group paths are ambiguous")
             if len(self._group_members) + len(members) > MAX_FILES:
                 raise NativeTraceObservationLimit("native group membership exceeds its bound")
             self._group_members.update(members)
@@ -460,7 +461,7 @@ class NativeDependencies:
     def _tool(self, record: dict[str, Any], group: _GroupObservation) -> None:
         tool = record.get("tool_name")
         if not isinstance(tool, str):
-            raise IncrementalError("native dependency tool identity is unavailable")
+            raise ReuseError("native dependency tool identity is unavailable")
         if len(tool) > _MAX_TOOL_NAME_CHARS or (
             tool not in self.tools and len(self.tools) >= _MAX_TOOL_NAMES
         ):
@@ -475,7 +476,8 @@ class NativeDependencies:
                 return
         if tool == DIAGRAM_TOOL_NAME:
             group.diagram_called = True
-            group.reasons.add("diagram")
+            if not self.diagram or not ok:
+                group.reasons.add("failed_tool_call")
             return
         reason = "invalid_arguments"
         try:
@@ -483,18 +485,18 @@ class NativeDependencies:
             if not isinstance(raw_args, str) or not isinstance(
                 args := unique_json(raw_args.encode()), dict
             ):
-                raise IncrementalError("native dependency arguments are unavailable")
+                raise ReuseError("native dependency arguments are unavailable")
             action = self._evidence_action(tool, args, ok=ok)
             if not ok and tool != "file_read":
                 group.reasons.add("failed_tool_call")
                 return
             response = record.get("result")
             if not isinstance(response, str):
-                raise IncrementalError("native dependency response is unavailable")
+                raise ReuseError("native dependency response is unavailable")
             if action == "summary":
                 reason = "evidence_action"
                 if args != {"action": "summary"}:
-                    raise IncrementalError("unqualified evidence summary arguments")
+                    raise ReuseError("unqualified evidence summary arguments")
                 self._observe_summary(group, response)
             elif tool == "file_read":
                 reason = "read_verification" if ok else "failed_tool_call"
@@ -505,11 +507,11 @@ class NativeDependencies:
                 reason = "comment_attribution"
                 comments = args.get("comments")
                 if not isinstance(comments, list) or not comments:
-                    raise IncrementalError("native comment origin is unavailable")
+                    raise ReuseError("native comment origin is unavailable")
                 for comment in comments:
                     path = comment.get("path") if isinstance(comment, dict) else None
                     if not isinstance(path, str) or path not in group.members:
-                        raise IncrementalError("native comment origin is unavailable")
+                        raise ReuseError("native comment origin is unavailable")
             elif tool in REPLAY_TOOLS:
                 if group.replay_overflow:
                     return
@@ -524,7 +526,7 @@ class NativeDependencies:
                     self._retain(group.replays, replay)
             else:
                 group.reasons.add("unsupported_tool")
-        except IncrementalSearchError as exc:
+        except ReuseSearchError as exc:
             group.reasons.add(exc.reason)
         except NativeTraceObservationLimit:
             raise
@@ -584,7 +586,7 @@ class NativeDependencies:
     def _summary(self, response: str) -> bytes:
         summary = unique_json(response.encode())
         if not isinstance(summary, dict):
-            raise IncrementalError("evidence summary is unavailable")
+            raise ReuseError("evidence summary is unavailable")
         if self.diagram and "diagram_output" in summary:
             status = summary.pop("diagram_output")
             if (
@@ -593,7 +595,7 @@ class NativeDependencies:
                 or not isinstance(status["state"], str)
                 or status["state"] not in _DIAGRAM_SUMMARY_STATES
             ):
-                raise IncrementalError("diagram evidence summary is ambiguous")
+                raise ReuseError("diagram evidence summary is ambiguous")
         return _digest(summary)
 
     def scopes(
@@ -607,6 +609,7 @@ class NativeDependencies:
         argument_admitted: Callable[[str], bool],
         store: EvidenceStore | None,
         diagram_owner: str | None = None,
+        retain_diagram_reads: bool = False,
         file_summary: dict[str, object] | None = None,
         completed: set[str] | None = None,
     ) -> DependencyAssessment:
@@ -696,6 +699,7 @@ class NativeDependencies:
         expected_summary = _digest(file_summary) if file_summary is not None else None
         reasons = Counter[str]()
         candidates = {}
+        owner_reads: set[_ReadObservation] = set()
         for key, group in self.groups.items():
             if key not in complete_groups:
                 continue
@@ -703,7 +707,20 @@ class NativeDependencies:
             if not group.main_request:
                 rejected.add("missing_main_request")
             if self.diagram and diagram_owner in groups[key]:
-                rejected.add("diagram")
+                # Submitting output alone adds no input dependency. Keep the
+                # existing veto when diagram work also consumed other inputs.
+                if group.reads or group.replays:
+                    rejected.add("diagram")
+                if retain_diagram_reads and group.main_request:
+                    owner_reads = {
+                        item
+                        for item in group.reads
+                        if item.revision == self.review_range.head
+                        and not item.truncated
+                        and item.path in selected
+                        and item.path not in groups[key]
+                        and path_admitted(item.path)
+                    }
             if group.summary_conflict:
                 rejected.add("evidence_action")
             elif group.summary_digest is None:
@@ -716,7 +733,7 @@ class NativeDependencies:
                 reasons.update(rejected)
             else:
                 candidates[key] = group
-        if not candidates:
+        if not candidates and not owner_reads:
             return DependencyAssessment(
                 {}, BaselineGroups(len(complete_groups), 0, tuple(sorted(reasons.items())))
             )
@@ -732,9 +749,9 @@ class NativeDependencies:
             return all_unqualified("read_verification")
         try:
             reads = {item for group in candidates.values() for item in group.reads}
-            verified = self._verify_reads(reader, reads)
+            verified, remaining = self._verify_reads(reader, reads, MAX_TOTAL_SOURCE_BYTES)
         except (ValueError, OSError, TimeoutExpired, RecursionError):
-            verified = set()
+            verified, remaining = set(), 0
         replay_verifier = ReplayVerifier(reader, self.review_range, store, argument_admitted)
         scopes: dict[str, DependencyScope] = {}
         qualified = 0
@@ -764,16 +781,25 @@ class NativeDependencies:
             scope = DependencyScope(groups[key], tuple(sorted(paths)), replays)
             scopes.update(dict.fromkeys(groups[key], scope))
             qualified += 1
+        # Optional evidence must not consume the verification budget of eligible groups.
+        diagram_reads: frozenset[str] = frozenset()
+        if owner_reads and remaining:
+            try:
+                confirmed, _ = self._verify_reads(reader, owner_reads, remaining)
+                diagram_reads = frozenset(item.path for item in confirmed)
+            except (ValueError, OSError, TimeoutExpired, RecursionError):
+                pass
         return DependencyAssessment(
-            scopes, BaselineGroups(len(complete_groups), qualified, tuple(sorted(reasons.items())))
+            scopes,
+            BaselineGroups(len(complete_groups), qualified, tuple(sorted(reasons.items()))),
+            diagram_reads,
         )
 
     def _verify_reads(
-        self, reader: GitRepositoryReader, reads: set[_ReadObservation]
-    ) -> set[_ReadObservation]:
+        self, reader: GitRepositoryReader, reads: set[_ReadObservation], remaining: int
+    ) -> tuple[set[_ReadObservation], int]:
         if not reads:
-            return set()
-        remaining = MAX_TOTAL_SOURCE_BYTES
+            return set(), remaining
         verified = set()
         for revision in (self.review_range.base, self.review_range.head):
             input_reads: dict[str, set[_ReadObservation]] = defaultdict(set)
@@ -793,4 +819,4 @@ class NativeDependencies:
             remaining -= sum(map(len, blobs.values()))
             for path, blob in blobs.items():
                 verified.update(_verified_windows(input_reads[path], blob))
-        return verified
+        return verified, remaining

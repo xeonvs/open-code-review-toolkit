@@ -389,6 +389,8 @@ def test_projection_qualifies_exact_preview_and_zero_selection(tmp_path: Path) -
     assert qualify_gitlink_preview(projection, _preview()) == projection.ordinary_diff
     assert qualify_gitlink_preview(projection, _preview(reason="user_exclude")) == ()
     assert qualify_gitlink_preview(projection, _preview(reason="gitignore")) == ()
+    with pytest.raises(RepositoryEvidenceError, match="unchanged"):
+        qualify_gitlink_preview(projection, _preview(reason="unchanged"))
 
 
 def test_ordinary_projection_binds_exclusion_to_manifest(tmp_path: Path) -> None:
@@ -1433,7 +1435,9 @@ def test_installed_ocr_gitlink_preview_qualification(
     if kind == "deleted":
         assert gitlink["exclude_reason"] == "deleted"
         assert completed.stderr == b""
-    else:
+    elif completed.stderr:
+        # Older previews loaded file contents and warned on the submodule.
+        # A patch-only preview has no reason to read the gitlink as a blob.
         assert completed.stderr.startswith(b"[ocr] WARNING: cannot read file schema at ref ")
         assert completed.stderr.endswith(b": exit status 128\n")
     assert changed_gitlinks(GitRepositoryReader(repo), base, head)[0].kind == kind

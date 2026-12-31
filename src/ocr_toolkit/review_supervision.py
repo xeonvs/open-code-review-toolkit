@@ -61,9 +61,21 @@ def _wait_for_review(pid: int, interval: float, poll: Callable[[], str | None]) 
                 queue.control([event], 0, 0)
             except ProcessLookupError:
                 return None  # The leader exited before registration.
-            return _watch_until_exit(
-                lambda wait: bool(queue.control(None, 1, wait)), interval, poll
-            )
+
+            def notified(wait: float) -> bool:
+                events = queue.control(None, 1, wait)
+                if not events:
+                    return False
+                notice = events[0]
+                if (
+                    notice.ident != pid
+                    or notice.flags & select.KQ_EV_ERROR
+                    or not (notice.fflags & select.KQ_NOTE_EXIT)
+                ):
+                    raise OSError("Unexpected OCR process notification")
+                return True
+
+            return _watch_until_exit(notified, interval, poll)
     else:
 
         def wait_for_exit(timeout: float) -> bool:
@@ -73,7 +85,7 @@ def _wait_for_review(pid: int, interval: float, poll: Callable[[], str | None]) 
         return _watch_until_exit(wait_for_exit, interval, poll)
 
 
-def _stop_group(child: subprocess.Popen[bytes]) -> int:
+def _stop_group(child: subprocess.Popen[bytes], *, exit_observed: bool) -> int:
     cleanup = _block_termination_signals()
     try:
         timeout = _CLEANUP_TIMEOUT
@@ -84,9 +96,10 @@ def _stop_group(child: subprocess.Popen[bytes]) -> int:
         except PermissionError:
             if sys.platform != "darwin":
                 raise
-            # macOS returns EPERM when the owned group contains only zombies.
-            # Require the leader to be waitable immediately on this path.
-            timeout = 0
+            # XNU can post NOTE_EXIT before the leader becomes waitable.
+            # EPERM alone is not exit evidence during cancellation or errors.
+            if not exit_observed:
+                timeout = 0
         try:
             return child.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -113,6 +126,7 @@ def run_supervised_review(
         raise ValueError("review supervision interval must be finite and positive")
 
     child: subprocess.Popen[bytes] | None = None
+    exit_observed = False
     handlers = _install_termination_handlers()
     try:
         try:
@@ -131,9 +145,10 @@ def run_supervised_review(
             finally:
                 _restore_signal_mask(launch)
             reason = _wait_for_review(child.pid, interval, poll)
+            exit_observed = reason is None
         finally:
             if child is not None:
-                code = _stop_group(child)
+                code = _stop_group(child, exit_observed=exit_observed)
     finally:
         _restore_termination_handlers(handlers)
 

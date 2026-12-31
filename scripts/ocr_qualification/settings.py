@@ -145,7 +145,10 @@ MAX_GROUPING_CHURN = 1_000_000_000
 
 GROUPING_TOOL = "submit_review_groups"
 GROUPING_TOOL_PREFIX = "## Changed files\n\n"
-GROUPING_TOOL_SUFFIX = f"\n\nSubmit all groups using `{GROUPING_TOOL}`."
+GROUPING_TOOL_SUFFIXES = (
+    f"\n\nSubmit all groups using `{GROUPING_TOOL}`.",
+    f"\n\nSubmit the related file sets using `{GROUPING_TOOL}`.",
+)
 GROUPING_EVIDENCE_HEADER = "\n## Change evidence\n\n"
 MAX_GROUPING_EVIDENCE_ROWS = 24
 

@@ -1,0 +1,34 @@
+{
+  "runs": [
+    {
+      "executable": {
+        "name": "opencodereview-darwin-arm64",
+        "sha256": "6bc6d6a349020da2f51079cd06ec6f8f5a04bf8ef42223b121367f2f2f18f2ac",
+        "size": 61382962
+      },
+      "native_handoffs": {
+        "file_read_misses": {
+          "other_failure_retained": true,
+          "terminal_missing_file": true,
+          "terminal_past_end": true
+        }
+      }
+    },
+    {
+      "executable": {
+        "name": "opencodereview-linux-amd64",
+        "sha256": "be36be9de5ae50a8af57b6607b942e210d3558f653d614b7614d9b7a43ab044b",
+        "size": 62845090
+      },
+      "native_handoffs": {
+        "file_read_misses": {
+          "other_failure_retained": true,
+          "terminal_missing_file": true,
+          "terminal_past_end": true
+        }
+      }
+    }
+  ],
+  "schema_version": 1,
+  "version": "1.15.4"
+}

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ocr_toolkit.common.provider_http import (
@@ -24,7 +25,9 @@ from ocr_toolkit.providers.gitlab import (
     _api_root,
     _close_http_error,
     _numeric_identifier,
+    _read_bounded_response,
 )
+from ocr_toolkit.providers.gitlab_ci import PageSequence, _PagePagination, _pagination
 from ocr_toolkit.providers.gitlab_context import (
     SHA_RE,
     RawGitLabSnapshot,
@@ -81,6 +84,8 @@ class GitLabContextSnapshot:
 
     discussions: DiscussionSnapshot | None
     remediation_threads: RemediationSnapshot | None
+    history_threads: tuple[object, ...] | None = field(default=None, repr=False, compare=False)
+    history_bot_id: int | None = field(default=None, repr=False, compare=False)
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -99,7 +104,7 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def _read_page(
     url: str, token: str, *, deadline: float, user_agent: str = DEFAULT_FORGE_API_USER_AGENT
-) -> tuple[object, str]:
+) -> tuple[object, _PagePagination]:
     try:
         user_agent = resolve_forge_api_user_agent({FORGE_API_USER_AGENT_VARIABLE: user_agent})
     except ValueError as exc:
@@ -123,19 +128,19 @@ def _read_page(
         with opener.open(request, timeout=remaining) as response:
             if response.headers.get_content_type() != "application/json":
                 raise GitLabProviderError("GitLab discussions content type is invalid")
-            raw = response.read(MAX_PAGE_BYTES + 1)
-            if len(raw) > MAX_PAGE_BYTES:
-                raise GitLabProviderError("GitLab discussions page exceeds its byte limit")
-            next_page = response.headers.get("X-Next-Page", "")
+            raw = _read_bounded_response(
+                response, deadline=deadline, limit=MAX_PAGE_BYTES, label="GitLab discussions page"
+            )
+            pagination = _pagination(response.headers, url)
     except urllib.error.HTTPError as exc:
         _close_http_error(exc)
         raise GitLabProviderError("GitLab discussions are unavailable") from exc
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+    except (http.client.HTTPException, OSError) as exc:
         raise GitLabProviderError("GitLab discussion request failed") from exc
-    if next_page and (not next_page.isascii() or not next_page.isdecimal() or len(next_page) > 4):
-        raise GitLabProviderError("GitLab discussion pagination is invalid")
     try:
-        return json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_pairs), next_page
+        return json.loads(
+            raw.decode("utf-8", errors="strict"), object_pairs_hook=_pairs
+        ), pagination
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise GitLabProviderError("GitLab discussions are not valid bounded JSON") from exc
 
@@ -164,9 +169,10 @@ def _read_raw_snapshot(
     project = urllib.parse.quote(project_id, safe="")
     pages: list[object] = []
     unfetched = 0
-    page = "1"
-    for _ in range(MAX_PAGES):
-        payload, next_page = _read_page(
+    sequence = PageSequence()
+    # Link targets are continuation evidence. Fetch each page from the same endpoint.
+    for page in range(1, MAX_PAGES + 1):
+        payload, pagination = _read_page(
             f"{api_root}/projects/{project}/merge_requests/{merge_request_iid}/discussions"
             f"?per_page=100&page={page}",
             token,
@@ -176,16 +182,17 @@ def _read_raw_snapshot(
         if not isinstance(payload, list) or len(payload) > 100:
             raise GitLabProviderError("GitLab discussion page shape is invalid")
         pages.extend(payload)
-        if not next_page:
+        more = sequence.advance(pagination, payload)
+        # Without headers a full page does not prove the listing is complete.
+        if not more and (
+            len(payload) < 100 or pagination.explicit_end or sequence.total is not None
+        ):
             break
         if len(pages) >= max_threads:
-            # The provider proves at least one more page exists. The policy does
-            # not authorize fetching it once the admitted thread bound is full.
+            # The policy does not authorize another request. Leave the
+            # snapshot ineligible for history even when the tail is unknown.
             unfetched = 1
             break
-        if int(next_page) <= int(page):
-            raise GitLabProviderError("GitLab discussion pagination did not advance")
-        page = next_page
     else:
         raise GitLabProviderError("GitLab discussions exceed the page limit")
     raw_body = {
@@ -360,6 +367,7 @@ def acquire_gitlab_context(
     now: int,
     deadline: float | None = None,
     forbidden: tuple[str, ...] = (),
+    capture_history: bool = False,
 ) -> GitLabContextSnapshot:
     """Project one twice-read stable bounded GitLab snapshot without duplication."""
 
@@ -441,9 +449,12 @@ def acquire_gitlab_context(
         if discussion_policy is not None
         else None
     )
+    retain = capture_history and not second.pagination_omitted
     return GitLabContextSnapshot(
         discussions=discussions,
         remediation_threads=remediation,
+        history_threads=second.threads if retain else None,
+        history_bot_id=second.identity.user_id if retain else None,
     )
 
 

@@ -641,6 +641,8 @@ def test_enrichment_composes_one_provider_snapshot_without_remediation_reference
 
     assert calls == 1
     assert context_config is not None and receipt is not None
+    assert receipt.history_threads is receipt.history_bot_id is receipt.history_policy is None
+    assert receipt.history_run_id is receipt.history_omitted is None and not receipt.history_checks
     assert receipt.mutable_admitted is True
     assert receipt.required_degraded is True
     assert receipt.completeness["legacy:references"] == "unavailable"
@@ -5287,3 +5289,22 @@ def test_ordinary_cleanup_removes_all_ephemeral_inputs_but_keeps_static_status(
     assert all(not path.exists() for path in ephemeral)
     assert artifacts.pre_execution_status.read_text(encoding="utf-8") == "private"
     assert artifacts.review_run_lock.is_file()
+
+
+@pytest.mark.skipif(not hasattr(signal, "pthread_sigmask"), reason="POSIX signal masks")
+def test_cleanup_records_owned_signal_before_restoring_handlers():
+    previous = review_runner._install_termination_handlers()
+    try:
+        guard = review_runner._block_termination_signals()
+        assert guard is not None
+        try:
+            signal.raise_signal(signal.SIGTERM)
+            # Cancellation must already be recorded, even with no worker to
+            # receive the signal before the main thread exits cleanup.
+            recorded = guard.pending.copy()
+        finally:
+            with pytest.raises(review_runner.ReviewRunnerError, match="interrupted"):
+                review_runner._restore_signal_mask(guard)
+        assert recorded == [signal.SIGTERM]
+    finally:
+        review_runner._restore_termination_handlers(previous)

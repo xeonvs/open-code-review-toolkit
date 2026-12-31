@@ -162,7 +162,7 @@ def local_review_handoffs(
         ),
         "local_review_incremental": (
             {"--analysis", "--exclude"},
-            "tests/test_local_incremental.py::test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rules",
+            "tests/test_local_reuse_session.py::test_native_reuse_reviews_two_files_reuses_fifteen_and_invalidates_rules",
             3,
         ),
     }

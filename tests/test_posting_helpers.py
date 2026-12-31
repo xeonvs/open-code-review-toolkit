@@ -4538,6 +4538,7 @@ class GitLabReconciliationTests(unittest.TestCase):
         return {
             "id": note_id,
             "author_id": author_id,
+            "position": {"new_path": "file.py", "new_line": 7},
             "note": body
             or (
                 f"{markers.build_marker('a' * FINGERPRINT_LEN)}\n"
@@ -4554,9 +4555,13 @@ class GitLabReconciliationTests(unittest.TestCase):
     ) -> dict[str, Any]:
         return {
             "id": discussion_id,
+            "individual_note": False,
             "notes": [
                 {
                     "id": note_id,
+                    "type": "DiffNote",
+                    "position": {"new_path": "file.py", "new_line": 7},
+                    "system": False,
                     "author": {"id": author_id},
                     "body": body
                     or (
@@ -4568,9 +4573,41 @@ class GitLabReconciliationTests(unittest.TestCase):
         }
 
     def ambiguous(self, kind: str) -> gitlab.GitLabWriteResult:
+        root = self.discussion()["notes"][0]
         return gitlab.GitLabWriteResult(
-            "ambiguous_create", write_id=self.WRITE_ID, create_kind=kind
+            "ambiguous_create",
+            write_id=self.WRITE_ID,
+            create_kind=kind,
+            expected_body=root["body"],
+            expected_position=root["position"],
         )
+
+    def test_changed_draft_cannot_be_recovered_by_marker_alone(self) -> None:
+        intended = self.discussion()["notes"][0]
+        request = gitlab.GitLabWriteResult(
+            "ambiguous_create",
+            write_id=self.WRITE_ID,
+            create_kind="draft",
+            expected_body=intended["body"],
+            expected_position=intended["position"],
+        )
+        exact = {**self.draft(), "position": intended["position"]}
+        for change in (
+            {"note": exact["note"] + " changed"},
+            {"position": {**intended["position"], "new_line": 8}},
+            {"position": None},
+        ):
+            with (
+                self.subTest(change=change),
+                patched_attr(
+                    gitlab, "api_get_paginated", lambda *args, **kwargs: [{**exact, **change}]
+                ),
+            ):
+                self.assertFalse(
+                    reconciliation.reconcile_ambiguous_inline_create(
+                        gitlab_config(), request
+                    ).posted
+                )
 
     def test_draft_reconciliation_requires_exactly_one_author_bound_match(self) -> None:
         cases = (
@@ -4593,7 +4630,7 @@ class GitLabReconciliationTests(unittest.TestCase):
                         )
                     )
                 ],
-                True,
+                False,
             ),
         )
         for items, recovered in cases:
@@ -4629,7 +4666,7 @@ class GitLabReconciliationTests(unittest.TestCase):
                         )
                     )
                 ],
-                True,
+                False,
             ),
         )
         for items, recovered in cases:
@@ -4690,7 +4727,11 @@ class GitLabReconciliationTests(unittest.TestCase):
         def create(*_args: Any, write_id: str, **_kwargs: Any) -> gitlab.GitLabWriteResult:
             creates.append(write_id)
             return gitlab.GitLabWriteResult(
-                "ambiguous_create", write_id=write_id, create_kind="draft"
+                "ambiguous_create",
+                write_id=write_id,
+                create_kind="draft",
+                expected_position={"new_path": "file.py", "new_line": 7},
+                expected_body=f"{markers.build_marker('a' * FINGERPRINT_LEN)}\n{markers.build_write_marker(write_id)}\nbody",
             )
 
         def read(_config: Any, endpoint: str, **_kwargs: Any) -> list[Any]:
@@ -4727,7 +4768,11 @@ class GitLabReconciliationTests(unittest.TestCase):
         def create(*_args: Any, write_id: str, **_kwargs: Any) -> gitlab.GitLabWriteResult:
             creates.append(write_id)
             return gitlab.GitLabWriteResult(
-                "ambiguous_create", write_id=write_id, create_kind="discussion"
+                "ambiguous_create",
+                write_id=write_id,
+                create_kind="discussion",
+                expected_body=f"{markers.build_marker('a' * FINGERPRINT_LEN)}\n{markers.build_write_marker(write_id)}\nbody",
+                expected_position={"new_path": "file.py", "new_line": 7},
             )
 
         def read(*_args: Any, **_kwargs: Any) -> list[Any]:

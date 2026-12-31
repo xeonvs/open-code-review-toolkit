@@ -51,9 +51,24 @@ def test_review_coverage_rejects_non_string_states(state: object) -> None:
         parse_review_coverage(malformed)
 
 
-def test_v15_receipt_blocks_excluded_changed_paths() -> None:
+def test_legacy_coverage_preserves_signed_counts() -> None:
+    current = _coverage(excluded=1)
+    legacy = parse_review_coverage(current).payload()
+    assert "unchanged" in current["exclusion_reasons"]
+    assert "unchanged" not in legacy["exclusion_reasons"]
+    assert parse_review_coverage(legacy).payload() == legacy
+    del legacy["exclusion_reasons"]["binary"]
+    with pytest.raises(ReviewCoverageError, match="inconsistent"):
+        parse_review_coverage(legacy)
+
+
+@pytest.mark.parametrize("reason", ["default_path", "unchanged"])
+def test_v15_receipt_blocks_excluded_changed_paths(reason) -> None:
     receipt = _receipt_v13()
-    receipt.update(schema_version=15, review_coverage=_coverage(excluded=1))
+    coverage = _coverage(excluded=1)
+    coverage["exclusion_reasons"].update(default_path=0)
+    coverage["exclusion_reasons"][reason] = 1
+    receipt.update(schema_version=15, review_coverage=coverage)
     assert toolkit_receipt_is_valid(receipt)
     assert (
         automatic_approval_metadata_reason(receipt)

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import ssl
-import subprocess
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,6 +11,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -31,6 +30,7 @@ from ocr_toolkit.providers.gitlab_discussions import (
 )
 from ocr_toolkit.providers.gitlab_identity import GitLabUserIdentity
 from ocr_toolkit.providers.gitlab_remediation import project_remediation_threads
+from tests.loopback_tls import server_context
 from tests.test_context_policy import encoded_policy, policy_value, remediation_policy_value
 
 SOURCE_SHA = "a" * 40
@@ -69,6 +69,45 @@ class DiscussionHandler(BaseHTTPRequestHandler):
     mode = "stable"
     requests: list[str] = []
 
+    def pagination_headers(self, page: str, cycle: int) -> dict[str, str]:
+        following = {"X-Next-Page": "2" if page == "1" else ""}
+        total = {"X-Total-Pages": "2"}
+        link = (
+            {"Link": f'<{self.path.replace("&page=1", "&page=2")}>; rel="next"'}
+            if page == "1"
+            else {}
+        )
+        match self.mode:
+            case "pagination":
+                return following
+            case "link_only":
+                return link
+            case "total_only":
+                return total
+            case "consistent_pagination":
+                return following | total | link
+            case "pagination_drift" if cycle > 0:
+                return following
+            case "link_drift" if cycle > 0:
+                return link
+            case "total_drift" if cycle > 0:
+                return total
+            case "link_conflict":
+                return link | {"X-Next-Page": ""}
+            case "total_conflict_late" if cycle > 0:
+                return total | {"X-Next-Page": ""}
+            case "total_conflict":
+                return following | {"X-Total-Pages": "1"}
+            case "total_shrinks":
+                return following | {"X-Total-Pages": "3" if page == "1" else "2"}
+            case "total_ends_early":
+                return {"X-Total-Pages": "3"} if page == "1" else {"X-Next-Page": ""}
+            case "total_first_page_only":
+                return {"X-Total-Pages": "3"} if page == "1" else {}
+            case "skipped_page":
+                return {"X-Next-Page": "3"} if page == "1" else {}
+        return {"X-Next-Page": ""}
+
     def do_GET(self) -> None:
         type(self).requests.append(self.path)
         if self.path == "/api/v4/user":
@@ -88,13 +127,8 @@ class DiscussionHandler(BaseHTTPRequestHandler):
         if not self.path.startswith("/api/v4/projects/7/merge_requests/9/discussions?"):
             self.send_error(404)
             return
-        page = "2" if "page=2" in self.path else "1"
-        discussion_requests = [path for path in type(self).requests if "/discussions?" in path]
-        cycle = (
-            (len(discussion_requests) - 1) // 2
-            if self.mode == "pagination"
-            else len(discussion_requests) - 1
-        )
+        page = parse_qs(urlsplit(self.path).query)["page"][0]
+        cycle = type(self).requests.count("/api/v4/user") - 1
         suffix = " changed" if self.mode == "mutated" and cycle > 0 else ""
         if self.mode in {"remediation", "forged_root"}:
             root_author = {
@@ -158,8 +192,8 @@ class DiscussionHandler(BaseHTTPRequestHandler):
         else:
             payload = [
                 {
-                    "id": "thread-2",
-                    "notes": [note(3, "Second page system note", system=True)],
+                    "id": f"thread-{page}",
+                    "notes": [note(int(page) + 1, f"Page {page} system note", system=True)],
                 }
             ]
         if cycle > 0 and self.mode == "reordered":
@@ -169,12 +203,8 @@ class DiscussionHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        if (
-            self.mode == "pagination" or (self.mode == "pagination_drift" and cycle > 0)
-        ) and page == "1":
-            self.send_header("X-Next-Page", "2")
-        else:
-            self.send_header("X-Next-Page", "")
+        for header, value in self.pagination_headers(page, cycle).items():
+            self.send_header(header, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -184,38 +214,18 @@ class DiscussionHandler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gitlab_peer(tmp_path: Path, *, mode: str = "stable") -> Iterator[str]:
+def gitlab_peer(
+    tmp_path: Path,
+    *,
+    mode: str = "stable",
+    handler: type[DiscussionHandler] = DiscussionHandler,
+) -> Iterator[str]:
     tmp_path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
-    subprocess.run(
-        [
-            "openssl",
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-days",
-            "1",
-            "-subj",
-            "/CN=localhost",
-            "-addext",
-            "subjectAltName=DNS:localhost",
-            "-keyout",
-            str(key),
-            "-out",
-            str(cert),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    server = ThreadingHTTPServer(("127.0.0.1", 0), DiscussionHandler)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(cert, key)
+    context, cert = server_context(tmp_path)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    DiscussionHandler.mode = mode
-    DiscussionHandler.requests = []
+    handler.mode = mode
+    handler.requests = []
     thread = threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
     )
@@ -257,19 +267,32 @@ def remediation_policy() -> RemediationThreadPolicy:
     return parsed.remediation_threads
 
 
+def _capture_history(api_root: str, policy: DiscussionPolicy) -> GitLabContextSnapshot:
+    return acquire_gitlab_context(
+        environment(api_root),
+        project_id="7",
+        merge_request_iid="9",
+        source_sha=SOURCE_SHA,
+        run_id="synthetic_run_0001",
+        discussion_policy=policy,
+        remediation_policy=None,
+        now=1_787_209_200,
+        capture_history=True,
+    )
+
+
+@pytest.mark.parametrize("mode", ["pagination", "link_only", "total_only", "consistent_pagination"])
 def test_discussions_cross_real_tls_twice_preserve_order_and_hide_display_identity(
     tmp_path: Path,
+    mode: str,
 ) -> None:
-    with gitlab_peer(tmp_path, mode="pagination") as api_root:
-        snapshot = acquire_discussions(
-            environment(api_root),
-            project_id="7",
-            merge_request_iid="9",
-            source_sha=SOURCE_SHA,
-            run_id="synthetic_run_0001",
-            policy=discussion_policy(),
-            now=1_787_209_200,
-        )
+    with gitlab_peer(tmp_path, mode=mode) as api_root:
+        context = _capture_history(api_root, discussion_policy())
+    assert context.history_threads is not None
+    assert [thread["id"] for thread in context.history_threads] == ["thread-1", "thread-2"]
+    assert context.history_bot_id == 99
+    snapshot = context.discussions
+    assert snapshot is not None
 
     assert snapshot.state == "complete"
     assert [(record.thread, record.reply) for record in snapshot.records] == [
@@ -283,7 +306,8 @@ def test_discussions_cross_real_tls_twice_preserve_order_and_hide_display_identi
     assert "must-not-survive" not in serialized
     assert "private.example.invalid" not in serialized
     assert len({record.author_pseudonym for record in snapshot.records}) == 3
-    assert len(DiscussionHandler.requests) == 6
+    page = "/api/v4/projects/7/merge_requests/9/discussions?per_page=100&page="
+    assert DiscussionHandler.requests == ["/api/v4/user", page + "1", page + "2"] * 2
     pending = prepare_discussion_records(
         snapshot.records,
         policy=discussion_policy(),
@@ -301,20 +325,17 @@ def test_discussions_cross_real_tls_twice_preserve_order_and_hide_display_identi
     assert "must-not-survive" not in repr(pending)
 
 
+@pytest.mark.parametrize("mode", ["pagination", "link_only", "total_only"])
 def test_discussions_stop_at_policy_thread_bound_without_fetching_extra_pages(
     tmp_path: Path,
+    mode: str,
 ) -> None:
     policy = replace(discussion_policy(), max_threads=1)
-    with gitlab_peer(tmp_path, mode="pagination") as api_root:
-        snapshot = acquire_discussions(
-            environment(api_root),
-            project_id="7",
-            merge_request_iid="9",
-            source_sha=SOURCE_SHA,
-            run_id="synthetic_run_0001",
-            policy=policy,
-            now=1_787_209_200,
-        )
+    with gitlab_peer(tmp_path, mode=mode) as api_root:
+        context = _capture_history(api_root, policy)
+    assert context.history_threads is None and context.history_bot_id is None
+    snapshot = context.discussions
+    assert snapshot is not None
 
     assert snapshot.state == "partial"
     assert snapshot.omitted == 1
@@ -322,18 +343,57 @@ def test_discussions_stop_at_policy_thread_bound_without_fetching_extra_pages(
     assert len(DiscussionHandler.requests) == 4
 
 
-@pytest.mark.parametrize("mode", ["mutated", "reordered", "deleted", "pagination_drift"])
+@pytest.mark.parametrize(
+    ("mode", "snapshot_count"),
+    [("link_conflict", 1), ("total_conflict", 1), ("total_conflict_late", 2), ("skipped_page", 1)],
+)
+def test_discussions_reject_conflicting_pagination_before_retaining_history(
+    tmp_path: Path,
+    mode: str,
+    snapshot_count: int,
+) -> None:
+    with gitlab_peer(tmp_path, mode=mode) as api_root:
+        with pytest.raises(GitLabProviderError, match="pagination"):
+            _capture_history(api_root, discussion_policy())
+    page = "/api/v4/projects/7/merge_requests/9/discussions?per_page=100&page=1"
+    assert DiscussionHandler.requests == ["/api/v4/user", page] * snapshot_count
+
+
+def test_discussions_follow_the_known_total_when_later_pages_omit_pagination(
+    tmp_path: Path,
+) -> None:
+    with gitlab_peer(tmp_path, mode="total_first_page_only") as api_root:
+        context = _capture_history(api_root, discussion_policy())
+    assert context.history_threads is not None
+    assert [thread["id"] for thread in context.history_threads] == [
+        "thread-1",
+        "thread-2",
+        "thread-3",
+    ]
+    page = "/api/v4/projects/7/merge_requests/9/discussions?per_page=100&page="
+    assert DiscussionHandler.requests == ["/api/v4/user", page + "1", page + "2", page + "3"] * 2
+
+
+@pytest.mark.parametrize("mode", ["total_shrinks", "total_ends_early"])
+def test_discussions_reject_cross_page_conflicts_before_retaining_history(
+    tmp_path: Path, mode: str
+) -> None:
+    with gitlab_peer(tmp_path, mode=mode) as api_root:
+        with pytest.raises(GitLabProviderError, match="pagination"):
+            _capture_history(api_root, discussion_policy())
+    page = "/api/v4/projects/7/merge_requests/9/discussions?per_page=100&page="
+    assert DiscussionHandler.requests == ["/api/v4/user", page + "1", page + "2"]
+
+
+@pytest.mark.parametrize(
+    "mode", ["mutated", "reordered", "deleted", "pagination_drift", "link_drift", "total_drift"]
+)
 def test_discussions_reject_mutated_provider_snapshot(tmp_path: Path, mode: str) -> None:
     with gitlab_peer(tmp_path / mode, mode=mode) as api_root:
-        mutated = acquire_discussions(
-            environment(api_root),
-            project_id="7",
-            merge_request_iid="9",
-            source_sha=SOURCE_SHA,
-            run_id="synthetic_run_0001",
-            policy=discussion_policy(),
-            now=1_787_209_200,
-        )
+        context = _capture_history(api_root, discussion_policy())
+    assert context.history_threads is None and context.history_bot_id is None
+    mutated = context.discussions
+    assert mutated is not None
     assert mutated.state == "mutated"
     assert mutated.records == ()
 
@@ -496,6 +556,88 @@ def test_one_snapshot_builds_exclusive_verified_remediation_bundle(tmp_path: Pat
     ):
         assert forbidden_value not in serialized
     assert len(DiscussionHandler.requests) == 4
+
+
+@pytest.mark.parametrize(
+    ("reviewed_head", "resolved", "replied", "state"),
+    [
+        (SOURCE_SHA, False, False, "complete"),
+        ("b" * 40, False, False, "partial"),
+        (SOURCE_SHA, False, True, "complete"),
+        ("b" * 40, False, True, "partial"),
+        (SOURCE_SHA, True, True, "partial"),
+    ],
+    ids=["root-only", "old-root-only", "current", "outdated", "resolved"],
+)
+def test_example_policy_projects_replies_to_a_bot_finding(
+    monkeypatch: pytest.MonkeyPatch, reviewed_head: str, resolved: bool, replied: bool, state: str
+) -> None:
+    """Use GitLab's supplied position and admit system notes only in remediation."""
+
+    example = Path(__file__).parents[1] / "examples/gitlab/context/policy-discussions.json"
+    policy = parse_policy(example.read_bytes())
+    root = note(
+        1,
+        build_marker("a" * 32) + "\nFinding: validate the supplied value.",
+        author={"id": 99, "state": "active"},
+        resolved=resolved,
+        position={
+            "position_type": "text",
+            "new_path": "src/example.py",
+            "new_line": 8,
+            "head_sha": SOURCE_SHA,
+        },
+    )
+    notes = [root]
+    if replied:
+        notes.append(note(2, "The proposed correction still needs a check."))
+        notes.append(note(3, "System event inside the finding thread.", system=True))
+    discussions = [
+        {"individual_note": False, "notes": notes},
+        {
+            "individual_note": True,
+            "notes": [note(4, "Standalone system event.", system=True)],
+        },
+    ]
+
+    terminal = gitlab_discussions._PagePagination(False, None, False)
+
+    def read_page(
+        url: str, _token: str, *, deadline: float, user_agent: str
+    ) -> tuple[object, gitlab_discussions._PagePagination]:
+        if url.endswith("/user"):
+            return {"id": 99, "username": "OCR_Bot"}, terminal
+        assert "/projects/7/merge_requests/9/discussions?" in url
+        return discussions, terminal
+
+    monkeypatch.setattr(gitlab_discussions, "_read_page", read_page)
+    snapshot = acquire_gitlab_context(
+        environment("https://gitlab.example.invalid/api/v4"),
+        project_id="7",
+        merge_request_iid="9",
+        source_sha=reviewed_head,
+        run_id="synthetic_run_0001",
+        discussion_policy=policy.forge_discussions,
+        remediation_policy=policy.remediation_threads,
+        now=1_787_209_200,
+    )
+
+    assert snapshot.discussions is not None
+    assert snapshot.discussions.state == "partial"
+    assert snapshot.discussions.omitted == 1
+    assert snapshot.discussions.records == ()
+    assert snapshot.remediation_threads is not None
+    assert snapshot.remediation_threads.state == state
+    if state == "complete" and replied:
+        (record,) = snapshot.remediation_threads.records
+        assert record.anchor_state == "current"
+        assert [(reply.author_class, reply.body) for reply in record.replies] == [
+            ("user", "The proposed correction still needs a check."),
+            ("system", "System event inside the finding thread."),
+        ]
+    else:
+        assert snapshot.remediation_threads.omitted == int(state == "partial")
+        assert snapshot.remediation_threads.records == ()
 
 
 def test_remediation_thread_bound_counts_only_verified_roots() -> None:
@@ -923,3 +1065,26 @@ def test_verified_command_only_root_is_excluded_without_claiming_omission() -> N
     assert snapshot.records == ()
     assert snapshot.omitted == 0
     assert snapshot.dlp_rejected == 0
+
+
+@pytest.mark.parametrize("limit", [100, 101])
+def test_full_headerless_page_cannot_hide_a_later_discussion(monkeypatch, limit):
+    def read(url, token, **kwargs):
+        no_headers = gitlab_discussions._PagePagination(False, None, False)
+        if url.endswith("/user"):
+            return {"id": 99, "username": "reviewer"}, no_headers
+        if url.endswith("&page=1"):
+            return [{"id": str(i)} for i in range(100)], no_headers
+        assert url.endswith("&page=2")
+        return [{"id": "late"}], no_headers
+
+    monkeypatch.setattr(gitlab_discussions, "_read_page", read)
+    snapshot = gitlab_discussions._read_raw_snapshot(
+        environment("https://gitlab.example.invalid/api/v4"),
+        project_id="7",
+        merge_request_iid="9",
+        max_threads=limit,
+        deadline=100,
+    )
+    assert snapshot.pagination_omitted == int(limit == 100)
+    assert len(snapshot.threads) == limit

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Buffer, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -116,14 +117,49 @@ def _close_http_error(error: urllib.error.HTTPError) -> None:
         error.close()
 
 
-def _set_response_timeout(response: Any, timeout: float) -> None:
+def _set_response_timeout(stream: Any, timeout: float) -> None:
     """Best-effort bind each socket read to the shared acquisition deadline."""
 
     try:
-        socket = response.fp.raw._sock
+        socket = stream.raw._sock
     except AttributeError:
         return
     socket.settimeout(timeout)
+
+
+class _DeadlineBody(io.RawIOBase):
+    """Apply an absolute deadline to refills, optionally rejecting premature EOF."""
+
+    def __init__(
+        self, stream: io.BufferedReader, deadline: float, *, reject_eof: bool = False
+    ) -> None:
+        super().__init__()
+        self._stream = stream
+        self._deadline = deadline
+        self._reject_eof = reject_eof
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Buffer) -> int | None:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        _set_response_timeout(self._stream, remaining)
+        # Keep bytes that were buffered while parsing the headers. readinto1()
+        # uses at most one raw read, even when the new buffer asks for more.
+        size = self._stream.readinto1(buffer)
+        # A complete chunked response ends before EOF. http.client would
+        # otherwise accept EOF in place of the blank line ending the trailers.
+        if self._reject_eof and size == 0:
+            raise http.client.IncompleteRead(b"")
+        return size
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            self._stream.close()
 
 
 def invocation_identifiers(environment: Mapping[str, str]) -> tuple[InvocationIdentifier, ...]:
@@ -201,6 +237,40 @@ def _api_root(environment: Mapping[str, str]) -> str:
     return raw
 
 
+def _read_bounded_response(response: Any, *, deadline: float, limit: int, label: str) -> bytes:
+    """Reject late and truncated bodies even when the received prefix is valid JSON."""
+    stream = getattr(response, "fp", None)
+    if (
+        isinstance(response, http.client.HTTPResponse)
+        and response.chunked
+        and isinstance(stream, io.BufferedReader)
+    ):
+        # Chunk size lines and trailers can take multiple reads inside read1().
+        # Use the same deadline for each refill while http.client parses them.
+        response.fp = io.BufferedReader(_DeadlineBody(stream, deadline, reject_eof=True))
+    data = bytearray()
+    read_once = getattr(response, "read1", None)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        _set_response_timeout(getattr(response, "fp", None), remaining)
+        # A blocking read-only stream fills the requested length or reaches EOF.
+        size = limit - len(data) or 1
+        chunk = (
+            read_once(min(PROVIDER_READ_CHUNK_BYTES, size)) if read_once else response.read(size)
+        )
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        data.extend(chunk)
+        if len(data) > limit:
+            raise GitLabProviderError(f"{label} exceeds the byte limit")
+        if not chunk or (not read_once and len(chunk) < size):
+            if getattr(response, "length", 0):
+                raise http.client.IncompleteRead(b"")
+            return bytes(data)
+
+
 def _read_json(
     url: str, token: str, *, deadline: float, user_agent: str = DEFAULT_FORGE_API_USER_AGENT
 ) -> object:
@@ -227,28 +297,12 @@ def _read_json(
     try:
         count_gitlab_attempt()
         with URL_OPENER.open(request, timeout=remaining) as response:
-            chunks: list[bytes] = []
-            size = 0
-            # Recheck the shared deadline after each buffered socket read,
-            # even if a slow peer never fills an entire chunk.
-            read_chunk = getattr(response, "read1", response.read)
-            while size < MAX_PROVIDER_BODY_BYTES:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError
-                _set_response_timeout(response, remaining)
-                chunk = read_chunk(min(PROVIDER_READ_CHUNK_BYTES, MAX_PROVIDER_BODY_BYTES - size))
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                size += len(chunk)
-            if size >= MAX_PROVIDER_BODY_BYTES:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError
-                _set_response_timeout(response, remaining)
-                if response.read(1):
-                    raise GitLabProviderError("GitLab review metadata exceeds the byte limit")
+            raw = _read_bounded_response(
+                response,
+                deadline=deadline,
+                limit=MAX_PROVIDER_BODY_BYTES,
+                label="GitLab review metadata",
+            )
     except urllib.error.HTTPError as exc:
         _close_http_error(exc)
         raise GitLabProviderError(
@@ -257,7 +311,7 @@ def _read_json(
     except (TimeoutError, OSError, urllib.error.URLError, http.client.HTTPException) as exc:
         raise GitLabProviderError("GitLab review metadata request failed") from exc
     try:
-        return json.loads(b"".join(chunks).decode("utf-8"))
+        return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise GitLabProviderError("GitLab review metadata is not valid bounded JSON") from exc
 

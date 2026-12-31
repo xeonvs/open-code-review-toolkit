@@ -1,6 +1,8 @@
 # Changelog fragments
 
-Every user-visible 0.x change needs one fragment named `<issue>.<type>.md`, where type is `feature`, `bugfix`, `maintenance`, `refactor`, `doc`, `rules`, `security`, `deprecation`, `removal`, or `contributor`. Use a numeric GitHub issue or pull-request identifier so generated links remain valid.
+Every user-visible 0.x change needs one fragment named `<issue>.<type>.md`, where type is `highlight`, `feature`, `bugfix`, `maintenance`, `refactor`, `doc`, `rules`, `security`, `deprecation`, `removal`, or `contributor`. Use a numeric GitHub issue or pull-request identifier so generated links remain valid.
+
+Use an optional `<issue>.highlight.md` for a change that materially improves a common workflow. Lead with the user benefit and name the command or setting that enables it. Keep operational details, migration steps and caveats in the regular fragment for that issue. Avoid repeating its wording. Omit highlights when nothing warrants a lead story.
 
 Use one fragment per issue and change type. A single sentence is preferred for one outcome. When one issue delivers several closely related user-visible outcomes, write a short introductory sentence followed by concise Markdown bullets; Towncrier preserves that formatting in the generated section. Do not copy implementation steps or unfinished work into a fragment: future work belongs in the backlog, and unrelated release-note entries need their own issue and fragment.
 

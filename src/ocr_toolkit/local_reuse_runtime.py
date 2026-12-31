@@ -98,7 +98,7 @@ def _installation() -> tuple[int, int, str, str, str] | None:
         or not packages.is_relative_to(prefix)
         or packages != Path(sysconfig.get_path("platlib"))
         or packages.resolve(strict=True) != packages
-        or Path(__file__) != packages / "ocr_toolkit" / "local_incremental_runtime.py"
+        or Path(__file__) != packages / "ocr_toolkit" / "local_reuse_runtime.py"
         or not _trusted_entry(packages.stat())
         or not (packages / "ocr_toolkit" / "evidence" / "__main__.py").is_file()
     ):

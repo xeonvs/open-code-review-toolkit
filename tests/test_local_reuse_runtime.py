@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from ocr_toolkit import local_incremental_runtime as runtime
+from ocr_toolkit import local_reuse_runtime as runtime
 from ocr_toolkit.mcp_config import BUILTIN_EVIDENCE_SERVER
 from tests.test_local_continuation import _payload, _prepare
 

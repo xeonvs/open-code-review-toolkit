@@ -6,10 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from ocr_toolkit.preflight import SUPPORTED_OCR_VERSIONS
 from tests.test_ocr_compat import load_script
 from tests.test_result_contract import manifest_result
 
-_CHECKPOINT_PATCHES = {"1.15.0", "1.15.1", "1.15.2", "1.15.3"}
+_CHECKPOINT_PATCHES = set(SUPPORTED_OCR_VERSIONS)
 _GROUPING_PATCHES = {"1.14.15", "1.14.16", "1.14.17", *_CHECKPOINT_PATCHES}
 _TERA_PATCHES = {"1.14.14", *_GROUPING_PATCHES}
 
@@ -220,6 +221,62 @@ def test_mixed_preview_partition(tmp_path, qualified_native_ocr):
     )
 
 
+def test_header_only_range(tmp_path, qualified_native_ocr):
+    """Keep legacy dispatch or prove a skipped range without any model traffic."""
+    from ocr_toolkit.evidence.gitlink_projection import (
+        make_gitlink_projection,
+        plan_review_input,
+        qualify_review_manifest,
+        qualify_review_preview,
+    )
+    from ocr_toolkit.evidence.repository import GitRepositoryReader
+    from ocr_toolkit.result_contract import parse_result_outcome
+
+    binary, _ = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
+    module = load_script()
+    run = module.execution._run
+    env = module.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, base = module.execution._synthetic_repo(
+        tmp_path, env, context_files={"mode.py": "keep = True\n"}
+    )
+    (root / "mode.py").chmod(0o755)
+    (root / "example.py").rename(root / "renamed.py")
+    (root / "empty.py").touch()
+    run(["git", "add", "-A"], cwd=root, env=env)
+    run(["git", "commit", "-m", "header changes"], cwd=root, env=env)
+    head = run(["git", "rev-parse", "HEAD"], cwd=root, env=env).strip()
+    args = [binary, "review", "--from", base, "--to", head, "--format", "json"]
+    raw = run([*args, "--preview"], cwd=root, env=env)
+    reader = GitRepositoryReader(root)
+    projection = make_gitlink_projection(reader, plan_review_input(reader, base, head))
+    selection = qualify_review_preview(projection, raw.encode())
+    preview = json.loads(raw)
+    paths = {"mode.py", "renamed.py", "empty.py"}
+    assert {row["path"] for row in preview["files"]} == paths
+    selected = preview["reviewable_count"]
+    assert selected in (0, len(paths))
+    with module.peer._stub_gateway() as url:
+        env.update(
+            OCR_LLM_URL=url,
+            OCR_LLM_TOKEN="synthetic",
+            OCR_LLM_MODEL="synthetic",
+            OCR_LLM_PROTOCOL="openai",
+            OCR_TELEMETRY_ENABLED="false",
+        )
+        result = json.loads(
+            run([*args, "--audience", "agent", "--concurrency", "1"], cwd=root, env=env)
+        )
+    outcome = parse_result_outcome(result)
+    qualify_review_manifest(projection, selection, result)
+    assert outcome.selected_count == outcome.completed_count == selected
+    assert bool(module.peer._StubHandler.request_stages) == bool(selected)
+    if not selected:
+        assert outcome.kind == "skipped"
+        assert {
+            r["path"]: r["exclude_reason"] for r in result["manifest"]["coverage"]["excluded"]
+        } == dict.fromkeys(paths, "unchanged")
+
+
 def test_native_search_checkpoint_keeps_the_review_open(tmp_path, qualified_native_ocr):
     """The third search adds guidance and a subsequent material search can still complete."""
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
@@ -323,7 +380,7 @@ def test_grouping_failure_preserves_native_coverage(
     tmp_path, monkeypatch, qualified_native_ocr, failure
 ):
     """The provider's suggested partition cannot replace terminal coverage proof."""
-    from tests.test_local_incremental import _edit
+    from tests.test_local_reuse_session import _edit
 
     binary, version = qualified_native_ocr("OCR_GITLINK_QUALIFY_BINARY")
     if version not in _GROUPING_PATCHES:

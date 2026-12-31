@@ -21,6 +21,39 @@ docs_only = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(docs_only)
 
 
+def test_extended_reuse_is_opt_in_on_native_linux_only():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert workflow[True]["workflow_dispatch"]["inputs"]["extended_reuse"]["default"] is False
+    jobs = workflow["jobs"]
+    job = jobs["extended-reuse"]
+    rules = jobs["extended-reuse-rules"]
+    assert rules["name"] == "manual-extended-reuse-rules"
+    assert rules["steps"] == job["steps"]
+    for key in ("if", "needs", "runs-on"):
+        assert rules[key] == job[key]
+    assert rules["env"]["UV_PYTHON"] == job["env"]["UV_PYTHON"]
+    assert rules["env"]["REUSE_SELECTION"] == "reuse_extended(listed=True)"
+    assert (
+        job["env"]["REUSE_SELECTION"] == "reuse_extended and not " + rules["env"]["REUSE_SELECTION"]
+    )
+    assert job["name"] == "manual-extended-reuse"
+    assert job["if"] == "github.event_name == 'workflow_dispatch' && inputs.extended_reuse"
+    assert job["needs"] == jobs["test-matrix"]["needs"] == "classify"
+    assert job["runs-on"] == "ubuntu-latest" and job["env"]["UV_PYTHON"] == "3.14"
+    steps = job["steps"]
+    regular = jobs["test-matrix"]["steps"]
+    assert not any("reuse_extended" in s.get("run", "") for s in regular)
+    assert not any("hosted-coverage" in s.get("run", "") for s in steps)
+    assert next(s["run"] for s in steps if s.get("id") == "native-ocr") == next(
+        s["run"] for s in regular if s.get("id") == "native-ocr"
+    )
+    (step,) = [s for s in steps if '-m "$REUSE_SELECTION"' in s.get("run", "")]
+    assert "if" not in step
+    assert step["env"]["OCR_FEDERATION_QUALIFY_BINARY"] == "${{ steps.native-ocr.outputs.binary }}"
+    assert "::test_enriched_indirect_profiles" in step["run"]
+    assert "::test_metadata_history" in step["run"]
+
+
 def _git(repo: Path, *args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
 
@@ -314,7 +347,7 @@ def test_draft_check_contexts_cannot_supply_ready_check_results(
         ("pull_request", "digest", True),
         ("workflow_dispatch", "version", True),
         ("workflow_dispatch", "version", False),
-        ("workflow_dispatch", "incremental-only", True),
+        ("workflow_dispatch", "reuse-only", True),
         ("workflow_dispatch", "malformed-capabilities", True),
     ],
 )
@@ -371,7 +404,7 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         assets[0]["assets"][0]["sha256"] = "0" * 64
     digest = next(item for item in assets if item["version"] == version)["assets"][0]["sha256"]
     candidate = record(version, digest)
-    if pin_change == "incremental-only":
+    if pin_change == "reuse-only":
         candidate[version]["local_review_assets"][0]["capabilities"].remove(
             "local_review_continuation"
         )
@@ -455,7 +488,7 @@ def test_native_coverage_install_checks_the_committed_pin_and_download(
         timeout=10,
         check=False,
     )
-    if runner_os == "macOS" and pin_change in {"incremental-only", "malformed-capabilities"}:
+    if runner_os == "macOS" and pin_change in {"reuse-only", "malformed-capabilities"}:
         assert result.returncode != 0 and not output.exists()
         return
     assert (result.returncode == 0) is valid_download, result.stderr

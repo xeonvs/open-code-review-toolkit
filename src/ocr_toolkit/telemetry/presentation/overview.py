@@ -121,18 +121,21 @@ def _highlights(ui: ReportMarkup, report: dict[str, Any], costs: bool) -> str:
     if costs:
         cost = report["technical"]["cost"]
         priced = cost["pricing_coverage"]
+        coverage = (
+            ui.label("brief_price").format(
+                n=ui.scalar(priced["numerator"]),
+                total=ui.scalar(priced["denominator"]),
+                missing=ui.scalar(cost["cache_unknown"]),
+                unpriced=ui.scalar(cost["unpriced_results"]),
+            )
+            if priced["numerator"]
+            else ui.label("brief_unknown_price")
+        )
         points.append(
             (
                 "brief_cost",
                 ui.money(cost["estimated_usd"]),
-                ui.label("brief_price").format(
-                    n=ui.scalar(priced["numerator"]),
-                    total=ui.scalar(priced["denominator"]),
-                    missing=ui.scalar(cost["cache_unknown"]),
-                    unpriced=ui.scalar(cost["unpriced_results"]),
-                )
-                if priced["numerator"]
-                else ui.label("brief_unknown_price"),
+                coverage + " " + ui.price_capture(report["scope"]),
             )
         )
     return (
@@ -299,7 +302,9 @@ def overview_section(ui: ReportMarkup, report: dict[str, Any], *, costs: bool) -
         ui.note("brief_observed")
         + ui.note("brief_scope")
         + ui.note("cohort_note")
-        + ui.mapping(report["scope"])
+        + ui.mapping(
+            {key: value for key, value in report["scope"].items() if key != "prices_at_status"}
+        )
     )
     if costs:
         method += ui.note("cost_note") + ui.breakdown(

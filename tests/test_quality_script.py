@@ -127,6 +127,8 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
 
     assert "test_installed_policy_e2e.py::test_installed_filtered_history" in hosted.stdout
     assert "test_installed_policy_e2e.py::test_installed_reuse_capacity" in hosted.stdout
+    assert "pytest -q -rs -n 4 --maxschedchunk=1 --max-worker-restart=0" in hosted.stdout
+    assert "-m 'not reuse_extended'" in local_commands
 
     def coverage_policy(output: str, prefix: str) -> Counter[tuple[str, ...]]:
         return Counter(
@@ -140,8 +142,11 @@ def test_quality_script_enforces_combined_and_boundary_coverage(tmp_path: Path) 
     assert len(hosted_policy) >= 55  # Five grouped checks and 50 individual floors in v0.18.4.
     assert (
         "run --no-sync pytest --ignore=tests/test_installed_policy_e2e.py --cov=ocr_toolkit --cov-report=term-missing --cov-fail-under=88"
-        in hosted.stdout
+        " -n 4 --dist=load --maxschedchunk=1 --max-worker-restart=0 --durations=20"
+        " -m not reuse_extended --native-first" in hosted.stdout
     )
+    assert hosted.stdout.count("--native-first") == 1
+    assert "--native-first" not in local_commands
     assert local_policy and local_policy == hosted_policy
     assert all(count == 1 for count in local_policy.values())
     assert all("$" not in " ".join(command) for command in local_policy)

@@ -32,6 +32,7 @@ from ocr_toolkit.review_runner import (
     _prepare_policy_context,
     _record_rules_path_setup,
 )
+from tests.loopback_tls import server_context
 
 SOURCE_SHA = "a" * 40
 TARGET_SHA = "b" * 40
@@ -299,6 +300,7 @@ def _https_gitlab(
     tmp_path: Path,
     mode: str = "valid",
     *,
+    rsa: bool = False,
     source_sha: str = SOURCE_SHA,
     target_sha: str = TARGET_SHA,
     diff_base_sha: str = DIFF_BASE_SHA,
@@ -307,34 +309,8 @@ def _https_gitlab(
     """Run a local TLS peer beyond the production urllib adapter."""
 
     tmp_path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    cert = tmp_path / "cert.pem"
-    key = tmp_path / "key.pem"
-    subprocess.run(
-        [
-            "openssl",
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-days",
-            "1",
-            "-subj",
-            "/CN=localhost",
-            "-addext",
-            "subjectAltName=DNS:localhost",
-            "-keyout",
-            str(key),
-            "-out",
-            str(cert),
-        ],
-        check=True,
-        capture_output=True,
-    )
+    context, cert = server_context(tmp_path, rsa=rsa)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _GitLabHandler)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(cert, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     _GitLabHandler.requests = []
     _GitLabHandler.response_mode = mode
@@ -383,7 +359,7 @@ def _git(root: Path, *args: str) -> str:
 def test_gitlab_snapshot_crosses_real_https_adapter_and_binds_protected_target(
     tmp_path: Path,
 ) -> None:
-    with _https_gitlab(tmp_path) as api_root:
+    with _https_gitlab(tmp_path, rsa=True) as api_root:
         snapshot = gitlab.acquire_review_snapshot(_environment(api_root), expected_head=SOURCE_SHA)
 
     assert snapshot.source_sha == SOURCE_SHA

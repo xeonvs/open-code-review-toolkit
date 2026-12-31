@@ -19,6 +19,7 @@ This page routes readers to the canonical document for each topic. It does not r
 - [model-study.md](model-study.md)
 - [operations.md](operations.md)
 - [release.md](release.md)
+- [reuse.md](reuse.md)
 - [review-context.md](review-context.md)
 - [review-decision-flow.md](review-decision-flow.md)
 - [review-limits.md](review-limits.md)
@@ -32,6 +33,7 @@ This page routes readers to the canonical document for each topic. It does not r
 - [Choosing a review model](model-study.md) — compare findings, coverage and cost on a change with known defects.
 
 - [Standalone local review](local.md) — review workspace edits or commits, check a fix, resume interrupted work or compare against a plan.
+- [Reuse across fixes and pushes](reuse.md) — compare local and GitLab history, diagrams, external MCP and Analysis.
 - [GitLab integration](gitlab.md) — installation, operating modes, bot setup, and provider behavior.
 - [Environment configuration](configuration.md) — supported variables, owners, exact defaults, and trust boundaries.
 - [Experimental GitLab file reuse](gitlab.md#experimental-file-reuse) — trusted job setup, eligible files and recovery across disposable runners.

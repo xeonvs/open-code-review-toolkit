@@ -1,4 +1,4 @@
-"""Closed private state for an opt-in local incremental review."""
+"""Closed private state for an opt-in local review with reuse."""
 
 from __future__ import annotations
 
@@ -10,13 +10,14 @@ import re
 import secrets
 import stat
 from dataclasses import dataclass, field
+from enum import StrEnum
 from fcntl import LOCK_EX, flock
 from pathlib import Path
 from typing import Any
 
 from ocr_toolkit.common.filesystem import fsync_directory, open_private_parent_directory
 from ocr_toolkit.evidence.repository import normalize_repo_path
-from ocr_toolkit.reporting.incremental import BASELINE_REASONS, BaselineGroups
+from ocr_toolkit.reporting.reuse import BASELINE_REASONS, BaselineGroups
 from ocr_toolkit.review_limits import (
     MAX_FILES,
     MAX_FINDING_TEXT,
@@ -93,11 +94,29 @@ FINDING_FIELDS = frozenset(
 LINE_FIELDS = {"start_line", "end_line", "line"}
 
 
-class IncrementalError(ValueError):
-    """Incremental review inputs or coverage could not be proved."""
+class ReuseError(ValueError):
+    """Review reuse inputs or coverage could not be proved."""
 
 
-class IncrementalSearchError(IncrementalError):
+class DependencyReason(StrEnum):
+    """Path-free causes shared by dependency checks and review diagnostics."""
+
+    UNVERIFIED = "dependencies_unverified"
+    FILE_TOO_LARGE = "file_too_large"
+    AMBIGUOUS_LINKS = "ambiguous_links"
+    SHARED_DECLARATIONS = "shared_declarations"
+    BUDGET = "budget_exhausted"
+
+
+class DependencyRefusal(ReuseError):
+    """Preserve the local explanation separately from the public job code."""
+
+    def __init__(self, reason: DependencyReason, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class ReuseSearchError(ReuseError):
     """Carry a bounded diagnostic for an unverified native search."""
 
     def __init__(self, reason: str, message: str) -> None:
@@ -165,7 +184,7 @@ def unique_json(raw: bytes) -> Any:
         result: dict[str, Any] = {}
         for key, value in pairs:
             if key in result:
-                raise IncrementalError("incremental input contains duplicate keys")
+                raise ReuseError("reuse input contains duplicate keys")
             result[key] = value
         return result
 
@@ -208,10 +227,10 @@ def validated_replay_arguments(tool: str, raw: bytes) -> dict[str, Any]:
         or tool not in REPLAY_TOOLS
         or len(raw) > MAX_REPLAY_ARGUMENT_BYTES
     ):
-        raise IncrementalError("incremental tool replay exceeds its argument contract")
+        raise ReuseError("reuse tool replay exceeds its argument contract")
     args = unique_json(raw)
     if not isinstance(args, dict):
-        raise IncrementalError("incremental tool replay requires an argument object")
+        raise ReuseError("reuse tool replay requires an argument object")
     if tool == "file_read_diff":
         paths = args.get("path_array")
         valid = (
@@ -238,13 +257,9 @@ def validated_replay_arguments(tool: str, raw: bytes) -> dict[str, Any]:
                 and len(patterns) <= 16
                 and all(_search_pathspec(pattern) for pattern in patterns)
             ):
-                raise IncrementalSearchError(
-                    "search_pathspec", "incremental search pathspec is unsupported"
-                )
+                raise ReuseSearchError("search_pathspec", "reuse search pathspec is unsupported")
             if type(args.get("use_perl_regexp", False)) is not bool:
-                raise IncrementalSearchError(
-                    "search_regex", "incremental search regex mode must be a boolean"
-                )
+                raise ReuseSearchError("search_regex", "reuse search regex mode must be a boolean")
     else:
         valid = (
             args.keys() <= _EVIDENCE_REPLAY_FIELDS[tool]
@@ -257,7 +272,7 @@ def validated_replay_arguments(tool: str, raw: bytes) -> dict[str, Any]:
             )
         )
     if not valid:
-        raise IncrementalError("incremental tool replay arguments are unsupported")
+        raise ReuseError("reuse tool replay arguments are unsupported")
     return args
 
 
@@ -281,7 +296,7 @@ def closed_finding(value: object, path: str) -> dict[str, Any] | None:
 
 def _cache_from_payload(raw: object) -> ReviewCache:
     if not isinstance(raw, dict):
-        raise IncrementalError("incremental state has an unsupported shape")
+        raise ReuseError("reuse state has an unsupported shape")
     schema = raw.get("schema")
     legacy = schema == _ORIGINAL_STATE_SCHEMA
     keys = {"schema", "base_sha", "head_sha", "inputs", "rules", "files"}
@@ -300,7 +315,7 @@ def _cache_from_payload(raw: object) -> ReviewCache:
         or not isinstance(raw["files"], dict)
         or not 1 <= len(raw["files"]) <= MAX_FILES
     ):
-        raise IncrementalError("incremental state has an unsupported shape")
+        raise ReuseError("reuse state has an unsupported shape")
     files = {}
     scopes = _stored_scopes(raw["scopes"]) if schema == STATE_SCHEMA else {}
     scope_refs = set()
@@ -322,24 +337,24 @@ def _cache_from_payload(raw: object) -> ReviewCache:
             or not RUN_ID.fullmatch(file["source_run"])
             or not isinstance(file["findings"], list)
         ):
-            raise IncrementalError("incremental state file has an unsupported shape")
+            raise ReuseError("reuse state file has an unsupported shape")
         count += len(file["findings"])
         if count > MAX_FINDINGS:
-            raise IncrementalError("incremental state has too many findings")
+            raise ReuseError("reuse state has too many findings")
         findings = []
         for value in file["findings"]:
             finding = closed_finding(value, path)
             if finding is None:
-                raise IncrementalError("incremental state finding has an unsupported shape")
+                raise ReuseError("reuse state finding has an unsupported shape")
             findings.append(finding)
         scope_value = file.get("scope")
         if schema == STATE_SCHEMA and scope_value is not None:
             if not isinstance(scope_value, str) or scope_value not in scopes:
-                raise IncrementalError("incremental file scope reference is invalid")
+                raise ReuseError("reuse file scope reference is invalid")
             scope_refs.add(scope_value)
             scope = scopes[scope_value]
             if path not in scope.members:
-                raise IncrementalError("incremental file scope reference disagrees with membership")
+                raise ReuseError("reuse file scope reference disagrees with membership")
         else:
             scope = _dependency_scope(scope_value, path, replays=False)
         files[path] = CachedFile(
@@ -351,7 +366,7 @@ def _cache_from_payload(raw: object) -> ReviewCache:
             scope,
         )
     if scope_refs != scopes.keys():
-        raise IncrementalError("incremental state contains unreferenced group scopes")
+        raise ReuseError("reuse state contains unreferenced group scopes")
     for item in files.values():
         if item.scope is not None and any(
             member not in files
@@ -360,7 +375,7 @@ def _cache_from_payload(raw: object) -> ReviewCache:
             or files[member].source_head != item.source_head
             for member in item.scope.members
         ):
-            raise IncrementalError("incremental group dependency scope is inconsistent")
+            raise ReuseError("reuse group dependency scope is inconsistent")
     return ReviewCache(
         ReviewRange(raw["base_sha"], raw["head_sha"]),
         raw["inputs"],
@@ -394,13 +409,13 @@ def _baseline_groups(value: object, files: dict[str, CachedFile]) -> BaselineGro
         )
         or sum(reasons.values()) < total - qualified
     ):
-        raise IncrementalError("incremental baseline group diagnostics are invalid")
+        raise ReuseError("reuse baseline group diagnostics are invalid")
     return BaselineGroups(total, qualified, tuple(sorted(reasons.items())))
 
 
 def _tool_replays(value: object) -> tuple[ToolReplay, ...]:
     if not isinstance(value, list) or len(value) > MAX_GROUP_REPLAYS:
-        raise IncrementalError("incremental group replay list is invalid")
+        raise ReuseError("reuse group replay list is invalid")
     replays = []
     seen = set()
     for item in value:
@@ -416,7 +431,7 @@ def _tool_replays(value: object) -> tuple[ToolReplay, ...]:
             or not _sha256(item["result"])
             or (tool, arguments) in seen
         ):
-            raise IncrementalError("incremental tool replay is invalid")
+            raise ReuseError("reuse tool replay is invalid")
         seen.add((tool, arguments))
         replays.append(ToolReplay(tool, arguments, item["result"]))
     return tuple(replays)
@@ -424,7 +439,7 @@ def _tool_replays(value: object) -> tuple[ToolReplay, ...]:
 
 def _stored_scopes(value: object) -> dict[str, DependencyScope]:
     if not isinstance(value, dict) or len(value) > MAX_FILES:
-        raise IncrementalError("incremental group scope map is invalid")
+        raise ReuseError("reuse group scope map is invalid")
     scopes = {}
     for path, item in value.items():
         if (
@@ -432,7 +447,7 @@ def _stored_scopes(value: object) -> dict[str, DependencyScope]:
             or (scope := _dependency_scope(item, path, replays=True)) is None
             or scope.members[0] != path
         ):
-            raise IncrementalError("incremental group scope key disagrees with membership")
+            raise ReuseError("reuse group scope key disagrees with membership")
         scopes[path] = scope
     return scopes
 
@@ -453,7 +468,7 @@ def _dependency_scope(value: object, path: str, *, replays: bool) -> DependencyS
         or any(not _sha256(dependency) for dependency in head_paths)
         or sorted(set(head_paths)) != head_paths
     ):
-        raise IncrementalError("incremental file dependency scope is invalid")
+        raise ReuseError("reuse file dependency scope is invalid")
     return DependencyScope(
         tuple(members), tuple(head_paths), _tool_replays(value["replays"]) if replays else ()
     )
@@ -473,7 +488,7 @@ def cache_path_for(home: Path, checkout: Path) -> Path:
         or home.is_relative_to(checkout)
         or any(os.path.lexists(parent / ".git") for parent in path.parents)
     ):
-        raise IncrementalError("incremental state must be outside Git worktrees")
+        raise ReuseError("reuse state must be outside Git worktrees")
     return path
 
 
@@ -482,7 +497,7 @@ def _private_cache_parent(path: Path, *, create: bool = False) -> tuple[int, str
     info = os.fstat(directory)
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
         os.close(directory)
-        raise OSError("incremental state directory is not owner-only")
+        raise OSError("reuse state directory is not owner-only")
     return directory, name
 
 
@@ -497,7 +512,7 @@ def identity_key(cache_path: Path, *, read_only: bool = False) -> bytes:
             except FileNotFoundError:
                 return secrets.token_bytes(_KEY_BYTES)
             if not stat.S_ISDIR(info.st_mode):
-                raise IncrementalError("incremental state requires physical directories")
+                raise ReuseError("reuse state requires physical directories")
     directory, name = _private_cache_parent(cache_path.with_name(_KEY_NAME), create=not read_only)
     temporary = None
     try:
@@ -513,7 +528,7 @@ def identity_key(cache_path: Path, *, read_only: bool = False) -> bytes:
                     os.stat(slot.name, dir_fd=directory, follow_symlinks=False)
                 except FileNotFoundError:
                     continue
-                raise IncrementalError("incremental history has no identity key")
+                raise ReuseError("reuse history has no identity key")
             return secrets.token_bytes(_KEY_BYTES)
         if raw is None:
             temporary = f".{name}.{secrets.token_hex(12)}.tmp"
@@ -534,7 +549,7 @@ def identity_key(cache_path: Path, *, read_only: bool = False) -> bytes:
             fsync_directory(directory)
             raw = key
         if raw is None or len(raw) != _KEY_BYTES:
-            raise IncrementalError("incremental identity key is unavailable")
+            raise ReuseError("reuse identity key is unavailable")
         return raw
     finally:
         try:
@@ -562,10 +577,10 @@ def _read_regular(
             or info.st_size > limit
             or (private and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077))
         ):
-            raise OSError("incremental input is not a bounded regular file")
+            raise OSError("reuse input is not a bounded regular file")
         raw = stream.read(limit + 1)
         if len(raw) > limit or len(raw) != info.st_size:
-            raise OSError("incremental input changed during acquisition")
+            raise OSError("reuse input changed during acquisition")
         return raw
 
 
@@ -596,7 +611,7 @@ def checkpoint_path_for(cache_path: Path) -> Path:
 
 def _checkpoint_mac(path: Path, key: bytes, payload: object) -> str:
     if len(key) != _KEY_BYTES:
-        raise IncrementalError("incremental checkpoint identity key is unavailable")
+        raise ReuseError("reuse checkpoint identity key is unavailable")
     return hmac.digest(
         key, canonical_json([_CHECKPOINT_SCHEMA, path.name, payload]), "sha256"
     ).hex()
@@ -610,7 +625,7 @@ def _baseline_digest(baseline: ReviewCache | None) -> str | None:
 
 def _checked_checkpoint(payload: object) -> ReviewCache:
     if not isinstance(payload, dict) or payload.get("schema") != STATE_SCHEMA:
-        raise IncrementalError("incremental checkpoint has an unsupported cache schema")
+        raise ReuseError("reuse checkpoint has an unsupported cache schema")
     cache = _cache_from_payload(payload)
     if (
         cache.baseline_groups is not None
@@ -620,7 +635,7 @@ def _checked_checkpoint(payload: object) -> ReviewCache:
             for item in cache.files.values()
         )
     ):
-        raise IncrementalError("incremental checkpoint lacks independently qualified groups")
+        raise ReuseError("reuse checkpoint lacks independently qualified groups")
     return cache
 
 
@@ -643,7 +658,7 @@ def read_checkpoint(path: Path, key: bytes, baseline: ReviewCache | None) -> Rev
         or (record["baseline"] is not None and not _sha256(record["baseline"]))
         or not hmac.compare_digest(envelope["mac"], _checkpoint_mac(path, key, record))
     ):
-        raise IncrementalError("incremental checkpoint could not be authenticated")
+        raise ReuseError("reuse checkpoint could not be authenticated")
     if record["baseline"] != _baseline_digest(baseline):
         return None
     return _checked_checkpoint(record["snapshot"])
@@ -668,10 +683,10 @@ def _cache_payload(cache: ReviewCache) -> dict[str, object]:
         scope_ref = None
         if item.scope is not None:
             if not item.scope.members:
-                raise IncrementalError("incremental group scope lacks members")
+                raise ReuseError("reuse group scope lacks members")
             scope_ref = item.scope.members[0]
             if scopes.setdefault(scope_ref, item.scope) != item.scope:
-                raise IncrementalError("incremental group scope is inconsistent")
+                raise ReuseError("reuse group scope is inconsistent")
         files[member] = {
             "mode": item.mode,
             "blob": item.blob,
@@ -704,7 +719,7 @@ def _write_state(
 ) -> None:
     raw = canonical_json(payload)
     if len(raw) > MAX_STATE_BYTES:
-        raise IncrementalError("incremental state exceeds its byte limit")
+        raise ReuseError("reuse state exceeds its byte limit")
     directory, name = _private_cache_parent(path)
     temporary = f".{name}.{secrets.token_hex(12)}.tmp"
     created = False
@@ -755,7 +770,7 @@ def read_reuse_record(path: Path, key: bytes) -> dict[str, Any]:
         or not _sha256(envelope["mac"])
         or not hmac.compare_digest(_checkpoint_mac(path, key, record), envelope["mac"])
     ):
-        raise IncrementalError("invalid local reuse record")
+        raise ReuseError("invalid local reuse record")
     return record
 
 

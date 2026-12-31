@@ -1,0 +1,6 @@
+tests/test_release_authorization.py
+tests/test_release_receipt.py
+tests/test_release_notes.py
+tests/test_environment_contract.py
+tests/test_operations_docs.py
+tests/test_integration_contracts.py::test_gitlab_docs_match_the_current_review_surface

@@ -175,8 +175,29 @@ does not silently cancel the other waiters' shared operation.
 File selection does not isolate an external result. OCR may group the remaining
 files differently after an exclusion, and the gateway tracks publication and
 cross-server restrictions across the run. A file with no direct calls in the
-previous trace is insufficient proof of independence. With external MCP enabled,
-local `--reuse` refuses before inference and GitLab falls back to full review.
+previous trace is insufficient proof of independence.
+
+Explicit local `--reuse` starts a fresh gateway and binds the live registry
+and selected secrets by keyed comparison. The socket is invocation-specific.
+Only clean singletons with a verified native trace, matching shared inputs
+and no external requests, additional reads or replay operations qualify.
+Changed heads also require the static dependency check and a bounded veto
+on references through unchanged files. If every group qualifies and
+no diagram is requested, confirm the empty assignment through OCR and
+reconcile the fresh gateway receipt. Keep the original completion IDs.
+A requested diagram still needs its owner.
+No prior comments, gateway material or calls are restored. An isolated
+file completion or native checkpoint cannot substitute for group proof.
+The offline preview still refuses and the internal group-only path runs in full.
+
+Protected GitLab jobs with context off can also use clean singletons from
+the direct parent under these checks. A partial context-off job can
+forward eligible files through a verified chain back to the full job. Enriched jobs can record signed groups with a governed
+HTTPS registry. Posting rechecks its keyed identity in both modes. The same enriched
+dispatch gate applies with or without a gateway. A reconciled, successful
+advisory call still blocks approval. The caller must be reviewed again.
+Only a clean final v2 receipt with matching, successful attempts for all
+aliases can seed fresh history. A timeout without attempts also fails.
 
 ## Receipts and outcomes
 

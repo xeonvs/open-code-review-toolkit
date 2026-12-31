@@ -5,13 +5,17 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from dataclasses import field as data_field
 from typing import Any
 
+from ocr_toolkit.common.posting_timing import count_gitlab_attempt
 from ocr_toolkit.common.provider_http import (
     DEFAULT_FORGE_API_USER_AGENT,
     FORGE_API_USER_AGENT_VARIABLE,
@@ -24,12 +28,24 @@ from ocr_toolkit.providers.gitlab import (
     _api_root,
     _close_http_error,
     _numeric_identifier,
+    _read_bounded_response,
 )
 from ocr_toolkit.providers.gitlab_context import SHA_RE, timestamp
 
 MAX_PAGE_BYTES = 512 * 1024
 MAX_PIPELINES = 20
 MAX_JOBS_PER_PIPELINE = 100
+_HISTORY_PAGE_SIZE = 100
+_LINK_TARGET = re.compile(r"[ \t]*<[^<>\x00-\x20\x7f]*>[ \t]*")
+_LINK_TOKEN = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
+_LINK_PARAMETER = re.compile(
+    rf';[ \t]*({_LINK_TOKEN})(?:[ \t]*=[ \t]*(?:"((?:[^"\\\r\n]|\\[^\r\n])*)"|({_LINK_TOKEN})))?[ \t]*'
+)
+_INVALID_PAGINATION = "GitLab CI outcome pagination is invalid"
+
+
+class InvalidHistoryArtifact(GitLabProviderError):
+    """GitLab returned a bounded history artifact that is not valid UTF-8 JSON."""
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -48,6 +64,111 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _has_next_link(fields: list[str]) -> bool:
+    """Read Link relation parameters without interpreting or following targets."""
+
+    next_links = 0
+    for field in fields:
+        index = 0
+        while index < len(field):
+            if field[index] in ", \t":
+                index += 1
+                continue
+            target = _LINK_TARGET.match(field, index)
+            if target is None:
+                raise GitLabProviderError(_INVALID_PAGINATION)
+            index = target.end()
+            relations = None
+            while index < len(field) and field[index] == ";":
+                parameter = _LINK_PARAMETER.match(field, index)
+                if parameter is None:
+                    raise GitLabProviderError(_INVALID_PAGINATION)
+                index = parameter.end()
+                name, quoted, token = parameter.groups()
+                if name.lower() == "rel":
+                    value = re.sub(r"\\(.)", r"\1", quoted) if quoted is not None else token
+                    if relations is not None or not value or not value.strip():
+                        raise GitLabProviderError(_INVALID_PAGINATION)
+                    relations = value.lower().split()
+            if not relations:
+                raise GitLabProviderError(_INVALID_PAGINATION)
+            next_links += relations.count("next")
+            if next_links > 1:
+                raise GitLabProviderError(_INVALID_PAGINATION)
+            if index == len(field):
+                break
+            if field[index] != ",":
+                raise GitLabProviderError(_INVALID_PAGINATION)
+            index += 1
+    return bool(next_links)
+
+
+@dataclass(frozen=True, slots=True)
+class _PagePagination:
+    """Keep the continuation signals needed to verify the rest of the snapshot."""
+
+    more: bool
+    total_pages: int | None
+    explicit_end: bool
+
+
+@dataclass
+class PageSequence:
+    """Remember advertised totals even when later responses omit headers."""
+
+    page: int = 0
+    total: int | None = None
+
+    def advance(self, current: _PagePagination, payload: object) -> bool:
+        self.page += 1
+        if current.total_pages is not None:
+            if self.total not in (None, current.total_pages):
+                raise GitLabProviderError(_INVALID_PAGINATION)
+            self.total = current.total_pages
+        if self.total is None:
+            return current.more
+        if self.page > self.total and (self.page != 1 or payload):
+            raise GitLabProviderError(_INVALID_PAGINATION)
+        more = self.page < self.total
+        if (more and current.explicit_end) or (not more and current.more):
+            raise GitLabProviderError(_INVALID_PAGINATION)
+        return more
+
+
+def _pagination(headers: http.client.HTTPMessage, url: str) -> _PagePagination:
+    """Treat continuation signals as incomplete and reject ambiguous fields."""
+
+    def number(name: str) -> int | None:
+        fields = headers.get_all(name, [])
+        if not fields:
+            return None
+        if len(fields) != 1:
+            raise GitLabProviderError(_INVALID_PAGINATION)
+        value = fields[0].strip(" \t")
+        if name == "X-Next-Page" and not value:
+            return 0
+        if not value.isascii() or not value.isdecimal() or len(value) > 4:
+            raise GitLabProviderError(_INVALID_PAGINATION)
+        if int(value) == 0 and name != "X-Total-Pages":
+            raise GitLabProviderError(_INVALID_PAGINATION)
+        return int(value)
+
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    requested = int(query.get("page", ["1"])[0])
+    current, total, following = number("X-Page"), number("X-Total-Pages"), number("X-Next-Page")
+    if current is not None and current != requested:
+        raise GitLabProviderError(_INVALID_PAGINATION)
+    link_next = _has_next_link(headers.get_all("Link", []))
+    if following and following != requested + 1:
+        raise GitLabProviderError(_INVALID_PAGINATION)
+    if total is not None and following and following > total:
+        raise GitLabProviderError(_INVALID_PAGINATION)
+    more = link_next or bool(following) or (total is not None and total > requested)
+    if more and (following == 0 or (total is not None and total <= requested)):
+        raise GitLabProviderError(_INVALID_PAGINATION)
+    return _PagePagination(more, total, following == 0)
+
+
 def _read_page(
     url: str,
     token: str,
@@ -55,6 +176,7 @@ def _read_page(
     deadline: float,
     user_agent: str = DEFAULT_FORGE_API_USER_AGENT,
     artifact: bool = False,
+    sequence: PageSequence | None = None,
 ) -> tuple[object, bool]:
     """Read one bounded JSON page and report whether another page exists."""
 
@@ -78,26 +200,33 @@ def _read_page(
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler)
     try:
+        count_gitlab_attempt()
         with opener.open(request, timeout=remaining) as response:
+            if response.status != 200:
+                raise GitLabProviderError("GitLab CI outcome request failed")
             if not artifact and response.headers.get_content_type() != "application/json":
                 raise GitLabProviderError("GitLab CI outcome content type is invalid")
-            raw = response.read(MAX_PAGE_BYTES + 1)
-            if len(raw) > MAX_PAGE_BYTES:
-                raise GitLabProviderError("GitLab CI outcome page exceeds its byte limit")
-            next_page = response.headers.get("X-Next-Page", "")
+            raw = _read_bounded_response(
+                response, deadline=deadline, limit=MAX_PAGE_BYTES, label="GitLab CI outcome page"
+            )
+            pagination = _pagination(response.headers, url)
+            if artifact and pagination.more:
+                raise GitLabProviderError("ambiguous history download")
     except urllib.error.HTTPError as exc:
         _close_http_error(exc)
         raise GitLabProviderError("GitLab CI outcomes are unavailable") from exc
     except (http.client.HTTPException, OSError) as exc:
         raise GitLabProviderError("GitLab CI outcome request failed") from exc
-    if next_page and (not next_page.isascii() or not next_page.isdecimal() or len(next_page) > 4):
-        raise GitLabProviderError("GitLab CI outcome pagination is invalid")
     try:
-        return (
-            json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_pairs),
-            bool(next_page),
-        )
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        payload = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_pairs)
+        return payload, sequence.advance(pagination, payload) if sequence else pagination.more
+    except (ValueError, RecursionError) as exc:
+        if artifact:
+            raise InvalidHistoryArtifact(
+                "GitLab history artifact is not valid bounded JSON"
+            ) from None
+        if isinstance(exc, GitLabProviderError):
+            raise
         raise GitLabProviderError("GitLab CI outcomes are not valid bounded JSON") from exc
 
 
@@ -323,37 +452,146 @@ def acquire_gitlab_ci_outcomes(
     return second
 
 
-def previous_inventory(head: str, environment: Mapping[str, str]) -> tuple[str, int, int, object]:
-    """Fetch one active successful job on the sole parent of this MR revision."""
+class NoParentJob(GitLabProviderError):
+    """A complete listing contains no job for the sole parent of this push."""
+
+
+@dataclass
+class HistoryPages:
+    """Short-lived data for a single MR walk under one credential."""
+
+    pipelines: dict[str, list[dict[str, Any]]] | None = None
+    parents: dict[str, object] = data_field(default_factory=dict)
+
+
+def previous_inventory(
+    head: str,
+    environment: Mapping[str, str],
+    *,
+    deadline: float | None = None,
+    listings: HistoryPages | None = None,
+    relay_job_id: int | None = None,
+    relay_pipeline: int | None = None,
+    prefer_current: bool = False,
+    origin: int | None = None,
+) -> tuple[str, int, int, object]:
+    """Choose the latest successful earlier pipeline or verify a pinned origin."""
     project = _numeric_identifier(environment, "CI_PROJECT_ID")
     mr = _numeric_identifier(environment, "CI_MERGE_REQUEST_IID")
     root = f"{_api_root(environment)}/projects/{project}"
-    deadline = time.monotonic() + 15
+    limit = time.monotonic() + 15
+    limit = min(limit, deadline) if deadline is not None else limit
     token = environment["GITLAB_API_TOKEN"]
     agent = resolve_forge_api_user_agent(environment)
 
     def fetch(path: str, *, artifact: bool = False) -> Any:
         value, more = _read_page(
-            root + path, token, deadline=deadline, user_agent=agent, artifact=artifact
+            root + path, token, deadline=limit, user_agent=agent, artifact=artifact
         )
         if more:
             raise GitLabProviderError("ambiguous history page")
         return value
 
-    commit = fetch(f"/repository/commits/{head}")
-    if (
-        not isinstance(commit, dict)
-        or commit.get("id") != head
-        or not isinstance(commit.get("parent_ids"), list)
+    def listing(path: str) -> Iterator[dict[str, Any]]:
+        # Construct offsets locally. Never send the token to a Link target.
+        seen: set[int] = set()
+        page = 1
+        sequence = PageSequence()
+        promised = False
+        while True:
+            suffix = f"&page={page}" if page > 1 else ""
+            rows, more = _read_page(
+                f"{root}{path}?per_page={_HISTORY_PAGE_SIZE}{suffix}",
+                token,
+                deadline=limit,
+                user_agent=agent,
+                artifact=False,
+                sequence=sequence,
+            )
+            if (
+                not isinstance(rows, list)
+                or len(rows) > _HISTORY_PAGE_SIZE
+                or (not rows and (more or promised))
+            ):
+                raise GitLabProviderError("ambiguous history page")
+            for row in rows:
+                if not isinstance(row, dict) or (key := _positive_id(row.get("id"))) in seen:
+                    raise GitLabProviderError("ambiguous history row")
+                seen.add(key)
+                yield row
+            if not more and (len(rows) < _HISTORY_PAGE_SIZE or sequence.total is not None):
+                return
+            promised = more
+            page += 1
+
+    cache = listings if listings is not None else HistoryPages()
+    if origin is not None:
+        parents = [head]
+    elif cache.pipelines is None:
+        commit = fetch(f"/repository/commits/{head}")
+        if not isinstance(commit, dict) or commit.get("id") != head:
+            raise GitLabProviderError("missing history parent")
+        parents = commit.get("parent_ids")
+    else:
+        # Only partial inventories require older edges. Fetch a window by
+        # immutable revision range and follow exact IDs, never response order.
+        if head not in cache.parents:
+            base = environment["CI_MERGE_REQUEST_DIFF_BASE_SHA"]
+            if not SHA_RE.fullmatch(base) or not SHA_RE.fullmatch(head):
+                raise GitLabProviderError("invalid history range")
+            rows, _ = _read_page(
+                f"{root}/repository/commits?ref_name={base}..{head}"
+                f"&first_parent=true&per_page={_HISTORY_PAGE_SIZE}",
+                token,
+                deadline=limit,
+                user_agent=agent,
+                artifact=False,
+            )
+            if not isinstance(rows, list) or len(rows) > _HISTORY_PAGE_SIZE:
+                raise GitLabProviderError("invalid history range")
+            cache.parents.clear()
+            for row in rows:
+                if (
+                    not isinstance(row, dict)
+                    or not isinstance(sha := row.get("id"), str)
+                    or (not SHA_RE.fullmatch(sha) or sha in cache.parents)
+                ):
+                    raise GitLabProviderError("invalid history commit")
+                cache.parents[sha] = row.get("parent_ids")
+        parents = cache.parents.get(head)
+    if cache.pipelines is None:
+        index: dict[str, list[dict[str, Any]]] = {}
+        for row in listing(f"/merge_requests/{mr}/pipelines"):
+            if not isinstance(sha := row.get("sha"), str) or not SHA_RE.fullmatch(sha):
+                raise GitLabProviderError("invalid history pipelines")
+            index.setdefault(sha, []).append(row)
+        cache.pipelines = index
+    ceiling = int(_numeric_identifier(environment, "CI_PIPELINE_ID"))
+    if prefer_current and any(
+        row["id"] < ceiling and row.get("status") == "success"
+        for row in cache.pipelines.get(head, [])
     ):
-        raise GitLabProviderError("missing history parent")
-    (parent,) = commit["parent_ids"]
-    if not isinstance(parent, str) or not SHA_RE.fullmatch(parent):
-        raise GitLabProviderError("invalid history parent")
-    pipelines = fetch(f"/merge_requests/{mr}/pipelines?per_page=100")
-    if not isinstance(pipelines, list) or not all(isinstance(row, dict) for row in pipelines):
-        raise GitLabProviderError("invalid history pipelines")
-    (pipeline,) = [row for row in pipelines if row.get("sha") == parent]
+        parent = head
+    else:
+        if not isinstance(parents, list) or len(parents) != 1:
+            raise GitLabProviderError("missing history parent")
+        (parent,) = parents
+        if not isinstance(parent, str) or not SHA_RE.fullmatch(parent):
+            raise GitLabProviderError("invalid history parent")
+    matches = cache.pipelines.get(parent, [])
+    pinned = origin if origin is not None else relay_pipeline
+    if pinned is not None:
+        matches = [row for row in matches if row["id"] == pinned]
+    elif len(matches) > 1:
+        # Never search backwards past an unavailable latest successful publication.
+        candidates = [
+            row for row in matches if row["id"] < ceiling and row.get("status") == "success"
+        ]
+        if candidates:
+            matches = [max(candidates, key=lambda row: row["id"])]
+    if not matches:
+        raise NoParentJob("no pipeline for the direct parent")
+    (pipeline,) = matches
     pid = _positive_id(pipeline["id"])
     if (
         pipeline.get("status") != "success"
@@ -373,10 +611,18 @@ def previous_inventory(head: str, environment: Mapping[str, str]) -> tuple[str, 
             or detail.get("project_id") != int(project)
         ):
             raise GitLabProviderError("unverified history pipeline")
-    jobs = fetch(f"/pipelines/{pid}/jobs?per_page=100")
-    if not isinstance(jobs, list) or not all(isinstance(row, dict) for row in jobs):
-        raise GitLabProviderError("invalid history jobs")
-    (job,) = [row for row in jobs if row.get("name") == environment["CI_JOB_NAME"]]
+    if relay_job_id is not None:
+        # The caller binds the historical job to this exact commit and pipeline.
+        return parent, pid, _positive_id(relay_job_id), None
+    matches = []
+    for row in listing(f"/pipelines/{pid}/jobs"):
+        if not isinstance(row.get("name"), str) or not row["name"]:
+            raise GitLabProviderError("invalid history jobs")
+        if row["name"] == environment["CI_JOB_NAME"]:
+            matches.append(row)
+    if not matches:
+        raise NoParentJob("no matching job for the direct parent")
+    (job,) = matches
     jid = _positive_id(job["id"])
     if (
         job.get("status") != "success"

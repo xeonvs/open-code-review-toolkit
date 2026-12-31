@@ -169,13 +169,14 @@ The kernel checks the signed code-directory identity at each launch from the
 installed path, including a retry after native resume refusal. This binds the
 executable across a concurrent replacement between verification and launch.
 An isolated toolkit subprocess holds the native process group until cleanup finishes. It sends the requested environment through a private socket, enforces the image requirement at the installed path, and retires surviving group members when the launcher exits.
-A registered image without the file-history handoff cannot start an explicit
-`--reuse` review. See [cost and safety checks](review-limits.md). An unsupported asset or OS cannot enter protected macOS recovery. Linux
+Completed file history uses the verified installation and confirmed previews.
+Only native session continuation requires its own recovery handoff. See [cost and safety checks](review-limits.md). An unsupported asset or OS cannot enter protected macOS recovery. Linux
 recovery uses the same private verified copy for preview and model work.
 
 HTTP controls belong to each client. Preflight, snapshot, discussion and CI
-acquisition reads reject redirects. Posting permits only same-origin HTTPS
-GET/HEAD redirects; mutations reject redirects and are attempted once.
+acquisition reads reject redirects. Posting permits same-origin HTTPS
+GET/HEAD redirects only on reads without a shared deadline. Mutations
+reject redirects and are attempted once.
 Federation additionally disables cookies and ambient proxy trust. The external
 native model client has its own qualified protocol/transport contract; a forge
 User-Agent setting changes none of those boundaries.
@@ -229,14 +230,89 @@ to readers able to enumerate the diff. Grant access accordingly.
 
 Before publication removes a finding, verified comment positions can
 qualify unrelated clean files. Every original finding must map to a
-verified group. GitLab admits only singletons without head reads or
+verified group. With governed MCP the entire publication must pass before
+new history can be recorded. With context off or metadata, GitLab admits only singletons without reads of other diff paths or
 tool replays and removes every original finding path. Unattributed
 losses and warnings prevent export. No new fields identify hidden
 findings in the artifact. Partial publication still blocks approval.
 
+Metadata reuse binds complete normalized MR fields and the author to the
+signed settings. Posting rechecks these inputs at the exact reviewed head.
+Enriched recording uses a separate inventory domain. It binds the admitted
+MR metadata, policy, selected CI results, discussion snapshot and native
+group evidence. The verified executable identity stays local to the job
+in all three context modes. The cross-job comparison uses the signed file
+partition, group inputs and confirmed preview. These checks do not prove
+that a different OCR would group files or report findings identically.
+For [new paths](reuse.md#adding-files), the history comparison separates
+the added inventory and category counts from shared evidence. The review
+receives the original evidence. The earlier partition must match after
+removing the newly selected Git additions. Each signed transition that
+extends the inventory is checked against the corresponding Git trees.
+A signature authenticates recorded work. It cannot establish that the
+old result applies to a new runtime interaction. Even an unchanged
+document mentioning paths and symbols can mislead the dependency estimate.
+Local completed work also survives compatible OCR updates. Native session
+continuation still checks the original OCR version.
+Only the authenticated private handoff links review to post
+within a job. Public artifacts expose group membership through keyed tags,
+counts and origin metadata. They omit raw paths, credentials and text.
+For verified singleton searches, the artifact can include pairs of keyed
+tags for the first and last eight ASCII characters of a default literal
+query. They reveal equality within the same history scope and the number
+of distinct pairs. No query or result text is exported. A flag can also
+indicate a verified read outside the diff. Every signed transition requires
+all edits to be selected paths. The old and new blobs of those edits share
+a 128,000-byte search budget. A possible match in either version,
+non-ASCII or binary input, changed Git attributes or incomplete evidence
+prevents transfer of the affected search. The selector checks group
+dependencies again after this exclusion.
+Posting checks both listings for the exact expected additions. A confirmed
+deletion can remove only the bot's standalone summary for the same head and
+diff version from the expected snapshot. All other prior threads must match.
+Only an unchanged position with a proven original anchor
+can survive a head projection. An unsupported or unconfirmed transition
+cannot establish eligibility. The runner stages the complete inventory
+privately and links it into place without replacing an existing entry.
+A filesystem without hard-link support cannot export history.
+Context-off partial inventories bind the parent signature and identify
+carried path hashes separately. Their clean set cannot grow. Review and
+posting independently verify every link back to the original full job.
+Reaching a time or size limit never authorizes a truncated chain.
+
+A partial inventory may include a flat map of earlier bodies keyed by
+their original MACs. Only a signed parent pointer can select a copy.
+The verifier recomputes its MAC in the same domain and checks scope,
+job identity, unique successful pipeline and local and remote ancestry.
+A copied record can stand in for a job that only passed through retained
+results. Its later removal or replacement alone does not revoke the copy.
+Direct parents, full baselines, active result origins and enriched records
+with findings or unlinked threads still require live jobs and artifacts.
+Copies preserve the original timestamps and observations. If the combined
+artifact exceeds the page limit, the writer omits copies and the next
+walk downloads required records separately.
+
+A diagram reference to an omitted path stops delivery.
+The owner cannot qualify for a later skip. Enriched GitLab history may
+retain keyed path tags for its verified reads of other selected files at
+the current head. These observations can require additional review and
+never grant completion credit. Only the verified diagram
+instructions can be removed from the comparison of the actual overview.
+With external MCP, the scope additionally binds the operator registry and
+its selected credentials by keyed comparison. Posting verifies this binding
+again. See the [gateway history rules](engineering/governed_federation_contracts.md#result-caching)
+for local selection, tool use and failed calls.
+Only an explicit protected `--reuse` job with a qualified executable can
+skip enriched groups after verifying the complete signed chain, context,
+dependencies and second preview. Partial review cannot approve. Analysis
+always uses the full selection. Its report grants no completion credit.
+For one-shot Analysis the verified control label is excluded from primary
+context and checked separately at posting. Any newly published Analysis
+note must match the confirmed ID, bot author and body for history export.
+
 The current job must establish its own immutable selection, policy and DLP
 decisions. A local exclusion does not count as a native completion or a
-verified CI reuse event. Posting rejects local incremental results and CI
+verified CI reuse event. Posting rejects local reuse results and CI
 requires a current receipt. An earlier receipt cannot authorize publication,
 cleanup or approval in a later job.
 
@@ -537,6 +613,10 @@ approval executor for a new approval write.
 is resolved once before acquisition and is shared by local and GitLab execution.
 With DLP enabled, context and federation ingress/egress plus publication sinks
 cross the shared detector. Private retention is checked separately.
+Local `--reuse` keeps a single history across DLP settings. A disabled
+run can expose sensitive text in its own report. The override does not
+apply to stored paths, replay arguments, findings or diagram submissions.
+GitLab history still requires DLP.
 
 Context model egress uses bounded HTML-decoded, nested decoded-markup,
 display/source, compatibility and renderer-derived security views. Markup and

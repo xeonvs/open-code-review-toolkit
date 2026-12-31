@@ -6,8 +6,8 @@ from time import monotonic
 import pytest
 
 from ocr_toolkit.evidence.repository import GitRepositoryReader
-from ocr_toolkit.evidence.text_contracts import MAX_SOURCE_BYTES
-from ocr_toolkit.local_incremental_dependencies import (
+from ocr_toolkit.evidence.text_contracts import MAX_SOURCE_BYTES, MAX_TOTAL_SOURCE_BYTES
+from ocr_toolkit.local_reuse_dependencies import (
     NativeDependencies,
     _read_observation,
     _verified_windows,
@@ -115,13 +115,13 @@ def test_qualified_native_read_limits_match_immutable_git(tmp_path, qualified_na
     reader = GitRepositoryReader(
         root, max_file_bytes=MAX_SOURCE_BYTES, deadline=monotonic() + 10, local_only=True
     )
-    assert dependencies._verify_reads(reader, observations) == observations
+    verified, remaining = dependencies._verify_reads(reader, observations, MAX_TOTAL_SOURCE_BYTES)
+    assert verified == observations
+    assert 0 < remaining < MAX_TOTAL_SOURCE_BYTES
 
 
 @pytest.mark.parametrize("decimal", [False, True])
-def test_native_string_ranges_do_not_authorize_incremental_reuse(
-    tmp_path, qualified_native_ocr, decimal
-):
+def test_native_string_ranges_do_not_authorize_reuse(tmp_path, qualified_native_ocr, decimal):
     binary, version = qualified_native_ocr(
         "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
     )

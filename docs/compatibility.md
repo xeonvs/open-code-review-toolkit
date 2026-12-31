@@ -7,6 +7,12 @@ Preflight accepts only tested patches in the recommended major/minor line.
 The monitoring floor determines what discovery inspects. A newly published tag
 requires its own qualification before installation.
 
+For [changes without edited lines](reuse.md#changes-without-edited-lines),
+Toolkit follows the preview and checks the final manifest against Git.
+An `unchanged` patch contributes to the range input digest even though
+OCR dispatches no work for it. Earlier receipts without this counter remain
+readable. Support for this response does not qualify a new binary.
+
 Upgrade the wheel and binary together before running preflight.
 Keep the published GitLab example paired with its matching wheel.
 
@@ -37,8 +43,8 @@ before installing the executable.
   cd "$(mktemp -d)"
   mkdir -p "$HOME/.local/bin"
   curl --fail --location --proto '=https' --proto-redir '=https' \
-    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.15.3/opencodereview-linux-amd64
-  echo 'ca3f77c790137bfd1bd0488c945540162f35c236ef6a433e205b93c9da57aef4  ocr' | sha256sum --check --strict
+    -o ocr https://github.com/alibaba/open-code-review/releases/download/v1.15.7/opencodereview-linux-amd64
+  echo 'd801d1dedf2193e8653ec9611310373dc264dfd023580d3bf4de9cb7027d4309  ocr' | sha256sum --check --strict
   install -m 0755 ocr "$HOME/.local/bin/ocr"
 )
 ```
@@ -47,21 +53,21 @@ Put `$HOME/.local/bin` on `PATH`. For another platform use the matching asset an
 SHA-256 in the same release entry. Check `ocr --version` and run
 `ocr-ci preflight --local` in the configured local environment or
 `ocr-ci preflight` in GitLab CI. Use the GitLab example from the same toolkit
-release tag to verify the downloads in CI. [OCR 1.15.3 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.15.3)
+release tag to verify the downloads in CI. [OCR 1.15.7 release assets](https://github.com/alibaba/open-code-review/releases/tag/v1.15.7)
 
 The [qualification registry](../src/ocr_toolkit/_qualified_handoffs.json)
-lists Linux amd64 and Darwin arm64 executables for the two recovery capabilities
-used by [`--reuse`](local.md#review-a-fix-after-an-earlier-review). On Apple Silicon,
+lists verified Linux amd64 and Darwin arm64 executables used by
+[`--reuse`](local.md#review-a-fix-after-an-earlier-review). On Apple Silicon,
 a registered launch requirement alone cannot authorize file history. Protected recovery requires macOS
 14.4 or newer and confirmed host enforcement. A runner that permits the mismatched control qualifies only the refusal path. An unrecognized image cannot start a protected launch. Use an
 explicit full review to use the ordinary local execution policy. A Git-ignored omission that needs a protected preview also requires confirmed host enforcement.
 
-The terminal Review JSON from all three supported OCR patches reports two qualified
+The terminal Review JSON from the supported OCR patches reports two qualified
 `file_read` misses for the default and new sides. The toolkit checks the
 requested path in the call arguments, the admitted head for a missing file,
 and the requested integer bounds for a range starting past the last line.
 The diagnostic's separate file field identifies the review group context.
-The read checks identify the controlled native results on exact Linux amd64 and Darwin arm64 release assets. [OCR 1.15.0](../compatibility/evidence/ocr-1.15.0-file-read-misses.json) · [OCR 1.15.1](../compatibility/evidence/ocr-1.15.1-file-read-misses.json) · [OCR 1.15.2](../compatibility/evidence/ocr-1.15.2-file-read-misses.json) · [OCR 1.15.3](../compatibility/evidence/ocr-1.15.3-file-read-misses.json)
+The read checks identify the controlled native results on exact Linux amd64 and Darwin arm64 release assets. [OCR 1.15.0](../compatibility/evidence/ocr-1.15.0-file-read-misses.json) · [OCR 1.15.1](../compatibility/evidence/ocr-1.15.1-file-read-misses.json) · [OCR 1.15.2](../compatibility/evidence/ocr-1.15.2-file-read-misses.json) · [OCR 1.15.3](../compatibility/evidence/ocr-1.15.3-file-read-misses.json) · [OCR 1.15.4](../compatibility/evidence/ocr-1.15.4-file-read-misses.json) · [OCR 1.15.5](../compatibility/evidence/ocr-1.15.5-file-read-misses.json) · [OCR 1.15.6](../compatibility/evidence/ocr-1.15.6-file-read-misses.json) · [OCR 1.15.7](../compatibility/evidence/ocr-1.15.7-file-read-misses.json)
 
 ### Analysis plan comparison
 
@@ -79,6 +85,64 @@ and a submitted partial report. Earlier receipts do not prove this additional
 case. A separate Workspace
 run must report the comparison and preserve primary evidence. Missing,
 skipped or failed checks block promotion.
+
+### OCR 1.15.7
+
+Toolkit 0.20.1 recommends OCR 1.15.7. The minimum remains 1.15.0.
+Upgrade Toolkit first. The preview parser shipped in 0.20.0 rejects the
+new `unchanged` reason, as recorded in [#499](https://github.com/xeonvs/open-code-review-toolkit/issues/499).
+
+The [upstream changes](https://github.com/alibaba/open-code-review/compare/v1.15.6...v1.15.7)
+let preview select files from patches without loading full file contents.
+Review keeps header-only changes in context and omits them from grouping,
+estimates and completion counts. Toolkit checks the [transition back to
+reviewable content](reuse.md#changes-without-edited-lines) against Git.
+The session viewer cache, Gerrit example and documentation catalog do
+not change Toolkit history, GitLab posting or provider authentication.
+
+See the [Linux amd64 qualification](../compatibility/evidence/ocr-1.15.7.json),
+[Darwin arm64 recovery](../compatibility/evidence/ocr-1.15.7-local-review.json)
+and [Darwin preview](../compatibility/evidence/ocr-1.15.7-gitignore-preview.json).
+
+### OCR 1.15.6
+
+The [upstream changes](https://github.com/alibaba/open-code-review/compare/v1.15.5...v1.15.6)
+share planning between review and scan. Group prompts now show both paths
+for renames and include mode changes. Toolkit uses the preview and completed
+groups for selection. It does not derive file identities from prompt text.
+The new empty-file exclusion applies to scan. Review still checks finding
+positions after OCR resolves excerpts. Tool durations are diagnostic.
+
+See the [Linux amd64 qualification](../compatibility/evidence/ocr-1.15.6.json),
+[Darwin arm64 recovery](../compatibility/evidence/ocr-1.15.6-local-review.json)
+and [Darwin preview](../compatibility/evidence/ocr-1.15.6-gitignore-preview.json).
+The minimum remains 1.15.0.
+
+### OCR 1.15.5
+
+The [upstream changes](https://github.com/alibaba/open-code-review/compare/v1.15.4...v1.15.5)
+add Analysis tracing, bound oversized lines in `file_read_diff` and
+disambiguate commit names from paths. The minimum remains 1.15.0.
+The [Linux amd64 checks](../compatibility/evidence/ocr-1.15.5.json)
+and [Darwin arm64 checks](../compatibility/evidence/ocr-1.15.5-local-review.json)
+confirmed 15 reused files after two edits in a 17-file review.
+The [Darwin preview](../compatibility/evidence/ocr-1.15.5-gitignore-preview.json)
+also verified Git-ignore omissions.
+
+### OCR 1.15.4
+
+OCR resolves review groups locally using file relationships and model
+suggestions. The final groups can differ from the suggestions. Toolkit
+uses completed native groups when checking history. A matching line in
+another file still needs independent location checks before publication.
+
+The [Linux checks](../compatibility/evidence/ocr-1.15.4.json) cover all
+three Analysis protocols and local recovery. Linux amd64 and
+[Darwin arm64](../compatibility/evidence/ocr-1.15.4-local-review.json)
+both reused 15 of 17 files after two edits and recovered three completed
+files after interruption. Rule changes required a full review.
+[Darwin Git-ignore preview](../compatibility/evidence/ocr-1.15.4-gitignore-preview.json)
+· [Upstream changes](https://github.com/alibaba/open-code-review/compare/v1.15.3...v1.15.4)
 
 ### OCR 1.15.3
 
@@ -250,10 +314,10 @@ incompatibility carries a closed phase and reason code. New qualifications use
 schema 5 with immutable comparison-side checks and observations for each
 recorded native handoff. Archived schema-4 receipts remain readable. [Qualification maintenance](development.md#maintaining-ocr-qualification)
 
-Same-head continuation and changed-head incremental review each require their
-own native handoff. Explicit `--reuse` stops if the executable lacks the file-history handoff.
-Missing continuation alone still permits eligible file history. The support manifest identifies the exact official assets
-that passed each loopback handoff probe.
+Toolkit file history uses the verified current executable, native selection
+and confirmed exclusions. The optional native continuation handoff applies
+only to resuming an interrupted session. Completed work can survive an OCR
+upgrade even when that handoff is unavailable.
 
 The **OCR compatibility** workflow checks stable upstream releases every Monday
 at 07:15 UTC and qualifies candidates newer than the manifest monitoring floor.

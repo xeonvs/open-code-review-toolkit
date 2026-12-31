@@ -7,7 +7,6 @@ import json
 import os
 import socket
 import ssl
-import subprocess
 import threading
 import time
 from collections.abc import Iterator
@@ -22,6 +21,7 @@ import pytest
 from ocr_toolkit.federation import FederationError, parse_registry, start_gateway
 from ocr_toolkit.federation.contracts import WIRE_REQUESTS
 from tests.federation.test_gateway import relay_client
+from tests.loopback_tls import server_context
 
 HTTPS_DESCRIPTION = "Send one operator-authorized controlled text value."
 HTTPS_INPUT_SCHEMA: dict[str, Any] = {
@@ -37,36 +37,16 @@ def tls_peer(
     directory: Path,
     mode: str = "json",
     *,
+    rsa: bool = False,
     trust_certificate: bool = True,
     delete_statuses: tuple[int, ...] = (204,),
     retry_after: str | None = None,
     delete_barrier: threading.Barrier | None = None,
+    tool_results: dict[str, str] | None = None,
 ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """Provide a controlled TLS peer beyond the actual HTTP adapter and SDK transport."""
     directory.mkdir()
-    cert, key = directory / "cert.pem", directory / "key.pem"
-    subprocess.run(
-        [
-            "openssl",
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-days",
-            "1",
-            "-subj",
-            "/CN=localhost",
-            "-addext",
-            "subjectAltName=DNS:localhost",
-            "-keyout",
-            str(key),
-            "-out",
-            str(cert),
-        ],
-        check=True,
-        capture_output=True,
-    )
+    context, cert = server_context(directory, rsa=rsa)
     observed: list[dict[str, Any]] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -86,6 +66,12 @@ def tls_peer(
                 }
             )
             legacy = mode in {"legacy", "slow_delete"}
+            if mode == "modern_only" and (
+                request["method"] == "initialize"
+                or self.headers.get("MCP-Protocol-Version") != "2026-07-28"
+            ):
+                self.send_error(400)
+                return
             if "id" not in request:
                 self.send_response(202)
                 self.send_header("Content-Length", "0")
@@ -124,8 +110,14 @@ def tls_peer(
                     ]
                 }
             else:
+                text = request["params"]["arguments"]["text"]
                 result = {
-                    "content": [{"type": "text", "text": request["params"]["arguments"]["text"]}],
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": tool_results.get(text, text) if tool_results else text,
+                        }
+                    ],
                     "isError": False,
                 }
             if not legacy:
@@ -217,9 +209,6 @@ def tls_peer(
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(cert, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
@@ -275,11 +264,11 @@ def registry(url: str) -> str:
     )
 
 
-@pytest.mark.parametrize("mode", ["json", "sse", "legacy"])
+@pytest.mark.parametrize("mode", ["json", "sse", "legacy", "modern_only"])
 def test_actual_tls_sdk_streams_admit_bounded_text_without_cookie_authority(
     tmp_path: Path, mode: str
 ) -> None:
-    with tls_peer(tmp_path / mode, mode) as (url, observed):
+    with tls_peer(tmp_path / mode, mode, rsa=mode == "legacy") as (url, observed):
         gateway = start_gateway(
             parse_registry(registry(url), profile="gitlab_mr"),
             environment={"SYNTHETIC_TOKEN": "synthetic-auth-value"},
@@ -305,6 +294,12 @@ def test_actual_tls_sdk_streams_admit_bounded_text_without_cookie_authority(
         if mode == "legacy":
             assert any(item["method"] == "initialize" for item in observed)
             assert any(item["method"] == "DELETE" for item in observed)
+        else:
+            assert [item["method"] for item in observed] == [
+                "server/discover",
+                "tools/list",
+                "tools/call",
+            ]
 
 
 @pytest.mark.parametrize("mode", ["description_drift", "schema_drift"])

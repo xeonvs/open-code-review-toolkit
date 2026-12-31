@@ -12,6 +12,41 @@ from tests.test_gitlab_provider import _GitLabHandler, _https_gitlab
 
 
 @pytest.mark.parametrize(
+    "reader", [gitlab._read_json, gitlab_ci._read_page, gitlab_discussions._read_page]
+)
+@pytest.mark.parametrize("failure", ["truncated", "late"])
+def test_valid_json_after_transport_failure_never_counts(tmp_path, monkeypatch, reader, failure):
+    """A complete JSON value alone proves neither EOF nor timely receipt."""
+    requests = []
+
+    def get(peer):
+        requests.append(peer.path)
+        peer.send_response(200)
+        peer.send_header("Content-Type", "application/json")
+        peer.send_header("Content-Length", "4" if failure == "truncated" else "2")
+        peer.end_headers()
+        peer.wfile.write(b"[]")
+
+    monkeypatch.setattr(_GitLabHandler, "do_GET", get)
+    with _https_gitlab(tmp_path) as url:
+        if failure == "late":
+            # Simulate the runner being descheduled across the final buffered read.
+            from types import SimpleNamespace
+
+            ticks = iter([1.0, 1.0, 7.0])
+            monkeypatch.setattr(gitlab, "time", SimpleNamespace(monotonic=lambda: next(ticks, 7.0)))
+            if reader is not gitlab._read_json:
+                # The page readers use their own clock before delegating the body read.
+                monkeypatch.setattr(gitlab_ci, "time", gitlab.time)
+                monkeypatch.setattr(gitlab_discussions, "time", gitlab.time)
+        with pytest.raises(GitLabProviderError):
+            reader(
+                url, "synthetic-token", deadline=6 if failure == "late" else time.monotonic() + 5
+            )
+    assert requests == ["/api/v4"]
+
+
+@pytest.mark.parametrize(
     "reader",
     (gitlab._read_json, gitlab_ci._read_page, gitlab_discussions._read_page),
     ids=("metadata", "ci", "discussions"),
@@ -88,6 +123,136 @@ def test_ci_page_crosses_real_tls_and_enforces_wire_bounds(tmp_path, monkeypatch
                 cause = failure.value.__cause__
                 assert isinstance(cause, urllib.error.HTTPError) and cause.closed
     assert requests == [("/api/v4", "synthetic-token")]
+
+
+NEXT_LINK = '</must-not-receive-credentials?page=2>; rel="next"'
+OTHER_LINKS = (
+    '</past?page=1>; rel="first prev"; title="literal rel=next, string", </end?page=9>; rel=last'
+)
+
+
+@pytest.mark.parametrize(
+    ("headers", "more"),
+    (
+        pytest.param((("Link", NEXT_LINK),), True, id="link-only"),
+        pytest.param((("Link", f", ,{OTHER_LINKS}, , {NEXT_LINK}, "),), True, id="empty-members"),
+        pytest.param((("X-Page", "1"), ("X-Total-Pages", "2")), True, id="pages-only"),
+        pytest.param((("X-Total-Pages", "2"),), True, id="total-only"),
+        pytest.param((("X-Page", "1"), ("X-Total-Pages", "1")), False, id="only-page"),
+        pytest.param((("X-Page", "2"), ("X-Total-Pages", "2")), None, id="wrong-page"),
+        pytest.param((("X-Page", "0"),), None, id="zero-page"),
+        pytest.param((("X-Next-Page", "1"),), None, id="non-advancing"),
+        pytest.param((("X-Next-Page", "3"), ("X-Total-Pages", "2")), None, id="beyond-total"),
+        pytest.param((("X-Total-Pages", "2"), ("X-Next-Page", "")), None, id="conflicting-total"),
+        pytest.param((("X-Total-Pages", "1"), ("Link", NEXT_LINK)), None, id="unexpected-next"),
+        pytest.param((("X-Total-Pages", "2"), ("X-Total-Pages", "1")), None, id="duplicate-total"),
+        pytest.param((("Link", OTHER_LINKS), ("Link", NEXT_LINK)), True, id="next-in-second-field"),
+        pytest.param((("Link", OTHER_LINKS), ("X-Next-Page", "")), False, id="non-next-only"),
+        pytest.param(
+            (("Link", f"{OTHER_LINKS}, {NEXT_LINK}"), ("X-Next-Page", "2")),
+            True,
+            id="matching-signals",
+        ),
+        pytest.param((("X-Next-Page", ""), ("X-Next-Page", "2")), None, id="duplicate-next-page"),
+        pytest.param((("Link", NEXT_LINK), ("Link", NEXT_LINK)), None, id="duplicate-next-link"),
+        pytest.param((("Link", f"{NEXT_LINK}; rel=prev"),), None, id="duplicate-relation"),
+        pytest.param((("Link", NEXT_LINK), ("X-Next-Page", "")), None, id="conflicting-existence"),
+        pytest.param(
+            (("Link", '</private-pagination-value; rel="next"'),), None, id="malformed-link"
+        ),
+        pytest.param((("Link", "</another-page>"),), None, id="missing-relation"),
+    ),
+)
+def test_ci_page_interprets_pagination_headers_without_following_links(
+    tmp_path, monkeypatch, headers, more
+) -> None:
+    """Use every Link field and reject conflicting or unparseable pagination evidence."""
+
+    requests = []
+
+    def get(peer):
+        requests.append((peer.path, peer.headers.get("PRIVATE-TOKEN")))
+        peer.send_response(200)
+        peer.send_header("Content-Type", "application/json")
+        for name, value in headers:
+            peer.send_header(name, value)
+        peer.end_headers()
+        peer.wfile.write(b"[]")
+
+    monkeypatch.setattr(_GitLabHandler, "do_GET", get)
+    with _https_gitlab(tmp_path) as url:
+        if more is None:
+            with pytest.raises(
+                GitLabProviderError, match=r"^GitLab CI outcome pagination is invalid$"
+            ):
+                gitlab_ci._read_page(url, "synthetic-token", deadline=time.monotonic() + 5)
+        else:
+            assert gitlab_ci._read_page(url, "synthetic-token", deadline=time.monotonic() + 5) == (
+                [],
+                more,
+            )
+    assert requests == [("/api/v4", "synthetic-token")]
+
+
+@pytest.mark.parametrize(
+    ("payload", "status", "truncated", "expected"),
+    (
+        pytest.param(b'{"value": 1}', 200, False, None, id="valid-download"),
+        pytest.param(b'{"value": 1}', 206, False, GitLabProviderError, id="partial-transfer"),
+        pytest.param(
+            b'{"private-artifact-field":',
+            200,
+            False,
+            gitlab_ci.InvalidHistoryArtifact,
+            id="malformed-json",
+        ),
+        pytest.param(
+            b'{"private-artifact-field":1,"private-artifact-field":2}',
+            200,
+            False,
+            gitlab_ci.InvalidHistoryArtifact,
+            id="duplicate-key",
+        ),
+        pytest.param(
+            b'"private-artifact-field\xff"',
+            200,
+            False,
+            gitlab_ci.InvalidHistoryArtifact,
+            id="bad-utf8",
+        ),
+        pytest.param(
+            b'{"private-artifact-field":', 403, False, GitLabProviderError, id="denied-download"
+        ),
+        pytest.param(
+            b'{"private-artifact-field":', 200, True, GitLabProviderError, id="truncated-download"
+        ),
+    ),
+)
+def test_ci_page_distinguishes_invalid_artifact_content_from_download_failure(
+    tmp_path, monkeypatch, payload, status, truncated, expected
+) -> None:
+    """Classify corrupt downloads without surfacing private artifact content."""
+
+    def get(peer):
+        peer.send_response(status)
+        peer.send_header("Content-Type", "application/octet-stream")
+        peer.send_header("Content-Length", str(len(payload) + int(truncated)))
+        peer.end_headers()
+        peer.wfile.write(payload)
+
+    monkeypatch.setattr(_GitLabHandler, "do_GET", get)
+    with _https_gitlab(tmp_path) as url:
+        if expected is None:
+            assert gitlab_ci._read_page(
+                url, "synthetic-token", deadline=time.monotonic() + 5, artifact=True
+            ) == ({"value": 1}, False)
+        else:
+            with pytest.raises(GitLabProviderError) as failure:
+                gitlab_ci._read_page(
+                    url, "synthetic-token", deadline=time.monotonic() + 5, artifact=True
+                )
+            assert type(failure.value) is expected
+            assert "private-artifact-field" not in str(failure.value)
 
 
 @pytest.mark.parametrize("token", ("", "line\nbreak", "line\rbreak", "x" * 16_385))

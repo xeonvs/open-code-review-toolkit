@@ -32,33 +32,33 @@ def contains_email(
 ) -> bool:
     if "@" not in value:
         return False
-    openings: dict[int, int] | None = None
+    # Finish the timed search before parsing Markdown or transforming slices.
+    # Retain only offsets for possible delimiters, never the match objects.
+    candidates = []
     for match in EMAIL_RE.finditer(value, timeout=0.05):
         local = match["local"]
-        if markdown and local and not local.strip("`"):
-            if openings is None:
-                source = value if original is None else original
-                proven = interpret_markdown(source).code_openings
-                openings = {start + width: start for start, width in proven}
-                if original is not None and transform is not None:
-                    # Transform disjoint source slices once, never search for
-                    # a repeated lexeme. Backticks form normalization boundaries.
-                    # Equality verifies compositionality before adopting offsets.
-                    parts: list[str] = []
-                    mapped: dict[int, int] = {}
-                    cursor = position = 0
-                    for start, width in proven:
-                        part = transform(source[cursor:start])
-                        parts.append(part)
-                        position += len(part)
-                        mapped[position + width] = position
-                        cursor = start
-                    parts.append(transform(source[cursor:]))
-                    openings = mapped if "".join(parts) == value else {}
-            # Only the actual opening delimiter can masquerade as a local
-            # part. Repetition and the rest of the command do not change it.
-            opening = openings.get(match.start() + len(local))
-            if opening is not None and opening <= match.start():
-                continue
-        return True
-    return False
+        if not markdown or not local or local.strip("`"):
+            return True
+        candidates.append(match.span("local"))
+    if not candidates:
+        return False
+
+    source = value if original is None else original
+    proven = interpret_markdown(source).code_openings
+    openings = {start + width: start for start, width in proven}
+    if original is not None and transform is not None:
+        # Transform disjoint source slices once. Backticks form normalization
+        # boundaries. Verify compositionality before adopting mapped offsets.
+        parts: list[str] = []
+        mapped: dict[int, int] = {}
+        cursor = position = 0
+        for start, width in proven:
+            part = transform(source[cursor:start])
+            parts.append(part)
+            position += len(part)
+            mapped[position + width] = position
+            cursor = start
+        parts.append(transform(source[cursor:]))
+        openings = mapped if "".join(parts) == value else {}
+    # Only the actual opening delimiter can masquerade as a local part.
+    return any(end not in openings or openings[end] > start for start, end in candidates)

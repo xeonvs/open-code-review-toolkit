@@ -123,12 +123,12 @@ def test_review_reuse_requires_its_own_exact_handoff(monkeypatch):
         },
     )
     assert not supports_native_capability("1.14.5", "local_review_continuation")
-    assert not native_capabilities.supports_incremental_selection("1.14.5")
+    assert not native_capabilities.supports_reuse_selection("1.14.5")
     assert supports_native_capability("1.14.6", "local_review_continuation")
-    assert not native_capabilities.supports_incremental_selection("1.14.6")
+    assert not native_capabilities.supports_reuse_selection("1.14.6")
     assert not supports_native_capability("1.14.7", "local_review_continuation")
-    assert native_capabilities.supports_incremental_selection("1.14.7")
-    assert not native_capabilities.supports_incremental_selection("1.14.8")
+    assert native_capabilities.supports_reuse_selection("1.14.7")
+    assert not native_capabilities.supports_reuse_selection("1.14.8")
 
 
 def test_reuse_requires_the_exact_verified_executable_bytes(tmp_path, monkeypatch):
@@ -251,3 +251,35 @@ def test_read_miss_approval_uses_only_the_probed_asset_bytes(tmp_path, monkeypat
         )
         is None
     )
+
+
+def test_gitlab_stages_verified_asset_without_local_recovery(tmp_path, monkeypatch):
+    """Only integrity is needed to preview the GitLab selection."""
+    binary = tmp_path / "ocr"
+    binary.write_bytes(b"synthetic executable")
+    identity = binary.stat().st_size, hashlib.sha256(binary.read_bytes()).hexdigest()
+    monkeypatch.setattr(
+        native_capabilities,
+        "_INVENTORY",
+        {
+            "legacy": ["local_review_incremental"],
+            "candidate": {
+                "capabilities": [],
+                "local_review_assets": [
+                    {"name": "ocr", "size": identity[0], "sha256": identity[1], "capabilities": []}
+                ],
+            },
+        },
+    )
+    for version in (None, "unknown", "legacy"):
+        assert not native_capabilities.verified_executables(version)
+    assets = native_capabilities.verified_executables("candidate")
+    assert assets == {identity}
+    assert not native_capabilities.qualified_local_review_assets(
+        "candidate", "local_review_incremental"
+    )
+    staged = preflight.stage_verified_executable(str(binary), assets, tmp_path)
+    assert staged and staged[1] == identity
+    binary.write_bytes(b"synthetic executablE")
+    assert preflight.stage_verified_executable(str(binary), assets, tmp_path) is None
+    assert Path(staged[0]).read_bytes() == b"synthetic executable"

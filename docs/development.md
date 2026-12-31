@@ -24,9 +24,19 @@ Release/workflow shell contract tests require `bash` and `jq` alongside Git and 
 
 For routine agent and contributor checks, run focused tests for each logical change and `scripts/quality.sh check` once on the completed handoff head. After changing Python, run `scripts/quality.sh format` before self-review so Ruff's formatter is applied immediately; before every Python commit, require a clean repository-wide `uv run --frozen ruff format --check .` result. The full wrapper remains the final owner and repeats that check, so a formatting failure discovered only after push is a missed local commit gate rather than a missing quality control. It replaces the selected mode's prior log, captures current output under ignored `.quality-logs/`, and prints only a short status; on failure it prints the last 80 lines and preserves the failing command's exit status. Individual modes are `format`, `lint`, `test`, `coverage`, `types`, and `security`.
 
-Local `coverage` and `check` run pytest once with branch coverage. Four
-workers split the suite by file so tests sharing module fixtures stay together.
-A crashed worker is not restarted. The log lists the 20 slowest durations.
+Local `coverage` and `check` split branch coverage by file across four
+workers to keep module fixtures together. Hosted Ubuntu 3.14 runs installed
+native checks first and coverage second. Both steps use four workers.
+Even with `--maxschedchunk=1`, xdist can queue a second case for a busy
+worker. The hosted coverage step uses `--native-first` to take one case
+per module in rounds from tests using the native OCR inventory fixture,
+then run the remaining tests in collection order. This changes scheduling
+only. Keep the same collected IDs, branch coverage and boundary checks
+when comparing schedules.
+Only Ubuntu 3.14 gets a 50-minute budget for installation, native coverage
+and boundary checks.
+A crashed worker is not restarted. The log lists the 10 slowest installed
+durations and the 20 slowest coverage durations.
 Use `scripts/quality.sh test` for serial pytest scheduling. In either mode
 the installed MCP test checks the wheel and the build from the source
 distribution concurrently, each with its own home, checkout and executable.
@@ -50,10 +60,27 @@ including what a user sees after a partial run. When a path requires another
 host or provider, record the gap and the check that would close it. Keep the
 enforced CI thresholds above until the supported matrix demonstrates the margin.
 
-Ready product PRs and manual CI runs exercise six OS/Python combinations.
-Ubuntu 3.12 runs the clean-install wheel and sdist behavioral tests. Ubuntu
-3.14 owns coverage and the native installed cases. The separate required
-build job smoke-tests both distribution paths.
+## Python test matrix
+
+Ready product PRs exercise four required Linux versions and two advisory
+macOS versions. Manual CI defaults to Linux. Set `include_macos=true` to
+request both advisory jobs when hosted Mac evidence matters. Local macOS
+checks cover the local environment only.
+
+| Runner | Test selection |
+| --- | --- |
+| Ubuntu 3.14 | Full source suite under coverage, regular reuse profiles and the native installed cases selected by `scripts/quality.sh hosted-coverage`. |
+| Ubuntu 3.12 | [Python compatibility](../tests/ci-python.txt), clean-install wheel and sdist behavior, and [release contracts](../tests/ci-release.txt). |
+| Ubuntu 3.13 and 3.15 | Python compatibility. |
+| Advisory macOS | Python compatibility plus the platform-specific launch and recovery checks described below. |
+| Manual Ubuntu 3.14 with `extended_reuse=true` | Two parallel jobs for [additional reuse comparisons](#choosing-reuse-checks) alongside coverage. |
+
+Compatibility jobs compile the entire package before running the focused
+suite. Use `uv run --no-sync pytest -q @tests/ci-python.txt` to exercise
+CLI parsing, stdio MCP, date parsing, schemas, filesystem and source reads,
+endpoint handling, process supervision and CI identity on a given interpreter.
+Keep interpreter-sensitive regressions in that list. Ordinary source tests
+run on Ubuntu 3.14. The separate build job smoke-tests both distributions.
 
 To add a Linux native installed scenario, update the explicit pytest selection
 in `scripts/quality.sh hosted-coverage` and the corresponding test in
@@ -96,7 +123,8 @@ Manual CI always runs the matrix and cannot authorize a skip.
    job is waiting for capacity or was cancelled before assignment, check the
    runner, steps and annotations. Report missing evidence separately and finish
    readiness when the other criteria are met. Do not retry for a green badge,
-   duplicate the suite locally or wait on an unrelated queue. When the task
+   duplicate the suite locally or wait on an unrelated queue. Never hold
+   Linux delivery for macOS capacity. When the task
    explicitly requires that platform evidence, wait for the run to finish
    and retry only the affected job. Preserve the required native proofs for
    OCR changes. Use manual CI for deferred coverage where applicable.
@@ -203,7 +231,7 @@ with the base version. Verify the new engine locally and keep the older
 checksum entries until both `main` and `dev` have advanced to the new wrapper
 pin and old-base PR runs have been refreshed.
 
-`tests/test_installed_policy_e2e.py` builds both the direct wheel path and the sdist-to-wheel path, installs each into a clean environment, and exercises target decisions and nested guidance through the real stdio MCP. The required Ubuntu/Python 3.12 PR job owns this expensive behavioral check once; the other Python/OS jobs retain source tests, and the build and registry gates retain their distinct installed-artifact checks. It runs with a hostile repository shadow package, restricted `PATH`, owner-only artifacts, and the installed console entry point; keep package-boundary changes inside that test rather than replacing it with editable-install mocks.
+`tests/test_installed_policy_e2e.py` builds both the direct wheel path and the sdist-to-wheel path, installs each into a clean environment, and exercises target decisions and nested guidance through the real stdio MCP. Ubuntu 3.12 owns this behavioral check. Ubuntu 3.14 selects installed native cases separately. Build and registry gates retain their distinct installed-artifact checks. The test uses a hostile repository shadow package, restricted `PATH`, owner-only artifacts and the installed console entry point. Keep package-boundary changes inside that test.
 
 GitHub Actions storage is repository-owned infrastructure. The repository's [Actions retention setting](https://docs.github.com/en/rest/actions/permissions#set-artifact-and-log-retention-settings-for-a-repository) keeps new checks, workflow runs and commit statuses for 60 days. Each artifact upload overrides the default with `retention-days: 2`. The setting applies only to new records. First-party PR jobs can restore setup-uv caches, with saving disabled. Fork jobs disable both operations, and their distribution smoke check keeps artifacts local to the job. Keep base caches free of private packages and credentials. Protected-main publication may refresh shared dependency state. CodeQL TRAP caching and the separately controlled v4 overlay-database mode are disabled. Ready PRs receive full analysis and SARIF reporting to GitHub code scanning. Gitleaks downloads its verified binary without a cache.
 
@@ -229,6 +257,15 @@ For documentation-only or bookkeeping changes that do not alter runtime, packagi
 During an authorized implementation task, run the scoped local tests that use synthetic fixtures and temporary resources, fix failures caused by the change, and rerun affected tests without asking for approval at each step. This does not authorize live provider calls, OCR execution, production access, or publication; follow the user's current constraints for those actions.
 
 For an authorized real local OCR review, follow the [local review preparation and output recipe](local.md#review-preparation) before launching the model. Select the API or native authentication mode, verify the exact qualified executable and supported local flags, and check native model reachability separately from toolkit preflight. Use a fresh private directory and its physical `pwd -P` path for JSON, stderr and Markdown; verify the process exit status and delivered report, then inspect the admitted findings. Do not infer success from OCR's intermediate JSON when report publication fails.
+
+## Choosing a GitHub client
+
+Check the available operations once. Prefer the GitHub connector for issues,
+PRs and reviews when it exposes the needed fields. For release binaries and
+Actions artifacts, go straight to `gh release download` and `gh run download`
+when the connector lacks file downloads. Use `gh api` for missing API fields.
+Keep the repository, tag or run ID explicit and verify downloaded assets.
+Read access never implies permission to publish or dispatch a workflow.
 
 ## Maintaining OCR qualification
 
@@ -329,7 +366,7 @@ packaged registry on the intended platform before promotion.
 For a new candidate use the qualification workflow, which binds
 `OCR_QUALIFY_CANDIDATE` to the verified asset.
 This override isolates individual handoffs. Unset it for combined installed
-tests after staging the reviewed registry. Otherwise the incremental-only
+tests after staging the reviewed registry. Otherwise the reuse-only
 fixture can hide plan support that the full package must supply.
 Check `contracts.observations.native_handoffs.analysis_plan` for all three
 protocols, unchanged primary review, isolated plan claims and the reported
@@ -344,15 +381,15 @@ Verify the printed full-file SHA-256 against the independently qualified asset
 before recording the version, size and requirement under that digest in
 `src/ocr_toolkit/_darwin_launch_requirements.json`. Registering a signed image
 allows a protected full review. The handoff inventory separately determines
-whether continuation or incremental reuse is qualified.
+whether continuation or reuse is qualified.
 The tool reads the signed CodeDirectory and serializes Apple's launch
 requirement. Its Swift toolchain is only needed during maintenance. Exercise
 both the installed asset and a substituted image on macOS before promotion.
 
-Local continuation and incremental review qualify independently. Candidate
+Local continuation and review with reuse qualify independently. Candidate
 checks run the toolkit through the verified native executable and a loopback
 peer. Continuation proves that a 3-of-17 partial result needs only 14 fresh
-file tasks. Incremental review proves that a full Analysis run can seed the
+file tasks. Review with reuse proves that a full Analysis run can seed the
 primary review baseline, that two isolated edits need two fresh file tasks,
 and that observed source dependencies can widen that selection. Both check
 invalidation after a rule change.
@@ -497,7 +534,21 @@ change is absent, keep its existing fallback and proceed with the other one.
 <!-- ew:invariant id="development.status-reconciliation" -->
 ## Planning and documentation lifecycle
 
-`PLANS.md` contains active or blocked repository work. Before every repository-changing task, materialize the full active-plan schema from the installed `engineering-workflow` planning reference, including requirement and queue mapping, decisions, validation, recovery, and the first safe resume action. Read-only work needs no plan. During execution, update only materially changed plan facts rather than repeating unchanged evidence.
+Choose the smallest record that preserves the requested outcome. Reassess
+when scope, risk or authorization changes.
+
+| Work | Record before editing | Completion |
+| --- | --- | --- |
+| Read-only inspection | None | Report findings and limits. |
+| Bounded reversible change | Use the related queue item in [PLANS.md](../PLANS.md) or a short separate entry. | Record the result and remaining work. Remove a finished short entry once its evidence is retained. |
+| Explicit or approved plan, scaffolding, workflow migration, approved document restructuring, publication or high-risk change | Write the full plan first using the installed `engineering-workflow` template `assets/templates/PLANS.md.tmpl`. Run `python3 <skill>/scripts/plan_lifecycle.py check --repo-root . --require-active` and verify requirement and queue coverage before implementation. | Reconcile the full plan and follow the closure gates below. |
+
+Short entry template — **Outcome** · **Scope and constraints** · **Check and
+result** · **Next safe action**. Add exact inputs, acceptance criteria and
+ordered pending steps when interruption could lose them. No schema check
+or archive is needed for a short entry. Preserve unrelated active work.
+An existing formal task keeps its full plan even for a small follow-up.
+Keep current facts in one place and link durable evidence. Avoid activity logs.
 
 Before a logical commit, update the plan and directly affected status-bearing documents to describe post-commit truth. A milestone closes only after current implementation and tests prove its own outcome; update roadmap, backlog, strategy, or README only when their recorded facts change. For a standalone completed `no-release` plan, close it through the installed lifecycle once its outcome and validation are retained in the commit or PR; an open PR alone does not imply pending implementation when PR creation is the requested endpoint. Keep genuinely unfinished work with its exact resume action. The [release guide](release.md#external-reconciliation-and-plan-archiving) owns when a stable plan can close; the installed lifecycle owns its checked state transition and the declared per-plan archive graph.
 
@@ -532,7 +583,25 @@ runner can affect preview, delivery and the next invocation. Start with the
 A generic-only match for a new runtime module is a missing route. Add the
 domain owner, a relevant test and a path example in the route tests.
 
-The root maintains current intent, accepted decisions, implementation/integration state, blockers and the next safe action. Delegate only independent bounded work with a self-contained packet and accessible evidence; keep tightly coupled changes with one owner. Workers return focused results and artifact references; only root updates shared plan/backlog state. After context loss, recover from the current plan, Git state and relevant durable artifacts rather than reconstructing transcripts or repeating side effects. Preserve full private logs only when needed for diagnosis or durable validation; transient waiter output is not a substitute for required artifacts.
+The root owns shared plans, backlog, workflow state, decisions and closure.
+Use the [documentation map](README.md) to locate owners when needed. Load
+only affected branches and expand archived evidence on demand. Reuse
+unchanged inputs and verified results within a continuous task. Give an
+authorized worker a bounded packet with accessible evidence, permitted
+actions and a stopping condition. Keep dependent changes with one owner.
+Respect model pins, exclusions and the configured depth.
+
+After context loss, a new session or an uncertain interruption, read the
+applicable task entry and any full active plan for that task. Reconcile
+the latest request, authorization, Git diff, active processes and durable
+artifacts. Check the actual outcome of any pending side effect before retrying,
+especially posting, release jobs and tag changes. Resume at the first
+unverified step. A same-root worker return needs only the affected state.
+
+Record changed decisions before dependent work. Distinguish requested,
+implemented, verified and user-accepted outcomes. Keep private logs only
+when required for diagnosis or evidence. Leave a precise next action and
+any missing authorization at handoff.
 
 ## Bounded tool evidence
 
@@ -631,6 +700,49 @@ en=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang en)
 anon=$(uv run ocr-ci telemetry report --state-dir "$demo" --lang en --anonymize --no-costs)
 NODE_PATH="$report_check/browser/node_modules" node tests/providers/telemetry_demo_browser.cjs "$ru/report.html" "$en/report.html" "$anon/report.html" "$demo"
 ```
+
+### Choosing reuse checks
+
+| Stage | What to run | When to stop |
+| --- | --- | --- |
+| Development | Reproduce the changed behavior and its failure case locally. Select individual pytest cases during iteration. | Run the combined local gate once for stable inputs. |
+| Draft | Let the draft checks run on the pushed head. | Reserve a manual matrix for missing platform or candidate OCR evidence. A manual run cannot qualify a protected promotion. |
+| Ready product PR | Ubuntu 3.14 runs installed native cases and coverage with the regular reuse set. Other platforms keep their own compatibility checks. | Use the completed product PR evidence for [protected promotion](release.md#reuse-of-source-tests) when eligible. |
+| Targeted qualification | For changed grouping, history or native tool behavior, exercise the additional combinations below once on the affected implementation and OCR asset. | Repeat only if those inputs change. Upgrade tests separately require the actual sequence of binaries. |
+| Release | Verify the release delta, packages, published artifacts and provenance. | Do not schedule another profile sweep for release metadata alone. Let the protected classifier decide when source tests need repeating. |
+
+The regular set covers all eight enriched scenarios. Each runs every Rules/MCP
+pair, both read schedules and all three diagram modes. Together the 32 cases
+exercise all 24 context profiles. Each case compares full review with reuse
+across four isolated checkouts per mode. The full Cartesian product
+also checks higher-order interactions that this selection cannot rule out.
+
+For a candidate on GitHub, dispatch CI on its branch with `extended_reuse=true`.
+After classification, three independent Ubuntu 3.14 jobs can run in parallel.
+Coverage includes the 32 regular profiles. `manual-extended-reuse-rules`
+runs the 80 additional profiles with an explicit Rules list.
+`manual-extended-reuse` runs the other 80 and the metadata comparison.
+All three verify the same committed OCR pin. Retry the affected job on unchanged
+inputs. Runner availability determines whether their execution overlaps.
+Confirm the logged version and check for skipped probes. Ordinary PRs and
+manual runs without this input keep the regular set.
+
+With `OCR_FEDERATION_QUALIFY_BINARY` exported to a verified executable, run
+only the 160 additional cases after the regular set on matching inputs:
+
+```console
+uv run --frozen pytest -q -rs -n 4 --maxschedchunk=1 --max-worker-restart=0 -m reuse_extended tests/test_gitlab_history_profiles.py
+```
+
+For a standalone comparison of all 192 cases, select
+`tests/test_gitlab_history_profiles.py::test_enriched_indirect_profiles`
+without a marker filter instead. A skipped probe supplies no native evidence.
+Keep regressions for specific failures in the regular set.
+
+For changes to metadata history, run the four-push comparison with
+`tests/test_reuse_upgrade.py::test_metadata_history` on the same verified
+binary. The regular diagram cases already cover metadata with all display
+modes and the changed-label refusal at posting.
 
 ### Qualification stages
 

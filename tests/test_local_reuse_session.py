@@ -5,10 +5,11 @@ import io
 import json
 import os
 import re
+import sqlite3
 import stat
 import threading
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,8 +18,9 @@ import pytest
 
 from ocr_toolkit import (
     cli,
-    local_incremental,
-    local_incremental_imports,
+    gitlab_history,
+    local_reuse_imports,
+    local_reuse_session,
     provider_config,
     review_runner,
 )
@@ -27,17 +29,17 @@ from ocr_toolkit.context.dlp import ForbiddenMatcher
 from ocr_toolkit.diagrams.contracts import DIAGRAM_TOOL_NAME
 from ocr_toolkit.evidence.artifacts import repository_artifacts
 from ocr_toolkit.evidence.project import _DIAGRAM_GUIDANCE
-from ocr_toolkit.evidence.repository import GitRepositoryReader
-from ocr_toolkit.local_incremental_dependencies import dependency_path
-from ocr_toolkit.local_incremental_imports import StaticImport, import_dependencies
-from ocr_toolkit.local_incremental_replay import observed_replay
-from ocr_toolkit.local_incremental_state import (
+from ocr_toolkit.evidence.repository import GitRepositoryReader, RepositoryEvidenceError
+from ocr_toolkit.local_reuse_dependencies import dependency_path
+from ocr_toolkit.local_reuse_imports import StaticImport, import_dependencies
+from ocr_toolkit.local_reuse_replay import ReplayVerifier, observed_replay
+from ocr_toolkit.local_reuse_state import (
     MAX_FINDING_TEXT,
     MAX_FINDINGS,
     MAX_STATE_BYTES,
     CachedFile,
     DependencyScope,
-    IncrementalError,
+    ReuseError,
     ReviewCache,
     ToolReplay,
     cache_path_for,
@@ -52,13 +54,13 @@ from ocr_toolkit.local_incremental_state import (
 from ocr_toolkit.ocr_result import encode_ocr_result, transform_ocr_result
 from ocr_toolkit.preflight import RECOMMENDED_OCR_VERSION
 from ocr_toolkit.providers.local import local_summary
-from ocr_toolkit.reporting.incremental import (
+from ocr_toolkit.reporting.model import failed_report
+from ocr_toolkit.reporting.reuse import (
     RESULT_KEY,
     BaselineGroups,
-    IncrementalReport,
     ReusedFile,
+    ReuseReport,
 )
-from ocr_toolkit.reporting.model import failed_report
 from ocr_toolkit.result_contract import CoverageFailure, ReviewOutcome
 from ocr_toolkit.review_range import ReviewRange
 from tests.diagrams.support import references
@@ -166,6 +168,29 @@ def _review_preview(paths):
     ).encode()
 
 
+def test_header_only_preview_is_not_a_reuse_skip(tmp_path, monkeypatch):
+    from ocr_toolkit.local_reuse_files import FileReuseHistory
+
+    root, _, base, home = _reuse_fixture(tmp_path, monkeypatch)
+    env = load_script().execution._isolated_probe_environment(tmp_path / "git-home")
+    head = _edit(root, env, {"empty.py": ""})
+    session = _prepare_session(root, base, head, home)
+    session.reuse = FileReuseHistory.load(session.cache_path, session.signing_key, "a" * 64)
+    data = json.loads(_review_preview({"empty.py": False}))
+    row = data["files"][0]
+    row["exclude_reason"] = "unchanged"
+    with pytest.raises(local_reuse_session.ReuseError, match="invalid"):
+        local_reuse_session._preview(json.dumps(data).encode())
+    row.update(insertions=0, deletions=0, status="added")
+    data.update(total_insertions=0, total_deletions=0)
+    assert session.select(json.dumps(data).encode()) is None
+    session.begin_review()
+    work = session.workload()
+    assert not session.reuse.path.exists()
+    assert work.exclusion_reasons == (("unchanged", 1),)
+    assert work.selected == work.skipped == 0
+
+
 def test_preview_exports_only_closed_exclusion_counts():
     """Keep private paths and unknown native reasons out of preview JSON."""
     from ocr_toolkit.reporting.preview import Preview
@@ -176,7 +201,7 @@ def test_preview_exports_only_closed_exclusion_counts():
     )
     control["files"][1]["exclude_reason"] = "unsupported_ext"
     control["files"][2]["exclude_reason"] = "unrecognized detail"
-    work = local_incremental.fresh_workload(json.dumps(control).encode())
+    work = local_reuse_session.fresh_workload(json.dumps(control).encode())
     report = Preview(
         work, "medium", ReviewLimits(budget=ReviewLimit(0, "cli")), "off", False, 0, False
     ).payload()
@@ -200,7 +225,7 @@ def test_private_cache_rejects_injected_shape_and_link(tmp_path):
     raw = json.loads(path.read_text())
     raw["files"]["sample.py"]["unknown"] = True
     path.write_text(json.dumps(raw))
-    with pytest.raises(IncrementalError, match="unsupported shape"):
+    with pytest.raises(ReuseError, match="unsupported shape"):
         read_cache(path)
     target = tmp_path / "target"
     path.rename(target)
@@ -243,7 +268,7 @@ def test_private_cache_keeps_one_bounded_scope_and_rejects_invalid_replay_contro
         '{"file_patterns":[":(attr:unsupported)*"],"search_text":"example"}'
     )
     path.write_text(json.dumps(raw))
-    with pytest.raises(IncrementalError, match="unsupported"):
+    with pytest.raises(ReuseError, match="unsupported"):
         read_cache(path)
 
 
@@ -271,7 +296,7 @@ def test_private_checkpoint_authenticates_worktree_and_prior_baseline(tmp_path, 
     copied = checkpoint_path_for(tmp_path / "other.json")
     copied.write_bytes(original)
     copied.chmod(0o600)
-    with pytest.raises(IncrementalError, match="authenticated"):
+    with pytest.raises(ReuseError, match="authenticated"):
         read_checkpoint(copied, key, baseline)
 
     def interrupt(*args, **kwargs):
@@ -292,9 +317,9 @@ def test_private_checkpoint_authenticates_worktree_and_prior_baseline(tmp_path, 
         "22222222-2222-2222-2222-222222222222"
     )
     checkpoint_path.write_text(json.dumps(damaged))
-    with pytest.raises(IncrementalError, match="authenticated"):
+    with pytest.raises(ReuseError, match="authenticated"):
         read_checkpoint(checkpoint_path, key, baseline)
-    with pytest.raises(IncrementalError, match="independently qualified"):
+    with pytest.raises(ReuseError, match="independently qualified"):
         write_checkpoint(checkpoint_path, baseline, key, baseline)
     assert read_cache(baseline_path) == baseline
 
@@ -304,7 +329,7 @@ def test_private_checkpoint_authenticates_worktree_and_prior_baseline(tmp_path, 
 def test_complete_baseline_preparation_precedes_checkpoint_retirement(
     tmp_path, monkeypatch, capsys, failure, prior_present
 ):
-    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    root, base, head, operator_home = _reuse_fixture(tmp_path, monkeypatch)
     session = _prepare_session(root, base, head, operator_home)
     assert session is not None
     kept = "module_00.py"
@@ -432,7 +457,7 @@ def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, 
         write_ocr_config(
             {"llm": {"auth_token": token, "extra_headers": {"X-Review": "Bearer headerRover"}}}
         )
-        session = local_incremental.prepare(
+        session = local_reuse_session.prepare(
             repository_artifacts(checkout),
             ReviewRange(base, head),
             operator_home=operator_home,
@@ -451,16 +476,16 @@ def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, 
         item = GitRepositoryReader(session.root).object_at(head, path)
         assert item is not None
         session.current = {path: item}
-        session.full = {path: local_incremental.PreviewFile("modified", 1, 1, True, "")}
+        session.full = {path: local_reuse_session.PreviewFile("modified", 1, 1, True, "")}
         session.native_run, session.native_rules = _RUN, "d" * 64
         session._stage((), ())
         session.save()
 
     first = prepare(root)
-    assert not local_incremental._replay_text_admitted("headerRover", first.matcher)
-    assert not local_incremental._replay_text_admitted("Bearer headerRover", first.matcher)
-    assert not local_incremental._replay_text_admitted("synthetic-first-token", first.matcher)
-    assert local_incremental._replay_text_admitted("unrelated_literal", first.matcher)
+    assert not local_reuse_session._replay_text_admitted("headerRover", first.matcher)
+    assert not local_reuse_session._replay_text_admitted("Bearer headerRover", first.matcher)
+    assert not local_reuse_session._replay_text_admitted("synthetic-first-token", first.matcher)
+    assert local_reuse_session._replay_text_admitted("unrelated_literal", first.matcher)
     changed_credential = prepare(root, "synthetic-other-token")
     assert changed_credential.cache_path == first.cache_path
     assert changed_credential.digest != first.digest
@@ -490,13 +515,13 @@ def test_checkout_slot_tracks_branch_detached_worktree_and_credential(tmp_path, 
     assert read_cache(detached.cache_path) is not None
     detached.cache_path.unlink()
     assert prepare(linked).prior is None
-    with pytest.raises(IncrementalError, match="outside Git"):
+    with pytest.raises(ReuseError, match="outside Git"):
         cache_path_for(root, linked)
 
 
 def _prepare_session(root, base, head, operator_home):
     write_ocr_config({"llm": {"auth_token": "synthetic-first-token"}})
-    return local_incremental.prepare(
+    return local_reuse_session.prepare(
         repository_artifacts(root),
         ReviewRange(base, head),
         operator_home=operator_home,
@@ -509,7 +534,7 @@ def _prepare_session(root, base, head, operator_home):
     )
 
 
-def _incremental_fixture(tmp_path, monkeypatch):
+def _reuse_fixture(tmp_path, monkeypatch):
     compat = load_script()
     operator_home = tmp_path / "home"
     environment = compat.execution._isolated_probe_environment(operator_home)
@@ -527,7 +552,7 @@ def _incremental_fixture(tmp_path, monkeypatch):
 def test_checkout_fallback_names_repair_and_preserves_baseline(
     tmp_path, monkeypatch, capsys, condition
 ):
-    root, base, head, home = _incremental_fixture(tmp_path, monkeypatch)
+    root, base, head, home = _reuse_fixture(tmp_path, monkeypatch)
     baseline = cache_path_for(home, root)
     identity_key(baseline)
     cached = CachedFile("100644", "e" * 40, head, _RUN, (), None)
@@ -556,10 +581,8 @@ def test_checkout_fallback_names_repair_and_preserves_baseline(
 
 
 @pytest.mark.parametrize("damage", ["malformed", "wide_mode"])
-def test_incremental_checkpoint_requires_a_readable_or_absent_baseline(
-    tmp_path, monkeypatch, damage
-):
-    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+def test_reuse_checkpoint_requires_a_readable_or_absent_baseline(tmp_path, monkeypatch, damage):
+    root, base, head, operator_home = _reuse_fixture(tmp_path, monkeypatch)
     session = _prepare_session(root, base, head, operator_home)
     assert session is not None
     kept, fresh = "module_00.py", "module_01.py"
@@ -576,7 +599,7 @@ def test_incremental_checkpoint_requires_a_readable_or_absent_baseline(
                 entry.mode, entry.object_sha, head, _RUN, (), DependencyScope((kept,), ())
             )
         },
-        local_incremental._preview_digest(session.full),
+        local_reuse_session._preview_digest(session.full),
     )
     key = identity_key(session.cache_path)
     checkpoint_path = checkpoint_path_for(session.cache_path)
@@ -602,7 +625,7 @@ def test_incremental_checkpoint_requires_a_readable_or_absent_baseline(
 def test_partial_checkpoint_applies_finding_contract_to_retained_groups(
     tmp_path, monkeypatch, extra_path_retained, extra_kind
 ):
-    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    root, base, head, operator_home = _reuse_fixture(tmp_path, monkeypatch)
     session = _prepare_session(root, base, head, operator_home)
     assert session is not None
     kept, unverified, interrupted = "module_00.py", "module_01.py", "module_02.py"
@@ -668,8 +691,8 @@ def test_partial_checkpoint_applies_finding_contract_to_retained_groups(
         assert checkpoint.files[kept].findings == (finding,)
 
 
-def test_editor_selection_variables_do_not_disqualify_incremental_review(tmp_path, monkeypatch):
-    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+def test_editor_selection_variables_do_not_disqualify_reuse(tmp_path, monkeypatch):
+    root, base, head, operator_home = _reuse_fixture(tmp_path, monkeypatch)
     monkeypatch.setenv("GIT_EDITOR", "true")
     monkeypatch.setenv("GIT_SEQUENCE_EDITOR", "true")
     session = _prepare_session(root, base, head, operator_home)
@@ -679,7 +702,7 @@ def test_editor_selection_variables_do_not_disqualify_incremental_review(tmp_pat
 
 
 def test_unsupported_git_setting_is_named_in_fallback_message(tmp_path, monkeypatch, capsys):
-    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    root, base, head, operator_home = _reuse_fixture(tmp_path, monkeypatch)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", "/nonexistent")
     assert _prepare_session(root, base, head, operator_home) is None
     assert "GIT_CEILING_DIRECTORIES" in capsys.readouterr().err
@@ -688,7 +711,7 @@ def test_unsupported_git_setting_is_named_in_fallback_message(tmp_path, monkeypa
 def test_unknown_git_setting_name_and_value_stay_out_of_fallback_message(
     tmp_path, monkeypatch, capsys
 ):
-    root, base, head, operator_home = _incremental_fixture(tmp_path, monkeypatch)
+    root, base, head, operator_home = _reuse_fixture(tmp_path, monkeypatch)
     monkeypatch.setenv("GIT_X\nINJECTED_NAME", "secret-value")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", "/nonexistent")
     assert _prepare_session(root, base, head, operator_home) is None
@@ -708,9 +731,9 @@ def test_native_handoff_at_limit_keeps_local_marker_when_narrowed(tmp_path, monk
     monkeypatch.setenv("OCR_MAX_RESULT_BYTES", str(len(raw)))
     result.write_bytes(raw)
     files = (ReusedFile("module.py", "b" * 40, _RUN, ()),) if narrowed else ()
-    report = IncrementalReport(files, 0, "Full review" if not narrowed else "", reviewed_now=1)
+    report = ReuseReport(files, 0, "Full review" if not narrowed else "", reviewed_now=1)
     finalized = transform_ocr_result(
-        result, lambda value: local_incremental.bounded_incremental_result(value, report)
+        result, lambda value: local_reuse_session.bounded_reuse_result(value, report)
     )
     assert stat.S_IMODE(result.stat().st_mode) == 0o600
     assert result.stat().st_size <= len(raw)
@@ -721,9 +744,31 @@ def test_native_handoff_at_limit_keeps_local_marker_when_narrowed(tmp_path, monk
     else:
         assert finalized == native
         expanded = {**native, "groups": ["expanded " * 400]}
-        compact = local_incremental.bounded_incremental_result(expanded, report)
+        compact = local_reuse_session.bounded_reuse_result(expanded, report)
         assert len(encode_ocr_result(compact)) <= len(raw)
         assert compact["status"] == native["status"] and compact["comments"] == native["comments"]
+
+
+def test_reuse_keeps_existing_private_paths_and_report_contract(tmp_path):
+    from ocr_toolkit import local_reuse_state as state
+
+    slot = state.cache_path_for(tmp_path, Path.cwd())
+    assert slot.parent == tmp_path / ".ocr-toolkit-state" / "incremental"
+    assert state.CACHE_NAME == "incremental.json"
+    assert state.STATE_SCHEMA == "ocr.local-incremental-state/v3"
+    assert state._CHECKPOINT_SCHEMA == "ocr.local-incremental-checkpoint/v1"
+    assert local_reuse_session.bounded_reuse_result(
+        {}, ReuseReport((), 0, baseline_qualified_files=1)
+    ) == {
+        "toolkit_incremental": {
+            "baseline_qualified_files": 1,
+            "dropped_findings": 0,
+            "full_reason": None,
+            "reused": [],
+            "reused_count": 0,
+            "schema": "ocr.local-incremental-result/v1",
+        }
+    }
 
 
 def test_compact_native_handoff_cannot_claim_success_without_fresh_findings(tmp_path, monkeypatch):
@@ -736,9 +781,9 @@ def test_compact_native_handoff_cannot_claim_success_without_fresh_findings(tmp_
     raw = encode_ocr_result(native)
     path.write_bytes(raw)
     monkeypatch.setenv("OCR_MAX_RESULT_BYTES", str(len(raw)))
-    incremental = IncrementalReport((ReusedFile("module.py", "b" * 40, _RUN, ()),), 0)
+    reuse = ReuseReport((ReusedFile("module.py", "b" * 40, _RUN, ()),), 0)
     result = transform_ocr_result(
-        path, lambda value: local_incremental.bounded_incremental_result(value, incremental)
+        path, lambda value: local_reuse_session.bounded_reuse_result(value, reuse)
     )
     assert set(result) == {RESULT_KEY, "status"}
     assert result["status"] == "failed"
@@ -752,11 +797,11 @@ def test_unknown_dependency_scope_is_saved_and_forces_full_recheck(tmp_path, cap
     environment = compat.execution._isolated_probe_environment(tmp_path / "home")
     root, base, previous, paths, previous_text = _fixture(tmp_path, environment)
     path = paths[0]
-    full = {path: local_incremental.PreviewFile("modified", 1, 1, True, "")}
+    full = {path: local_reuse_session.PreviewFile("modified", 1, 1, True, "")}
     reader = GitRepositoryReader(root)
     entry = reader.object_at(previous, path)
     assert entry is not None
-    session = local_incremental.IncrementalSession(
+    session = local_reuse_session.ReuseSession(
         root,
         tmp_path / "incremental.json",
         ReviewRange(base, previous),
@@ -777,7 +822,7 @@ def test_unknown_dependency_scope_is_saved_and_forces_full_recheck(tmp_path, cap
     assert cache is not None and cache.files[path].scope is None
     assert "Verified group dependencies for 0 of 1 files" in capsys.readouterr().err
     head = _edit(root, environment, {path: previous_text.replace("return 2 +", "return 3 +")})
-    followup = local_incremental.IncrementalSession(
+    followup = local_reuse_session.ReuseSession(
         root,
         session.cache_path,
         ReviewRange(base, head),
@@ -819,7 +864,7 @@ def test_dependency_closure_and_current_finding_admission(tmp_path):
     prior = _edit(root, environment, {dependent: dependent_text, transitive: transitive_text})
     updated = _edit(root, environment, {provider: original.replace("return 2 +", "return 3 +")})
     reader = GitRepositoryReader(root)
-    assert local_incremental._independent_paths(
+    assert local_reuse_session._independent_paths(
         reader, prior, updated, set(paths), {provider}
     ) == set(unrelated)
 
@@ -847,11 +892,41 @@ def test_dependency_closure_and_current_finding_admission(tmp_path):
             ),
         )
     }
-    result, dropped = local_incremental._revalidate(
+    result, dropped = local_reuse_session._revalidate(
         root, updated, files, ForbiddenMatcher.compile(("opaque-marker-only-for-this-test",))
     )
     assert result[0].findings == (finding,)
     assert dropped == 3
+
+
+def test_connected_paths_scans_wide_trees_and_follows_removed_references(tmp_path):
+    execution = load_script().execution
+    environment = execution._isolated_probe_environment(tmp_path / "home")
+    changed = "emitter.newtype"
+    root, previous, current = execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path=changed,
+        baseline="ingress.route",
+        changed="idle",
+        context_files={
+            **{f"tiny{i:05}.txt": "\n" for i in range(9_998)},
+            "ingress.route": "zz-view",
+            "zz-view": "output",
+        },
+    )
+    reader = GitRepositoryReader(root, local_only=True)
+    old, new = (
+        {entry.path: entry for entry in reader.list_objects(ref)} for ref in (previous, current)
+    )
+    assert len(new) == 10_001
+    with pytest.raises(RepositoryEvidenceError, match="batch blob request exceeds 10000 entries"):
+        reader.read_blobs(tuple(new.values()))
+    assert local_reuse_session.connected_paths(reader, new, old, {changed}) == {
+        changed,
+        "ingress.route",
+        "zz-view",
+    }
 
 
 def test_clean_inventory_cannot_identify_which_group_read_a_changed_file(tmp_path):
@@ -863,7 +938,7 @@ def test_clean_inventory_cannot_identify_which_group_read_a_changed_file(tmp_pat
     head = _edit(root, environment, {provider: original.replace("return 2 +", "return 3 +")})
     reader = GitRepositoryReader(root)
     preview = _review_preview(dict.fromkeys(paths, True))
-    digest = local_incremental._preview_digest(local_incremental._preview(preview))
+    digest = local_reuse_session._preview_digest(local_reuse_session._preview(preview))
     entries = reader.list_objects(prior)
 
     def selected_for_reuse(observed_reader):
@@ -875,7 +950,7 @@ def test_clean_inventory_cannot_identify_which_group_read_a_changed_file(tmp_pat
             scope = DependencyScope((entry.path,), reads)
             files[entry.path] = CachedFile(entry.mode, entry.object_sha, prior, _RUN, (), scope)
         cache = ReviewCache(ReviewRange(base, prior), "c" * 64, "d" * 64, files, digest)
-        session = local_incremental.IncrementalSession(
+        session = local_reuse_session.ReuseSession(
             root,
             tmp_path / "incremental.json",
             ReviewRange(base, head),
@@ -909,7 +984,7 @@ def test_a_removed_reference_keeps_the_old_callee_fresh(tmp_path):
         },
     )
     head = _edit(root, environment, {caller: old_caller.replace("health_check", "readiness_probe")})
-    assert local_incremental._independent_paths(
+    assert local_reuse_session._independent_paths(
         GitRepositoryReader(root), previous, head, set(paths), {caller}
     ) == set(unrelated)
 
@@ -944,9 +1019,9 @@ def test_reexport_through_unchanged_modules_and_unresolved_local_import_are_fres
     head = _edit(root, environment, {implementation: "def implementation():\n    return 3\n"})
     reader = GitRepositoryReader(root)
     assert set(reader.changed_paths(base, head)) == members
-    assert local_incremental._independent_paths(reader, prior, head, members, {implementation}) == {
-        unrelated
-    }
+    assert local_reuse_session._independent_paths(
+        reader, prior, head, members, {implementation}
+    ) == {unrelated}
 
 
 @pytest.mark.parametrize(
@@ -973,14 +1048,14 @@ def test_reexport_through_unchanged_modules_and_unresolved_local_import_are_fres
     ),
 )
 def test_loader_import_is_dynamic_before_alias_binding(statement):
-    module = local_incremental._python_module(statement)
+    module = local_reuse_session._python_module(statement)
     assert module.dynamic_imports
     assert module.static_imports
 
 
 @pytest.mark.parametrize("binding", ("__builtins__", "another_module.__builtins__"))
 def test_builtin_namespace_can_provide_a_dynamic_loader(binding):
-    assert local_incremental._python_module(f"builtins_namespace = {binding}").dynamic_imports
+    assert local_reuse_session._python_module(f"builtins_namespace = {binding}").dynamic_imports
 
 
 @pytest.mark.parametrize(
@@ -994,7 +1069,7 @@ def test_builtin_namespace_can_provide_a_dynamic_loader(binding):
     ),
 )
 def test_static_imports_with_aliases_keep_their_ordinary_classification(statement):
-    module = local_incremental._python_module(statement)
+    module = local_reuse_session._python_module(statement)
     assert not module.dynamic_imports
     assert module.static_imports
 
@@ -1025,9 +1100,9 @@ def test_import_planner_keeps_loader_module_and_its_importers_fresh(tmp_path, mo
             for entry in GitRepositoryReader(root).list_objects(prior)
             if entry.path in paths
         },
-        local_incremental._preview_digest(local_incremental._preview(preview)),
+        local_reuse_session._preview_digest(local_reuse_session._preview(preview)),
     )
-    session = local_incremental.IncrementalSession(
+    session = local_reuse_session.ReuseSession(
         root,
         tmp_path / "incremental.json",
         ReviewRange(base, head),
@@ -1041,7 +1116,7 @@ def test_import_planner_keeps_loader_module_and_its_importers_fresh(tmp_path, mo
     assert session.select(preview) == ["--exclude", ",".join(unrelated)]
     assert set(session.proposed or ()) == set(unrelated)
 
-    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_RESOLUTION_STEPS", len(paths))
+    monkeypatch.setattr(local_reuse_imports, "_MAX_IMPORT_RESOLUTION_STEPS", len(paths))
     limited = replace(session, proposed=None)
     assert limited.select(preview) is None
     assert limited.proposed is None
@@ -1067,8 +1142,8 @@ def test_import_resolution_work_is_charged_before_visiting_ambiguous_candidates(
     assert dependencies.dependants({candidates[0]}) == {candidates[0], "caller.py"}
 
     visited.clear()
-    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_RESOLUTION_STEPS", 10)
-    with pytest.raises(IncrementalError, match="work limit"):
+    monkeypatch.setattr(local_reuse_imports, "_MAX_IMPORT_RESOLUTION_STEPS", 10)
+    with pytest.raises(ReuseError, match="work limit"):
         import_dependencies(paths, selected, load_imports)
     assert visited == []
 
@@ -1083,8 +1158,8 @@ def test_import_resolution_charges_member_queries_with_no_candidates(monkeypatch
         pytest.fail(f"unexpected dependency: {path}")
 
     assert import_dependencies(paths, selected, load_imports).unknown == {"caller.py"}
-    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_RESOLUTION_STEPS", 10)
-    with pytest.raises(IncrementalError, match="work limit"):
+    monkeypatch.setattr(local_reuse_imports, "_MAX_IMPORT_RESOLUTION_STEPS", 10)
+    with pytest.raises(ReuseError, match="work limit"):
         import_dependencies(paths, selected, load_imports)
 
 
@@ -1108,8 +1183,8 @@ def test_import_resolution_charges_qualified_keys_and_package_prefixes(
 
     # Both caps fit the immutable path inventory and lookup of the short module name.
     # The lower one stops at the full key and the higher one stops at the prefix scan.
-    monkeypatch.setattr(local_incremental_imports, "_MAX_IMPORT_LOOKUP_CHARS", character_limit)
-    with pytest.raises(IncrementalError, match="work limit"):
+    monkeypatch.setattr(local_reuse_imports, "_MAX_IMPORT_LOOKUP_CHARS", character_limit)
+    with pytest.raises(ReuseError, match="work limit"):
         import_dependencies(paths, selected, load_imports)
     assert visited == []
 
@@ -1132,7 +1207,7 @@ def test_carried_group_admission_and_reporting_are_atomic(tmp_path, valid_findin
         )
         for path, entry in current.items()
     }
-    session = local_incremental.IncrementalSession(
+    session = local_reuse_session.ReuseSession(
         root,
         tmp_path / "incremental.json",
         ReviewRange(base, head),
@@ -1142,7 +1217,7 @@ def test_carried_group_admission_and_reporting_are_atomic(tmp_path, valid_findin
         (),
         ForbiddenMatcher.compile(()),
         None,
-        full={path: local_incremental.PreviewFile("modified", 1, 1, True, "") for path in group},
+        full={path: local_reuse_session.PreviewFile("modified", 1, 1, True, "") for path in group},
         current=current,
         carried=carried,
         native_rules="d" * 64,
@@ -1155,11 +1230,11 @@ def test_carried_group_admission_and_reporting_are_atomic(tmp_path, valid_findin
     )
     result, admitted = session.admit({"status": "complete", "comments": []}, report, forbidden=())
     session.skipped.add("private-fixture.ts")
-    assert local_incremental._path_admitted("feature!.py", ForbiddenMatcher.compile(()))
-    assert not local_incremental._path_admitted(
+    assert local_reuse_session._path_admitted("feature!.py", ForbiddenMatcher.compile(()))
+    assert not local_reuse_session._path_admitted(
         "feature!.py", ForbiddenMatcher.compile(("feature!.py",))
     )
-    with pytest.raises(IncrementalError, match="current DLP"):
+    with pytest.raises(ReuseError, match="current DLP"):
         session.admit(
             {"status": "complete", "comments": []}, report, forbidden=("private-fixture.ts",)
         )
@@ -1197,12 +1272,12 @@ def test_static_dependency_qualification_follows_content_under_arbitrary_names(t
     )
     current = _edit(root, environment, {"script": content.replace("return 1", "return 3")})
     reader = GitRepositoryReader(root)
-    assert local_incremental._independent_paths(
+    assert local_reuse_session._independent_paths(
         reader, prior, current, {"script", "specimen.data"}, {"script"}
     ) == {"specimen.data"}
     shared = _edit(root, environment, {"script": "shared_value = 5\n" + content})
-    with pytest.raises(IncrementalError, match="shared declarations"):
-        local_incremental._independent_paths(
+    with pytest.raises(ReuseError, match="shared declarations"):
+        local_reuse_session._independent_paths(
             reader, prior, shared, {"script", "specimen.data"}, {"script"}
         )
 
@@ -1219,10 +1294,156 @@ def test_changed_unknown_code_requires_full_dependency_qualification(tmp_path):
         context_files={"use.js": 'import {limit} from "./export.js";\n'},
     )
     head = _edit(root, environment, {"export.js": "export const limit = 3;\n"})
-    with pytest.raises(IncrementalError, match="unsupported shared source semantics"):
-        local_incremental._independent_paths(
+    with pytest.raises(ReuseError, match="unsupported shared source semantics"):
+        local_reuse_session._independent_paths(
             GitRepositoryReader(root), prior, head, {"export.js", "use.js"}, {"export.js"}
         )
+
+
+def test_native_confirmed_exclusion_changes_group_context(tmp_path, qualified_native_ocr):
+    """An exact second preview can still put formerly separate files in one conversation."""
+
+    binary, _ = qualified_native_ocr(
+        "OCR_FEDERATION_QUALIFY_BINARY", handoff="local_review_incremental"
+    )
+    module = load_script()
+    env = module.execution._isolated_probe_environment(tmp_path / "home")
+    repo, base, _ = module.execution._synthetic_repo(
+        tmp_path,
+        env,
+        source_path="store.ts",
+        baseline="export const limit = 1\n",
+        changed="export const limit = 2\n",
+    )
+    head = _edit(
+        repo,
+        env,
+        {
+            "cart.ts": "export const total = 3\n",
+            "report.sql": "SELECT 1\n",
+            "notes.md": "Release notes.\n",
+        },
+    )
+    rule = tmp_path / "rules.json"
+    rule.write_text('{"include":["*.md"]}')
+    args = [
+        binary,
+        "review",
+        "--from",
+        base,
+        "--to",
+        head,
+        "--format",
+        "json",
+        "--effort",
+        "low",
+        "--concurrency",
+        "1",
+        "--rule",
+        str(rule),
+    ]
+    narrowed = [*args, "--exclude", "notes.md"]
+    full = local_reuse_session._preview(
+        module.execution._run([*args, "--preview"], cwd=repo, env=env).encode()
+    )
+    run = gitlab_history.History(
+        ReviewRange(base, head), "scope", ForbiddenMatcher.compile(()), full=full
+    )
+    assert set(full) == {"store.ts", "cart.ts", "report.sql", "notes.md"}
+    assert all(row.selected for row in full.values())
+    assert run.confirm(
+        module.execution._run([*narrowed, "--preview"], cwd=repo, env=env).encode(), {"notes.md"}
+    )
+    requests = []
+
+    def finish(body):
+        text = "\n".join(message.get("content") or "" for message in body["messages"])
+        requests.append(sorted(re.findall(r'<file path="([^"]+)">', text)))
+        return {"name": "task_done", "arguments": "{}"}, "done"
+
+    with module.peer._stub_gateway(tool_script=finish) as url:
+        env.update(
+            OCR_LLM_URL=url,
+            OCR_LLM_TOKEN="fixture",
+            OCR_LLM_MODEL="synthetic-model",
+            OCR_LLM_PROTOCOL="openai",
+            OCR_TELEMETRY_ENABLED="false",
+        )
+        for command, expected in (
+            (args, [[p] for p in sorted(full)]),
+            (narrowed, [sorted(set(full) - run.skipped)]),
+        ):
+            requests.clear()
+            result = json.loads(module.execution._run(command, cwd=repo, env=env))
+            assert result["status"] == "complete"
+            assert sorted(sorted(group["files"]) for group in result["groups"]) == expected
+            assert sorted(requests) == expected
+
+
+def test_mixed_language_push_refuses_typescript_signature_and_sql_edits(tmp_path):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    files = {
+        "store.ts": "export function openLedger(id: string) { return id; }\n",
+        "cart.ts": 'import { openLedger } from "./store";\nopenLedger("cart");\n',
+        "report.sql": "SELECT debit, credit FROM entries;\n",
+        "dashboard.ts": "export const amount = (row: number[]) => row[0];\n",
+    }
+    root, _, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="notes.md",
+        baseline="Status pending.\n",
+        changed="Status ready.\n",
+        context_files=files,
+    )
+    selected = {*files, "notes.md"}
+    reader = GitRepositoryReader(root, local_only=True)
+    signature_head = _edit(
+        root, environment, {"store.ts": "export function openLedger(id: number) { return id; }\n"}
+    )
+    reordered = "SELECT credit, debit FROM entries;\n"
+    sql_head = _edit(root, environment, {"report.sql": reordered})
+    with closing(sqlite3.connect(":memory:")) as database:
+        database.execute("CREATE TABLE entries (debit INTEGER, credit INTEGER)")
+        database.execute("INSERT INTO entries VALUES (3, 5)")
+        for revision, query, expected_amount in (
+            (signature_head, files["report.sql"], 3),
+            (sql_head, reordered, 5),
+        ):
+            assert reader.read_blob(revision, "dashboard.ts") == files["dashboard.ts"].encode()
+            assert reader.read_blob(revision, "report.sql") == query.encode()
+            assert database.execute(query).fetchone()[0] == expected_amount
+
+    for path, previous, head in (
+        ("store.ts", prior, signature_head),
+        ("report.sql", signature_head, sql_head),
+    ):
+        with pytest.raises(ReuseError, match="unsupported shared source semantics"):
+            local_reuse_session._independent_paths(reader, previous, head, selected, {path})
+
+
+@pytest.mark.parametrize("variable", ["memo", "cache"])
+def test_markdown_stem_matches_an_unrelated_typescript_variable(tmp_path, variable):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, _, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="cache.md",
+        baseline="Status pending.\n",
+        changed="Status ready.\n",
+        context_files={"other.ts": f"export const {variable} = 1;\n"},
+    )
+    head = _edit(root, environment, {"cache.md": "Status published.\n"})
+    candidates = local_reuse_session._independent_paths(
+        GitRepositoryReader(root, local_only=True),
+        prior,
+        head,
+        {"cache.md", "other.ts"},
+        {"cache.md"},
+    )
+    assert candidates == ({"other.ts"} if variable == "memo" else set())
 
 
 def test_json_edit_rechecks_executable_consumers_and_dot_prefixed_file_references(tmp_path):
@@ -1243,12 +1464,12 @@ def test_json_edit_rechecks_executable_consumers_and_dot_prefixed_file_reference
     head = _edit(root, environment, {".settings.json": '{"featureEnabled": false}\n'})
     reader = GitRepositoryReader(root)
     selected = {".settings.json", "guide.md", "other.md", "program.sh"}
-    assert local_incremental._independent_paths(
+    assert local_reuse_session._independent_paths(
         reader, prior, head, selected, {".settings.json"}
     ) == {"other.md"}
     changed_interface = _edit(root, environment, {".settings.json": '{"newOption": false}\n'})
-    with pytest.raises(IncrementalError, match="new data interface"):
-        local_incremental._independent_paths(
+    with pytest.raises(ReuseError, match="new data interface"):
+        local_reuse_session._independent_paths(
             reader, head, changed_interface, selected, {".settings.json"}
         )
 
@@ -1274,12 +1495,12 @@ def test_executable_content_cannot_qualify_as_markdown_data(tmp_path, mode, pref
     head = _edit(root, environment, {"settings.json": '{"featureEnabled": false}\n'})
     reader = GitRepositoryReader(root)
     selected = {"settings.json", "unrelated.md", "check.md"}
-    assert local_incremental._independent_paths(
+    assert local_reuse_session._independent_paths(
         reader, prior, head, selected, {"settings.json"}
     ) == {"unrelated.md"}
     changed_script = _edit(root, environment, {"check.md": prefix + 'printf "%s" "$other_flag"\n'})
-    with pytest.raises(IncrementalError, match="unsupported shared source semantics"):
-        local_incremental._independent_paths(reader, head, changed_script, selected, {"check.md"})
+    with pytest.raises(ReuseError, match="unsupported shared source semantics"):
+        local_reuse_session._independent_paths(reader, head, changed_script, selected, {"check.md"})
 
 
 @pytest.mark.parametrize(
@@ -1304,13 +1525,41 @@ def test_markdown_rechecks_resolved_or_ambiguous_link_dependencies(tmp_path, lin
         context_files={"notes/link.md": link, "unrelated.md": "Unrelated document.\n"},
     )
     head = _edit(root, environment, {"guide-setup.md": "Current setup.\n"})
-    assert local_incremental._independent_paths(
+    assert local_reuse_session._independent_paths(
         GitRepositoryReader(root),
         prior,
         head,
         {"guide-setup.md", "notes/link.md", "unrelated.md"},
         {"guide-setup.md"},
     ) == {"unrelated.md"}
+
+
+def test_large_markdown_dependency_after_the_read_limit(tmp_path):
+    """Truncating either revision would miss the only link to the unchanged consumer."""
+    from ocr_toolkit.evidence.repository import RepositoryEvidenceError
+
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    limit = local_reuse_session._MAX_SYNTAX_BYTES
+    prefix = "A line.\n" * (limit // 8 + 1)
+    root, _, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="notes.md",
+        baseline="Previous release.\n",
+        changed=prefix + "See [details](guide.md).\n",
+        context_files={"guide.md": "Details.\n", "other.md": "Unrelated.\n"},
+    )
+    head = _edit(root, environment, {"notes.md": "Current release.\n"})
+    selected = {"notes.md", "guide.md", "other.md"}
+    bounded = GitRepositoryReader(root, local_only=True, max_file_bytes=limit)
+    with pytest.raises(RepositoryEvidenceError, match="blob exceeds"):
+        local_reuse_session._independent_paths(bounded, prior, head, selected, {"notes.md"})
+    complete = GitRepositoryReader(root, local_only=True, max_file_bytes=limit + 128)
+    for before, after in ((prior, head), (head, prior)):
+        assert local_reuse_session._independent_paths(
+            complete, before, after, selected, {"notes.md"}
+        ) == {"other.md"}
 
 
 def test_unselected_markdown_link_makes_its_selected_chain_uncertain(tmp_path):
@@ -1334,22 +1583,22 @@ def test_unselected_markdown_link_makes_its_selected_chain_uncertain(tmp_path):
     reader = GitRepositoryReader(root)
     selected = {"details.md", "guide.md", "unrelated.md"}
     for selection in (selected, selected | {"cover.md", "linked-setup.md"}):
-        assert local_incremental._independent_paths(
+        assert local_reuse_session._independent_paths(
             reader, prior, head, selection, {"details.md"}
         ) == {"unrelated.md"}
 
 
 @pytest.mark.parametrize("rule", ("manual.TXT", "guidance/intro.markdown", ".md"))
-def test_native_file_rule_references_fail_incremental_qualification(tmp_path, rule):
+def test_native_file_rule_references_fail_reuse_qualification(tmp_path, rule):
     path = tmp_path / "rule.json"
     path.write_text(json.dumps({"rules": [{"path": "**/*.py", "rule": rule}]}))
-    with pytest.raises(IncrementalError, match="inline rules"):
-        local_incremental._rule_layer(path)
+    with pytest.raises(ReuseError, match="inline rules"):
+        local_reuse_session._rule_layer(path)
 
 
 def test_narrowed_preview_requires_exact_selection(tmp_path):
     cache = CachedFile("100644", "d" * 40, "b" * 40, _RUN, ())
-    session = local_incremental.IncrementalSession(
+    session = local_reuse_session.ReuseSession(
         tmp_path,
         tmp_path / "unused.json",
         ReviewRange("a" * 40, "c" * 40),
@@ -1359,7 +1608,7 @@ def test_narrowed_preview_requires_exact_selection(tmp_path):
         (),
         ForbiddenMatcher.compile(()),
         None,
-        full=local_incremental._preview(_review_preview({"new.py": True, "same.py": True})),
+        full=local_reuse_session._preview(_review_preview({"new.py": True, "same.py": True})),
         proposed={"same.py": cache},
     )
     assert not session.confirm(_review_preview({"new.py": False, "same.py": False}))
@@ -1367,7 +1616,7 @@ def test_narrowed_preview_requires_exact_selection(tmp_path):
     assert session.confirm(_review_preview({"new.py": True, "same.py": False}))
     assert session.carried == {"same.py": cache}
     assert session.fresh == {"new.py"}
-    with pytest.raises(IncrementalError, match="narrowed"):
+    with pytest.raises(ReuseError, match="narrowed"):
         session.verify_native({"manifest": {}})
     from tests.test_result_contract import manifest_result
 
@@ -1391,35 +1640,37 @@ def test_narrowed_preview_requires_exact_selection(tmp_path):
     )
     coverage = manifest["coverage"]
     coverage["selected"] = coverage["completed"] = [item]
-    with pytest.raises(IncrementalError, match="narrowed"):
+    with pytest.raises(ReuseError, match="narrowed"):
         session.verify_native(payload)
     coverage["excluded"] = [
         {"item_id": "f" * 64, "path": "same.py", "exclude_reason": "user_exclude"}
     ]
     assert session.verify_native(payload)
-    session.full["tests/ignored.py"] = local_incremental.PreviewFile(
+    session.full["tests/ignored.py"] = local_reuse_session.PreviewFile(
         "modified", 1, 1, False, "default_path"
     )
-    with pytest.raises(IncrementalError, match="narrowed"):
+    with pytest.raises(ReuseError, match="narrowed"):
         session.verify_native(payload)
     coverage["excluded"].append(
         {"item_id": "b" * 64, "path": "tests/ignored.py", "exclude_reason": "default_path"}
     )
     assert session.verify_native(payload)
-    session.full["tracked.py"] = local_incremental.PreviewFile("modified", 1, 1, False, "gitignore")
-    with pytest.raises(IncrementalError, match="narrowed"):
+    session.full["tracked.py"] = local_reuse_session.PreviewFile(
+        "modified", 1, 1, False, "gitignore"
+    )
+    with pytest.raises(ReuseError, match="narrowed"):
         session.verify_native(payload)
     session.allows_gitignore_omission = True
     assert session.verify_native(payload)
     coverage["excluded"].pop()
-    with pytest.raises(IncrementalError, match="narrowed"):
+    with pytest.raises(ReuseError, match="narrowed"):
         session.verify_native(payload)
 
 
 @pytest.mark.parametrize(
     "analysis_input, source_reads", (("flag", False), ("env", False), ("flag", True))
 )
-def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rules(
+def test_native_reuse_reviews_two_files_reuses_fifteen_and_invalidates_rules(
     tmp_path,
     monkeypatch,
     qualified_native_ocr,
@@ -1428,7 +1679,7 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
     source_reads,
     check_darwin_recovery_launches,
 ):
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path,
         monkeypatch,
         qualified_native_ocr,
@@ -1442,7 +1693,7 @@ def test_native_incremental_reviews_two_files_reuses_fifteen_and_invalidates_rul
 def test_native_diagram_and_analysis_seed_independent_file_groups(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, diagram=True
     )
 
@@ -1450,7 +1701,7 @@ def test_native_diagram_and_analysis_seed_independent_file_groups(
 def test_native_diagram_baseline_reuses_other_groups_on_the_same_head(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path,
         monkeypatch,
         qualified_native_ocr,
@@ -1465,23 +1716,23 @@ def test_native_diagram_baseline_reuses_other_groups_on_the_same_head(
 def test_native_incomplete_carried_finding_returns_partial_after_delivery(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, drop=True
     )
 
 
-def test_native_incremental_reuses_21_markdown_and_json_files_after_unchanged_search(
+def test_native_reuse_reuses_21_markdown_and_json_files_after_unchanged_search(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", True, mixed=True
     )
 
 
-def test_native_incremental_reuses_bounded_markdown_results_and_rechecks_invalidated_groups(
+def test_native_reuse_reuses_bounded_markdown_results_and_rechecks_invalidated_groups(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path,
         monkeypatch,
         qualified_native_ocr,
@@ -1549,19 +1800,53 @@ def test_native_incremental_reuses_bounded_markdown_results_and_rechecks_invalid
     ),
 )
 def test_incomplete_evidence_results_cannot_qualify_for_replay(tool, arguments, result):
-    with pytest.raises(IncrementalError, match="incomplete"):
+    with pytest.raises(ReuseError, match="incomplete"):
         observed_replay(tool, arguments, json.dumps(result))
 
 
+def test_followup_search_hit_invalidates_a_previous_repository_wide_miss(tmp_path):
+    compat = load_script()
+    environment = compat.execution._isolated_probe_environment(tmp_path / "home")
+    root, base, prior = compat.execution._synthetic_repo(
+        tmp_path,
+        environment,
+        source_path="store.ts",
+        baseline="export const ready = false;\n",
+        changed="export const ready = true;\n",
+        context_files={"notes.md": "Status ready.\n"},
+    )
+    line = "export function openLedger(id: string) { return id; }"
+    head = _edit(root, environment, {"store.ts": line + "\n"})
+    reader = GitRepositoryReader(root, local_only=True)
+    baseline = ReplayVerifier(reader, ReviewRange(base, prior), None, lambda _: True)
+    current = ReplayVerifier(reader, ReviewRange(base, head), None, lambda _: True)
+    query = {"search_text": "openLedger"}
+    miss = "No matches found"
+    repository_search = observed_replay("code_search", query, miss)
+    stable_observations = (
+        observed_replay(
+            "code_search", {**query, "side": "old"}, f"SIDE: old\nREVISION: {base}\n{miss}"
+        ),
+        observed_replay("code_search", {**query, "file_patterns": ["notes.md"]}, miss),
+        observed_replay("file_find", {"query_name": "store.ts"}, "store.ts"),
+    )
+    assert all(baseline.verifies(replay) for replay in (repository_search, *stable_observations))
+    assert not current.verifies(repository_search)
+    assert current.verifies(
+        observed_replay("code_search", query, f"File: store.ts\nMatch lines: 1\n1|{line}\n\n")
+    )
+    assert all(current.verifies(replay) for replay in stable_observations)
+
+
 @pytest.mark.parametrize("trace_limited", [False, True])
-def test_native_incremental_names_why_every_group_is_unqualified(
+def test_native_reuse_names_why_every_group_is_unqualified(
     tmp_path, monkeypatch, qualified_native_ocr, capsys, trace_limited
 ):
     """Deliver per-group or bounded-trace reasons without changing native coverage."""
 
     if trace_limited:
         monkeypatch.setattr("ocr_toolkit.review_trace.MAX_OBSERVED_SOURCE_BYTES", 1_000)
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path,
         monkeypatch,
         qualified_native_ocr,
@@ -1577,7 +1862,7 @@ def test_native_incremental_names_why_every_group_is_unqualified(
     "retry_change",
     ["none", "rules", "changed-head", "replay", "partial-trace", "complete-trace", "filtered"],
 )
-def test_native_incremental_checkpoint_after_provider_failure(
+def test_native_reuse_checkpoint_after_provider_failure(
     tmp_path, monkeypatch, qualified_native_ocr, capsys, retry_change
 ):
     binary, _ = qualified_native_ocr(
@@ -1606,7 +1891,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
     reader, dependency = paths[0], paths[1]
     search_owner = paths[2]
 
-    observe = local_incremental.IncrementalSession.observe_native_dependencies
+    observe = local_reuse_session.ReuseSession.observe_native_dependencies
 
     def observe_mismatched_fingerprint(session, session_home, *, native_root=None):
         observe(session, session_home, native_root=native_root)
@@ -1714,7 +1999,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
             # Qualify the isolated strict-group checkpoint independently of native resume
             # and intentional file skips, both of which also handle public --reuse retries.
             code = review_runner.run_evidence_review(
-                result, diagnostic, args, local=True, incremental=True, report_path=report
+                result, diagnostic, args, local=True, group_reuse=True, report_path=report
             )
         output = capsys.readouterr()
         assert code == expected_exit, (
@@ -1754,7 +2039,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
         with monkeypatch.context() as invocation:
             if retry_change == "complete-trace":
                 invocation.setattr(
-                    local_incremental.IncrementalSession,
+                    local_reuse_session.ReuseSession,
                     "observe_native_dependencies",
                     observe_mismatched_fingerprint,
                 )
@@ -1776,7 +2061,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
         with monkeypatch.context() as invocation:
             if retry_change == "partial-trace":
                 invocation.setattr(
-                    local_incremental.IncrementalSession,
+                    local_reuse_session.ReuseSession,
                     "observe_native_dependencies",
                     observe_mismatched_fingerprint,
                 )
@@ -1797,7 +2082,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
             assert "Unqualified groups by reason: native_trace_corrupt 7." in markdown
             assert not checkpoint_path.exists()
             return
-        assert "OCR incremental checkpoint saved" in diagnostics
+        assert "OCR reuse checkpoint saved" in diagnostics
         assert "Groups saved: 6. Files saved: 6." in diagnostics
         assert "Checkpoint eligibility from this run: groups 6, files 6." in markdown
         assert "Completed files outside eligible groups: 1. Unfinished files: 10." in markdown
@@ -1865,7 +2150,7 @@ def test_native_incremental_checkpoint_after_provider_failure(
             f"Toolkit coverage: groups reused {len(excluded)}, files reused {len(excluded)}."
             in markdown
         )
-        assert "OCR incremental baseline saved" in diagnostics
+        assert "OCR reuse baseline saved" in diagnostics
         assert not checkpoint_path.exists()
         baseline = read_cache(baseline_path)
         assert baseline is not None and set(baseline.files) == set(paths)
@@ -1891,15 +2176,15 @@ def test_native_incremental_checkpoint_after_provider_failure(
         thread.join(timeout=5)
 
 
-def test_native_incremental_replays_diff_search_evidence_and_deterministic_read_failure(
+def test_native_reuse_replays_diff_search_evidence_and_deterministic_read_failure(
     tmp_path, monkeypatch, qualified_native_ocr, capsys
 ):
-    _native_incremental_case(
+    _native_reuse_case(
         tmp_path, monkeypatch, qualified_native_ocr, capsys, "flag", False, advanced=True
     )
 
 
-def _native_incremental_case(
+def _native_reuse_case(
     tmp_path,
     monkeypatch,
     qualified_native_ocr,
@@ -2046,6 +2331,13 @@ def _native_incremental_case(
         ]
         path = compat.peer._StubHandler._review_path(messages)
         assert path in paths
+        reviewed = {
+            member
+            for message in messages
+            if isinstance(content := message.get("content"), str)
+            for block in re.findall(r"<review_files>(.*?)</review_files>", content, re.S)
+            for member in re.findall(r'<file path="([^"\r\n]+)">', block)
+        }
         if not names:
             if diagram:
                 # The exact private background has to reach the native model prompt.
@@ -2061,12 +2353,6 @@ def _native_incremental_case(
                 )
                 with lock:
                     observed_backgrounds[diagram_on].add(normalized.encode("utf-8"))
-            reviewed = set()
-            for message in messages:
-                content = message.get("content")
-                if isinstance(content, str):
-                    for block in re.findall(r"<review_files>(.*?)</review_files>", content, re.S):
-                        reviewed.update(re.findall(r'<file path="([^"\r\n]+)">', block))
             assert path in reviewed and reviewed <= set(paths)
             with lock:
                 seen.update(reviewed)
@@ -2180,23 +2466,26 @@ def _native_incremental_case(
                 {
                     "comments": [
                         {
-                            "path": path,
+                            "path": target,
                             "existing_code": (
-                                updated_anchors[path]
-                                if path in changed_now
-                                else comment_anchors[path]
+                                updated_anchors[target]
+                                if target in changed_now
+                                else comment_anchors[target]
                             ),
                             "thinking": "Synthetic private reasoning.",
                             "content": "Review the return value.",
                             "category": "maintainability",
                             "severity": "low",
                         }
+                        # The native same-head retry may combine the owner and
+                        # cited target into one assignment. Exercise both anchors.
+                        for target in (sorted(reviewed) if same_head else [path])
                     ]
                 },
             )
         else:
             name, arguments = "task_done", {}
-        return {"name": name, "arguments": json.dumps(arguments)}, f"incremental-{len(names)}"
+        return {"name": name, "arguments": json.dumps(arguments)}, f"reuse-{len(names)}"
 
     from tests.analysis_peer import source_probe
 
@@ -2221,12 +2510,12 @@ def _native_incremental_case(
         }.items():
             monkeypatch.setenv(key, value)
 
-        def run(label, head, *, incremental=True, analysis=False, expected_exit=0):
+        def run(label, head, *, reuse=True, analysis=False, expected_exit=0):
             result, diagnostic, report = (
                 tmp_path / f"{label}.{part}" for part in ("json", "stderr", "md")
             )
             seen.clear()
-            switches = ["--reuse"] if incremental else []
+            switches = ["--reuse"] if reuse else []
             if label == "narrowed" and source_reads and not qualifying_candidate:
                 switches.append("--analysis=advice")
             native_flags = [] if bounded_tools else ["--no-filter"]
@@ -2268,10 +2557,10 @@ def _native_incremental_case(
             )
             assert report.stat().st_mode & 0o077 == 0
             payload = json.loads(result.read_text())
-            if incremental:
+            if reuse:
                 assert "toolkit_incremental" in payload, captured.err
             if diagnostics_only:
-                assert "Incremental baseline: 17 groups, 0 qualified." in captured.err
+                assert "Reuse baseline: 17 groups, 0 qualified." in captured.err
                 assert unqualified_reasons in captured.err
                 if trace_limited:
                     assert "1001 source bytes read, source bytes limit reached)." in captured.err
@@ -2332,13 +2621,12 @@ def _native_incremental_case(
             assert confirmed_diagram == {diagram_owner}
             assert baseline["tool_calls"]["by_tool"][DIAGRAM_TOOL_NAME] == 1
             assert "```mermaid" in baseline_report
-            assert cache.files[diagram_owner].scope is None
-            assert all(cache.files[path].scope is not None for path in paths[1:])
+            assert {p for p in paths if cache.files[p].scope is None} == {diagram_owner, paths[-1]}
             assert cache.baseline_groups is not None
             assert cache.baseline_groups.payload() == {
                 "total": len(baseline["groups"]),
-                "qualified": len(baseline["groups"]) - 1,
-                "reasons": {"diagram": 1},
+                "qualified": len(baseline["groups"]) - 2,
+                "reasons": {"diagram": 2},
             }
         if same_head:
             assert confirmed_reads == set(direct_targets)
@@ -2346,23 +2634,24 @@ def _native_incremental_case(
             broad_scope = cache.files[broad].scope
             assert broad_scope and {item.tool for item in broad_scope.replays} == {"code_search"}
             narrowed, markdown = run("same-head", first)
-            assert seen == Counter({diagram_owner: 1})
+            targets = {diagram_owner, paths[-1]}
+            assert seen == Counter(dict.fromkeys(targets, 1))
             assert narrowed["manifest"]["input"]["resolved_head"] == first
-            assert [item["path"] for item in narrowed["manifest"]["coverage"]["completed"]] == [
-                diagram_owner
-            ]
+            assert {
+                item["path"] for item in narrowed["manifest"]["coverage"]["completed"]
+            } == targets
             carry = narrowed["toolkit_incremental"]
-            assert carry["reused_count"] == len(paths) - 1 and carry["dropped_findings"] == 0
-            assert {item["path"] for item in carry["reused"]} == set(paths) - {diagram_owner}
+            assert carry["reused_count"] == len(paths) - 2 and carry["dropped_findings"] == 0
+            assert {item["path"] for item in carry["reused"]} == set(paths) - targets
             assert not carry.get("skipped_files")
-            assert {item["path"] for item in narrowed["comments"]} == {diagram_owner}
+            assert {item["path"] for item in narrowed["comments"]} == targets
             assert all(
                 item["source_head"] == first
                 and item["source_run"] == baseline["manifest"]["run_id"]
                 and len(item["findings"]) == 1
                 for item in carry["reused"]
             )
-            assert "Native Coverage: selected 1; completed 1; reused 0" in markdown
+            assert "Native Coverage: selected 2; completed 2; reused 0" in markdown
             assert "toolkit_analysis" not in narrowed and "```mermaid" not in markdown
             assert len(observed_backgrounds[True]) == 1
             assert observed_backgrounds[True] == observed_backgrounds[False]
@@ -2424,6 +2713,10 @@ def _native_incremental_case(
             )
             write_cache(baseline_path, cache)
         edits = {path: edited_texts[path] for path in changed_now}
+        if not (diagram or mixed or source_reads) and analysis_input == "env":
+            # A count change in an edited group must not discard verified
+            # findings and their original positions in the other groups.
+            edits[paths[0]] += "\n# Additional context.\n"
         if source_reads and not mixed:
             edits[paths[0]] = edits[paths[0]].replace(
                 "return 3 + 19", "return 3 + 19  # missing_synthetic_symbol"
@@ -2449,7 +2742,7 @@ def _native_incremental_case(
         if source_reads and not mixed:
             expected_fresh.update({direct_affected, broad})
         if diagram:
-            expected_fresh.add(diagram_owner)
+            expected_fresh.update({diagram_owner, paths[-1]})
         if bounded_tools:
             expected_fresh.update({changed_read, changed_search})
             assert compat.peer._StubHandler.request_stages.count("filter") == (
@@ -2543,7 +2836,7 @@ def _native_incremental_case(
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert result["toolkit_incremental"]["reused_count"] == 0
         assert "rules" in result["toolkit_incremental"]["full_reason"]
-        result, _ = run("ordinary", third, incremental=False)
+        result, _ = run("ordinary", third, reuse=False)
         assert seen == Counter(dict.fromkeys(paths, 1))
         assert "toolkit_incremental" not in result
 
@@ -2553,13 +2846,13 @@ def _native_incremental_case(
     ["publication", "unstable", "private", "unverified", "no_preview", "empty", "write_failure"],
 )
 def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, reason):
-    from ocr_toolkit.local_reuse import LocalReuse
+    from ocr_toolkit.local_reuse_files import FileReuseHistory
     from tests.test_dlp_v2_producer import _payload
 
     slot = tmp_path / "slot"
-    reuse = LocalReuse(slot, b"k", "a" * 64)
+    reuse = FileReuseHistory(slot, b"k", "a" * 64)
     reuse.completed = set() if reason == "empty" else {"src/example.py"}
-    session = local_incremental.IncrementalSession(
+    session = local_reuse_session.ReuseSession(
         tmp_path,
         slot,
         ReviewRange("1" * 40, "2" * 40),
@@ -2592,7 +2885,7 @@ def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, r
         expected = "unverified"
     history = {"reason": expected, "eligible": int(expected == "eligible")}
     assert result[RESULT_KEY]["file_history"] == history
-    assert delivered.incremental.compact_payload()["file_history"] == history
+    assert delivered.reuse.compact_payload()["file_history"] == history
     summary = local_summary(delivered)
     assert "withheld findings" not in summary and "Private local file history" not in summary
     writes = []
@@ -2602,8 +2895,12 @@ def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, r
         if reason == "write_failure":
             raise OSError("private failure text")
 
-    monkeypatch.setattr(LocalReuse, "persist", store)
-    session.save()
+    monkeypatch.setattr(FileReuseHistory, "persist", store)
+    assert session.save() == {
+        "write_failure": "write_failed",
+        "private": "files_saved",
+        "empty": "files_saved",
+    }.get(reason, "not_saved")
     err = capsys.readouterr().err
     assert writes == ([reuse.completed] if expected in {"eligible", "empty"} else [])
     assert ("could not retain private review state" in err) == (reason == "write_failure")
@@ -2626,12 +2923,12 @@ def test_file_history_before_and_after_delivery(tmp_path, monkeypatch, capsys, r
     ],
 )
 def test_filtered_history_excludes_whole_groups_and_transitive_readers(tmp_path, case):
-    from ocr_toolkit.local_incremental_dependencies import NativeDependencies
-    from ocr_toolkit.local_reuse import LocalReuse
+    from ocr_toolkit.local_reuse_dependencies import NativeDependencies
+    from ocr_toolkit.local_reuse_files import FileReuseHistory
 
     slot = tmp_path / "slot"
     review = ReviewRange("1" * 40, "2" * 40)
-    reuse = LocalReuse(slot, b"k", "a" * 64)
+    reuse = FileReuseHistory(slot, b"k", "a" * 64)
     group = DependencyScope(("a", "b"), ())
     scopes = {
         "a": group,
@@ -2641,7 +2938,7 @@ def test_filtered_history_excludes_whole_groups_and_transitive_readers(tmp_path,
         "e": DependencyScope(("e",), ()),
     }
     reuse.completed = set(scopes)
-    session = local_incremental.IncrementalSession(
+    session = local_reuse_session.ReuseSession(
         tmp_path,
         slot,
         review,
@@ -2687,3 +2984,58 @@ def test_only_attributed_publication_losses_reach_history(global_loss):
     )
     assert filtered and secret not in json.dumps(projected)
     assert observed == ([{1}] if global_loss == "none" else [])
+
+
+def test_narrowed_renewal_requires_both_scopes_and_exact_origin(tmp_path):
+    from ocr_toolkit.local_reuse_files import FileReuseHistory
+
+    refs = ReviewRange("1" * 40, "2" * 40)
+    paths = {
+        "clean",
+        "read",
+        "finding",
+        "previous",
+        "changed",
+        "unknown",
+        "missing",
+        "new_blob",
+        "unfinished",
+        "restored",
+        "incomplete",
+    }
+    scopes = {p: DependencyScope((p,), ()) for p in paths}
+    files = {
+        p: CachedFile("100644", "3" * 40, refs.head, _RUN, (), scopes[p])
+        for p in paths - {"missing", "restored", "incomplete"}
+    }
+    files["unknown"] = replace(files["unknown"], scope=None)
+    files["previous"] = replace(files["previous"], findings=({"path": "previous"},))
+    scopes["read"] = DependencyScope(("read",), ("input",))
+    cache = ReviewCache(refs, "settings", "rules", files)
+    tracker = FileReuseHistory(tmp_path / "slot", b"key", "scope")
+    tracker.matching = dict.fromkeys(paths, (refs.head, _RUN))
+    tracker.matching["changed"] = (refs.base, _RUN)
+    session = local_reuse_session.ReuseSession(
+        tmp_path,
+        tmp_path / "cache",
+        refs,
+        [],
+        "settings",
+        (),
+        (),
+        ForbiddenMatcher.compile(()),
+        cache,
+        reuse=tracker,
+        fresh_scopes=scopes,
+    )
+    for path in ("new_blob", "unfinished"):
+        del tracker.matching[path]
+    session.restored = {"restored", "incomplete"}
+    session.read_free = session.restored
+    tracker.completed = {"new_blob", "restored"}
+    session.current = {
+        p: local_reuse_session.RepositoryObject(p, "100644", "blob", "4" * 40)
+        for p in ("new_blob", "unfinished")
+    }
+    session._restrict_renewal({"finding"})
+    assert session.fresh_scopes.keys() == {"clean", "new_blob", "restored"}

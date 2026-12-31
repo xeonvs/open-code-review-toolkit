@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from typing import Any
 
 from ocr_toolkit import gitlab_history, review_analysis
@@ -59,6 +60,7 @@ from ocr_toolkit.ocr_result import (
 )
 from ocr_toolkit.posting import analysis_job
 from ocr_toolkit.posting import gitlab as gitlab_api
+from ocr_toolkit.posting import history as history_readback
 from ocr_toolkit.posting.analysis import Unconfirmed
 from ocr_toolkit.posting.approval import (
     ApprovalEligibility,
@@ -184,8 +186,8 @@ from ocr_toolkit.providers.gitlab import (
     GitLabProviderError,
     parse_merge_request_lifecycle,
 )
-from ocr_toolkit.reporting.incremental import RESULT_KEY as INCREMENTAL_RESULT_KEY
 from ocr_toolkit.reporting.result import read_failed_coverage
+from ocr_toolkit.reporting.reuse import RESULT_KEY as REUSE_RESULT_KEY
 from ocr_toolkit.reporting.sections import coverage_description
 from ocr_toolkit.reporting.setup import missing_rules_body
 from ocr_toolkit.repository_coverage import (
@@ -656,6 +658,7 @@ def finalize_review_approval(
     review_identity: ReceiptReviewIdentity | None = None,
     verify_summary: bool = False,
     analysis: analysis_job.Publication | None = None,
+    history_summary: history_readback.SummaryChange | None = None,
 ) -> int:
     """Publish notes, manage exact-SHA approval, update summary, then clean old state."""
 
@@ -832,6 +835,8 @@ def finalize_review_approval(
         if review_identity is not None
         else {}
     )
+    if history_summary is not None:
+        cleanup_options["history_summary"] = history_summary
     if publication is None:
         cleaned = finalize_previous_review_state(config, previous_refs, outcome, **cleanup_options)
     else:
@@ -842,6 +847,10 @@ def finalize_review_approval(
         return 1
     if (analysis_failed or execution.result.status is ApprovalStatus.FAILED) and strict_posting():
         return 1
+    if history_summary is not None and summary_updated:
+        history_summary.body = build_marked_note_body(gitlab_api.bounded_note_text("", final_body))
+        if confirmed is not None:
+            history_summary.analysis = (confirmed.id, confirmed.text)
     return 0
 
 
@@ -1294,16 +1303,98 @@ def _post_results(config: GitLabConfig, result: dict[str, Any], *, include_analy
     if gitlab_history.KEY in result:
         result = result.copy()
         try:
-            history = gitlab_history.verify(result)
+            # Keep posting state separate from the signed review handoff.
+            history = {**gitlab_history.verify(result), "relays": {}}
         except gitlab_history.UNAVAILABLE:
             print(
                 "GitLab history could not be verified. Run a full review before posting.",
                 file=sys.stderr,
             )
             return 1
-    lost_history = bool(
-        history and history["skipped"] and not gitlab_history.producer_available(history)
-    )
+    if history and "repeat" in history:
+        try:
+            identity = validated_review_identity(result.get(TOOLKIT_RESULT_KEY))
+            if identity is None:
+                raise ValueError("unverified repeat")
+            if validate_posting_review_identity(config, identity).policy_advanced:
+                raise ValueError("review policy changed")
+            deadline = monotonic() + gitlab_history.LOOKUP_SECONDS
+            if not gitlab_history.producer_available(history, deadline=deadline):
+                raise ValueError("missing repeat origin")
+            if history["enriched"] or "metadata" in history["live"]:
+                history_readback.verify_inputs(config, history, deadline=deadline)
+            else:
+                history_readback.verify_gateway(history)
+            job = history["body"]["job"]
+            current = history_readback.readback(
+                config, head=job["head"], base=job["base"], deadline=deadline
+            )
+            if current.digest != history["repeat"]:
+                raise ValueError("changed publication")
+            gitlab_history.write_repeat(history)
+        except gitlab_history.UNAVAILABLE:
+            print(
+                "GitLab history: cannot confirm published review. Run a full review.",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            "GitLab history: kept the existing report and discussions without writes.",
+            file=sys.stderr,
+        )
+        return 0
+    lost_history = False
+    if history and history["body"].get("version") == 2:
+        body = history["body"]
+        job = body["job"]
+        deadline = monotonic() + gitlab_history.LOOKUP_SECONDS
+        try:
+            if history["skipped"] and not gitlab_history.producer_available(
+                history, deadline=deadline, export=history["relays"]
+            ):
+                raise ValueError("review origin unavailable")
+            if not body["discussion"]:
+                raise ValueError("no discussion snapshot")
+            before = history_readback.readback(
+                config, head=job["head"], base=job["base"], deadline=deadline
+            )
+            if before.digest != body["discussion"]:
+                raise ValueError("review discussions changed")
+            history_readback.verify_inputs(config, history, deadline=deadline)
+            history["before"] = before
+        except gitlab_history.UNAVAILABLE:
+            # Current review delivery is independent of permission to carry prior work.
+            history["export"] = False
+            lost_history = bool(history["skipped"])
+            if not lost_history:
+                print("GitLab history: no inventory, reason=unverified_context", file=sys.stderr)
+    elif history:
+        try:
+            if "metadata" in history.get("live", {}):
+                history_readback.verify_inputs(
+                    config, history, deadline=monotonic() + gitlab_history.LOOKUP_SECONDS
+                )
+            else:
+                history_readback.verify_gateway(history)
+        except gitlab_history.UNAVAILABLE:
+            lost_history = bool(history["skipped"])
+            if not lost_history:
+                # Full review delivery does not depend on optional history export.
+                print("GitLab history: no inventory, reason=unverified_context", file=sys.stderr)
+                history = None
+        else:
+            if history["skipped"]:
+                lost_history = not gitlab_history.producer_available(
+                    history, export=history["relays"]
+                )
+    if history and "repeat_inputs" in history and "before" not in history:
+        job = history["body"]["job"]
+        try:
+            history["before"] = history_readback.readback(
+                config, head=job["head"], base=job["base"]
+            )
+        except gitlab_history.UNAVAILABLE:
+            history.pop("repeat_inputs")
     if lost_history:
         print("GitLab history changed or became unavailable. Run a full review.", file=sys.stderr)
     code = _publish_results(config, result, include_analysis, history, lost_history)
@@ -1318,8 +1409,8 @@ def _publish_results(
     lost_history: bool,
 ) -> int:
     """Publish fresh findings even if a narrowed review lost its parent."""
-    if INCREMENTAL_RESULT_KEY in result:
-        return invalid_ocr_schema_exit(config, "incremental local review is private")
+    if REUSE_RESULT_KEY in result:
+        return invalid_ocr_schema_exit(config, "local review with reuse is private")
     try:
         post_diagram_mode = parse_diagram_mode(
             os.environ.get("OCR_REVIEW_DIAGRAM_MODE"), local=False
@@ -1725,8 +1816,14 @@ def _publish_results(
         carried_forward_count=carried_forward_count,
     )
 
+    enriched_history = bool(history and history["body"].get("version") == 2)
+    capture_publication = enriched_history or bool(history and "repeat_inputs" in history)
+    history_summary = history_readback.SummaryChange()
+    history_writes: list[dict[str, Any]] = []
     if history and history["skipped"]:
         key = "gitlab_history_lost" if lost_history else "gitlab_history"
+        if enriched_history:
+            key = "gitlab_history_groups_lost" if lost_history else "gitlab_history_groups"
         note = report_labels()[key].format(count=len(history["skipped"]))
         reviewer_guide = f"{note}\n\n{reviewer_guide}"
         approval_eligibility = ApprovalEligibility(
@@ -1736,10 +1833,62 @@ def _publish_results(
 
     def finish(code: int) -> int:
         """Only successful publication can seed a future job."""
-        if code == 0 and history and not history["skipped"]:
+        if code == 0 and history and capture_publication:
+            if lost_history or not history.get("export", True):
+                return code
+            from ocr_toolkit import gitlab_history_groups
+
+            try:
+                if (
+                    not receipt_identity
+                    or not receipt_identity.diff_version_id
+                    or not receipt_identity.diff_base_sha
+                    or history_summary.body is None
+                    or len(history_writes) + carried_forward_count != len(result["comments"])
+                    or readback_omitted
+                ):
+                    raise ValueError("incomplete GitLab history delivery")
+                digest = history_readback.after_post(
+                    config,
+                    history["before"],
+                    head=receipt_identity.source_sha,
+                    base=receipt_identity.diff_base_sha,
+                    version=receipt_identity.diff_version_id,
+                    summary=history_summary.body,
+                    comments=history_writes,
+                    removed_summaries=tuple(history_summary.removed),
+                    analysis=history_summary.analysis,
+                )
+                if "repeat_inputs" in history:
+                    history["body"]["published"] = dict(
+                        inputs=history["repeat_inputs"], discussion=digest
+                    )
+                if enriched_history:
+                    gitlab_history_groups.publish(
+                        history["body"],
+                        digest,
+                        previous_bot_comment_refs.open_finding_paths,
+                        relays=history.get("relays"),
+                    )
+            except gitlab_history.UNAVAILABLE:
+                if enriched_history:
+                    print(
+                        "GitLab history: no inventory, reason=unverified_publication. "
+                        "Posting completed. Do not retry writes to recover history.",
+                        file=sys.stderr,
+                    )
+        if (
+            code == 0
+            and history
+            and not enriched_history
+            and not lost_history
+            and (not history["skipped"] or history["body"].get("parent"))
+        ):
             try:
                 gitlab_history.publish(
-                    history["body"], open_paths=previous_bot_comment_refs.open_finding_paths
+                    history["body"],
+                    open_paths=previous_bot_comment_refs.open_finding_paths,
+                    relays=history.get("relays"),
                 )
             except gitlab_history.UNAVAILABLE:
                 print("GitLab history could not be exported.", file=sys.stderr)
@@ -1853,6 +2002,7 @@ def _publish_results(
                 summary_run_id,
                 render_no_comments_summary,
                 publication=publication,
+                **({"history_summary": history_summary} if capture_publication else {}),
                 review_identity=receipt_identity,
                 verify_summary=bool(transaction.draft_note_ids),
                 **({"analysis": analysis} if analysis is not None else {}),
@@ -1950,6 +2100,20 @@ def _publish_results(
 
         if inline_result.posted:
             attempted_write = True
+            if (
+                capture_publication
+                and inline_result.expected_body
+                and inline_result.expected_position
+            ):
+                witness: dict[str, Any] = dict(
+                    body=inline_result.expected_body, position=inline_result.expected_position
+                )
+                if inline_result.discussion_note_id is not None:
+                    witness.update(
+                        id=inline_result.discussion_note_id,
+                        discussion_id=inline_result.discussion_id,
+                    )
+                history_writes.append(witness)
             if inline_result.create_kind == "draft":
                 if not inline_result.write_id or inline_result.write_id in pending_inline:
                     return posting_failure_exit(config, previous_bot_comment_refs, transaction)
@@ -2169,6 +2333,7 @@ def _publish_results(
         summary_run_id,
         render_findings_summary,
         publication=publication,
+        **({"history_summary": history_summary} if capture_publication else {}),
         review_identity=receipt_identity,
         verify_summary=bool(transaction.draft_note_ids),
         **({"analysis": analysis} if analysis is not None else {}),
@@ -2213,6 +2378,7 @@ def finalize_previous_review_state(
     review_identity: ReceiptReviewIdentity | None = None,
     transaction: PostingTransaction | None = None,
     published_draft: bool = False,
+    history_summary: history_readback.SummaryChange | None = None,
 ) -> bool:
     """Replace prior notes only after a complete outcome; preserve them for partial coverage."""
 
@@ -2272,6 +2438,8 @@ def finalize_previous_review_state(
         for note_id in note_ids:
             if not remove_if_current(gitlab_api.delete_plain_note, note_id):
                 return False
+            if history_summary is not None and note_id in previous_refs.summary_plain_note_ids:
+                history_summary.removed.append(note_id)
         for discussion_id, note_id in discussion_refs:
             if not remove_if_current(gitlab_api.delete_discussion_note, discussion_id, note_id):
                 return False
@@ -2583,8 +2751,8 @@ def post_ocr_failure(
                     print(str(exc), file=sys.stderr)
         # Recovery never supplies primary findings, approval or a green review.
         return 1
-    if isinstance(result, dict) and INCREMENTAL_RESULT_KEY in result:
-        return invalid_ocr_schema_exit(config, "incremental local review is private")
+    if isinstance(result, dict) and REUSE_RESULT_KEY in result:
+        return invalid_ocr_schema_exit(config, "local review with reuse is private")
     if exit_code == 1 and _admitted_operational_partial(result):
         # Posting still enforces live MR freshness, partial cleanup and approval policy.
         # Keep the operational failure visible to the CI job even if posting succeeds.

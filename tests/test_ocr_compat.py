@@ -218,10 +218,8 @@ def test_runtime_window_preserves_patch_floor_on_promotion_and_skips_untested() 
     set_manifest_recommendation(module, manifest, "1.14.14")
     assert manifest["runtime_support"]["rejected_before"] == "1.14.12"
     assert rules.qualified_runtime_versions(manifest) == (["1.14.12", "1.14.14"], [])
-    assert rules._rolling_runtime_support("1.15.0")["rejected_before"] == "1.15.0"
-    assert rules._rolling_runtime_support("1.15.1")["rejected_before"] == "1.15.0"
-    assert rules._rolling_runtime_support("1.15.2")["rejected_before"] == "1.15.0"
-    assert rules._rolling_runtime_support("1.15.3")["rejected_before"] == "1.15.0"
+    for version in preflight.SUPPORTED_OCR_VERSIONS:
+        assert rules._rolling_runtime_support(version)["rejected_before"] == "1.15.0"
     del manifest["runtime_support"]["rejected_before"]
     with pytest.raises(module.core.CompatibilityError, match="patch floor"):
         rules.qualified_runtime_versions(manifest)
@@ -1965,12 +1963,13 @@ def test_reasoning_gateway_records_capture_overflow() -> None:
 
 
 @pytest.mark.parametrize("with_hints", [False, True])
-def test_grouping_tool_accepts_only_the_inventory_as_files(with_hints):
+@pytest.mark.parametrize("instruction", ["Submit all groups", "Submit the related file sets"])
+def test_grouping_tool_accepts_only_the_inventory_as_files(with_hints, instruction):
     module = load_script()
     prompt = "## Changed files\n\n[0] MODIFIED   a.py (+1/-1)\n[1] ADDED   b.py (+3/-0)\n"
     if with_hints:
         prompt += "\n## Change evidence\n\n- [0] references [1]\n- [1] adds a helper"
-    prompt += "\n\nSubmit all groups using `submit_review_groups`.\n"
+    prompt += f"\n\n{instruction} using `submit_review_groups`.\n"
     payload = {
         "messages": [{"role": "user", "content": prompt}],
         "tools": [{"type": "function", "function": {"name": "submit_review_groups"}}],

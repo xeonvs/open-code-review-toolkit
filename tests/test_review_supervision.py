@@ -33,7 +33,7 @@ def _run(
         )
 
 
-@pytest.mark.parametrize("stop", ["stale", "interrupted"])
+@pytest.mark.parametrize("stop", ["stale", "interrupted", "exit"])
 def test_stops_native_process_and_mcp_descendants(tmp_path: Path, stop: str) -> None:
     script = """
         import fcntl, os, signal, subprocess, sys, time
@@ -56,22 +56,28 @@ def test_stops_native_process_and_mcp_descendants(tmp_path: Path, stop: str) -> 
             assert mcp.stdout.readline() == b'ready\\n'
             print('started', flush=True)
             (root / 'ready').touch()
+            if (root / 'exit').exists():
+                sys.exit(7)
             time.sleep(8)
     """
 
     def poll() -> str | None:
-        if not (tmp_path / "ready").exists():
+        if stop == "exit" or not (tmp_path / "ready").exists():
             return None
         if stop == "interrupted":
             raise KeyboardInterrupt
         return "target_head_changed"
 
     started = time.monotonic()
-    expected_error = KeyboardInterrupt if stop == "interrupted" else ReviewStopped
-    with pytest.raises(expected_error) as caught:
-        _run(tmp_path, script, poll)
-    if isinstance(caught.value, ReviewStopped):
-        assert caught.value.reason == "target_head_changed"
+    if stop == "exit":
+        (tmp_path / "exit").touch()
+        assert _run(tmp_path, script, poll) == 7
+    else:
+        expected_error = KeyboardInterrupt if stop == "interrupted" else ReviewStopped
+        with pytest.raises(expected_error) as caught:
+            _run(tmp_path, script, poll)
+        if isinstance(caught.value, ReviewStopped):
+            assert caught.value.reason == "target_head_changed"
     assert time.monotonic() - started < 5
     assert (tmp_path / "result.json").read_bytes() == b"started\n"
 
@@ -158,3 +164,90 @@ def test_native_completion_can_win_during_a_stale_probe(tmp_path: Path) -> None:
         pytest.fail("native review did not exit during the probe")
 
     assert _run(tmp_path, script, poll) == 7
+
+
+@pytest.mark.parametrize("outcome", ["exit", "timeout", "stale", "interrupt", "linux"])
+def test_group_permission_error_requires_exit_evidence(monkeypatch, tmp_path, outcome):
+    import signal
+    import subprocess
+    from types import SimpleNamespace
+
+    from ocr_toolkit import review_supervision as supervision
+
+    events = []
+
+    class Leader:
+        pid = 123
+
+        def wait(self, *, timeout):
+            events.append(("wait", timeout))
+            if outcome == "timeout" or not timeout:
+                raise subprocess.TimeoutExpired("ocr", timeout)
+            return 7
+
+    def observe(pid, interval, poll):
+        if outcome == "interrupt":
+            raise KeyboardInterrupt
+        return "target_head_changed" if outcome == "stale" else None
+
+    def deny(pid, sig):
+        events.append(("signal", pid, sig))
+        raise PermissionError
+
+    platform = "linux" if outcome == "linux" else "darwin"
+    monkeypatch.setattr(supervision, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(supervision, "_wait_for_review", observe)
+    monkeypatch.setattr(
+        supervision,
+        "subprocess",
+        SimpleNamespace(
+            Popen=lambda *a, **kw: Leader(),
+            DEVNULL=subprocess.DEVNULL,
+            TimeoutExpired=subprocess.TimeoutExpired,
+        ),
+    )
+    monkeypatch.setattr(supervision, "os", SimpleNamespace(killpg=deny))
+    if outcome == "exit":
+        assert _run(tmp_path, "", lambda: None) == 7
+    elif outcome == "linux":
+        with pytest.raises(PermissionError):
+            _run(tmp_path, "", lambda: None)
+    else:
+        with pytest.raises(OSError, match="cleanup could not be verified"):
+            _run(tmp_path, "", lambda: None)
+    expected = [("signal", Leader.pid, signal.SIGKILL)]
+    if outcome != "linux":
+        delay = supervision._CLEANUP_TIMEOUT if outcome in {"exit", "timeout"} else 0
+        expected.append(("wait", delay))
+    assert events == expected
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS process notifications")
+@pytest.mark.parametrize("event", ["wrong_pid", "error", "missing_exit", "gone"])
+def test_exit_notification_requires_matching_leader(monkeypatch, event):
+    import select
+    from types import SimpleNamespace
+
+    from ocr_toolkit import review_supervision as supervision
+
+    def control(changes, count, timeout):
+        if changes:
+            if event == "gone":
+                raise ProcessLookupError
+            return []
+        return [
+            SimpleNamespace(
+                ident=42 if event != "wrong_pid" else 43,
+                flags=select.KQ_EV_ERROR if event == "error" else 0,
+                fflags=0 if event == "missing_exit" else select.KQ_NOTE_EXIT,
+            )
+        ]
+
+    monkeypatch.setattr(
+        select, "kqueue", lambda: SimpleNamespace(control=control, close=lambda: None)
+    )
+    if event == "gone":
+        assert supervision._wait_for_review(42, 1, lambda: None) is None
+    else:
+        with pytest.raises(OSError, match="Unexpected OCR process notification"):
+            supervision._wait_for_review(42, 1, lambda: None)

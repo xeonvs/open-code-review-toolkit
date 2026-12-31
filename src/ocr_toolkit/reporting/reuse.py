@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from ocr_toolkit.review_trace import TraceObservation
 
 RESULT_KEY = "toolkit_incremental"
+PENDING_SAVE = "awaiting_delivery_confirmation"
 BASELINE_REASONS = frozenset(
     {
         "comment_attribution",
@@ -20,6 +21,7 @@ BASELINE_REASONS = frozenset(
         "evidence_action",
         "evidence_counters",
         "failed_tool_call",
+        "federation_scope",
         "finding_admission",
         "group_partition",
         "invalid_arguments",
@@ -108,7 +110,7 @@ class CheckpointReport:
 
 
 @dataclass(frozen=True, slots=True)
-class IncrementalReport:
+class ReuseReport:
     """Separate work completed now from reused findings and future history eligibility."""
 
     files: tuple[ReusedFile, ...]
@@ -176,6 +178,7 @@ class IncrementalReport:
             return {}
         return {
             "file_history": {"reason": self.history_reason, "eligible": self.history_eligible},
+            "history_save": PENDING_SAVE,
             **(
                 {"file_history_constraint": self.history_constraint}
                 if self.history_constraint

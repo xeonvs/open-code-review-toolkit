@@ -304,7 +304,7 @@ def test_account_replacement_changes_recovery_scope_and_rejects_symlinks(tmp_pat
 
 
 def test_history_preparation_cannot_rebind_between_consumers(tmp_path):
-    """Continuation and incremental history must keep the original registration."""
+    """Continuation and reuse history must keep the original registration."""
 
     account = tmp_path / "accounts.json"
     account.write_bytes(b"synthetic-original")
@@ -337,14 +337,14 @@ def test_history_rechecks_account_before_saving(tmp_path, change, capsys, monkey
     writes = []
 
     class History:
-        """Record whether the incremental writer received a checkpoint digest."""
+        """Record whether the reuse writer received a checkpoint digest."""
 
         def save(self, *, checkpoint_digest):
             """Observe only the commit boundary."""
 
             writes.append(checkpoint_digest)
 
-    state.incremental_session = History()
+    state.reuse_session = History()
     if change in {"same", "refresh", "other"}:
         replacement = tmp_path / "replacement"
         registration = {

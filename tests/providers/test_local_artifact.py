@@ -1,6 +1,7 @@
 """Real local report persistence and failure-path delivery boundaries."""
 
 import io
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -10,8 +11,34 @@ import pytest
 from ocr_toolkit import cli, review_runner
 from ocr_toolkit.providers import local
 from ocr_toolkit.reporting.model import failed_report
+from ocr_toolkit.reporting.reuse import PENDING_SAVE
 
 pytestmark = pytest.mark.usefixtures("isolated_review_workspace")
+
+
+@pytest.mark.parametrize("changed", ["none", "result", "report", "hardlink"])
+def test_history_outcome_preserves_replaced_artifacts(tmp_path, capsys, changed):
+    result = tmp_path / "result.json"
+    report = tmp_path / "report.md"
+    payload = {"toolkit_incremental": {"history_save": PENDING_SAVE}}
+    result.write_text(json.dumps(payload))
+    result_info = result.stat()
+    report_info = local.publish_local_report(failed_report("identity"), report)
+    if changed in {"result", "report"}:
+        replacement = tmp_path / "replacement"
+        replacement.write_text(result.read_text() if changed == "result" else "new report")
+        replacement.replace(result if changed == "result" else report)
+    elif changed == "hardlink":
+        os.link(report, tmp_path / "other")
+    review_runner._report_history_save(
+        "auth_changed", result, result_info, report, report_info, None
+    )
+    error = capsys.readouterr().err
+    status = json.loads(result.read_text())["toolkit_incremental"]["history_save"]
+    assert status == (PENDING_SAVE if changed == "result" else "auth_changed")
+    assert ("credential refresh" in report.read_text()) == (changed in {"none", "result"})
+    assert ("in Markdown" in error) == (changed in {"hardlink", "report"})
+    assert ("in JSON" in error) == (changed == "result")
 
 
 def test_atomic_private_artifact_matches_console(tmp_path: Path) -> None:

@@ -60,12 +60,16 @@ DEFAULT_REQUEST_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "open-code-review-ci-preflight/1.0",
 }
-RECOMMENDED_OCR_VERSION = "1.15.3"
+RECOMMENDED_OCR_VERSION = "1.15.7"
 SUPPORTED_OCR_VERSIONS = (
     "1.15.0",
     "1.15.1",
     "1.15.2",
     "1.15.3",
+    "1.15.4",
+    "1.15.5",
+    "1.15.6",
+    "1.15.7",
 )
 DEPRECATED_OCR_VERSIONS = ()
 # Retain the public constant as the recommended pin, not as the runtime acceptance policy.
@@ -407,7 +411,16 @@ def stage_local_review_executable(
 ) -> str | None:
     """Stage the verified bytes under the private home used for the whole review."""
 
-    assets = qualified_local_review_assets(version, capability)
+    staged = stage_verified_executable(
+        executable, qualified_local_review_assets(version, capability), session_home
+    )
+    return staged[0] if staged else None
+
+
+def stage_verified_executable(
+    executable: str, assets: frozenset[tuple[int, str]], session_home: Path
+) -> tuple[str, tuple[int, str]] | None:
+    """Return the private copy and its identity from the same read."""
     if not assets:
         return None
     staged = None
@@ -417,14 +430,15 @@ def stage_local_review_executable(
             mode="w+b", prefix="qualified-ocr-", dir=session_home, delete=False
         ) as output:
             staged = Path(output.name)
-            if not match_local_review_asset(executable, assets, output):
+            identity = match_local_review_asset(executable, assets, output)
+            if identity is None:
                 return None
             output.flush()
             os.fchmod(output.fileno(), 0o500)
         if not os.access(staged, os.X_OK):
             return None
         ready = True
-        return str(staged)
+        return str(staged), identity
     except OSError:
         return None
     finally:

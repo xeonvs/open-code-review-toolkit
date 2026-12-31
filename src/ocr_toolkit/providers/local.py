@@ -33,10 +33,10 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     """Render common review facts for private Markdown."""
 
     labels = labels or report_labels()
-    incomplete = report.incremental is not None and report.incremental.incomplete
-    unconfirmed = len(report.incremental.unconfirmed_files) if report.incremental else 0
-    history_skipped = bool(report.incremental and report.incremental.skipped_files)
-    reused_paths = {file.path for file in report.incremental.files} if report.incremental else set()
+    incomplete = report.reuse is not None and report.reuse.incomplete
+    unconfirmed = len(report.reuse.unconfirmed_files) if report.reuse else 0
+    history_skipped = bool(report.reuse and report.reuse.skipped_files)
+    reused_paths = {file.path for file in report.reuse.files} if report.reuse else set()
     reused_exclusions = sum(
         entry.path in reused_paths and entry.reason == "user_exclude"
         for entry in report.outcome.excluded_items
@@ -58,7 +58,7 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     )
     unreviewed = report.diagnostics.unreviewed_file_count(effective)
     if unconfirmed:
-        # Show native and incremental counts separately when paths can overlap.
+        # Show native and reuse counts separately when paths can overlap.
         unreviewed = (
             None
             if effective.excluded_count or effective.waived_count or effective.failed_count
@@ -95,8 +95,8 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
         ),
     ]
     if (
-        report.incremental is not None
-        and report.incremental.skipped_files
+        report.reuse is not None
+        and report.reuse.skipped_files
         and effective.kind == "skipped"
         and not incomplete
         and not report.warnings
@@ -105,7 +105,7 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
         lines[-1] = (
             "**"
             + labels["reuse_no_fresh"].format(
-                skipped=len(report.incremental.skipped_files), carried=len(reused_paths)
+                skipped=len(report.reuse.skipped_files), carried=len(reused_paths)
             )
             + "**"
         )
@@ -154,8 +154,8 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     lines.extend(
         report_sections(report.comments, report.diagnostics, report.warnings, labels=labels)
     )
-    if report.incremental is not None:
-        reuse = report.incremental
+    if report.reuse is not None:
+        reuse = report.reuse
         coverage = labels["reuse_files"].format(count=len(reuse.files))
         if reuse.reused_groups is not None:
             coverage = labels["reuse_groups"].format(
@@ -290,7 +290,7 @@ def local_summary(report: ReviewReport, *, labels: dict[str, str] | None = None)
     if diagram is not None:
         lines.append(diagram_status(diagram, labels=labels))
     if detail := coverage_description(report.outcome, labels):
-        if report.incremental is not None:
+        if report.reuse is not None:
             detail = labels["local_native"].format(coverage=detail)
         lines.append("- " + detail)
     for detail in (
@@ -314,11 +314,9 @@ def local_report_parts(report: ReviewReport) -> Iterator[str]:
 
     labels = report_labels()
     yield local_summary(report, labels=labels)
-    reused = {file.path: file for file in report.incremental.files} if report.incremental else {}
+    reused = {file.path: file for file in report.reuse.files} if report.reuse else {}
     unconfirmed = (
-        {file.path: file for file in report.incremental.unconfirmed_files}
-        if report.incremental
-        else {}
+        {file.path: file for file in report.reuse.unconfirmed_files} if report.reuse else {}
     )
     for ordinal, comment in enumerate(report.comments, 1):
         path = clean_text(comment.get("path"))
@@ -375,7 +373,9 @@ def prepare_local_report_path(path: Path, *, other_outputs: tuple[Path, ...]) ->
     os.close(parent_descriptor)
 
 
-def publish_local_report(report: ReviewReport, path: Path, analysis_section: str = "") -> None:
+def publish_local_report(
+    report: ReviewReport, path: Path, analysis_section: str = ""
+) -> os.stat_result:
     """Publish complete private Markdown atomically without replacing another file."""
 
     def write(stream: TextIO) -> None:
@@ -383,7 +383,34 @@ def publish_local_report(report: ReviewReport, path: Path, analysis_section: str
         if analysis_section:
             stream.write("\n" + analysis_section)
 
-    publish_private_text(path, write)
+    return publish_private_text(path, write)
+
+
+def append_history_outcome(path: Path, original: os.stat_result, message: str) -> None:
+    """Append only to the private Markdown delivered by this invocation."""
+
+    parent, name = open_private_parent_directory(path, create=False)
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            current = os.fstat(fd)
+            if (
+                not same_file_identity(original, current)
+                or not stat.S_ISREG(current.st_mode)
+                or current.st_nlink != 1
+                or current.st_size != original.st_size
+                or current.st_mtime_ns != original.st_mtime_ns
+                or current.st_mode & 0o077
+            ):
+                raise ValueError("delivered report changed before history update")
+            data = ("\n" + message + "\n").encode("utf-8")
+            if os.write(fd, data) != len(data):
+                raise OSError("incomplete history status")
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
 
 
 def publish_private_text(

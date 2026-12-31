@@ -32,28 +32,28 @@ def _validated_repository_url(repository_url: str) -> str:
 
 
 def release_notes(changelog: str, version: str, repository_url: str = REPOSITORY_URL) -> str:
-    """Extract one stable release and append its adjacent comparison URL."""
+    """Extract a unique stable release with a body and an adjacent comparison URL."""
 
     if STABLE_VERSION.fullmatch(version) is None:
         raise ValueError(f"invalid stable version: {version}")
     repository = _validated_repository_url(repository_url)
     headings = list(RELEASE_HEADING.finditer(changelog))
-    selected_index = next(
-        (index for index, match in enumerate(headings) if match.group("version") == version),
-        None,
-    )
-    if selected_index is None:
+    matching_indexes = [
+        index for index, match in enumerate(headings) if match.group("version") == version
+    ]
+    if not matching_indexes:
         raise ValueError(f"CHANGELOG.md has no {version} release section")
+    if len(matching_indexes) > 1:
+        raise ValueError(f"CHANGELOG.md repeats release section {version}")
+    selected_index = matching_indexes[0]
     if selected_index + 1 >= len(headings):
         raise ValueError(f"CHANGELOG.md has no previous stable release after {version}")
     match = headings[selected_index]
     previous = headings[selected_index + 1].group("version")
-    if previous == version:
-        raise ValueError(f"CHANGELOG.md repeats release section {version}")
     end = headings[selected_index + 1].start()
-    section = changelog[match.start() : end].strip()
-    if not section:
+    if not changelog[match.end() : end].strip():
         raise ValueError(f"CHANGELOG.md has an empty {version} release section")
+    section = changelog[match.start() : end].strip()
     comparison = f"{repository}/compare/v{previous}...v{version}"
     return f"{section}\n\n**Full Changelog**: {comparison}\n"
 

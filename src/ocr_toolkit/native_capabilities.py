@@ -69,10 +69,18 @@ def supports_native_capability(version: str | None, capability: NativeCapability
     return isinstance(version, str) and capability in _QUALIFIED_HANDOFFS.get(version, ())
 
 
-def supports_incremental_selection(version: str | None) -> bool:
-    """Check the version's incremental eligibility after executable qualification."""
+def supports_reuse_selection(version: str | None) -> bool:
+    """Check the version's reuse eligibility after executable qualification."""
 
     return supports_native_capability(version, "local_review_incremental")
+
+
+def verified_executables(version: str | None) -> frozenset[tuple[int, str]]:
+    """Identify packaged executables independently of local session recovery."""
+    record = _INVENTORY.get(version) if version else None
+    if not isinstance(record, dict):
+        return frozenset()
+    return frozenset((item["size"], item["sha256"]) for item in record["local_review_assets"])
 
 
 def qualified_local_review_assets(

@@ -106,7 +106,9 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
     from ocr_toolkit.telemetry.assumptions import read_assumption
     from ocr_toolkit.telemetry.checkpoint import Checkpoint
     from ocr_toolkit.telemetry.collection import collect
-    from ocr_toolkit.telemetry.prices import capture_prices
+    from ocr_toolkit.telemetry.prices import refresh_prices
+    from ocr_toolkit.telemetry.rates import publication_model
+    from ocr_toolkit.telemetry.snapshot import price_capture_summary
 
     if not args.update and SNAPSHOT in os.listdir(directory):
         raise TelemetryError("A snapshot already exists. Use --update or a fresh --state-dir.")
@@ -181,7 +183,7 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
         model
         for record in snapshot["records"]
         for review in record["reviews"]
-        if isinstance(model := review.get("model"), str) and model
+        if (model := publication_model(review)) is not None
     }
     models.update(
         model
@@ -190,16 +192,16 @@ def _collect(directory: int, args: argparse.Namespace) -> None:
     )
     if assumption is not None:
         models.add(assumption.model)
-    lookup = not args.no_costs and bool(models)
-    prices, captured = capture_prices() if lookup else (None, None)
-    if prices is None and lookup:
-        if previous and previous.get("prices"):
-            prices, captured = previous["prices"], previous["prices_at"]
-            print("Price catalog unavailable; keeping the dated snapshot.", file=sys.stderr)
-        else:
-            print("Price catalog unavailable; token usage remains available.", file=sys.stderr)
-    selected_prices = {model: prices[model] for model in models if prices and model in prices}
-    snapshot.update(prices=selected_prices or None, prices_at=captured if selected_prices else None)
+    selected, dates, warning = refresh_prices(
+        models if not args.no_costs else set(), previous or {}
+    )
+    if warning:
+        print(warning, file=sys.stderr)
+    snapshot.update(
+        prices=selected or None,
+        prices_at=price_capture_summary(dates.values())[0],
+        prices_at_by_model=dates,
+    )
     save_snapshot(directory, snapshot)
     if checkpoint.header:
         checkpoint.finish()

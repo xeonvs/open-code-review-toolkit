@@ -106,7 +106,7 @@ def test_independent_later_kind_survives_an_oversized_optional_kind():
 
 
 def test_final_size_guard_rolls_back_optional_records_and_deltas(monkeypatch):
-    """A faulty incremental estimate still leaves the validated mandatory envelope intact."""
+    """A faulty reuse estimate still leaves the validated mandatory envelope intact."""
     from ocr_toolkit.evidence.collectors import admission
 
     store = EvidenceStore(EvidenceStoreLimits(max_bytes=1600))

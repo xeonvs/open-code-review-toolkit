@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from ocr_toolkit.evidence.budgets import MAX_TREE_ENTRIES
+from ocr_toolkit.evidence.repository import RepositoryReadBudget, RepositoryReadTimeout
 from ocr_toolkit.evidence.text_contracts import MAX_TOTAL_SOURCE_BYTES
-from ocr_toolkit.local_incremental_state import IncrementalError
+from ocr_toolkit.local_reuse_state import DependencyReason, DependencyRefusal
 
 _DYNAMIC_BUILTINS = frozenset({"*", "__import__", "eval", "exec"})
 _LOADER_NAMESPACES = frozenset({"imp", "importlib", "pkgutil", "pydoc", "runpy", "zipimport"})
@@ -44,7 +45,9 @@ class _ImportWork:
 
     def charge(self, steps: int, *, chars: int = 0) -> None:
         if steps > self.remaining or chars > self.remaining_chars:
-            raise IncrementalError("local import resolution exceeded its work limit")
+            raise DependencyRefusal(
+                DependencyReason.BUDGET, "local import resolution exceeded its work limit"
+            )
         self.remaining -= steps
         self.remaining_chars -= chars
 
@@ -53,6 +56,7 @@ class _ImportWork:
 class ImportDependencies:
     importers: Mapping[str, set[str]]
     unknown: frozenset[str]
+    limited: Mapping[DependencyReason, set[str]]
     _work: _ImportWork
 
     def dependants(self, paths: Collection[str]) -> set[str]:
@@ -178,12 +182,19 @@ def import_dependencies(
     known = set(selected)
     reverse: dict[str, set[str]] = defaultdict(set)
     unknown = set()
+    limited: dict[DependencyReason, set[str]] = defaultdict(set)
     while pending:
         work.charge(1)
         path = pending.popleft()
         try:
             imports, dynamic = selected[path] if path in selected else load_imports(path)
-        except (ValueError, SyntaxError, OSError, RecursionError):
+        except (ValueError, SyntaxError, OSError, RecursionError) as exc:
+            if isinstance(exc, DependencyRefusal):
+                limited[exc.reason].add(path)
+            elif isinstance(exc, RepositoryReadTimeout):
+                limited[DependencyReason.BUDGET].add(path)
+            elif isinstance(exc, RepositoryReadBudget):
+                limited[DependencyReason.FILE_TOO_LARGE].add(path)
             unknown.add(path)
             continue
         if dynamic:
@@ -199,4 +210,4 @@ def import_dependencies(
                     if target not in known:
                         known.add(target)
                         pending.append(target)
-    return ImportDependencies(reverse, frozenset(unknown), work)
+    return ImportDependencies(reverse, frozenset(unknown), limited, work)
